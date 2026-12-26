@@ -123,8 +123,13 @@ impl TrayController {
             true,
             None::<&str>,
         )?;
-        let test_notification =
-            MenuItem::with_id(app, MENU_TEST_NOTIFICATION, "发送测试通知", true, None::<&str>)?;
+        let test_notification = MenuItem::with_id(
+            app,
+            MENU_TEST_NOTIFICATION,
+            "发送测试通知",
+            true,
+            None::<&str>,
+        )?;
         let hide_tray = MenuItem::with_id(
             app,
             MENU_HIDE_TRAY,

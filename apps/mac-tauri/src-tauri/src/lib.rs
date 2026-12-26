@@ -15,6 +15,7 @@ mod sidecar;
 mod tray;
 mod tray_icon;
 mod updater;
+mod window_chrome;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,6 +25,7 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Notify, broadcast::error::RecvError};
 
@@ -62,6 +64,7 @@ struct AppState {
     refresh_notify: Arc<Notify>,
     quitting: Arc<AtomicBool>,
     tray_hidden: Arc<AtomicBool>,
+    pending_inbox_on_ready: Arc<AtomicBool>,
     last_navigated_url: Arc<Mutex<Option<String>>>,
 }
 
@@ -80,6 +83,7 @@ impl AppState {
             refresh_notify: Arc::new(Notify::new()),
             quitting: Arc::new(AtomicBool::new(false)),
             tray_hidden: Arc::new(AtomicBool::new(false)),
+            pending_inbox_on_ready: Arc::new(AtomicBool::new(false)),
             last_navigated_url: Arc::new(Mutex::new(None)),
         })
     }
@@ -417,6 +421,19 @@ pub fn run() {
             // 创建主窗口（开发模式热连 devUrl，生产模式内嵌 web/dist 并于 daemon 就绪后切换）
             build_main_window(app.handle(), &state)?;
 
+            // 注册系统原生通知点击回调：拉起主窗口并跳转到「待你决定」汇总页
+            let notify_app = app.handle().clone();
+            let notify_state = state.clone();
+            if let Err(err) = app.notification().on_action(move |_performed| {
+                let app_handle = notify_app.clone();
+                let app_state = notify_state.clone();
+                let _ = notify_app.run_on_main_thread(move || {
+                    open_pending_inbox(&app_handle, &app_state);
+                });
+            }) {
+                eprintln!("[4c-mac-tauri] 注册通知点击回调失败: {err}");
+            }
+
             // 初始化菜单栏托盘
             let tray_state = state.clone();
             state.tray.setup(
@@ -471,7 +488,7 @@ fn build_main_window(app: &AppHandle, state: &AppState) -> tauri::Result<Webview
     let nav_state = state.clone();
     let opener_app = app.clone();
 
-    let window = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::default())
+    let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::default())
         .title("4C")
         .inner_size(1280.0, 840.0)
         .min_inner_size(900.0, 620.0)
@@ -485,20 +502,42 @@ fn build_main_window(app: &AppHandle, state: &AppState) -> tauri::Result<Webview
                 let _ = opener_app.opener().open_url(url.as_str(), None::<&str>);
             }
             false
-        })
-        .build()?;
+        });
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(
+            window_chrome::TRAFFIC_LIGHT_X,
+            window_chrome::TRAFFIC_LIGHT_Y,
+        ))
+        .initialization_script(window_chrome::MACOS_CHROME_INIT_SCRIPT);
+
+    let window = builder.build()?;
 
     let close_state = state.clone();
     let close_window = window.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event
-            && !close_state.quitting.load(Ordering::SeqCst)
-            && close_state.keep_in_tray_on_close()
+    #[cfg(target_os = "macos")]
+    let last_fullscreen = Arc::new(AtomicBool::new(false));
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. }
+            if !close_state.quitting.load(Ordering::SeqCst)
+                && close_state.keep_in_tray_on_close() =>
         {
             // 允许用户通过菜单关闭「保留菜单栏」；仅开启常驻且托盘可见时隐藏到菜单栏
             api.prevent_close();
             let _ = close_window.hide();
         }
+        #[cfg(target_os = "macos")]
+        WindowEvent::Resized(_) => {
+            if let Ok(is_fs) = close_window.is_fullscreen()
+                && last_fullscreen.swap(is_fs, Ordering::SeqCst) != is_fs
+            {
+                window_chrome::sync_fullscreen_attr(&close_window, is_fs);
+            }
+        }
+        _ => {}
     });
 
     Ok(window)
@@ -530,7 +569,8 @@ fn is_allowed_in_app_url(url: &Url, active_base_url: Option<&str>) -> bool {
 
 fn handle_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
     match menu_id {
-        MENU_OPEN_MAIN | MENU_NEEDS_YOU => show_and_focus_main(app),
+        MENU_OPEN_MAIN => show_and_focus_main(app),
+        MENU_NEEDS_YOU => open_pending_inbox(app, state),
         MENU_TOGGLE_NOTIFICATIONS => {
             let (enabled, keep_in_tray) = state.toggle_notifications();
             state.tray.update_preferences(enabled, keep_in_tray);
@@ -747,11 +787,53 @@ fn navigate_main_window(app: &AppHandle, state: &AppState, target_url: &str) {
     if !should_navigate {
         return;
     }
-    if let Ok(parsed) = Url::parse(target_url)
+    let open_pending = state.pending_inbox_on_ready.swap(false, Ordering::SeqCst);
+    let effective_url = if open_pending {
+        append_pending_view_query(target_url)
+    } else {
+        target_url.to_owned()
+    };
+    if let Ok(parsed) = Url::parse(&effective_url)
         && let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL)
     {
         let _ = window.navigate(parsed);
     }
+}
+
+/// 拉起主窗口并切换到「待你决定」汇总页：
+/// - 主窗口已加载 Web UI：直接派发 `cccc:open-pending-inbox` 实现零刷新毫秒切换；
+/// - 尚未加载完成：记下待打开标记，并在首次导航至 Web UI 时携带 `?view=pending` 兜底打开。
+fn open_pending_inbox(app: &AppHandle, state: &AppState) {
+    show_and_focus_main(app);
+    let web_ui_loaded = cfg!(debug_assertions)
+        || state
+            .last_navigated_url
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_some();
+    if web_ui_loaded {
+        state.pending_inbox_on_ready.store(false, Ordering::SeqCst);
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+            let _ =
+                window.eval("window.dispatchEvent(new CustomEvent('cccc:open-pending-inbox'));");
+        }
+    } else {
+        state.pending_inbox_on_ready.store(true, Ordering::SeqCst);
+        if let Some(web_ui_url) = state.sidecar.status().web_ui_url.as_deref() {
+            navigate_main_window(app, state, web_ui_url);
+        }
+    }
+}
+
+fn append_pending_view_query(base_url: &str) -> String {
+    let Ok(mut parsed) = Url::parse(base_url) else {
+        return base_url.to_owned();
+    };
+    let already_has_view = parsed.query_pairs().any(|(key, _)| key == "view");
+    if !already_has_view {
+        parsed.query_pairs_mut().append_pair("view", "pending");
+    }
+    parsed.into()
 }
 
 fn show_and_focus_main(app: &AppHandle) {
@@ -759,5 +841,26 @@ fn show_and_focus_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_pending_view_query;
+
+    #[test]
+    fn appends_pending_view_query_without_duplicating_existing_view_param() {
+        assert_eq!(
+            append_pending_view_query("http://127.0.0.1:8848/ui/"),
+            "http://127.0.0.1:8848/ui/?view=pending"
+        );
+        assert_eq!(
+            append_pending_view_query("http://127.0.0.1:8848/ui/?foo=1"),
+            "http://127.0.0.1:8848/ui/?foo=1&view=pending"
+        );
+        assert_eq!(
+            append_pending_view_query("http://127.0.0.1:8848/ui/?view=pending"),
+            "http://127.0.0.1:8848/ui/?view=pending"
+        );
     }
 }
