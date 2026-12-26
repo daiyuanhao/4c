@@ -135,6 +135,20 @@ fn chet_history_and_inputs_require_administrator_authority() {
 }
 
 #[test]
+fn emptying_a_group_requires_admin() {
+    for action in ["clear", "reset"] {
+        assert!(requires_admin(
+            &Method::POST,
+            &format!("/api/v1/groups/g/{action}")
+        ));
+    }
+    assert!(!requires_admin(
+        &Method::POST,
+        "/api/v1/groups/g/notes/clear"
+    ));
+}
+
+#[test]
 fn shared_voice_services_require_admin_but_task_controls_follow_the_group() {
     for method in [Method::GET, Method::PUT, Method::POST] {
         assert!(requires_admin(&method, "/api/v1/voice-secretary/settings"));
@@ -252,6 +266,7 @@ async fn loopback_invalid_or_revoked_explicit_credentials_never_escalate_to_loca
             allowed_groups: vec![],
             ttl_seconds: Some(120),
             base_url: Some("http://127.0.0.1:8848".into()),
+            lan_url: None,
         })
         .expect("create pairing");
     let signing = SigningKey::from_bytes(&[9u8; 32]);
@@ -410,6 +425,7 @@ async fn companion_scope_blocks_interactive_ws_ai_inbox_read_and_im_endpoints() 
             allowed_groups: vec!["g_demo".into()],
             ttl_seconds: Some(120),
             base_url: None,
+            lan_url: None,
         })
         .expect("pairing");
     let sk = SigningKey::from_bytes(&[11u8; 32]);

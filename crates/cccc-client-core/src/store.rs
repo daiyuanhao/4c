@@ -15,7 +15,7 @@ use rusqlite::{
 use crate::api::Via;
 use crate::{ActionRequest, ActionState, ActionView, ClientError};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 /// The app and its notification extension open the same file; one waits for the other.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MESSAGES_KEPT_PER_GROUP: i64 = 500;
@@ -70,10 +70,17 @@ ALTER TABLE hosts ADD COLUMN host_e2ee_public_key TEXT;
 ALTER TABLE hosts ADD COLUMN transport_mode TEXT;
 ";
 
+/// Optional local-network origin learned from the pairing code or an
+/// authenticated `host/identity` check, tried ahead of the remote `base_url`.
+const LAN_COLUMN: &str = "
+ALTER TABLE hosts ADD COLUMN lan_url TEXT;
+";
+
 #[derive(Debug, Clone)]
 pub(crate) struct Host {
     pub host_id: String,
     pub base_url: String,
+    pub lan_url: Option<String>,
     pub label: String,
     pub device_id: String,
     pub scopes: Vec<DeviceScope>,
@@ -102,11 +109,14 @@ impl Store {
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
         match version {
             SCHEMA_VERSION => drop(tx),
-            0 | 1 => {
+            0..=2 => {
                 if version == 0 {
                     tx.execute_batch(SCHEMA)?;
                 }
-                tx.execute_batch(RELAY_COLUMNS)?;
+                if version < 2 {
+                    tx.execute_batch(RELAY_COLUMNS)?;
+                }
+                tx.execute_batch(LAN_COLUMN)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -130,19 +140,21 @@ impl Store {
                 )?;
             }
             tx.execute(
-                "INSERT INTO hosts (host_id, base_url, label, device_id, scopes, credential,
+                "INSERT INTO hosts (host_id, base_url, lan_url, label, device_id, scopes, credential,
                      relay_url, host_e2ee_public_key, transport_mode)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT (host_id) DO UPDATE SET
-                     base_url = excluded.base_url, label = excluded.label,
-                     device_id = excluded.device_id, scopes = excluded.scopes,
-                     credential = excluded.credential, push_device_id = NULL, revoked = 0,
+                     base_url = excluded.base_url, lan_url = excluded.lan_url,
+                     label = excluded.label, device_id = excluded.device_id,
+                     scopes = excluded.scopes, credential = excluded.credential,
+                     push_device_id = NULL, revoked = 0,
                      relay_url = excluded.relay_url, relay_chosen = 0,
                      host_e2ee_public_key = excluded.host_e2ee_public_key,
                      transport_mode = excluded.transport_mode",
                 params![
                     host.host_id,
                     host.base_url,
+                    host.lan_url,
                     host.label,
                     host.device_id,
                     serde_json::to_string(&host.scopes)?,
@@ -180,6 +192,18 @@ impl Store {
             [host_id, base_url],
         )?;
         Ok(())
+    }
+
+    /// Updates the learned local-network origin of `host`, unless it was paired again meanwhile.
+    pub fn set_lan_url(&self, host: &Host, lan_url: Option<&str>) -> Result<(), ClientError> {
+        self.write(|tx| {
+            require_current(tx, host)?;
+            tx.execute(
+                "UPDATE hosts SET lan_url = ?2 WHERE host_id = ?1",
+                params![host.host_id, lan_url],
+            )?;
+            Ok(())
+        })
     }
 
     /// Stores the relay settings of `host`, unless it was paired again meanwhile.
@@ -502,6 +526,7 @@ fn read_host(row: &Row<'_>) -> rusqlite::Result<Host> {
     Ok(Host {
         host_id: row.get("host_id")?,
         base_url: row.get("base_url")?,
+        lan_url: row.get("lan_url")?,
         label: row.get("label")?,
         device_id: row.get("device_id")?,
         scopes: json_column(row, "scopes")?,
@@ -512,6 +537,7 @@ fn read_host(row: &Row<'_>) -> rusqlite::Result<Host> {
         relay_chosen: row.get("relay_chosen")?,
         host_e2ee_public_key: row.get("host_e2ee_public_key")?,
         via: match row.get::<_, Option<String>>("transport_mode")?.as_deref() {
+            Some("lan") => Via::Lan,
             Some("relay") => Via::Relay,
             _ => Via::Direct,
         },
@@ -520,6 +546,7 @@ fn read_host(row: &Row<'_>) -> rusqlite::Result<Host> {
 
 fn via_name(via: Via) -> &'static str {
     match via {
+        Via::Lan => "lan",
         Via::Direct => "direct",
         Via::Relay => "relay",
     }
@@ -573,6 +600,7 @@ mod tests {
         Host {
             host_id: id.into(),
             base_url: "https://host.test/".into(),
+            lan_url: None,
             label: String::new(),
             device_id: "device".into(),
             scopes: Vec::new(),
@@ -609,6 +637,7 @@ mod tests {
                 ("Mac", "key")
             );
             assert_eq!(host.relay_url, None);
+            assert_eq!(host.lan_url, None);
             let waiting: i64 = store
                 .db()
                 .query_row("SELECT count(*) FROM actions", [], |row| row.get(0))

@@ -140,6 +140,8 @@ impl CompanionDeviceStore {
         let allowed_groups = normalize_groups(request.allowed_groups);
         let label = sanitize_label(&request.label, "Companion device");
         let base_url = normalize_base_url(request.base_url.as_deref())?;
+        let lan_url = normalize_base_url(request.lan_url.as_deref())?
+            .filter(|lan| base_url.as_deref() != Some(lan.as_str()));
         let pairing_id = format!("pair_{}", Uuid::new_v4().simple());
         let pairing_code = random_hex(16);
         let now = Utc::now();
@@ -191,6 +193,11 @@ impl CompanionDeviceStore {
         {
             obj.insert("base_url".into(), serde_json::Value::String(url.clone()));
         }
+        if let Some(ref url) = lan_url
+            && let Some(obj) = qr_map.as_object_mut()
+        {
+            obj.insert("lan_url".into(), serde_json::Value::String(url.clone()));
+        }
         if let Some(ref r_url) = relay_url
             && let Some(obj) = qr_map.as_object_mut()
         {
@@ -222,6 +229,7 @@ impl CompanionDeviceStore {
             allowed_groups,
             expires_at,
             base_url,
+            lan_url,
             lan_reachable,
             relay_url,
             host_e2ee_public_key,
@@ -638,6 +646,7 @@ mod tests {
                 allowed_groups: vec!["g_demo".into()],
                 ttl_seconds: Some(120),
                 base_url: None,
+                lan_url: None,
             })
             .expect("create session");
 

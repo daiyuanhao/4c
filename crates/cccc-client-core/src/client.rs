@@ -17,7 +17,7 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use crate::actions::{answer_subject, decision_subject};
-use crate::api::{ClockOffset, HostApi, Http, Link, Route, Via, parse_base_url};
+use crate::api::{ClockOffset, HostApi, Http, Link, Route, Via, parse_base_url, parse_lan_url};
 use crate::credentials::Credential;
 use crate::relay::{Relay, clean_token, parse_relay_url};
 use crate::store::{Host, Store};
@@ -146,9 +146,13 @@ impl ClientCore {
             Err(_) if given.is_none() && relay.is_some() => None,
             Err(error) => return Err(error),
         };
+        let lan = qr
+            .lan_address()
+            .filter(|lan_url| base.as_ref() != Some(lan_url));
         let link = Link {
             http: self.http.clone(),
             host_id: qr.host_id.clone(),
+            lan: lan.clone(),
             direct: base.clone(),
             relay,
         };
@@ -168,6 +172,7 @@ impl ClientCore {
         let host = Host {
             host_id: paired.host_id,
             base_url: base.map(String::from).unwrap_or_default(),
+            lan_url: lan.map(String::from),
             label: label.trim().to_owned(),
             device_id: paired.device.device_id,
             scopes: paired.device.scopes,
@@ -533,6 +538,11 @@ impl ClientCore {
         let direct = (!host.base_url.is_empty())
             .then(|| parse_base_url(&host.base_url))
             .transpose()?;
+        let lan = host
+            .lan_url
+            .as_deref()
+            .and_then(|raw| parse_lan_url(raw).ok())
+            .filter(|lan_url| direct.as_ref() != Some(lan_url));
         let mut relay = Relay::new(
             host.relay_url.as_deref(),
             host.host_e2ee_public_key.as_deref(),
@@ -541,10 +551,18 @@ impl ClientCore {
         if let Some(relay) = &mut relay {
             relay.token = self.relay_token(host_id);
         }
-        let via = match (&direct, &relay) {
-            (Some(_), None) => Via::Direct,
-            (None, Some(_)) => Via::Relay,
-            _ => host.via,
+        let link = Link {
+            http: self.http.clone(),
+            host_id: host.host_id.clone(),
+            lan,
+            direct,
+            relay,
+        };
+        let available = link.available_ways();
+        let via = if available.contains(&host.via) {
+            host.via
+        } else {
+            available.first().copied().unwrap_or(Via::Direct)
         };
         let route = self
             .sessions()
@@ -554,12 +572,7 @@ impl ClientCore {
             .get_or_insert_with(|| Arc::new(Route::new(via)))
             .clone();
         let api = HostApi {
-            link: Link {
-                http: self.http.clone(),
-                host_id: host.host_id.clone(),
-                direct,
-                relay,
-            },
+            link,
             device_id: host.device_id.clone(),
             credential,
             clock,
@@ -607,14 +620,15 @@ impl ClientCore {
         self.emit(CoreEvent::InboxChanged {
             host_id: host.host_id.clone(),
         });
-        self.learn_relay(host, &api).await;
+        self.learn_host_network(host, &api).await;
         Ok(())
     }
 
-    /// Follows the relay setting of the Host, now and then. Only an authenticated
-    /// connection may replace a known key: whoever answers at a plain HTTP address
-    /// could otherwise read everything that is relayed later.
-    async fn learn_relay(&self, mut host: Host, api: &HostApi) {
+    /// Follows the Host's network settings (`lan_url` and relay), now and then.
+    /// Only an authenticated connection (HTTPS Direct or E2EE Relay) may update
+    /// the stored LAN address or replace a known relay key, preventing plaintext
+    /// HTTP spoofing on untrusted networks.
+    async fn learn_host_network(&self, mut host: Host, api: &HostApi) {
         let now = Instant::now();
         {
             let mut sessions = self.sessions();
@@ -631,43 +645,78 @@ impl ClientCore {
         let Ok(identity) = api.link.identity(via).await else {
             return;
         };
-        let (Some(url), Some(key)) = (identity.relay_url, identity.host_e2ee_public_key) else {
-            return;
-        };
-        let valid = Relay::new(Some(&url), Some(&key), None).is_some();
-        if !valid || identity.host_id != host.host_id {
+        if identity.host_id != host.host_id {
             return;
         }
         let authenticated = via == Via::Relay
-            || api
-                .link
-                .direct
-                .as_ref()
-                .is_some_and(|at| at.scheme() == "https");
-        let new_key = host.host_e2ee_public_key.as_ref() != Some(&key);
-        if new_key && host.host_e2ee_public_key.is_some() && !authenticated {
-            tracing::warn!("ignored a new relay key from an unprotected address");
-            return;
-        }
-        let known = host.relay_url.as_deref().map(parse_relay_url);
-        let moved = !host.relay_chosen && known != Some(parse_relay_url(&url));
-        if !moved && !new_key {
-            return;
-        }
-        if moved {
-            // The token belongs to the relay it was entered for.
-            if let Err(error) = self.put_relay_token(&host.host_id, None) {
-                tracing::warn!(%error, "kept the known relay");
-                return;
+            || (via == Via::Direct
+                && api
+                    .link
+                    .direct
+                    .as_ref()
+                    .is_some_and(|at| at.scheme() == "https"));
+        let mut changed = false;
+
+        // Learn or refresh the Host's LAN candidate automatically (including
+        // after DHCP IP changes or for already-paired devices) from authenticated
+        // channels only.
+        if authenticated {
+            let learned_lan = identity
+                .lan_url
+                .as_deref()
+                .and_then(|raw| parse_lan_url(raw).ok())
+                .filter(|lan_url| api.link.direct.as_ref() != Some(lan_url))
+                .map(String::from);
+            if learned_lan != host.lan_url {
+                if let Err(error) = self.store.set_lan_url(&host, learned_lan.as_deref()) {
+                    tracing::warn!(%error, "could not store the LAN address");
+                } else {
+                    host.lan_url = learned_lan;
+                    changed = true;
+                }
             }
-            host.relay_url = Some(url);
         }
-        host.host_e2ee_public_key = Some(key);
-        match self.store.set_relay(&host) {
-            Ok(()) => self.emit(CoreEvent::HostChanged {
+
+        if let (Some(url), Some(key)) = (identity.relay_url, identity.host_e2ee_public_key)
+            && Relay::new(Some(&url), Some(&key), None).is_some()
+        {
+            let new_key = host.host_e2ee_public_key.as_ref() != Some(&key);
+            if new_key && host.host_e2ee_public_key.is_some() && !authenticated {
+                tracing::warn!("ignored a new relay key from an unprotected address");
+            } else {
+                let known = host.relay_url.as_deref().map(parse_relay_url);
+                let moved = !host.relay_chosen && known != Some(parse_relay_url(&url));
+                if moved || new_key {
+                    let token_ok = if moved {
+                        match self.put_relay_token(&host.host_id, None) {
+                            Ok(()) => {
+                                host.relay_url = Some(url);
+                                true
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "kept the known relay");
+                                false
+                            }
+                        }
+                    } else {
+                        true
+                    };
+                    if token_ok {
+                        host.host_e2ee_public_key = Some(key);
+                        if let Err(error) = self.store.set_relay(&host) {
+                            tracing::warn!(%error, "could not store the relay");
+                        } else {
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if changed {
+            self.emit(CoreEvent::HostChanged {
                 host_id: host.host_id,
-            }),
-            Err(error) => tracing::warn!(%error, "could not store the relay"),
+            });
         }
     }
 
@@ -910,7 +959,7 @@ impl ClientCore {
 
 fn mode(via: Via) -> TransportMode {
     match via {
-        Via::Direct => TransportMode::Direct,
+        Via::Lan | Via::Direct => TransportMode::Direct,
         Via::Relay => TransportMode::Relay,
     }
 }

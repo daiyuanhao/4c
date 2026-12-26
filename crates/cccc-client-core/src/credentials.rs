@@ -10,7 +10,7 @@ use serde::Deserialize;
 use url::{Host, Url};
 
 use crate::ClientError;
-use crate::api::parse_base_url;
+use crate::api::{parse_base_url, parse_lan_url};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "mobile", derive(uniffi::Error))]
@@ -39,6 +39,8 @@ pub struct PairingQr {
     pub expires_at: String,
     #[serde(default)]
     pub base_url: Option<String>,
+    #[serde(default)]
+    pub lan_url: Option<String>,
     #[serde(default)]
     pub relay_url: Option<String>,
     #[serde(default)]
@@ -79,6 +81,14 @@ impl PairingQr {
             None => true,
         };
         if only_local { Err(missing()) } else { Ok(url) }
+    }
+
+    /// Optional local-network origin advertised alongside a remote `base_url`.
+    /// Invalid, loopback, or public addresses are silently ignored.
+    pub(crate) fn lan_address(&self) -> Option<Url> {
+        self.lan_url
+            .as_deref()
+            .and_then(|raw| parse_lan_url(raw).ok())
     }
 }
 

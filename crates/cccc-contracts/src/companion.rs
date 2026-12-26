@@ -32,6 +32,10 @@ pub struct PairingSessionCreateRequest {
     pub ttl_seconds: Option<u64>,
     #[serde(default)]
     pub base_url: Option<String>,
+    /// Optional LAN HTTP(S) origin offered alongside a remote/tunnel `base_url`
+    /// so companion clients can automatically prefer local Wi-Fi when reachable.
+    #[serde(default)]
+    pub lan_url: Option<String>,
 }
 
 /// Short-lived pairing session emitted for QR rendering on the host UI.
@@ -47,6 +51,10 @@ pub struct PairingSessionResponse {
     pub expires_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
+    /// Optional LAN HTTP(S) origin when the host is reachable on a local
+    /// network in addition to its primary/remote `base_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan_url: Option<String>,
     /// False when the Web server is bound only to loopback (e.g. `127.0.0.1`)
     /// and no external/tunnel `base_url` was supplied, so the UI warns the user
     /// instead of rendering an unreachable LAN QR code.

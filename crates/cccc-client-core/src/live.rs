@@ -22,6 +22,9 @@ const SETTLE: Duration = Duration::from_millis(750);
 const RELAY_BURST: Duration = Duration::from_millis(2500);
 /// Some changes, such as a permission closing, do not always send an event.
 const IDLE_REFRESH: Duration = Duration::from_secs(60);
+/// While running on a fallback route (e.g. remote tunnel while LAN is configured),
+/// check sooner whether the higher-priority route has returned.
+const BETTER_ROUTE_CHECK: Duration = Duration::from_secs(15);
 
 /// What the global stream says about an event. It never carries content.
 #[derive(Deserialize)]
@@ -99,7 +102,13 @@ impl ClientCore {
         let stream = api.events().await;
         self.sync_host(host_id).await?;
         let mut stream = self.settle_stream(&host, stream)?;
-        let mut refresh_at = Instant::now() + IDLE_REFRESH;
+        let on_fallback = api.link.best_via().is_some_and(|best| best != stream.via);
+        let mut refresh_at = Instant::now()
+            + if on_fallback {
+                BETTER_ROUTE_CHECK
+            } else {
+                IDLE_REFRESH
+            };
         let mut woken = false;
         loop {
             tokio::select! {
@@ -113,8 +122,8 @@ impl ClientCore {
                         continue;
                     }
                     let frames = match frames {
-                        // The next attempt finds out whether the relay still works.
-                        Err(error) if api.link.relay.is_some() => return Err(error),
+                        // Another configured route (e.g. remote tunnel or relay) may still work.
+                        Err(error) if api.link.has_fallback(stream.via) => return Err(error),
                         frames => self.settle(&host, frames)?,
                     };
                     for frame in frames {
@@ -131,11 +140,25 @@ impl ClientCore {
                     }
                 }
                 () = sleep_until(refresh_at) => {
+                    if on_fallback {
+                        api.probe_better_route();
+                    }
                     self.sync_host(host_id).await?;
-                    if api.route.via() != stream.via {
+                    let lan_changed = self
+                        .store
+                        .host(host_id)?
+                        .is_some_and(|latest| latest.lan_url != host.lan_url);
+                    if api.route.via() != stream.via || lan_changed {
                         return Ok(());
                     }
-                    refresh_at = Instant::now() + if woken { RELAY_BURST } else { IDLE_REFRESH };
+                    refresh_at = Instant::now()
+                        + if woken {
+                            RELAY_BURST
+                        } else if on_fallback {
+                            BETTER_ROUTE_CHECK
+                        } else {
+                            IDLE_REFRESH
+                        };
                     if std::mem::take(&mut woken) || stream.via == Via::Relay {
                         self.messages_may_have_changed(host_id)?;
                     }
@@ -144,16 +167,17 @@ impl ClientCore {
         }
     }
 
-    /// With a relay, a stream that failed or that only the relay opened says nothing
-    /// about the Host itself.
+    /// With a fallback route, a stream that failed or that only the relay opened
+    /// says nothing about the Host itself.
     fn settle_stream(
         &self,
         host: &Host,
         stream: Result<EventStream, ClientError>,
     ) -> Result<EventStream, ClientError> {
+        let has_multi_route = host.relay_url.is_some() || host.lan_url.is_some();
         let about_host = match &stream {
-            Ok(stream) => stream.via == Via::Direct,
-            Err(error) => host.relay_url.is_none() || !unreached(error),
+            Ok(stream) => stream.via != Via::Relay,
+            Err(error) => !has_multi_route || !unreached(error),
         };
         if about_host {
             self.settle(host, stream)

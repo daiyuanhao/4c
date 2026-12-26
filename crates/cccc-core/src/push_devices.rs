@@ -530,6 +530,7 @@ mod tests {
                     allowed_groups,
                     ttl_seconds: Some(120),
                     base_url: None,
+                    lan_url: None,
                 })
                 .expect("session");
             let keypair = Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).expect("keypair");

@@ -806,6 +806,7 @@ mod tests {
                 allowed_groups: vec![],
                 ttl_seconds: Some(120),
                 base_url: Some("http://127.0.0.1:8848".into()),
+                lan_url: None,
             })
             .expect("pairing session");
         assert!(pairing.relay_reachable);

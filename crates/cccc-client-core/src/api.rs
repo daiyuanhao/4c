@@ -16,12 +16,14 @@ use crate::relay::Relay;
 use crate::sse::{Decoder, Frame};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// With a remote address or relay to fall back on, an unreachable LAN IP is given up fast.
+const LAN_CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);
 /// With a relay to fall back on, an address that does not answer is given up sooner.
 const QUICK_CONNECT_TIMEOUT: Duration = Duration::from_millis(2500);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// The Host sends a keep-alive every 15 seconds.
 const STREAM_SILENCE: Duration = Duration::from_secs(45);
-/// How often a relayed connection checks whether the direct address is back.
+/// How often a fallback connection checks whether a higher-priority route is back.
 const DIRECT_CHECK: Duration = Duration::from_secs(5);
 
 /// Connection pools shared by every Host.
@@ -31,6 +33,8 @@ pub(crate) struct Http {
     streams: Client,
     quick_calls: Client,
     quick_streams: Client,
+    lan_calls: Client,
+    lan_streams: Client,
 }
 
 impl Http {
@@ -42,11 +46,8 @@ impl Http {
                 .redirect(redirect::Policy::none())
         };
         // A pooled connection from the last network would hang instead of failing.
-        let quick = || {
-            builder()
-                .connect_timeout(QUICK_CONNECT_TIMEOUT)
-                .pool_max_idle_per_host(0)
-        };
+        let quick =
+            |timeout: Duration| builder().connect_timeout(timeout).pool_max_idle_per_host(0);
         let build = |builder: reqwest::ClientBuilder| {
             builder
                 .build()
@@ -55,15 +56,18 @@ impl Http {
         Ok(Self {
             calls: build(builder().timeout(REQUEST_TIMEOUT))?,
             streams: build(builder().read_timeout(STREAM_SILENCE))?,
-            quick_calls: build(quick().timeout(REQUEST_TIMEOUT))?,
-            quick_streams: build(quick().read_timeout(STREAM_SILENCE))?,
+            quick_calls: build(quick(QUICK_CONNECT_TIMEOUT).timeout(REQUEST_TIMEOUT))?,
+            quick_streams: build(quick(QUICK_CONNECT_TIMEOUT).read_timeout(STREAM_SILENCE))?,
+            lan_calls: build(quick(LAN_CONNECT_TIMEOUT).timeout(REQUEST_TIMEOUT))?,
+            lan_streams: build(quick(LAN_CONNECT_TIMEOUT).read_timeout(STREAM_SILENCE))?,
         })
     }
 }
 
-/// How a request reaches the Host.
+/// How a request reaches the Host, ordered from most local to most indirect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Via {
+    Lan,
     Direct,
     Relay,
 }
@@ -84,10 +88,10 @@ impl Route {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).0 = via;
     }
 
-    /// Whether it is time to look for the direct address again; `true` once per period.
-    fn check_direct(&self) -> bool {
+    /// Whether it is time to probe a higher-priority route again; `true` once per period.
+    fn check_better(&self, best: Via) -> bool {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let due = state.0 == Via::Relay && state.1.is_none_or(|at| at <= Instant::now());
+        let due = state.0 != best && state.1.is_none_or(|at| at <= Instant::now());
         if due {
             state.1 = Some(Instant::now() + DIRECT_CHECK);
         }
@@ -103,6 +107,7 @@ pub(crate) type ClockOffset = Arc<AtomicI64>;
 pub(crate) struct Link {
     pub http: Http,
     pub host_id: String,
+    pub lan: Option<Url>,
     pub direct: Option<Url>,
     pub relay: Option<Relay>,
 }
@@ -122,6 +127,8 @@ pub(crate) struct Identity {
     pub host_id: String,
     server_time: i64,
     #[serde(default)]
+    pub lan_url: Option<String>,
+    #[serde(default)]
     pub relay_url: Option<String>,
     #[serde(default)]
     pub host_e2ee_public_key: Option<String>,
@@ -136,10 +143,44 @@ pub(crate) struct Answer {
 type Headers = Vec<(&'static str, String)>;
 
 impl Link {
-    fn direct(&self) -> Result<&Url, ClientError> {
-        self.direct
+    pub(crate) fn available_ways(&self) -> Vec<Via> {
+        let mut ways = Vec::new();
+        if self
+            .lan
             .as_ref()
-            .ok_or_else(|| ClientError::unavailable("no address for this Host"))
+            .is_some_and(|lan| self.direct.as_ref() != Some(lan))
+        {
+            ways.push(Via::Lan);
+        }
+        if self.direct.is_some() {
+            ways.push(Via::Direct);
+        }
+        if self.relay.is_some() {
+            ways.push(Via::Relay);
+        }
+        ways
+    }
+
+    pub(crate) fn best_via(&self) -> Option<Via> {
+        self.available_ways().into_iter().next()
+    }
+
+    pub(crate) fn has_fallback(&self, via: Via) -> bool {
+        self.available_ways().into_iter().any(|other| other != via)
+    }
+
+    fn url_for(&self, via: Via) -> Result<&Url, ClientError> {
+        match via {
+            Via::Lan => self
+                .lan
+                .as_ref()
+                .ok_or_else(|| ClientError::unavailable("no LAN address for this Host")),
+            Via::Direct => self
+                .direct
+                .as_ref()
+                .ok_or_else(|| ClientError::unavailable("no address for this Host")),
+            Via::Relay => Err(ClientError::unavailable("relay has no direct URL")),
+        }
     }
 
     fn relay(&self) -> Result<&Relay, ClientError> {
@@ -148,15 +189,16 @@ impl Link {
             .ok_or_else(|| ClientError::unavailable("no relay for this Host"))
     }
 
-    fn direct_request(
+    fn http_request(
         &self,
+        via: Via,
         client: &Client,
         method: &Method,
         target: &str,
         headers: Headers,
     ) -> Result<RequestBuilder, ClientError> {
         let url = self
-            .direct()?
+            .url_for(via)?
             .join(target)
             .map_err(|_| ClientError::invalid("invalid Host address"))?;
         Ok(headers
@@ -175,13 +217,13 @@ impl Link {
         body: Option<&Value>,
     ) -> Result<Answer, ClientError> {
         match via {
-            Via::Direct => {
-                let client = if self.relay.is_some() {
-                    &self.http.quick_calls
-                } else {
-                    &self.http.calls
+            Via::Lan | Via::Direct => {
+                let client = match via {
+                    Via::Lan if self.has_fallback(Via::Lan) => &self.http.lan_calls,
+                    Via::Direct if self.relay.is_some() => &self.http.quick_calls,
+                    _ => &self.http.calls,
                 };
-                let mut request = self.direct_request(client, method, target, headers)?;
+                let mut request = self.http_request(via, client, method, target, headers)?;
                 if let Some(body) = body {
                     request = request.json(body);
                 }
@@ -205,8 +247,13 @@ impl Link {
     pub async fn identity(&self, via: Via) -> Result<Identity, ClientError> {
         let target = target(&["host", "identity"], &[])?;
         let answer = self.send(via, &Method::GET, &target, Vec::new(), None);
-        let answer = if via == Via::Direct && self.relay.is_some() {
-            tokio::time::timeout(QUICK_CONNECT_TIMEOUT, answer)
+        let timeout = match via {
+            Via::Lan if self.has_fallback(Via::Lan) => Some(LAN_CONNECT_TIMEOUT),
+            Via::Direct if self.relay.is_some() => Some(QUICK_CONNECT_TIMEOUT),
+            _ => None,
+        };
+        let answer = if let Some(limit) = timeout {
+            tokio::time::timeout(limit, answer)
                 .await
                 .unwrap_or_else(|_| Err(ClientError::unavailable("timed out")))
         } else {
@@ -218,15 +265,25 @@ impl Link {
             .map_err(|_| ClientError::unavailable("the Host could not be identified"))
     }
 
-    /// The code works once, so the way is chosen before it is used.
+    /// The code works once, so the best reachable way is chosen before it is used.
     pub async fn exchange_pairing<T: DeserializeOwned>(
         &self,
         request: &PairingExchangeRequest,
     ) -> Result<(Via, T), ClientError> {
-        let via = if self.relay.is_none() || self.is_direct().await {
-            Via::Direct
+        let ways = self.available_ways();
+        let via = if ways.len() <= 1 {
+            ways.into_iter()
+                .next()
+                .ok_or_else(|| ClientError::unavailable("no address for this Host"))?
         } else {
-            Via::Relay
+            let mut chosen = *ways.last().unwrap_or(&Via::Direct);
+            for candidate in ways {
+                if candidate == Via::Relay || self.is_reachable(candidate).await {
+                    chosen = candidate;
+                    break;
+                }
+            }
+            chosen
         };
         let target = target(&["devices", "pairing", "exchange"], &[])?;
         let body = serde_json::to_value(request)?;
@@ -236,11 +293,16 @@ impl Link {
         Ok((via, decode(answer)?))
     }
 
-    /// Whether this very Host answers at its direct address.
-    async fn is_direct(&self) -> bool {
-        self.direct.is_some()
+    /// Whether this very Host answers on `via`.
+    pub(crate) async fn is_reachable(&self, via: Via) -> bool {
+        let has_route = match via {
+            Via::Lan => self.lan.is_some(),
+            Via::Direct => self.direct.is_some(),
+            Via::Relay => self.relay.is_some(),
+        };
+        has_route
             && self
-                .identity(Via::Direct)
+                .identity(via)
                 .await
                 .is_ok_and(|identity| identity.host_id == self.host_id)
     }
@@ -268,28 +330,55 @@ impl HostApi {
         self.call(Method::DELETE, &target(path, &[])?, None).await
     }
 
-    /// The usable ways, the last one that worked first. While the relay is in use,
-    /// the direct address is looked for in the background, so nothing waits for it.
+    /// The usable ways, trying the last one that worked first. Whenever a
+    /// higher-priority route exists (e.g. LAN while on a remote tunnel, or
+    /// LAN/Direct while on Relay), it is probed in the background without
+    /// delaying the foreground request.
     fn ways(&self) -> Vec<Via> {
-        let mut ways = Vec::new();
-        if self.link.direct.is_some() {
-            ways.push(Via::Direct);
-        }
-        if self.link.relay.is_some() {
-            ways.push(Via::Relay);
-        }
-        if ways.len() == 2 && self.route.via() == Via::Relay {
-            ways.reverse();
-            if self.route.check_direct() {
-                let (link, route) = (self.link.clone(), self.route.clone());
-                tokio::spawn(async move {
-                    if link.is_direct().await {
-                        route.switch(Via::Direct);
-                    }
-                });
+        let mut ways = self.link.available_ways();
+        if ways.len() >= 2 {
+            let best = ways[0];
+            let current = self.route.via();
+            if let Some(pos) = ways.iter().position(|&via| via == current)
+                && pos > 0
+            {
+                let better: Vec<Via> = ways[..pos].to_vec();
+                ways.remove(pos);
+                ways.insert(0, current);
+                self.spawn_better_probe(best, better);
             }
         }
         ways
+    }
+
+    /// Spawns a non-blocking background probe for higher-priority routes when due.
+    pub(crate) fn probe_better_route(&self) {
+        let ways = self.link.available_ways();
+        if ways.len() < 2 {
+            return;
+        }
+        let best = ways[0];
+        let current = self.route.via();
+        if let Some(pos) = ways.iter().position(|&via| via == current)
+            && pos > 0
+        {
+            self.spawn_better_probe(best, ways[..pos].to_vec());
+        }
+    }
+
+    fn spawn_better_probe(&self, best: Via, better: Vec<Via>) {
+        if !self.route.check_better(best) {
+            return;
+        }
+        let (link, route) = (self.link.clone(), self.route.clone());
+        tokio::spawn(async move {
+            for candidate in better {
+                if link.is_reachable(candidate).await {
+                    route.switch(candidate);
+                    return;
+                }
+            }
+        });
     }
 
     /// Tries each way until the Host answers. Every request may be repeated: writes
@@ -364,7 +453,7 @@ impl HostApi {
         let mut failed = ClientError::unavailable("no address for this Host");
         for (tried, via) in self.ways().into_iter().enumerate() {
             let opened = match via {
-                Via::Direct => self.direct_events().await,
+                Via::Lan | Via::Direct => self.direct_events(via).await,
                 Via::Relay => {
                     let relay = self.link.relay()?;
                     relay
@@ -390,19 +479,19 @@ impl HostApi {
         Err(failed)
     }
 
-    async fn direct_events(&self) -> Result<Response, ClientError> {
+    async fn direct_events(&self, via: Via) -> Result<Response, ClientError> {
         let target = target(&["events", "stream"], &[])?;
         let http = &self.link.http;
-        let client = if self.link.relay.is_some() {
-            &http.quick_streams
-        } else {
-            &http.streams
+        let client = match via {
+            Via::Lan if self.link.has_fallback(Via::Lan) => &http.lan_streams,
+            Via::Direct if self.link.relay.is_some() => &http.quick_streams,
+            _ => &http.streams,
         };
         let open = async || {
             let headers = self.signature(&Method::GET, &target);
             let request = self
                 .link
-                .direct_request(client, &Method::GET, &target, headers)?;
+                .http_request(via, client, &Method::GET, &target, headers)?;
             let response = send(request).await?;
             if response.status() == StatusCode::OK {
                 Ok(response)
@@ -414,7 +503,7 @@ impl HostApi {
             Err(ClientError::Revoked) => {}
             answered => return answered,
         }
-        self.match_clock(Via::Direct).await?;
+        self.match_clock(via).await?;
         open().await
     }
 }
@@ -464,6 +553,35 @@ pub(crate) fn parse_base_url(raw: &str) -> Result<Url, ClientError> {
     } else {
         Err(ClientError::invalid(
             "the Host address must look like https://computer:8848",
+        ))
+    }
+}
+
+/// Accepts only a plain local-network origin (RFC1918 IPv4, link-local, IPv6 ULA,
+/// or `.local` mDNS hostname). Rejects loopback and public hosts so an advertised
+/// `lan_url` can never point at the device itself or a public phishing server.
+pub(crate) fn parse_lan_url(raw: &str) -> Result<Url, ClientError> {
+    let url = parse_base_url(raw)?;
+    let local_net = match url.host() {
+        Some(url::Host::Ipv4(ip)) => {
+            !ip.is_loopback() && !ip.is_unspecified() && (ip.is_private() || ip.is_link_local())
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            !ip.is_loopback()
+                && !ip.is_unspecified()
+                && (ip.is_unique_local() || ip.is_unicast_link_local())
+        }
+        Some(url::Host::Domain(name)) => {
+            let lower = name.trim_end_matches('.').to_ascii_lowercase();
+            lower.ends_with(".local") && lower.len() > ".local".len()
+        }
+        None => false,
+    };
+    if local_net {
+        Ok(url)
+    } else {
+        Err(ClientError::invalid(
+            "the LAN address must be a private local-network origin",
         ))
     }
 }
@@ -568,4 +686,124 @@ fn describe(error: &reqwest::Error) -> String {
         "connection failed"
     };
     kind.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn parse_lan_url_accepts_private_and_local_and_rejects_public_or_loopback() {
+        assert!(parse_lan_url("http://192.168.1.23:8848").is_ok());
+        assert!(parse_lan_url("http://10.0.0.5:8848").is_ok());
+        assert!(parse_lan_url("http://172.16.4.2:8848").is_ok());
+        assert!(parse_lan_url("http://mac-studio.local:8848").is_ok());
+        assert!(parse_lan_url("http://[fd00::1]:8848").is_ok());
+
+        assert!(parse_lan_url("http://127.0.0.1:8848").is_err());
+        assert!(parse_lan_url("http://localhost:8848").is_err());
+        assert!(parse_lan_url("https://d-030f9486.cccc.foo").is_err());
+        assert!(parse_lan_url("http://8.8.8.8:8848").is_err());
+        assert!(parse_lan_url("http://192.168.1.23:8848/prefix").is_err());
+    }
+
+    async fn spawn_mock_host(
+        listener: TcpListener,
+        host_id: &'static str,
+        hits: Arc<AtomicUsize>,
+    ) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let hits = hits.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = stream.read(&mut buf).await;
+                    hits.fetch_add(1, AtomicOrdering::SeqCst);
+                    let body = serde_json::json!({
+                        "ok": true,
+                        "result": {
+                            "host_id": host_id,
+                            "server_time": chrono::Utc::now().timestamp()
+                        }
+                    })
+                    .to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                });
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn prefers_lan_falls_back_to_direct_and_recovers_back_to_lan() {
+        let lan_listener = TcpListener::bind("127.0.0.1:0").await.expect("lan bind");
+        let lan_addr = lan_listener.local_addr().expect("lan addr");
+        let direct_listener = TcpListener::bind("127.0.0.1:0").await.expect("direct bind");
+        let direct_addr = direct_listener.local_addr().expect("direct addr");
+
+        let lan_hits = Arc::new(AtomicUsize::new(0));
+        let direct_hits = Arc::new(AtomicUsize::new(0));
+        let lan_task = spawn_mock_host(lan_listener, "host_1", lan_hits.clone()).await;
+        let _direct_task = spawn_mock_host(direct_listener, "host_1", direct_hits.clone()).await;
+
+        let link = Link {
+            http: Http::new().expect("http"),
+            host_id: "host_1".into(),
+            lan: Some(Url::parse(&format!("http://{lan_addr}")).expect("lan url")),
+            direct: Some(Url::parse(&format!("http://{direct_addr}")).expect("direct url")),
+            relay: None,
+        };
+        let route = Arc::new(Route::new(Via::Lan));
+        let api = HostApi {
+            link,
+            device_id: "dev_1".into(),
+            credential: Arc::new(Credential::generate().expect("cred")),
+            clock: Arc::new(AtomicI64::new(0)),
+            route: route.clone(),
+        };
+
+        // 1. Both reachable: prefers LAN without touching Direct.
+        let _: Value = api.get(&["host", "identity"], &[]).await.expect("lan ok");
+        assert_eq!(route.via(), Via::Lan);
+        assert_eq!(lan_hits.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(direct_hits.load(AtomicOrdering::SeqCst), 0);
+
+        // 2. LAN disappears (left Wi-Fi): falls back to Direct seamlessly.
+        lan_task.abort();
+        let _ = lan_task.await;
+        let _: Value = api
+            .get(&["host", "identity"], &[])
+            .await
+            .expect("fallback direct ok");
+        assert_eq!(route.via(), Via::Direct);
+        assert_eq!(direct_hits.load(AtomicOrdering::SeqCst), 1);
+
+        // 3. LAN comes back on the same address: background probe switches route back to LAN.
+        let rebound = TcpListener::bind(lan_addr).await.expect("rebind lan");
+        let _lan_task2 = spawn_mock_host(rebound, "host_1", lan_hits.clone()).await;
+        // Reset check deadline to avoid sleeping 5s in tests.
+        route.0.lock().expect("lock").1 = None;
+        let _: Value = api
+            .get(&["host", "identity"], &[])
+            .await
+            .expect("direct ok while probing");
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if route.via() == Via::Lan {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("route switched back to LAN");
+        assert!(lan_hits.load(AtomicOrdering::SeqCst) >= 2);
+    }
 }

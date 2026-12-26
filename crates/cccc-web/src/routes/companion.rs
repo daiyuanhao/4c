@@ -58,12 +58,16 @@ pub fn routes() -> Router<AppState> {
 /// local drafts or credentials.
 async fn host_identity(State(state): State<AppState>) -> ApiResult {
     let home = state.home.clone();
+    let lan_url = derive_lan_base_url(&state);
     let payload = tokio::task::spawn_blocking(move || {
         let identity = InstanceIdentity::load_or_create(&home)?;
         let mut obj = Map::new();
         obj.insert("host_id".into(), json!(identity.peer_id));
         obj.insert("host_public_key".into(), json!(identity.public_key_b64));
         obj.insert("server_time".into(), json!(chrono::Utc::now().timestamp()));
+        if let Some(lan_url) = lan_url {
+            obj.insert("lan_url".into(), json!(lan_url));
+        }
         let relay_cfg = RelayConfig::load(&home).unwrap_or_default();
         if relay_cfg.is_active() {
             if let Some(relay_url) = relay_cfg.http_base_url() {
@@ -157,6 +161,16 @@ async fn create_pairing(
         body.base_url = derived;
         reachable
     };
+    if body
+        .lan_url
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        body.lan_url = derive_lan_base_url(&state)
+            .filter(|lan| body.base_url.as_deref().map(str::trim) != Some(lan.as_str()));
+    }
     let home = state.home.clone();
     let mut session = tokio::task::spawn_blocking(move || {
         CompanionDeviceStore::new(home)?.create_pairing_session(body)
@@ -275,6 +289,40 @@ fn resolve_pairing_base_url(
     } else {
         (raw.to_owned(), false)
     }
+}
+
+/// Returns the host's directly reachable LAN HTTP origin only when the Web
+/// listener is actually bound to a non-loopback address (`0.0.0.0`, `::`, or a
+/// concrete LAN IP). Never advertises a fake LAN URL when bound to loopback.
+fn derive_lan_base_url(state: &AppState) -> Option<String> {
+    resolve_lan_base_url(
+        &state.live_binding.host,
+        state.live_binding.port,
+        preferred_lan_ipv4(),
+    )
+}
+
+fn resolve_lan_base_url(
+    bind_host: &str,
+    port: u16,
+    lan_ip: Option<std::net::Ipv4Addr>,
+) -> Option<String> {
+    if is_loopback_bind_host(bind_host) {
+        return None;
+    }
+    let bare = bind_host
+        .trim()
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(bind_host.trim());
+    let target_ip = match bare.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) if !ip.is_unspecified() && !ip.is_loopback() => Some(ip),
+        Ok(std::net::IpAddr::V6(ip)) if !ip.is_unspecified() && !ip.is_loopback() => {
+            return Some(format!("http://[{ip}]:{port}"));
+        }
+        _ => lan_ip,
+    }?;
+    Some(format!("http://{target_ip}:{port}"))
 }
 
 /// Picks an active non-loopback RFC1918 IPv4 address (`192.168.*` > `10.*` >
@@ -580,6 +628,15 @@ mod tests {
         assert_eq!(
             super::resolve_pairing_base_url("http://10.0.0.8:8848", "127.0.0.1", lan),
             ("http://10.0.0.8:8848".into(), true)
+        );
+        assert_eq!(super::resolve_lan_base_url("127.0.0.1", 8848, lan), None);
+        assert_eq!(
+            super::resolve_lan_base_url("0.0.0.0", 8848, lan).as_deref(),
+            Some("http://192.168.1.23:8848")
+        );
+        assert_eq!(
+            super::resolve_lan_base_url("10.0.0.8", 8848, lan).as_deref(),
+            Some("http://10.0.0.8:8848")
         );
 
         // 2. Companion device exchanges pairing publicly using its Ed25519 keypair.
