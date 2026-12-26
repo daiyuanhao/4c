@@ -1102,6 +1102,7 @@ fn submit_prepared_admitted(
                     // The existing delegation protocol leaves no unresolved
                     // entry for this terminal busy rejection.
                     started.store(false, Ordering::Release);
+                    outcome = BatchSubmission::Busy;
                     false
                 }
                 Err(error) => {
@@ -1260,7 +1261,9 @@ pub(super) fn reconcile_owner_submission(
     reached_input: bool,
 ) -> BatchSubmission {
     match outcome {
-        Some(BatchSubmission::Deferred) if reached_input => BatchSubmission::Unconfirmed,
+        Some(BatchSubmission::Deferred | BatchSubmission::Busy) if reached_input => {
+            BatchSubmission::Unconfirmed
+        }
         Some(outcome) => outcome,
         None => BatchSubmission::Unconfirmed,
     }

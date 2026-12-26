@@ -722,6 +722,7 @@ mod tests {
                 sender: Some(tx),
                 cancelled: Arc::new(AtomicBool::new(false)),
                 replaced: Arc::new(AtomicBool::new(false)),
+                wake: Arc::new(WakeSignal::new()),
                 #[cfg(test)]
                 shutdown_hook: None,
                 thread: None,

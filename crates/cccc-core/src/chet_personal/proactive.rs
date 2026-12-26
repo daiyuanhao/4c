@@ -1,10 +1,10 @@
 //! What the user allows Chet to do by itself, what it last saw in each Group, and the short
 //! reports it leaves for the user. The daemon does the watching.
 use super::{load, load_lines, locked, push_line};
-use crate::HomeLayout;
 use crate::fs::write_secret_json;
+use crate::{GroupStore, HomeLayout};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use uuid::Uuid;
 
@@ -137,6 +137,27 @@ pub fn commit(home: &HomeLayout, patrol: &Patrol, briefing: Option<Briefing>) ->
         }
         Ok(true)
     })
+}
+
+/// Reports without the Groups the user has deleted since. One that cannot be read right now
+/// is still theirs.
+pub fn about_existing_groups(
+    home: &HomeLayout,
+    mut reports: Vec<Briefing>,
+) -> io::Result<Vec<Briefing>> {
+    let store = GroupStore::new(home.clone())?;
+    let mut deleted = HashMap::new();
+    reports.retain_mut(|report| {
+        report.items.retain(|item| {
+            !*deleted.entry(item.group_id.clone()).or_insert_with(|| {
+                store
+                    .load(&item.group_id)
+                    .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            })
+        });
+        !report.items.is_empty()
+    });
+    Ok(reports)
 }
 
 /// Oldest first.

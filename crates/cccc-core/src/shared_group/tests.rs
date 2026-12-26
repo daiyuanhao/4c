@@ -1013,6 +1013,83 @@ mod replication {
     }
 
     #[test]
+    fn predating_local_reply_requests_cancel_locally_without_sealing() {
+        let (alice, bob) = (instance(), instance());
+        let ledger = group_ledger(&alice);
+        std::fs::create_dir_all(ledger.parent().expect("dir")).expect("ledger dir");
+
+        // 开启共享前，本机历史账本里已有两条未带 sg 的 request_reply
+        let mut req_for_user = message("develop", "old question for user");
+        req_for_user
+            .data
+            .insert("message_mode".into(), json!("request_reply"));
+        req_for_user.data.insert("to".into(), json!(["user"]));
+        crate::ledger::append(&ledger, &req_for_user).expect("append predating 1");
+
+        let mut req_for_system = message("develop", "old expired question");
+        req_for_system
+            .data
+            .insert("message_mode".into(), json!("request_reply"));
+        req_for_system.data.insert("to".into(), json!(["user"]));
+        crate::ledger::append(&ledger, &req_for_system).expect("append predating 2");
+
+        // 开启共享后，本机 user 与 system 均可取消上述历史请求，且不签名、不推进共享链
+        share(&alice, &[&bob]);
+
+        let mut user_cancel = Event::new("chat.reply_request.cancelled", "g_shared");
+        user_cancel.by = "user".into();
+        user_cancel
+            .data
+            .insert("source_event_id".into(), json!(req_for_user.id));
+        assert!(
+            crate::ledger::append_with_seal(&ledger, &user_cancel)
+                .expect("user cancels predating request")
+                .is_none(),
+            "predating local cancel must stay unsealed"
+        );
+
+        let mut system_cancel = Event::new("chat.reply_request.cancelled", "g_shared");
+        system_cancel.by = "system".into();
+        system_cancel
+            .data
+            .insert("source_event_id".into(), json!(req_for_system.id));
+        system_cancel.data.insert("reason".into(), json!("expired"));
+        assert!(
+            crate::ledger::append_with_seal(&ledger, &system_cancel)
+                .expect("system expires predating request")
+                .is_none(),
+            "predating system expiry cancel must stay unsealed"
+        );
+
+        // 其他非提问者角色仍不可取消历史请求
+        let mut other_cancel = Event::new("chat.reply_request.cancelled", "g_shared");
+        other_cancel.by = "other-actor".into();
+        other_cancel
+            .data
+            .insert("source_event_id".into(), json!(req_for_user.id));
+        assert_eq!(
+            crate::ledger::append(&ledger, &other_cancel)
+                .expect_err("unrelated actor cannot cancel")
+                .kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+
+        // 校验共享链完全未被推进、对端导出为空，且两条取消事件无 sg 字段
+        assert!(
+            export(&alice.home, "g_shared", "alice", 1, 10)
+                .expect("export")
+                .is_empty()
+        );
+        let stored = crate::ledger::read_all(&ledger).expect("read");
+        let cancels: Vec<_> = stored
+            .iter()
+            .filter(|event| event.kind == "chat.reply_request.cancelled")
+            .collect();
+        assert_eq!(cancels.len(), 2);
+        assert!(cancels.iter().all(|event| SgMeta::of(event).is_none()));
+    }
+
+    #[test]
     fn a_clock_regression_and_post_dissolution_import_do_not_advance_the_chain() {
         let (alice, bob) = (instance(), instance());
         share(&alice, &[&bob]);

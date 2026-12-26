@@ -98,6 +98,7 @@ pub(super) fn send_files(
 ) -> OpResult {
     let mut forwarded = request.clone();
     forwarded.args.remove("paths");
+    super::external_source::remove(&mut forwarded.args);
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     cccc_core::permissions::require_group_member(group, &by)
         .map_err(|error| OpError::new("permission_denied", error.to_string()))?;

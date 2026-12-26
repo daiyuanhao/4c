@@ -454,7 +454,7 @@ fn python_repr(value: &Value) -> String {
     }
 }
 
-fn migrate_legacy(home: &HomeLayout, group_id: &str) -> Result<(), OpError> {
+pub(super) fn migrate_legacy(home: &HomeLayout, group_id: &str) -> Result<(), OpError> {
     validate_component(group_id, "group_id")?;
     let legacy = home
         .root()

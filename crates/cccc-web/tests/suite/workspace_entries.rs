@@ -123,7 +123,7 @@ async fn entry_operations_keep_group_permissions_scope_and_exhibit_boundaries() 
             "scoped",
             vec![f.group_id.clone()],
             false,
-            Some("allowed-fixture"),
+            Some("allowed-fixture-token"),
         )
         .expect("allowed");
     store
@@ -131,20 +131,20 @@ async fn entry_operations_keep_group_permissions_scope_and_exhibit_boundaries() 
             "other",
             vec!["other-group".into()],
             false,
-            Some("denied-fixture"),
+            Some("denied-fixture-token"),
         )
         .expect("denied");
     let path = format!("/api/v1/groups/{}/workspace/entries", f.group_id);
     let body = json!({"scope_key":"scope_repo", "scope_url":f.repo, "operation":"create", "path":"allowed.txt", "directory":false});
     for (token, url, scope, expected) in [
         (
-            "denied-fixture",
+            "denied-fixture-token",
             path.clone(),
             "scope_repo",
             StatusCode::FORBIDDEN,
         ),
         (
-            "allowed-fixture",
+            "allowed-fixture-token",
             path.clone(),
             "old_scope",
             StatusCode::CONFLICT,
@@ -156,7 +156,7 @@ async fn entry_operations_keep_group_permissions_scope_and_exhibit_boundaries() 
             StatusCode::FORBIDDEN,
         ),
         (
-            "allowed-fixture",
+            "allowed-fixture-token",
             path.clone(),
             "scope_repo",
             StatusCode::OK,

@@ -8,6 +8,7 @@ use cccc_core::chet_history::{
     self, Outcome, Receipt, Registration, StartFailure, Store, TextRequest, Transcript,
     VoiceDelegation,
 };
+use cccc_core::chet_personal::documents;
 use cccc_core::{HomeLayout, actors, connect_groups, ledger};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -234,6 +235,8 @@ fn sources(home: &HomeLayout, records: &[chet_history::Record]) -> Map<String, V
                             .is_some_and(|items| !items.is_empty()),
                         "truncated":end < text.len(),
                         "copy":copy,
+                        "reply_requested":event.data.get("message_mode").and_then(Value::as_str)
+                            == Some("request_reply"),
                         "reply_event_id":replies.get(input.event_id.as_str()).copied(),
                     })))
                 })
@@ -359,7 +362,7 @@ fn list(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 /// Records as the caller reads them. A Group input whose wait for Chet expired is stored as a
 /// cancellation under an ID derived from the input, so older builds can still read it. A
 /// display read (one that resolves sources) also gets a flag saying which cancellation that
-/// was; other reads get the stored records unchanged, as the host parses them strictly.
+/// was, and an input CCCC started by itself says why; other reads get the stored records unchanged, as the host parses them strictly.
 fn project(records: &[chet_history::Record], display: bool) -> Result<Value, OpError> {
     records
         .iter()
@@ -373,6 +376,11 @@ fn project(records: &[chet_history::Record], display: bool) -> Result<Value, OpE
                 && *id == chet_history::group_wait_expired_id(*input_id)
             {
                 value["wait_expired"] = Value::Bool(true);
+            }
+            if let chet_history::Record::Input { id, .. } = record
+                && let Some(origin) = chet_history::OwnInput::of(*id)
+            {
+                value["origin"] = json!(origin);
             }
             Ok(value)
         })
@@ -657,7 +665,11 @@ fn result(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let id: Uuid = value(request, "id")?;
     let input_ids: Vec<Uuid> = value(request, "input_ids")?;
     let outcome: Outcome = value(request, "outcome")?;
-    let status = store(home, request)?
+    let store = store(home, request)?;
+    if let Err(error) = documents::settle_turn(&scope(home, request)?, id, &input_ids) {
+        tracing::warn!(%error, "a reply could not be tied to the files it changed");
+    }
+    let status = store
         .record_result(id, input_ids, outcome)
         .map_err(map_error)?;
     object(json!({"registration":registration(status)}))
@@ -952,6 +964,7 @@ mod tests {
             assert_eq!(source["text"].as_str().expect("text").len(), 8191);
             assert_eq!(source["truncated"], true);
             assert_eq!(source["has_attachments"], false);
+            assert_eq!(source["reply_requested"], false);
             assert!(source["reply_event_id"].is_null());
         }
         let invalid = call(

@@ -259,6 +259,54 @@ pub fn group_wait_expired_id(input_id: Uuid) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
+/// Why CCCC itself started a turn. The kind is part of the input's ID rather than of its
+/// record, so older builds can still read the history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnInput {
+    /// Chet speaks first in an empty conversation.
+    FirstRun,
+    MemoryUpkeep,
+}
+
+impl OwnInput {
+    fn prefix(self) -> [u8; 8] {
+        use sha2::{Digest, Sha256};
+        let name: &[u8] = match self {
+            Self::FirstRun => b"first_run",
+            Self::MemoryUpkeep => b"memory_upkeep",
+        };
+        let mut digest = Sha256::new();
+        digest.update(b"cccc.chet.own_input.v1\0");
+        digest.update(name);
+        let mut prefix = [0; 8];
+        prefix.copy_from_slice(&digest.finalize()[..8]);
+        prefix
+    }
+
+    /// The same number always gives the same ID, so registering it twice starts one turn.
+    #[must_use]
+    pub fn id(self, number: u64) -> Uuid {
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&self.prefix());
+        bytes[8..].copy_from_slice(&number.to_be_bytes());
+        Uuid::from_bytes(bytes)
+    }
+
+    #[must_use]
+    pub fn new_id(self) -> Uuid {
+        self.id(Uuid::new_v4().as_u64_pair().1)
+    }
+
+    /// `None` for an input that somebody sent.
+    #[must_use]
+    pub fn of(id: Uuid) -> Option<Self> {
+        [Self::FirstRun, Self::MemoryUpkeep]
+            .into_iter()
+            .find(|kind| id.as_bytes()[..8] == kind.prefix())
+    }
+}
+
 impl Record {
     fn id(&self) -> Uuid {
         match self {

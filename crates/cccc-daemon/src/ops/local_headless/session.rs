@@ -121,7 +121,8 @@ impl Session {
         task_id: Option<String>,
         reason: Option<String>,
     ) {
-        if let Ok(mut state) = self.status.lock() {
+        let became_idle = if let Ok(mut state) = self.status.lock() {
+            let was_idle = state.status == "idle";
             state.status = status.to_owned();
             state.task_id = task_id;
             state.updated_at = utc_now();
@@ -129,6 +130,12 @@ impl Session {
             if status == "stopped" {
                 state.pid = None;
             }
+            !was_idle && status == "idle"
+        } else {
+            false
+        };
+        if became_idle {
+            notify_delivery_worker_idle(&self.home, &self.group_id, &self.actor_id);
         }
     }
 
@@ -248,4 +255,32 @@ impl Session {
     pub(super) fn respond_error(&self, id: Value, error: Value) -> io::Result<()> {
         managed_runtime().block_on(self.managed.respond_error(id, error))
     }
+}
+
+/// 成员回合结束切回 idle 时，事件驱动秒级唤醒对应的投递 worker：
+/// - 同进程运行：直接内存 Condvar 唤醒（<1ms）；
+/// - 独立 session_owner 子进程：异步发一次轻量 `actor_delivery_wake` 本地 IPC 唤醒主 daemon。
+fn notify_delivery_worker_idle(home: &cccc_core::HomeLayout, group_id: &str, actor_id: &str) {
+    if crate::ops::actor_delivery::wake_actor(group_id, actor_id) {
+        return;
+    }
+    if !crate::session_owner::is_owner() {
+        return;
+    }
+    let home = home.clone();
+    let group_id = group_id.to_owned();
+    let actor_id = actor_id.to_owned();
+    managed_runtime().spawn(async move {
+        let mut args = serde_json::Map::new();
+        args.insert("group_id".into(), Value::String(group_id));
+        args.insert("actor_id".into(), Value::String(actor_id));
+        let request = cccc_contracts::DaemonRequest {
+            v: 1,
+            op: "actor_delivery_wake".into(),
+            args,
+        };
+        let client = cccc_client::DaemonClient::new(home)
+            .with_timeout(std::time::Duration::from_millis(500));
+        let _ = client.call(&request).await;
+    });
 }

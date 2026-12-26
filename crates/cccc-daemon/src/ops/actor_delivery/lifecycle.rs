@@ -99,6 +99,15 @@ pub fn shutdown_group(group_id: &str) {
     shutdown_group_workers(group_id);
 }
 
+/// 删群时彻底清空该工作组在投递子系统中的所有内存队列与待发通知，防止调度器残留幽灵 group_id。
+pub fn purge_group(group_id: &str) {
+    shutdown_group(group_id);
+    if let Ok(mut notices) = sender_notices().lock() {
+        notices.retain(|notice| notice.group_id != group_id);
+    }
+    drain::take_group_completions(group_id);
+}
+
 /// A user's next send can resume a paused group without a lifecycle restart.
 pub fn pause_group(group_id: &str) {
     set_group_paused(group_id, true);

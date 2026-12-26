@@ -357,26 +357,69 @@ fn payload(home: &HomeLayout, group: &GroupDoc, by: &str) -> Result<Value, OpErr
                     .and_then(|trigger| trigger.get("max_runs"))
                     .and_then(Value::as_u64)
                     .is_some_and(|limit| fired_count >= limit);
+            let at_time = (trigger_kind == "at")
+                .then(|| {
+                    trigger
+                        .and_then(|trigger| trigger.get("at"))
+                        .and_then(Value::as_str)
+                        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                        .map(|value| value.with_timezone(&chrono::Utc))
+                })
+                .flatten();
+            let is_notify = rule
+                .get("action")
+                .and_then(|action| action.get("kind"))
+                .and_then(Value::as_str)
+                .unwrap_or("notify")
+                == "notify";
+            let resolved_recipients = if enabled && !completed && is_notify {
+                rule.as_object()
+                    .map(|rule| cccc_core::automation::resolve_recipients_at(group, rule, now, false))
+            } else {
+                None
+            };
+            let recipient_detail = if enabled && !completed {
+                rule.as_object()
+                    .and_then(|rule| cccc_core::automation::recipient_suppression_at(group, rule, now))
+            } else {
+                None
+            };
             let suppressed_reason = if enabled && !completed {
                 match group.state {
                     GroupState::Paused => Some("group_paused"),
                     GroupState::Stopped => Some("group_stopped"),
                     GroupState::Idle if id == "standup" => Some("idle_standup"),
-                    _ => rule
-                        .as_object()
-                        .is_some_and(|rule| cccc_core::automation::lacks_recipient(group, rule))
-                        .then_some("no_recipient"),
+                    _ => recipient_detail.as_ref().map(|_| "no_recipient"),
                 }
             } else {
                 None
             };
-            let next_fire_at = (enabled && !completed && suppressed_reason.is_none())
+            // 一次性 at 规则已过触发时间仍未发出，且处于关闭或受阻状态时明确标为已过期。
+            let expired = trigger_kind == "at"
+                && !completed
+                && at_time.is_some_and(|at| at < now)
+                && (!enabled || suppressed_reason.is_some());
+            let fallback_to_foreman = enabled
+                && !completed
+                && !expired
+                && suppressed_reason.is_none()
+                && resolved_recipients
+                    .as_ref()
+                    .is_some_and(|resolved| resolved.fell_back_to_foreman);
+            let suppressed_detail = (suppressed_reason == Some("no_recipient"))
+                .then_some(recipient_detail)
+                .flatten()
+                .map(|detail| {
+                    json!({
+                        "kind": detail.kind,
+                        "targets": detail.targets,
+                    })
+                });
+            let next_fire_at = (enabled && !completed && !expired && suppressed_reason.is_none())
                 .then(|| cccc_core::automation::next_rule_fire_at(trigger, last_fired, now))
                 .flatten()
                 .map(|value| value.to_rfc3339())
                 .unwrap_or_default();
-            let is_notify = rule.get("action").and_then(|action| action.get("kind"))
-                .and_then(Value::as_str).unwrap_or("notify") == "notify";
             let last_run = is_notify.then_some(entry).flatten().and_then(|entry| {
                 let at = entry.get("last_run_at")?.as_str()?;
                 chrono::DateTime::parse_from_rfc3339(at).ok()?;
@@ -390,11 +433,14 @@ fn payload(home: &HomeLayout, group: &GroupDoc, by: &str) -> Result<Value, OpErr
                     "last_run_at":last_run.map(|(at, _)| at),
                     "last_run_kind":last_run.map(|(_, kind)| kind),
                     "suppressed_reason":suppressed_reason,
+                    "suppressed_detail":suppressed_detail,
+                    "fallback_to_foreman":fallback_to_foreman,
                     "last_error_at":entry.and_then(|entry|entry.get("last_error_at")).and_then(Value::as_str).unwrap_or_default(),
                     "last_error":entry.and_then(|entry|entry.get("last_error")).and_then(Value::as_str).unwrap_or_default(),
                     "next_fire_at":next_fire_at,
                     "fired_count":fired_count,
                     "completed":completed,
+                    "expired":expired,
                     "completed_at":"",
                 }),
             ))

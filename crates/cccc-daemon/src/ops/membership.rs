@@ -944,7 +944,7 @@ mod tests {
         home.initialize().expect("home");
         AccessTokenStore::new(home.clone())
             .expect("tokens")
-            .create("admin", Vec::new(), true, Some("acc_secret"))
+            .create("admin", Vec::new(), true, Some("acc_secret_local_admin"))
             .expect("admin token");
         let urls = public_urls(&home, Some("d-fixture.example.test/")).expect("urls");
         assert_eq!(
@@ -960,7 +960,7 @@ mod tests {
                 .web
                 .as_deref()
                 .unwrap_or_default()
-                .contains("acc_secret")
+                .contains("acc_secret_local_admin")
         );
     }
 

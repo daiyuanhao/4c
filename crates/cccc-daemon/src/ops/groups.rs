@@ -41,6 +41,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "group_delete_preview" => Operation::new(Read, delete_preview),
         "group_delete" => Operation::new(GlobalWrite, delete),
         "group_reset" => Operation::new(Write, super::group_reset::reset),
+        "group_clear" => Operation::new(Write, super::group_clear::clear),
         "group_set_state" => Operation::new(Write, set_state),
         "group_set_foreman" => Operation::new(Write, set_foreman),
         "group_start" => Operation::new(Write, |home, request| running(home, request, true)),
@@ -617,6 +618,7 @@ fn delete(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     crate::shared_group_net::prepare_delete(home, &group.group_id);
     let deleted = store(home)?.delete(&group.group_id).map_err(OpError::io)?;
     if deleted {
+        actor_delivery::purge_group(&group.group_id);
         super::local_headless::clear_group_confirmation_pauses(&group.group_id)
             .map_err(OpError::io)?;
         super::actor_secrets::remove_group(home, &group.group_id)?;

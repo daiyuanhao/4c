@@ -284,3 +284,70 @@ fn a_check_asks_the_foreman_inside_the_group_and_only_while_it_is_on() {
     assert_eq!(sent[0].data["im_visibility"], "internal");
     assert!(proactive::briefings(&home).expect("quiet").is_empty());
 }
+
+#[test]
+fn looking_around_reports_to_the_user_and_writes_nothing_to_the_group() {
+    let temp = tempfile::tempdir().expect("home");
+    let home = HomeLayout::from_path(temp.path()).expect("layout");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("Release", "").expect("group");
+    group.running = true;
+    group.state = GroupState::Active;
+    store.save(&group).expect("running");
+    let sync = |operation: Value| {
+        ContextStore::new(home.clone())
+            .expect("context")
+            .sync(
+                &group.group_id,
+                &[operation.as_object().expect("operation").clone()],
+                None,
+                "user",
+                false,
+            )
+            .expect("sync");
+    };
+    sync(json!({"op":"task.create","title":"old","status":"done"}));
+    sync(json!({"op":"task.create","title":"choose","status":"active","waiting_on":"user"}));
+    let ledger = store.ledger_path(&group.group_id).expect("ledger");
+    let before = std::fs::read(&ledger).expect("ledger");
+
+    // A Wednesday.
+    let zone = chrono::FixedOffset::east_opt(8 * 3600).expect("zone");
+    let at = |day, hour| {
+        zone.with_ymd_and_hms(2026, 1, day, hour, 0, 0)
+            .single()
+            .expect("time")
+    };
+    let kinds = || {
+        look_around::reports(&home)
+            .expect("reports")
+            .iter()
+            .map(|report| report.items.iter().map(|item| item.kind).collect())
+            .collect::<Vec<Vec<_>>>()
+    };
+    for outside in [at(7, 7), at(7, 20), at(10, 12)] {
+        look_around(&home, &outside).expect("outside hours");
+    }
+    assert!(kinds().is_empty());
+    look_around(&home, &at(7, 8)).expect("first");
+    sync(json!({"op":"task.move","task_id":"T002","status":"done"}));
+    look_around(&home, &at(7, 11)).expect("too early");
+    assert_eq!(kinds(), [vec![ItemKind::WaitingForUser]]);
+    look_around(&home, &at(7, 12)).expect("second");
+    look_around(&home, &at(7, 16)).expect("nothing new");
+    assert_eq!(
+        kinds(),
+        [vec![ItemKind::WaitingForUser], vec![ItemKind::Done]]
+    );
+    assert_eq!(std::fs::read(&ledger).expect("ledger"), before);
+
+    let shown = || {
+        let reports = look_around::reports(&home).expect("reports");
+        proactive::about_existing_groups(&home, reports).expect("shown")
+    };
+    assert_eq!(shown().len(), 2);
+    store.delete(&group.group_id).expect("deleted");
+    assert!(shown().is_empty());
+    look_around(&home, &at(8, 8)).expect("without the Group");
+    assert!(look_around::seen(&home).expect("seen").groups.is_empty());
+}

@@ -149,6 +149,16 @@ impl Publisher {
             .and_then(|path| ledger::append(&path, &event));
         match result {
             Ok(()) => {
+                // 当成员状态切回 idle 时兜底唤醒对应投递 worker（覆盖 PTY/外部会话及跨进程兜底）。
+                for (actor_id, current) in &snapshot {
+                    if current.state == "idle"
+                        && previous
+                            .get(actor_id)
+                            .is_some_and(|old| old.state != "idle")
+                    {
+                        super::actor_delivery::wake_actor(&group.group_id, actor_id);
+                    }
+                }
                 // Only committed events advance the publication cursor. A
                 // failed append is retried by the next ordinary status tick.
                 self.previous.insert(group.group_id.clone(), snapshot);

@@ -49,3 +49,15 @@ fn preparing_again_keeps_soul_and_memory_and_refreshes_only_our_guide() {
         "the user's own guide"
     );
 }
+
+#[test]
+fn a_template_counts_as_untouched_under_any_name_until_somebody_writes_in_it() {
+    for (file, template) in [
+        (File::Soul, soul("Ada")),
+        (File::Memory, MEMORY.to_owned()),
+        (File::Goals, GOALS.to_owned()),
+    ] {
+        assert!(is_default(file, &template) && is_default(file, " \n"));
+        assert!(!is_default(file, &format!("{template}\n- mine\n")));
+    }
+}

@@ -3,13 +3,74 @@
 //!
 //! `SOUL.md`, `MEMORY.md` and `GOALS.md` stay in the folder the user and Chet share. Their
 //! change history and everything about follow-up are private records of that Chet.
+use crate::chet_history::{Record, Store};
 use crate::{HomeLayout, chets};
+use chrono::{DateTime, Duration, Utc};
 use std::io;
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 pub mod documents;
+pub mod first_run;
+pub mod look_around;
 pub mod proactive;
 pub mod secrets;
+pub mod upkeep;
+
+/// The Groups this Chet watches: the ones linked to it, or for the first Chet every one.
+pub fn watched_groups(home: &HomeLayout) -> io::Result<Vec<String>> {
+    let linked = crate::chet_linked_groups::get(home).map_err(io::Error::other)?;
+    if !linked.is_empty() || home.chet().is_some() {
+        return Ok(linked);
+    }
+    crate::automation::group_ids(home)
+}
+
+fn parse_time(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|time| time.with_timezone(&Utc))
+}
+
+/// How a turn that CCCC started by itself went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnTurn {
+    Running,
+    /// The result it ended with.
+    Completed(Uuid),
+    Failed,
+}
+
+/// A turn that the host lost, for example in a restart, has no result and is not `live`.
+fn own_turn(home: &HomeLayout, id: Uuid, live: &dyn Fn(Uuid) -> bool) -> io::Result<OwnTurn> {
+    let records = Store::for_home(home)
+        .find_input(id)
+        .map_err(io::Error::other)?
+        .unwrap_or_default();
+    let mut turn = None;
+    let mut started = None;
+    for record in records {
+        match record {
+            Record::Result { id, outcome, .. } => {
+                turn = Some(if outcome.status == "completed" {
+                    OwnTurn::Completed(id)
+                } else {
+                    OwnTurn::Failed
+                });
+            }
+            Record::NotStarted { .. } => turn = Some(OwnTurn::Failed),
+            Record::Input { created_at, .. } => started = parse_time(&created_at),
+            _ => {}
+        }
+    }
+    // Between its registration and its preparation the host does not list it yet.
+    let just_now = started.is_some_and(|at| Utc::now() - at < Duration::seconds(15));
+    Ok(turn.unwrap_or(if just_now || live(id) {
+        OwnTurn::Running
+    } else {
+        OwnTurn::Failed
+    }))
+}
 
 fn state_root(home: &HomeLayout) -> PathBuf {
     match home.chet() {
@@ -64,8 +125,12 @@ where
 {
     let mut items = load_lines::<T>(path)?;
     items.push(item);
+    write_lines(path, &items[items.len().saturating_sub(keep)..])
+}
+
+fn write_lines<T: serde::Serialize>(path: &Path, items: &[T]) -> io::Result<()> {
     let mut text = String::new();
-    for item in &items[items.len().saturating_sub(keep)..] {
+    for item in items {
         text.push_str(&serde_json::to_string(item).map_err(io::Error::other)?);
         text.push('\n');
     }

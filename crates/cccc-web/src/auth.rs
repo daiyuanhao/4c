@@ -428,6 +428,14 @@ fn requires_admin(method: &Method, path: &str) -> bool {
             && group_from_path(path).is_some()
             && !is_actor_avatar_path(path))
         || path.ends_with("/reset")
+        || is_group_clear_path(path)
+}
+
+/// `/api/v1/groups/{group}/clear`; a member's own actions may also end in `/clear`.
+fn is_group_clear_path(path: &str) -> bool {
+    path.strip_prefix("/api/v1/groups/")
+        .and_then(|rest| rest.strip_suffix("/clear"))
+        .is_some_and(|group| !group.is_empty() && !group.contains('/'))
 }
 
 /// `/api/v1/groups/{group}/actors/{actor}/avatar`, and nothing else ending in `/avatar`

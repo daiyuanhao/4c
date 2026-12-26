@@ -611,9 +611,11 @@ pub(crate) fn observe_attempt(
                         Some(crate::ops::local_headless::BatchSubmission::Withheld) => {
                             RetainedDelivery::Withdrawn
                         }
-                        Some(crate::ops::local_headless::BatchSubmission::Deferred)
-                            if result.get("started").and_then(serde_json::Value::as_bool)
-                                == Some(false) =>
+                        Some(
+                            crate::ops::local_headless::BatchSubmission::Deferred
+                            | crate::ops::local_headless::BatchSubmission::Busy,
+                        ) if result.get("started").and_then(serde_json::Value::as_bool)
+                            == Some(false) =>
                         {
                             RetainedDelivery::Unsubmitted
                         }

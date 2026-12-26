@@ -114,7 +114,12 @@ async fn non_admin_cannot_read_mutate_or_probe_provider_configuration() {
     home.initialize().expect("initialize");
     AccessTokenStore::new(home.clone())
         .expect("tokens")
-        .create("reader", vec!["g_test".into()], false, Some("reader-token"))
+        .create(
+            "reader",
+            vec!["g_test".into()],
+            false,
+            Some("reader-token-fixture"),
+        )
         .expect("reader token");
     let app = auth_support::authenticated_app(home);
     for (method, path) in [
@@ -127,7 +132,7 @@ async fn non_admin_cannot_read_mutate_or_probe_provider_configuration() {
             method,
             path,
             json!({"api_key":"should-not-save"}),
-            Some("reader-token"),
+            Some("reader-token-fixture"),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);

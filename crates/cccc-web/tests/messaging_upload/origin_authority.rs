@@ -155,6 +155,7 @@ async fn ordinary_web_messages_cannot_supply_im_origin_or_inaccessible_relay_sou
         "im_thread_id",
         "source_platform",
         "source_user_id",
+        "source_user_name",
         "source_message_id",
     ] {
         for token in [Some(guest.token.as_str()), None] {

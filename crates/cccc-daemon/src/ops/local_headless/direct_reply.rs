@@ -223,40 +223,77 @@ pub(super) fn on_tool_started(segments: &mut TurnTextSegments, tool_title: &str)
 ///    preamble ("我先查一下...") as if it were the final reply.
 #[must_use]
 pub(super) fn select_final_reply_text(segments: &TurnTextSegments) -> Cow<'_, str> {
-    let current = segments.current_segment.trim();
-    let pre_body = segments.pre_memory_tool_body.trim();
+    let current = strip_silent_tokens(&segments.current_segment);
+    let pre_body = strip_silent_tokens(&segments.pre_memory_tool_body);
     if segments.trailing_tool_is_memory_only && !pre_body.is_empty() {
-        if current.is_empty() || is_silent_or_housekeeping(current) {
-            return Cow::Borrowed(pre_body);
+        if current.is_empty() || is_silent_or_housekeeping(&current) {
+            return pre_body;
         }
-        if is_short_trailing_acknowledgement(pre_body, current) {
-            return merge_pre_body_and_short_tail(pre_body, current);
+        if is_short_trailing_acknowledgement(&pre_body, &current) {
+            return Cow::Owned(merge_pre_body_and_short_tail(&pre_body, &current).into_owned());
         }
-        return Cow::Borrowed(current);
+        return current;
     }
     if !current.is_empty() {
-        return Cow::Borrowed(current);
+        return current;
     }
-    let pre = segments.last_pre_tool_segment.trim();
-    if pre.is_empty() || is_pre_tool_transitional_preamble(pre) {
+    let pre = strip_silent_tokens(&segments.last_pre_tool_segment);
+    if pre.is_empty() || is_pre_tool_transitional_preamble(&pre) {
         Cow::Borrowed("")
     } else {
-        Cow::Borrowed(pre)
+        pre
     }
+}
+
+fn is_silent_token(token: &str) -> bool {
+    let unquoted = token.trim().trim_matches('`').trim();
+    unquoted.eq_ignore_ascii_case("[no_reply]")
+        || unquoted.eq_ignore_ascii_case("<no_reply>")
+        || unquoted.eq_ignore_ascii_case("no_reply")
+}
+
+/// 剥离多子回合拼接后残留在首尾的显式静默标记（如 `[NO_REPLY]\n[NO_REPLY]\n正文`
+/// 或无换行拼接的 `[NO_REPLY][NO_REPLY]正文`），同时不误删正文中间提及该词的句子。
+pub(super) fn strip_silent_tokens(text: &str) -> Cow<'_, str> {
+    let mut s = text.trim();
+    loop {
+        // 1. 剥离首行单独成行的静默标记
+        if let Some((first_line, rest)) = s.split_once('\n') {
+            if is_silent_token(first_line) {
+                s = rest.trim_start();
+                continue;
+            }
+        } else if is_silent_token(s) {
+            return Cow::Borrowed("");
+        }
+        // 2. 剥离无换行直接粘连在开头的 `[NO_REPLY]` / `<NO_REPLY>`
+        let lowered = s.to_ascii_lowercase();
+        if lowered.starts_with("[no_reply]") {
+            s = s["[no_reply]".len()..].trim_start();
+            continue;
+        }
+        if lowered.starts_with("<no_reply>") {
+            s = s["<no_reply>".len()..].trim_start();
+            continue;
+        }
+        // 3. 剥离尾行单独成行的静默标记
+        if let Some((rest, last_line)) = s.rsplit_once('\n')
+            && is_silent_token(last_line)
+        {
+            s = rest.trim_end();
+            continue;
+        }
+        break;
+    }
+    Cow::Borrowed(s)
 }
 
 /// Filters out explicit silent tokens (`[NO_REPLY]`) and short internal
 /// housekeeping lines emitted after MCP replies or state updates.
 pub(super) fn is_silent_or_housekeeping(text: &str) -> bool {
-    let trimmed = text.trim();
+    let stripped = strip_silent_tokens(text);
+    let trimmed = stripped.trim();
     if trimmed.is_empty() {
-        return true;
-    }
-    let unquoted = trimmed.trim_matches('`').trim();
-    if unquoted.eq_ignore_ascii_case("[no_reply]")
-        || unquoted.eq_ignore_ascii_case("<no_reply>")
-        || unquoted.eq_ignore_ascii_case("no_reply")
-    {
         return true;
     }
     let lower = trimmed.to_ascii_lowercase();
@@ -381,7 +418,8 @@ pub(super) fn maybe_publish_reply(
     let Some(source_event_id) = source_event_id.map(str::trim).filter(|id| !id.is_empty()) else {
         return;
     };
-    let text = final_text.trim();
+    let text = strip_silent_tokens(final_text);
+    let text = text.trim();
     if is_silent_or_housekeeping(text) {
         return;
     }
@@ -766,6 +804,20 @@ mod tests {
         assert!(is_silent_or_housekeeping("[NO_REPLY]"));
         assert!(is_silent_or_housekeeping("`[no_reply]`"));
         assert!(is_silent_or_housekeeping("<no_reply>"));
+        assert!(is_silent_or_housekeeping("[NO_REPLY]\n[NO_REPLY]"));
+        assert!(is_silent_or_housekeeping("[NO_REPLY][NO_REPLY]"));
+        assert_eq!(
+            strip_silent_tokens("[NO_REPLY]\n[NO_REPLY]\n确认是 Bug，已修好。"),
+            "确认是 Bug，已修好。"
+        );
+        assert_eq!(
+            strip_silent_tokens("[NO_REPLY][NO_REPLY]确认是 Bug"),
+            "确认是 Bug"
+        );
+        assert_eq!(
+            strip_silent_tokens("正文里提到 [NO_REPLY] 不应被删掉"),
+            "正文里提到 [NO_REPLY] 不应被删掉"
+        );
         assert!(is_silent_or_housekeeping("已回复用户消息 `abc123`"));
         assert!(is_silent_or_housekeeping("Replied to user via MCP"));
         assert!(!is_silent_or_housekeeping(

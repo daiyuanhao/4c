@@ -24,6 +24,9 @@ pub(super) fn reduced_stranded_claim_events() -> usize {
     stranded_claims::reduced_events()
 }
 
+pub(crate) const ACTOR_BUSY_CODE: &str = "actor_busy";
+pub(crate) const ACTOR_BUSY_REASON: &str = "Waiting for the current turn to finish";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimResult {
     Claimed,
@@ -92,7 +95,7 @@ pub(crate) enum OwnerAcknowledgement {
 }
 
 impl<'a> DeliveryOutcome<'a> {
-    pub(super) fn with_reason_code(self, reason_code: Option<&'a str>) -> DeliveryRecord<'a> {
+    pub(crate) fn with_reason_code(self, reason_code: Option<&'a str>) -> DeliveryRecord<'a> {
         DeliveryRecord {
             outcome: self,
             reason_code,

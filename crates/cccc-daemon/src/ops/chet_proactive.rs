@@ -1,6 +1,8 @@
 //! Chet following up by itself: every few minutes it looks at the Groups it watches, asks a
 //! foreman about work that stopped, and leaves the user a short report.
 //!
+//! Separately, `look_around` only reads and reports, a few times a day.
+//!
 //! Unattended, it can do exactly two things: append an internal notice to a Group's foreman
 //! and write a report to Chet's own records. It reads everything else. Approvals, pushes,
 //! releases, outside messages and deletions have no code path here; what needs a person ends
@@ -13,10 +15,10 @@ use cccc_contracts::{ActorRuntime, GroupState};
 use cccc_core::chet_personal::proactive::{
     self, Briefing, BriefingItem, GroupMemory, ItemKind, Settings, Stalled,
 };
-use cccc_core::chet_personal::{documents, secrets};
+use cccc_core::chet_personal::{documents, look_around, secrets, watched_groups};
 use cccc_core::context::{ContextStore, project_task_dependencies, task_has_open_dependencies};
-use cccc_core::{GroupDoc, GroupStore, HomeLayout, actors, chet_linked_groups, chets, ledger};
-use chrono::{DateTime, Duration, Utc};
+use cccc_core::{GroupDoc, GroupStore, HomeLayout, actors, chets, ledger};
+use chrono::{DateTime, Duration, Local, TimeZone, Utc};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
@@ -291,15 +293,6 @@ fn read_tasks(home: &HomeLayout, group: &GroupDoc) -> io::Result<Vec<Task>> {
         .collect())
 }
 
-/// The Groups this Chet watches: the ones linked to it, or for the first Chet every one.
-fn watched(home: &HomeLayout) -> io::Result<Vec<String>> {
-    let linked = chet_linked_groups::get(home).map_err(io::Error::other)?;
-    if !linked.is_empty() || home.chet().is_some() {
-        return Ok(linked);
-    }
-    cccc_core::automation::group_ids(home)
-}
-
 fn open_for_follow_up(group: &GroupDoc) -> bool {
     group.running
         && group.state == GroupState::Active
@@ -389,12 +382,45 @@ fn check(home: &HomeLayout, now: DateTime<Utc>) -> io::Result<Vec<FollowUp>> {
     {
         return Ok(Vec::new());
     }
-    let store = GroupStore::new(home.clone())?;
-    let mut memories = BTreeMap::new();
     let mut findings = Vec::new();
     let mut follow_ups = Vec::new();
-    for group_id in watched(home)? {
-        let seen = patrol.groups.remove(&group_id);
+    let known = std::mem::take(&mut patrol.groups);
+    patrol.groups = visit(home, known, |group, tasks, seen| {
+        let foreman_listens = listening_foreman(home, &group).is_some();
+        let (memory, found) = judge(&tasks, seen, foreman_listens, settings, now);
+        if !found.ask.is_empty() {
+            follow_ups.push(FollowUp {
+                group_id: group.group_id.clone(),
+                asks: found
+                    .ask
+                    .iter()
+                    .map(|(task, kind)| {
+                        let round = memory.stalled.get(&task.id).map_or(0, |state| state.nudges);
+                        (task.clone(), *kind, round)
+                    })
+                    .collect(),
+            });
+        }
+        findings.push((group, found));
+        memory
+    })?;
+    patrol.checked_at = Some(now.to_rfc3339());
+    if !proactive::commit(home, &patrol, briefing(findings, now))? {
+        return Ok(Vec::new());
+    }
+    Ok(follow_ups)
+}
+
+/// Read every watched Group at work and keep what `look` remembers of it.
+fn visit(
+    home: &HomeLayout,
+    mut known: BTreeMap<String, GroupMemory>,
+    mut look: impl FnMut(GroupDoc, Vec<Task>, Option<&GroupMemory>) -> GroupMemory,
+) -> io::Result<BTreeMap<String, GroupMemory>> {
+    let store = GroupStore::new(home.clone())?;
+    let mut memories = BTreeMap::new();
+    for group_id in watched_groups(home)? {
+        let seen = known.remove(&group_id);
         let tasks = store
             .load(&group_id)
             .map(|group| open_for_follow_up(&group).then_some(group))
@@ -416,30 +442,70 @@ fn check(home: &HomeLayout, now: DateTime<Utc>) -> io::Result<Vec<FollowUp>> {
                 continue;
             }
         };
-        let foreman_listens = listening_foreman(home, &group).is_some();
-        let (memory, found) = judge(&tasks, seen.as_ref(), foreman_listens, settings, now);
-        if !found.ask.is_empty() {
-            follow_ups.push(FollowUp {
-                group_id: group_id.clone(),
-                asks: found
-                    .ask
-                    .iter()
-                    .map(|(task, kind)| {
-                        let round = memory.stalled.get(&task.id).map_or(0, |state| state.nudges);
-                        (task.clone(), *kind, round)
-                    })
-                    .collect(),
-            });
-        }
-        memories.insert(group_id, memory);
+        memories.insert(group_id, look(group, tasks, seen.as_ref()));
+    }
+    Ok(memories)
+}
+
+/// One read-only look at the Groups, when it is on and due. It returns nothing to send.
+fn look_around<Z: TimeZone>(home: &HomeLayout, now: &DateTime<Z>) -> io::Result<()> {
+    let settings = look_around::settings(home)?;
+    if !settings.open_at(now) {
+        return Ok(());
+    }
+    let now = now.with_timezone(&Utc);
+    let seen = look_around::seen(home)?;
+    let interval = Duration::hours(i64::from(settings.interval_hours));
+    if seen
+        .checked_at
+        .as_deref()
+        .and_then(parse)
+        .is_some_and(|last| last <= now && now - last < interval)
+    {
+        return Ok(());
+    }
+    // What a follow-up already told the user is not told twice.
+    let told = proactive::briefings(home)?
+        .into_iter()
+        .filter(|briefing| {
+            parse(&briefing.created_at).is_some_and(|at| now - at < Duration::hours(REVIEW_HOURS))
+        })
+        .flat_map(|briefing| briefing.items)
+        .map(|item| (item.group_id, item.task_id, item.kind))
+        .collect::<Vec<_>>();
+    let mut findings = Vec::new();
+    let groups = visit(home, seen.groups, |group, tasks, seen| {
+        // The first look tells what is open now; what was done long ago is not news.
+        let first = GroupMemory {
+            done: tasks
+                .iter()
+                .filter(|task| task.done)
+                .map(|task| task.id.clone())
+                .collect(),
+            ..GroupMemory::default()
+        };
+        // Nobody is asked, as if no foreman listened: everything goes to the user.
+        let (memory, mut found) = judge(
+            &tasks,
+            seen.or(Some(&first)),
+            false,
+            Settings::default(),
+            now,
+        );
+        let news = |task: &Task, kind: ItemKind| {
+            !told.iter().any(|(group_id, task_id, told)| {
+                *group_id == group.group_id && *task_id == task.id && *told == kind
+            })
+        };
+        found.done.retain(|task| news(task, ItemKind::Done));
+        found
+            .waiting
+            .retain(|task| news(task, ItemKind::WaitingForUser));
+        found.escalate.retain(|(task, kind)| news(task, *kind));
         findings.push((group, found));
-    }
-    patrol.checked_at = Some(now.to_rfc3339());
-    patrol.groups = memories;
-    if !proactive::commit(home, &patrol, briefing(findings, now))? {
-        return Ok(Vec::new());
-    }
-    Ok(follow_ups)
+        memory
+    })?;
+    look_around::commit(home, now.to_rfc3339(), groups, briefing(findings, now))
 }
 
 /// Ask the foreman, under the Group's write permit. Another Chet watching the same Group, or
@@ -595,6 +661,9 @@ async fn run(home: HomeLayout, locks: DispatchLocks, settled: bool, cancelled: A
             }
             if !settled {
                 continue;
+            }
+            if let Err(error) = look_around(&scope, &Local::now()) {
+                tracing::warn!(%error, "Chet could not look around");
             }
             match check(&scope, Utc::now()) {
                 Ok(asks) => found.extend(asks.into_iter().map(|ask| (scope.clone(), ask))),

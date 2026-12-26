@@ -16,6 +16,7 @@ mod chet_group_input;
 mod chet_im_input;
 mod chet_im_notice;
 mod chet_im_stop;
+mod chet_upkeep;
 mod codex_voice;
 #[cfg(test)]
 mod connect_browser_fixture;
@@ -810,6 +811,7 @@ where
             .await;
         chet_group_input::spawn(app_state.clone());
         chet_im_input::spawn(app_state.clone());
+        chet_upkeep::spawn(app_state.clone());
         relay_bridge::spawn(app_state.clone(), app.clone());
     }
     routes::spawn_dots_events(app_state);

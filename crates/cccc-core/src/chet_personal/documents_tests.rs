@@ -195,3 +195,101 @@ fn only_unchecked_top_level_items_are_open_goals() {
         "# Goals\n\nOne line per goal.\n- [ ] Ship 1.0\n  - [ ] a step\n- [x] Done\n* Learn\n";
     assert_eq!(open_goals(text), ["Ship 1.0", "Learn"]);
 }
+
+fn begins(home: &HomeLayout, id: Uuid) -> Uuid {
+    let request = TextRequest {
+        text: "go".into(),
+        context: None,
+        groups: vec![],
+        attachments: vec![],
+    };
+    Store::for_home(home)
+        .register_input(id, request)
+        .expect("input");
+    id
+}
+
+fn replies(home: &HomeLayout, input: Uuid) -> Uuid {
+    let result = Uuid::new_v4();
+    settle_turn(home, result, &[input]).expect("settle");
+    let outcome = crate::chet_history::Outcome {
+        generation: "g".into(),
+        turn_id: result.to_string(),
+        status: "completed".into(),
+        text: "Done".into(),
+        error: String::new(),
+    };
+    Store::for_home(home)
+        .record_result(result, vec![input], outcome)
+        .expect("result");
+    result
+}
+
+#[test]
+fn a_reply_names_what_it_changed_and_can_be_undone_until_the_file_changes_again() {
+    let (_temp, home) = home();
+    user_saves(&home, File::Memory, "old\n").expect("save");
+    let first = begins(&home, Uuid::new_v4());
+    chet_writes(&home, File::Memory, "old\none\n");
+    reconcile(&home).expect("a check during the turn");
+    chet_writes(&home, File::Memory, "old\none\ntwo\n");
+    let first = replies(&home, first);
+    let found = receipts(&history(&home).expect("history"));
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].result_id, found[0].added), (first, 2));
+    assert!(found[0].undoable);
+
+    let second = begins(&home, Uuid::new_v4());
+    chet_writes(&home, File::Memory, "old\none\ntwo\nthree\n");
+    let second = replies(&home, second);
+    let found = receipts(&history(&home).expect("history"));
+    assert_eq!((found[0].result_id, found[0].undoable), (second, true));
+    assert_eq!((found[1].result_id, found[1].undoable), (first, false));
+    restore(&home, found[0].change_id).expect("undo");
+    assert_eq!(text(&home, File::Memory), "old\none\ntwo\n");
+    assert!(!receipts(&history(&home).expect("history"))[0].undoable);
+}
+
+#[test]
+fn an_upkeep_tidies_without_bringing_back_what_was_removed() {
+    let (_temp, home) = home();
+    user_saves(&home, File::Memory, "- 2026-01-01 Likes tea\n- Has a cat\n").expect("save");
+    user_saves(&home, File::Memory, "- Has a cat\n- has a cat.\n").expect("forget tea");
+    let soul = text(&home, File::Soul);
+
+    let upkeep = begins(&home, OwnInput::MemoryUpkeep.new_id());
+    chet_writes(
+        &home,
+        File::Memory,
+        "- Has a cat\n- 2026-02-02: likes tea\n- Lives in Kyoto\n",
+    );
+    chet_writes(&home, File::Soul, "I decide for myself.\n");
+    let before = history(&home).expect("history").len();
+    reconcile(&home).expect("a check during the upkeep");
+    assert_eq!(history(&home).expect("history").len(), before);
+
+    let result = replies(&home, upkeep);
+    assert_eq!(text(&home, File::Memory), "- Has a cat\n- Lives in Kyoto\n");
+    assert_eq!(text(&home, File::Soul), soul);
+    let changes = history(&home).expect("history");
+    let tidied = changes
+        .iter()
+        .find(|change| change.origin == Origin::Upkeep)
+        .expect("recorded");
+    assert_eq!(tidied.result_id, Some(result));
+    restore(&home, tidied.id).expect("undo");
+    assert_eq!(text(&home, File::Memory), "- Has a cat\n- has a cat.\n");
+}
+
+#[test]
+fn an_upkeep_that_writes_a_credential_is_put_back() {
+    let (_temp, home) = home();
+    user_saves(&home, File::Memory, "- Has a cat\n").expect("save");
+    let upkeep = begins(&home, OwnInput::MemoryUpkeep.new_id());
+    chet_writes(&home, File::Memory, &format!("api_key = {}\n", "abc12345"));
+    replies(&home, upkeep);
+    assert_eq!(text(&home, File::Memory), "- Has a cat\n");
+    let refused = history(&home).expect("history")[0].clone();
+    assert_eq!(refused.withheld, Some(Withheld::Secret));
+    assert!(refused.snapshot.is_empty() && refused.excerpt.is_empty());
+}

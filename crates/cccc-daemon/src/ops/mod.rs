@@ -49,6 +49,7 @@ mod event_prefix;
 pub(crate) mod fallback_auto;
 mod grok_webhook;
 mod group_activity;
+mod group_clear;
 mod group_copy;
 mod group_create_rollback;
 mod group_creation;

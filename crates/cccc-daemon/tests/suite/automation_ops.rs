@@ -819,7 +819,6 @@ fn run_now_checks_roles_versions_states_and_action_without_writing_on_failure() 
         ("user", "control", 7, "unsupported_action"),
         ("user", "standup", 6, "version_conflict"),
         ("user", "empty", 7, "no_notification"),
-        ("user", "no-target", 7, "no_notification"),
         ("user", "missing", 7, "not_found"),
     ] {
         let response = raw(
@@ -866,6 +865,31 @@ fn run_now_checks_roles_versions_states_and_action_without_writing_on_failure() 
             Ok(())
         })
         .expect("idle");
+    // 原目标 missing 不存在但本群有可用领班 lead 时，自动兜底发给 lead；停用领班后才返回 no_notification。
+    let fallback = ok(
+        &home,
+        "group_automation_run_now",
+        json!({"group_id":group_id,"by":"user","rule_id":"no-target","expected_version":7}),
+    );
+    assert_eq!(fallback.result["notified"], json!(["lead"]));
+    ok(
+        &home,
+        "actor_update",
+        json!({"group_id":group_id,"actor_id":"lead","patch":{"enabled":false},"by":"user"}),
+    );
+    let after_fallback = count();
+    let no_recipient = raw(
+        &home,
+        "group_automation_run_now",
+        json!({"group_id":group_id,"by":"user","rule_id":"no-target","expected_version":7}),
+    );
+    assert_eq!(no_recipient.error.expect("error").code, "no_notification");
+    assert_eq!(count(), after_fallback);
+    ok(
+        &home,
+        "actor_update",
+        json!({"group_id":group_id,"actor_id":"lead","patch":{"enabled":true},"by":"user"}),
+    );
     let own = ok(
         &home,
         "group_automation_run_now",
@@ -1332,6 +1356,204 @@ fn a_reminder_nobody_can_receive_says_so_and_is_sent_once_someone_can() {
     set_enabled(true);
     assert_eq!(status()["suppressed_reason"], Value::Null);
     assert_eq!(tick().notifications.len(), 1);
+}
+
+#[test]
+fn automation_state_reports_expired_one_shot_and_recipient_suppression_detail() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let group_id = ok(&home, "group_create", json!({"title":"diag"})).result["group"]["group_id"]
+        .as_str()
+        .expect("group id")
+        .to_owned();
+    ok(
+        &home,
+        "actor_add",
+        json!({"group_id":group_id,"actor_id":"helpers","runtime":"codex","by":"user"}),
+    );
+    ok(
+        &home,
+        "actor_update",
+        json!({"group_id":group_id,"actor_id":"helpers","patch":{"enabled":false},"by":"user"}),
+    );
+    ok(
+        &home,
+        "group_automation_update",
+        json!({
+            "group_id":group_id,
+            "expected_version":1,
+            "ruleset":{
+                "rules":[
+                    {
+                        "id":"disabled_past_at","enabled":false,"to":["helpers"],
+                        "trigger":{"kind":"at","at":"2020-01-01T00:00:00Z"},
+                        "action":{"kind":"notify","title":"Old reminder","message":"done?"}
+                    },
+                    {
+                        "id":"blocked_past_at","enabled":true,"to":["helpers"],
+                        "trigger":{"kind":"at","at":"2020-01-01T00:00:00Z"},
+                        "action":{"kind":"notify","message":"check helpers"}
+                    },
+                    {
+                        "id":"future_disabled_target","enabled":true,"to":["helpers"],
+                        "trigger":{"kind":"at","at":"2099-01-01T00:00:00Z"},
+                        "action":{"kind":"notify","message":"future"}
+                    },
+                    {
+                        "id":"missing_target","enabled":true,"to":["ghost"],
+                        "trigger":{"kind":"interval","every_seconds":600},
+                        "action":{"kind":"notify","message":"ping ghost"}
+                    },
+                    {
+                        "id":"empty_targets","enabled":true,"to":[],
+                        "trigger":{"kind":"interval","every_seconds":600},
+                        "action":{"kind":"notify","message":"ping nobody"}
+                    },
+                    {
+                        "id":"empty_selector","enabled":true,"to":["@foreman"],
+                        "trigger":{"kind":"interval","every_seconds":600},
+                        "action":{"kind":"notify","message":"ping foreman"}
+                    }
+                ],
+                "snippets":{}
+            }
+        }),
+    );
+
+    let state = ok(
+        &home,
+        "group_automation_state",
+        json!({"group_id":group_id}),
+    );
+    let status = &state.result["status"];
+
+    // 已关闭且已过期的 at 规则标记为 expired=true，供前端归入可清理历史。
+    assert_eq!(status["disabled_past_at"]["expired"], true);
+    assert_eq!(status["disabled_past_at"]["completed"], false);
+    assert_eq!(status["disabled_past_at"]["suppressed_reason"], Value::Null);
+
+    // 开启但因无收件人未发出的过时 at 规则同时上报 expired=true 与具体抑制原因。
+    assert_eq!(status["blocked_past_at"]["expired"], true);
+    assert_eq!(
+        status["blocked_past_at"]["suppressed_reason"],
+        "no_recipient"
+    );
+    assert_eq!(
+        status["blocked_past_at"]["suppressed_detail"],
+        json!({"kind":"targets_disabled","targets":["helpers"]})
+    );
+
+    // 未来时间的一次性规则不算过期，但仍上报目标未运行的原因。
+    assert_eq!(status["future_disabled_target"]["expired"], false);
+    assert_eq!(
+        status["future_disabled_target"]["suppressed_detail"],
+        json!({"kind":"targets_disabled","targets":["helpers"]})
+    );
+
+    assert_eq!(
+        status["missing_target"]["suppressed_detail"],
+        json!({"kind":"targets_missing","targets":["ghost"]})
+    );
+    assert_eq!(
+        status["empty_targets"]["suppressed_detail"],
+        json!({"kind":"no_targets","targets":[]})
+    );
+    assert_eq!(
+        status["empty_selector"]["suppressed_detail"],
+        json!({"kind":"selector_empty","targets":["@foreman"]})
+    );
+}
+
+#[test]
+fn notify_rules_fall_back_to_foreman_without_firing_stale_one_shots() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let group_id =
+        ok(&home, "group_create", json!({"title":"fallback"})).result["group"]["group_id"]
+            .as_str()
+            .expect("group id")
+            .to_owned();
+    ok(
+        &home,
+        "actor_add",
+        json!({"group_id":group_id,"actor_id":"lead","runtime":"codex","by":"user"}),
+    );
+    ok(
+        &home,
+        "actor_add",
+        json!({"group_id":group_id,"actor_id":"helpers","runtime":"codex","by":"user"}),
+    );
+    ok(
+        &home,
+        "actor_update",
+        json!({"group_id":group_id,"actor_id":"helpers","patch":{"enabled":false},"by":"user"}),
+    );
+    let recent_due_at = (chrono::Utc::now() - chrono::TimeDelta::seconds(30)).to_rfc3339();
+    ok(
+        &home,
+        "group_automation_update",
+        json!({
+            "group_id":group_id,
+            "expected_version":1,
+            "ruleset":{
+                "rules":[
+                    {
+                        "id":"recent_fallback","enabled":true,"to":["helpers"],
+                        "trigger":{"kind":"at","at":recent_due_at},
+                        "action":{"kind":"notify","title":"Recent check","message":"check now"}
+                    },
+                    {
+                        "id":"stale_expired","enabled":true,"to":["helpers"],
+                        "trigger":{"kind":"at","at":"2020-01-01T00:00:00Z"},
+                        "action":{"kind":"notify","title":"Old check","message":"old"}
+                    },
+                    {
+                        "id":"repeating_fallback","enabled":true,"to":["ghost"],
+                        "trigger":{"kind":"interval","every_seconds":600},
+                        "action":{"kind":"notify","title":"Repeat check","message":"repeat"}
+                    }
+                ],
+                "snippets":{}
+            }
+        }),
+    );
+
+    let state = ok(
+        &home,
+        "group_automation_state",
+        json!({"group_id":group_id}),
+    );
+    let status = &state.result["status"];
+
+    // 重复规则和刚到点的一次性规则自动兜底给领班，不报 no_recipient。
+    assert_eq!(
+        status["repeating_fallback"]["suppressed_reason"],
+        Value::Null
+    );
+    assert_eq!(status["repeating_fallback"]["fallback_to_foreman"], true);
+    assert_eq!(status["recent_fallback"]["suppressed_reason"], Value::Null);
+    assert_eq!(status["recent_fallback"]["fallback_to_foreman"], true);
+    assert_eq!(status["recent_fallback"]["expired"], false);
+
+    // 早已过期的陈旧一次性 at 规则绝不走兜底，保持 expired=true。
+    assert_eq!(status["stale_expired"]["expired"], true);
+    assert_eq!(status["stale_expired"]["fallback_to_foreman"], false);
+    assert_eq!(status["stale_expired"]["suppressed_reason"], "no_recipient");
+
+    // 真实调度 tick：只向领班 lead 投递 recent_fallback，不轰炸 stale_expired。
+    let tick = cccc_core::automation::tick_group(&home, &group_id, false).expect("tick");
+    assert_eq!(tick.notifications.len(), 1);
+    assert_eq!(tick.notifications[0].data["target_actor_id"], "lead");
+    assert_eq!(
+        tick.notifications[0].data["context"]["rule_id"],
+        "recent_fallback"
+    );
+    assert_eq!(
+        tick.notifications[0].data["context"]["fallback_to_foreman"],
+        true
+    );
 }
 
 fn assert_cron_rejected(response: DaemonResponse) {

@@ -91,6 +91,7 @@ async fn message_tools_reject_model_supplied_im_provenance() {
             "im_thread_id",
             "source_platform",
             "source_user_id",
+            "source_user_name",
             "source_message_id",
         ] {
             let mut args = base.as_object().expect("args").clone();

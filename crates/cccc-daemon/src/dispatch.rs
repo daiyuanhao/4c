@@ -55,8 +55,28 @@ pub(crate) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
                 crate::session_owner::browser_operations::handle,
             )
         }
+        "actor_delivery_wake" => Operation::new(Policy::Read, actor_delivery_wake),
         _ => return ops::resolve_operation(request),
     })
+}
+
+fn actor_delivery_wake(_home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group_id = request
+        .args
+        .get("group_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| OpError::new("invalid_args", "group_id is required"))?;
+    let actor_id = request
+        .args
+        .get("actor_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| OpError::new("invalid_args", "actor_id is required"))?;
+    let woken = crate::ops::actor_delivery::wake_actor(group_id, actor_id);
+    object(json!({ "woken": woken }))
 }
 
 fn ping(home: &HomeLayout, _request: &DaemonRequest) -> OpResult {
@@ -80,6 +100,7 @@ fn ping(home: &HomeLayout, _request: &DaemonRequest) -> OpResult {
             "assistant_voice_recording_lease": true,
             "assistant_voice_model_install": false,
             "actor_avatar_update": true,
+            "message_source_metadata": true,
         },
         "implementation": "rust",
         "compatibility": cccc_contracts::RUST_DAEMON_COMPATIBILITY,

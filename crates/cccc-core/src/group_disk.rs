@@ -34,12 +34,16 @@ pub fn reclaimable_bytes(home: &HomeLayout, group_id: &str) -> io::Result<u64> {
 /// Removes a deleted Group's browser data. Does nothing while the Group still exists.
 /// A browser that is still closing may write again, so callers may repeat this.
 pub fn remove_browser_data(home: &HomeLayout, group_id: &str) -> io::Result<()> {
-    let dirs = browser_dirs(home, group_id)?;
     if home.groups_dir().join(group_id).try_exists()? {
         return Ok(());
     }
+    clear_browser_data(home, group_id)
+}
+
+/// Removes a Group's browser data while the Group stays. No browser of it may be open.
+pub fn clear_browser_data(home: &HomeLayout, group_id: &str) -> io::Result<()> {
     let mut result = Ok(());
-    for dir in dirs {
+    for dir in browser_dirs(home, group_id)? {
         if let Err(error) = fs::remove_dir_all(&dir)
             && error.kind() != io::ErrorKind::NotFound
         {

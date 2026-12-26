@@ -1776,9 +1776,24 @@ pub(super) fn submit(
                     && result.get("outcome").and_then(serde_json::Value::as_str)
                         == Some("not_written");
                 if not_started || not_written {
+                    let is_busy = not_started
+                        && result
+                            .get("reason_code")
+                            .and_then(serde_json::Value::as_str)
+                            == Some(crate::ops::runtime_delivery::ACTOR_BUSY_CODE);
                     for event in events {
                         use crate::ops::runtime_delivery::{
-                            DeliveryOutcome, OwnerAcknowledgement, append_state_with_owner,
+                            ACTOR_BUSY_CODE, ACTOR_BUSY_REASON, DeliveryOutcome,
+                            OwnerAcknowledgement, append_state_with_owner,
+                        };
+                        let record = if is_busy {
+                            DeliveryOutcome::Unsubmitted(ACTOR_BUSY_REASON)
+                                .with_reason_code(Some(ACTOR_BUSY_CODE))
+                        } else {
+                            DeliveryOutcome::Unsubmitted(
+                                "owner operation ended before native input was written",
+                            )
+                            .into()
                         };
                         append_state_with_owner(
                             home,
@@ -1791,9 +1806,7 @@ pub(super) fn submit(
                                 Some("managed") => "managed_session",
                                 _ => "pty",
                             },
-                            DeliveryOutcome::Unsubmitted(
-                                "owner operation ended before native input was written",
-                            ),
+                            record,
                             OwnerAcknowledgement::KnownAttempt,
                         )
                         .map_err(|error| io::Error::other(error.message))?;

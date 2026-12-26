@@ -142,6 +142,18 @@ async fn remove(State(state): State<AppState>, Path(id): Path<String>) -> ApiRes
     ))
 }
 
+/// The state of a further Chet.
+pub(crate) async fn scoped(state: AppState, id: &str) -> Result<AppState, VoiceGateError> {
+    let home = state.home.for_chet(id);
+    let codex_voice = state.codex_voice.further(&home).await?;
+    Ok(AppState {
+        client: cccc_client::DaemonClient::new(home.clone()).without_voice_origin(),
+        home,
+        codex_voice,
+        ..state
+    })
+}
+
 /// The same handlers as the first Chet's, with the state of this one.
 async fn forward(
     State(state): State<AppState>,
@@ -150,18 +162,9 @@ async fn forward(
 ) -> Result<Response, ApiError> {
     require_interactive_web(&state)?;
     chets::get(&state.home, &id).map_err(api_error)?;
-    let home = state.home.for_chet(&id);
-    let codex_voice = state
-        .codex_voice
-        .further(&home)
+    let scoped = scoped(state, &id)
         .await
         .map_err(VoiceGateError::into_api_error)?;
-    let scoped = AppState {
-        client: cccc_client::DaemonClient::new(home.clone()).without_voice_origin(),
-        home,
-        codex_voice,
-        ..state
-    };
     let query = request
         .uri()
         .query()

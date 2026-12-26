@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query, State},
     routing::{get, post},
 };
-use cccc_core::chet_history::TextRequest;
+use cccc_core::chet_history::{OwnInput, TextRequest};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -52,9 +52,9 @@ struct HistoryQuery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SubmitInput {
-    id: Uuid,
-    request: TextRequest,
+pub(crate) struct SubmitInput {
+    pub(crate) id: Uuid,
+    pub(crate) request: TextRequest,
 }
 
 pub(super) fn require_interactive_web(state: &AppState) -> Result<(), ApiError> {
@@ -206,6 +206,7 @@ async fn reconcile_refused(
 async fn submit(State(state): State<AppState>, Json(mut input): Json<SubmitInput>) -> ApiResult {
     require_interactive_web(&state)?;
     if input.id.is_nil()
+        || OwnInput::of(input.id).is_some()
         || input.request.text.len() > 64 * 1024
         || (input.request.text.trim().is_empty() && input.request.attachments.is_empty())
     {
@@ -248,6 +249,11 @@ async fn submit(State(state): State<AppState>, Json(mut input): Json<SubmitInput
         input.request.attachments = verified;
     }
     cccc_core::chet_history::validate_text_request(&input.request).map_err(ApiError::bad)?;
+    admit(state, input).await
+}
+
+/// Register a checked input and hand it to Chet. It answers once the input is registered.
+pub(crate) async fn admit(state: AppState, input: SubmitInput) -> ApiResult {
     let epoch = state.codex_voice.chet_epoch();
     if !chet_lifecycle::manually_stopped(&state.home).map_err(ChetAdmissionGate::api_error)? {
         // Both owners must be reconciled before a new Analyst can be launched.

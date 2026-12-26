@@ -13,6 +13,7 @@ use crate::ops::{actor_delivery, messaging_inbox};
 mod cancellation;
 pub(crate) mod cross_group_attachments;
 mod cross_group_preflight;
+mod external_source;
 pub(super) mod files;
 pub(crate) mod install_command;
 mod message_validation;
@@ -20,6 +21,7 @@ mod message_wake;
 pub(crate) mod reply_questions;
 mod slash_skill;
 mod stream;
+mod task_answered;
 mod tracked_send;
 mod voice_relay;
 
@@ -31,6 +33,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     Some(match request.op.as_str() {
         "send" | "message_send" => Operation::new(Write, |home, request| {
             accept_arguments(request, MessageWrite::Send)?;
+            let request = &external_source::normalized(request)?;
             if let Some(answered) = super::reply_requests::answer_from_im(home, request)? {
                 return answered;
             }
@@ -38,6 +41,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         }),
         "send_files" => Operation::new(Write, |home, request| {
             accept_arguments(request, MessageWrite::SendFiles)?;
+            let request = &external_source::normalized(request)?;
             send_files(home, request)
         }),
         "send_cross_group" => Operation::new(Write, |home, request| {
@@ -54,6 +58,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         }),
         "reply" => Operation::new(Write, |home, request| {
             accept_arguments(request, MessageWrite::Reply)?;
+            let request = &external_source::normalized(request)?;
             reply(home, request)
         }),
         "message_upload_preflight" => Operation::new(Read, |home, request| {
@@ -127,6 +132,7 @@ fn send_files(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     message_validation::normalize_destination(&mut preflight)?;
+    message_validation::check_reply_participants(home, &group, None, &preflight)?;
     apply_local_default(home, &group, &by, &mut preflight);
     super::messaging_recipients::normalize_chat_preflight(&group, &by, &mut preflight, false)?;
 
@@ -870,6 +876,9 @@ fn send_with_audience_policy(
             send_advisories = super::mail_advisory::send_advisories(home, &group, &event);
         }
     }
+    if origin == MessageOrigin::Group {
+        task_answered::settle(home, &event);
+    }
     if kind == "chat.message" {
         let message_mode = event
             .data
@@ -1031,20 +1040,7 @@ fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResul
     forwarded
         .args
         .insert("reply_to".into(), Value::String(reply_to));
-    // A reply is new outbound traffic: drop the inbound echo markers a caller
-    // may have forwarded from the source event so the result still relays to
-    // IM subscribers (`transport="im"` and friends suppress outbound delivery).
-    for key in [
-        "transport",
-        "im_platform",
-        "im_chat_id",
-        "im_thread_id",
-        "source_platform",
-        "source_user_id",
-        "source_message_id",
-    ] {
-        forwarded.args.remove(key);
-    }
+    external_source::prepare_reply(&group, &by, &mut forwarded.args);
     super::message_metadata::add_reply_snapshot(&target, &mut forwarded.args);
     if recipient_tokens(&forwarded.args).is_empty() && !service_reply {
         forwarded.args.insert(
@@ -1180,20 +1176,7 @@ fn reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     forwarded
         .args
         .insert("reply_to".into(), Value::String(reply_to));
-    // A reply is new outbound traffic: drop the inbound echo markers a caller
-    // may have forwarded from the source event so the result still relays to
-    // IM subscribers (`transport="im"` and friends suppress outbound delivery).
-    for key in [
-        "transport",
-        "im_platform",
-        "im_chat_id",
-        "im_thread_id",
-        "source_platform",
-        "source_user_id",
-        "source_message_id",
-    ] {
-        forwarded.args.remove(key);
-    }
+    external_source::prepare_reply(&group, &by, &mut forwarded.args);
     super::message_metadata::add_reply_snapshot(&target, &mut forwarded.args);
     if recipient_tokens(&forwarded.args).is_empty() && !service_reply {
         forwarded.args.insert(
@@ -1371,6 +1354,7 @@ fn cross_group_reply_request(
     // Preflight and delivery must both validate the IDs against the same
     // parent in the origin Group before resolving any display names.
     let mut request = forwarded.clone();
+    external_source::remove(&mut request.args);
     request
         .args
         .insert("dst_group_id".into(), json!(destinations.remove(0)));

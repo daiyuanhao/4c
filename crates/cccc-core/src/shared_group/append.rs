@@ -350,17 +350,46 @@ pub(super) fn permitted_source(ledger: &Path, event: &Event, author: &str) -> io
         && (source.by == event.by || event.by == user_principal(author) || event.by == "system"))
 }
 
-pub(crate) fn preflight(ledger: &Path, event: &Event) -> io::Result<()> {
+/// 共享开启前（或旧共享代次/本机中继）留在本机账本中的 `request_reply` 不属于当前共享链，
+/// 允许本机提问者、`user` 或 `system` 仅在本地取消/过期清理，不签名也不复制给其他副本。
+fn cancels_local_predating_request(
+    ledger: &Path,
+    event: &Event,
+    wire_group_id: &str,
+) -> io::Result<bool> {
+    if event.kind != "chat.reply_request.cancelled" {
+        return Ok(false);
+    }
+    let Some(id) = event.data.get("source_event_id").and_then(Value::as_str) else {
+        return Ok(false);
+    };
+    let Some(source) = crate::ledger::find_event(ledger, id)? else {
+        return Ok(false);
+    };
+    let is_request_reply = source
+        .data
+        .get("dst_message_mode")
+        .or_else(|| source.data.get("message_mode"))
+        .and_then(Value::as_str)
+        == Some("request_reply");
+    Ok(!belongs_to(&source, wire_group_id)
+        && source.kind == "chat.message"
+        && is_request_reply
+        && (source.by == event.by || event.by == "user" || event.by == "system"))
+}
+
+/// 校验本地事件能否追加到共享工作组账本；返回 `Ok(true)` 表示仅落本机副本（不签名、不复制）。
+pub(crate) fn preflight(ledger: &Path, event: &Event) -> io::Result<bool> {
     if !replicated(&event.kind)
         || event.kind == AGENT_KIND
         || (event.kind != "chat.reply_request.cancelled"
             && !event.data.contains_key("reply_to")
             && matches!(event.by.as_str(), "user" | "system"))
     {
-        return Ok(());
+        return Ok(false);
     }
     let Some((home, store)) = shared_store(ledger)? else {
-        return Ok(());
+        return Ok(false);
     };
     let roster = store.roster()?;
     let identity = InstanceIdentity::load(&home)?;
@@ -380,6 +409,9 @@ pub(crate) fn preflight(ledger: &Path, event: &Event) -> io::Result<()> {
         ));
     }
     if event.kind == "chat.reply_request.cancelled" {
+        if cancels_local_predating_request(ledger, event, &roster.group_id)? {
+            return Ok(true);
+        }
         let mut wire = event.clone();
         wire.group_id.clone_from(&roster.group_id);
         to_wire(&mut wire, &own.handle);
@@ -409,5 +441,5 @@ pub(crate) fn preflight(ledger: &Path, event: &Event) -> io::Result<()> {
             ));
         }
     }
-    Ok(())
+    Ok(false)
 }

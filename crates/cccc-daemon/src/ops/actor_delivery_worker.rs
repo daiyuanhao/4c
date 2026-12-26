@@ -30,6 +30,9 @@ mod startup_tests;
 pub(super) enum BatchOutcome {
     Delivered,
     Retry,
+    /// The member is busy in an active turn; skip tight retry loops and wait
+    /// until the turn-idle wake signal fires (or fallback delay elapses).
+    RetryBusy,
     /// The job can never succeed in the current configuration (e.g. the group
     /// has no attached scope); the delivery must be settled Failed instead of
     /// retried.
@@ -314,7 +317,7 @@ pub(super) fn process_batch_tracked(
             None => !crate::session_owner::enabled(&job.home) && waiting(),
         };
         if blocked && pause_unsubmitted(jobs, &current_group, &current_actor) {
-            return BatchOutcome::Retry;
+            return BatchOutcome::RetryBusy;
         }
     }
     if !refresh_claims(jobs, &current_group, &current_actor, single) {
@@ -1197,6 +1200,25 @@ fn settle_managed_batch(
                 }
             }
             return BatchOutcome::Retry;
+        }
+        crate::ops::local_headless::BatchSubmission::Busy => {
+            use super::runtime_delivery::{
+                ACTOR_BUSY_CODE, ACTOR_BUSY_REASON, DeliveryOutcome, OwnerAcknowledgement,
+            };
+            for job in jobs.iter_mut().filter(|job| job.claimed) {
+                match super::actor_delivery::write_job_state(
+                    job,
+                    DeliveryOutcome::Unsubmitted(ACTOR_BUSY_REASON)
+                        .with_reason_code(Some(ACTOR_BUSY_CODE)),
+                    OwnerAcknowledgement::NotOffered,
+                ) {
+                    Ok(_) => job.claimed = false,
+                    Err(error) => {
+                        tracing::warn!(message = %error.message, "failed to record busy unsubmitted delivery")
+                    }
+                }
+            }
+            return BatchOutcome::RetryBusy;
         }
         crate::ops::local_headless::BatchSubmission::Deferred => return BatchOutcome::Retry,
         crate::ops::local_headless::BatchSubmission::Withheld => {

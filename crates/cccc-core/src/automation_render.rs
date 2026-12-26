@@ -1,8 +1,19 @@
-use cccc_contracts::Event;
+use cccc_contracts::{Actor, Event};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Map, Value, json};
 
 use crate::automation::STANDUP_SNIPPET;
 use crate::{GroupDoc, actors, inbox};
+
+/// 一次性 `at` 规则超过原定时间该宽限期后，不再通过兜底给 `@foreman` 补发，
+/// 避免把积压已久的过期旧提醒突然轰炸给领班。
+pub const FALLBACK_ONE_SHOT_GRACE_SECONDS: i64 = 15 * 60;
+
+/// 通知规则收件人解析结果（运行态投递与状态预览同口径）。
+pub struct ResolvedRecipients<'a> {
+    pub actors: Vec<&'a Actor>,
+    pub fell_back_to_foreman: bool,
+}
 
 pub fn notify_events(
     group: &GroupDoc,
@@ -59,10 +70,18 @@ pub fn notify_events(
     if message.is_empty() {
         return Vec::new();
     }
-    recipients(group, rule)
+    let resolved = resolve_recipients_at(group, rule, Utc::now(), run_kind == "manual");
+    let fell_back = resolved.fell_back_to_foreman;
+    resolved
+        .actors
+        .into_iter()
         .map(|actor| {
             let mut event = Event::new("system.notify", &group.group_id);
             event.by = "system".into();
+            let mut context = json!({"rule_id": rule_id, "run_kind": run_kind});
+            if fell_back {
+                context["fallback_to_foreman"] = json!(true);
+            }
             event.data = json!({
                 "kind": "automation",
                 "title": action.and_then(|action| action.get("title")).and_then(Value::as_str)
@@ -72,7 +91,7 @@ pub fn notify_events(
                 "to": [actor.id.as_str()],
                 "im_visibility": "public",
                 "priority": action.and_then(|action| action.get("priority")).cloned().unwrap_or_else(|| json!("normal")),
-                "context": {"rule_id": rule_id, "run_kind": run_kind},
+                "context": context,
             })
             .as_object()
             .cloned()
@@ -82,11 +101,8 @@ pub fn notify_events(
         .collect()
 }
 
-/// The enabled members a notification rule reaches now.
-fn recipients<'a>(
-    group: &'a GroupDoc,
-    rule: &Map<String, Value>,
-) -> impl Iterator<Item = &'a cccc_contracts::Actor> {
+/// The enabled members a notification rule reaches directly by its own `to` field.
+fn direct_recipients<'a>(group: &'a GroupDoc, rule: &Map<String, Value>) -> Vec<&'a Actor> {
     let to = rule
         .get("to")
         .cloned()
@@ -96,17 +112,181 @@ fn recipients<'a>(
     routing.data = json!({"to":to}).as_object().cloned().unwrap_or_default();
     actors::visible(group)
         .filter(move |actor| actor.enabled && inbox::is_for_actor(group, &routing, &actor.id))
+        .collect()
 }
 
-/// Whether a rule only notifies and nobody can receive it. Such a rule stays
-/// due until one of its recipients is enabled.
+/// 本群当前可用的 `@foreman` 成员（用于原收件人不可达时兜底）。
+fn foreman_recipients(group: &GroupDoc) -> Vec<&Actor> {
+    let mut routing = Event::new("system.notify", &group.group_id);
+    routing.by = "system".into();
+    routing.data = json!({"to": ["@foreman"]})
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    actors::visible(group)
+        .filter(move |actor| actor.enabled && inbox::is_for_actor(group, &routing, &actor.id))
+        .collect()
+}
+
+/// 判断一次性 `at` 规则是否已超过兜底宽限期（防止把过时的陈旧提醒补发给领班）。
+fn is_stale_one_shot(rule: &Map<String, Value>, now: DateTime<Utc>) -> bool {
+    let Some(trigger) = rule.get("trigger").and_then(Value::as_object) else {
+        return false;
+    };
+    if trigger.get("kind").and_then(Value::as_str) != Some("at") {
+        return false;
+    }
+    trigger
+        .get("at")
+        .and_then(Value::as_str)
+        .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
+        .map(|at| at.with_timezone(&Utc))
+        .is_some_and(|at| at + TimeDelta::seconds(FALLBACK_ONE_SHOT_GRACE_SECONDS) < now)
+}
+
+/// 解析通知规则的实际接收成员：先按原 `to` 匹配，无可用成员时自动兜底给 `@foreman`
+/// （非手动触发且已超过宽限期的陈旧一次性 `at` 规则不走兜底，守住防骚扰边界）。
+pub fn resolve_recipients_at<'a>(
+    group: &'a GroupDoc,
+    rule: &Map<String, Value>,
+    now: DateTime<Utc>,
+    allow_stale_one_shot_fallback: bool,
+) -> ResolvedRecipients<'a> {
+    let direct = direct_recipients(group, rule);
+    if !direct.is_empty() {
+        return ResolvedRecipients {
+            actors: direct,
+            fell_back_to_foreman: false,
+        };
+    }
+    if !allow_stale_one_shot_fallback && is_stale_one_shot(rule, now) {
+        return ResolvedRecipients {
+            actors: Vec::new(),
+            fell_back_to_foreman: false,
+        };
+    }
+    let foreman = foreman_recipients(group);
+    if !foreman.is_empty() {
+        return ResolvedRecipients {
+            actors: foreman,
+            fell_back_to_foreman: true,
+        };
+    }
+    ResolvedRecipients {
+        actors: Vec::new(),
+        fell_back_to_foreman: false,
+    }
+}
+
+/// 细化通知规则无人可接收的具体原因，供前端生成可读提示。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipientSuppression {
+    pub kind: &'static str,
+    pub targets: Vec<String>,
+}
+
+/// Whether a rule only notifies and nobody (including fallback `@foreman`) can receive it.
 pub fn lacks_recipient(group: &GroupDoc, rule: &Map<String, Value>) -> bool {
+    lacks_recipient_at(group, rule, Utc::now())
+}
+
+pub fn lacks_recipient_at(group: &GroupDoc, rule: &Map<String, Value>, now: DateTime<Utc>) -> bool {
     rule.get("action")
         .and_then(|action| action.get("kind"))
         .and_then(Value::as_str)
         .unwrap_or("notify")
         == "notify"
-        && recipients(group, rule).next().is_none()
+        && resolve_recipients_at(group, rule, now, false)
+            .actors
+            .is_empty()
+}
+
+/// 诊断通知规则缺少可用收件人的具体原因（未指定收件人 / 目标未运行 / 目标不存在 / 选择器无运行成员）。
+pub fn recipient_suppression(
+    group: &GroupDoc,
+    rule: &Map<String, Value>,
+) -> Option<RecipientSuppression> {
+    recipient_suppression_at(group, rule, Utc::now())
+}
+
+pub fn recipient_suppression_at(
+    group: &GroupDoc,
+    rule: &Map<String, Value>,
+    now: DateTime<Utc>,
+) -> Option<RecipientSuppression> {
+    if !lacks_recipient_at(group, rule, now) {
+        return None;
+    }
+    let raw_targets: Vec<String> = match rule.get("to") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        Some(_) => Vec::new(),
+        None => vec!["@foreman".to_owned()],
+    };
+    if raw_targets.is_empty() {
+        return Some(RecipientSuppression {
+            kind: "no_targets",
+            targets: Vec::new(),
+        });
+    }
+    let mut disabled_targets = Vec::new();
+    let mut missing_targets = Vec::new();
+    let mut selectors = Vec::new();
+    for target in raw_targets {
+        if matches!(target.as_str(), "@foreman" | "@peers" | "@all") {
+            if !selectors.contains(&target) {
+                selectors.push(target);
+            }
+            continue;
+        }
+        if target == "user" || target == "@user" {
+            if !missing_targets.contains(&target) {
+                missing_targets.push(target);
+            }
+            continue;
+        }
+        let matched = actors::visible(group).find(|actor| actor.id == target);
+        match matched {
+            Some(actor) if !actor.enabled => {
+                if !disabled_targets.contains(&target) {
+                    disabled_targets.push(target);
+                }
+            }
+            None => {
+                if !missing_targets.contains(&target) {
+                    missing_targets.push(target);
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    if !disabled_targets.is_empty() {
+        return Some(RecipientSuppression {
+            kind: "targets_disabled",
+            targets: disabled_targets,
+        });
+    }
+    if !missing_targets.is_empty() {
+        return Some(RecipientSuppression {
+            kind: "targets_missing",
+            targets: missing_targets,
+        });
+    }
+    if !selectors.is_empty() {
+        return Some(RecipientSuppression {
+            kind: "selector_empty",
+            targets: selectors,
+        });
+    }
+    Some(RecipientSuppression {
+        kind: "no_targets",
+        targets: Vec::new(),
+    })
 }
 
 fn snippet(group: &GroupDoc, action: Option<&Map<String, Value>>) -> Option<String> {

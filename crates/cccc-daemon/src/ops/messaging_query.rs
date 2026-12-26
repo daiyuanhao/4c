@@ -33,6 +33,12 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let member_is_foreman = member.as_deref().is_some_and(|id| {
         cccc_core::actors::effective_role(&group, id) == Some(cccc_contracts::ActorRole::Foreman)
     });
+    let member_created_at = member
+        .as_deref()
+        .and_then(|id| group.actors.iter().find(|actor| actor.id == id))
+        .map(|actor| actor.created_at.trim())
+        .filter(|value| !value.is_empty())
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok());
     let member_echo = member.clone();
     let query = Query {
         kind: kind(request, "all"),
@@ -42,6 +48,7 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         by_any: sender_ids(request)?,
         member,
         member_is_foreman,
+        member_created_at,
         has_attachments: boolean_filter(request, "has_attachments")?,
         include_task_replies,
         recipient: recipient(request)?,
@@ -186,6 +193,7 @@ struct Query {
     by_any: HashSet<String>,
     member: Option<String>,
     member_is_foreman: bool,
+    member_created_at: Option<chrono::DateTime<chrono::FixedOffset>>,
     has_attachments: bool,
     recipient: Option<String>,
     since: Option<chrono::DateTime<chrono::FixedOffset>>,
@@ -225,10 +233,14 @@ fn page(
         matches_kind(event, query.kind)
             && (query.by.is_empty() || event.by == query.by)
             && (query.by_any.is_empty() || query.by_any.contains(&event.by))
-            && query
-                .member
-                .as_deref()
-                .is_none_or(|member| matches_member(event, member, query.member_is_foreman))
+            && query.member.as_deref().is_none_or(|member| {
+                matches_member(
+                    event,
+                    member,
+                    query.member_is_foreman,
+                    query.member_created_at,
+                )
+            })
             && (!query.has_attachments || has_attachments(event))
             && query.recipient.as_ref().is_none_or(|recipient| {
                 event
@@ -361,11 +373,9 @@ pub(super) fn searchable_text(event: &Event) -> String {
     parts.join("\n").to_lowercase()
 }
 
-fn matches_task(event: &Event, task_id: &str) -> bool {
-    if event.kind != "chat.message" || super::message_metadata::is_inbound_copy(event) {
-        return false;
-    }
-    if event
+/// The message is linked to the task.
+pub(super) fn refers_to_task(event: &Event, task_id: &str) -> bool {
+    event
         .data
         .get("refs")
         .and_then(Value::as_array)
@@ -379,7 +389,14 @@ fn matches_task(event: &Event, task_id: &str) -> bool {
                         == Some(task_id)
             })
         })
-    {
+}
+
+/// The message is linked to the task or names it.
+pub(super) fn matches_task(event: &Event, task_id: &str) -> bool {
+    if event.kind != "chat.message" || super::message_metadata::is_inbound_copy(event) {
+        return false;
+    }
+    if refers_to_task(event, task_id) {
         return true;
     }
     event
@@ -599,8 +616,20 @@ fn has_nonempty_str(data: &serde_json::Map<String, Value>, key: &str) -> bool {
 }
 
 /// 成员 1 对 1 视图服务端过滤规则，与前端 `matchesDirectMemberChat` 保持一致：
+/// 忽略早于该成员创建时间（`created_at`）之前的历史消息（含过往 `@all`/`@peers` 与同名旧成员历史）；
 /// 保留该成员发出的消息、你与该成员的双向对话、涉及该成员的同群/跨群协作，以及指向该成员的系统通知。
-fn matches_member(event: &Event, member: &str, is_foreman: bool) -> bool {
+fn matches_member(
+    event: &Event,
+    member: &str,
+    is_foreman: bool,
+    created_at: Option<chrono::DateTime<chrono::FixedOffset>>,
+) -> bool {
+    if let Some(created_at) = created_at
+        && let Ok(event_ts) = chrono::DateTime::parse_from_rfc3339(event.ts.trim())
+        && event_ts < created_at
+    {
+        return false;
+    }
     if event.kind == "system.notify" {
         return event
             .data
@@ -755,4 +784,43 @@ fn integer(request: &DaemonRequest, name: &str, default: usize) -> usize {
         })
         .and_then(|value| usize::try_from(value).ok())
         .unwrap_or(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chat_event(id: &str, by: &str, to: &[&str], ts: &str) -> Event {
+        let mut event = Event::new("chat.message", "g_test");
+        event.id = id.into();
+        event.by = by.into();
+        event.ts = ts.into();
+        event.data.insert("to".into(), json!(to));
+        event.data.insert("text".into(), json!(id));
+        event
+    }
+
+    #[test]
+    fn member_filter_excludes_history_predating_actor_creation() {
+        let created_at = chrono::DateTime::parse_from_rfc3339("2026-12-26T17:13:48Z").ok();
+
+        // 出生前的 @all、@peers 以及已删同名旧成员消息均应排除
+        let old_all = chat_event("old_all", "user", &["@all"], "2026-10-11T21:14:00Z");
+        let old_peers = chat_event("old_peers", "dev", &["@peers"], "2026-10-11T21:15:00Z");
+        let old_same_name = chat_event("old_same", "claude-2", &["user"], "2026-10-11T21:16:00Z");
+        assert!(!matches_member(&old_all, "claude-2", false, created_at));
+        assert!(!matches_member(&old_peers, "claude-2", false, created_at));
+        assert!(!matches_member(
+            &old_same_name,
+            "claude-2",
+            false,
+            created_at
+        ));
+
+        // 出生之后的消息正常匹配
+        let after_direct = chat_event("new_direct", "user", &["claude-2"], "2026-12-26T17:14:00Z");
+        let after_all = chat_event("new_all", "user", &["@all"], "2026-12-26T17:15:00Z");
+        assert!(matches_member(&after_direct, "claude-2", false, created_at));
+        assert!(matches_member(&after_all, "claude-2", false, created_at));
+    }
 }

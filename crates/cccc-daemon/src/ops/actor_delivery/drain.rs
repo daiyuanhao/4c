@@ -298,7 +298,7 @@ fn sender_attempt_notice(
     )
 }
 
-fn take_group_completions(group_id: &str) -> Vec<DeliveryCompletion> {
+pub(super) fn take_group_completions(group_id: &str) -> Vec<DeliveryCompletion> {
     completions()
         .lock()
         .map(|mut queue| {

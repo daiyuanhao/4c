@@ -57,18 +57,6 @@ pub(super) fn answer_as_chet(home: &HomeLayout, request: &DaemonRequest) -> OpRe
     record_answer(home, &forwarded, true)
 }
 
-/// Message fields the IM bridge writes, kept on the answer so the bridge
-/// treats it as the chat message it came from.
-const IM_ARGS: [&str; 7] = [
-    "transport",
-    "im_platform",
-    "im_chat_id",
-    "im_thread_id",
-    "source_platform",
-    "source_user_id",
-    "source_message_id",
-];
-
 /// A chat message that is only an option's letter answers the question it
 /// plainly refers to: the last message the user received, and the only choice
 /// asked since the user last wrote. `None` leaves it an ordinary message, as is
@@ -124,9 +112,10 @@ pub(super) fn answer_from_im(
     else {
         return Ok(None);
     };
-    for key in IM_ARGS {
-        if let Some(value) = request.args.get(key) {
-            forwarded.args.insert(key.into(), value.clone());
+    // Kept on the answer so the bridge treats it as the chat message it came from.
+    for key in cccc_contracts::message_args::IM {
+        if let Some(value) = request.args.get(*key) {
+            forwarded.args.insert((*key).into(), value.clone());
         }
     }
     Ok(Some(super::messaging::send_answer(

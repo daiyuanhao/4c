@@ -223,6 +223,8 @@ pub struct HeadlessStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchSubmission {
     Deferred,
+    /// The member is actively running a turn; retry as soon as the turn becomes idle.
+    Busy,
     /// A managed Codex viewer refused this attempt before any input.
     ViewerHeld,
     Accepted(Option<DeliveryEvidence>),
@@ -244,13 +246,16 @@ impl BatchSubmission {
     pub(crate) fn owner_result(self, started: bool) -> serde_json::Value {
         use serde_json::json;
         let outcome = match self {
-            Self::Deferred | Self::ViewerHeld => "Deferred",
+            Self::Deferred | Self::Busy | Self::ViewerHeld => "Deferred",
             Self::Accepted(_) => "Accepted",
             Self::Unconfirmed => "Unconfirmed",
             Self::LegacyFailed => "LegacyFailed",
             Self::Withheld => "Withheld",
         };
         let mut result = json!({"backend":"managed","outcome":outcome,"started":started});
+        if matches!(self, Self::Busy) {
+            result["reason_code"] = json!(crate::ops::runtime_delivery::ACTOR_BUSY_CODE);
+        }
         if let Self::Accepted(Some(evidence)) = self {
             result["delivery_evidence"] = json!(evidence);
         }
@@ -269,6 +274,14 @@ impl BatchSubmission {
             });
         }
         Some(match result.get("outcome")?.as_str()? {
+            "Deferred"
+                if result
+                    .get("reason_code")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(crate::ops::runtime_delivery::ACTOR_BUSY_CODE) =>
+            {
+                Self::Busy
+            }
             "Deferred" => Self::Deferred,
             "Accepted" => Self::Accepted(DeliveryEvidence::from_json(&result["delivery_evidence"])),
             "Unconfirmed" => Self::Unconfirmed,

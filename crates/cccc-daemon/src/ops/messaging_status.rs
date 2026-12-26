@@ -546,11 +546,17 @@ impl StatusSnapshot<'_> {
         if mail && self.is_read(event, actor_id) {
             return None;
         }
-        let not_submitted = match delivery {
-            Some(record) if record.state == "failed" && record.retryable == Some(true) => true,
+        let not_submitted_reason = match delivery {
+            Some(record) if record.state == "failed" && record.retryable == Some(true) => {
+                if record.reason_code.as_deref() == Some(super::runtime_delivery::ACTOR_BUSY_CODE) {
+                    Some(super::runtime_delivery::ACTOR_BUSY_CODE)
+                } else {
+                    Some("not_submitted")
+                }
+            }
             Some(_) => return None,
             None if mail => return None,
-            None => false,
+            None => None,
         };
         match self.group.state {
             GroupState::Paused => Some("group_paused"),
@@ -559,7 +565,7 @@ impl StatusSnapshot<'_> {
             _ if cccc_core::runtime_switches::pending_for(&self.group, actor).is_some() => {
                 Some("runtime_switch")
             }
-            _ => not_submitted.then_some("not_submitted"),
+            _ => not_submitted_reason,
         }
     }
 
@@ -1445,6 +1451,79 @@ mod tests {
         let status = &statuses[promoted]["obligation_status"]["peer"];
         assert_eq!(statuses[promoted]["read_status"]["peer"], true);
         assert_eq!(status["delivery_state"], "failed");
+        assert!(status.get("waiting_reason").is_none());
+    }
+
+    #[test]
+    fn actor_busy_delivery_projects_waiting_reason_and_clears_when_accepted() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("layout");
+        let store = store(&home).expect("store");
+        let mut group = store.create("busy", "").expect("group");
+        actors::add(&mut group, cccc_contracts::Actor::new("peer")).expect("actor");
+        group.state = GroupState::Active;
+        store.save(&group).expect("save");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+
+        let mut message = Event::new("chat.message", &group.group_id);
+        message.by = "user".into();
+        message.data = json!({"to":["peer"],"message_mode":"send","text":"hello"})
+            .as_object()
+            .expect("message")
+            .clone();
+        ledger::append(&path, &message).expect("append message");
+
+        let mut busy_receipt = Event::new("runtime.delivery", &group.group_id);
+        busy_receipt.by = "system".into();
+        busy_receipt.data = json!({
+            "actor_id": "peer",
+            "source_event_id": message.id,
+            "state": "failed",
+            "retryable": true,
+            "reason": crate::ops::runtime_delivery::ACTOR_BUSY_REASON,
+            "reason_code": crate::ops::runtime_delivery::ACTOR_BUSY_CODE,
+            "transport": "managed_session"
+        })
+        .as_object()
+        .expect("busy receipt")
+        .clone();
+        ledger::append(&path, &busy_receipt).expect("append busy receipt");
+
+        let statuses = for_events(
+            &home,
+            &group.group_id,
+            std::slice::from_ref(&message.id),
+            false,
+        )
+        .expect("busy status");
+        let status = &statuses[&message.id]["obligation_status"]["peer"];
+        assert_eq!(status["delivery_state"], "failed");
+        assert_eq!(status["delivery_reason_code"], "actor_busy");
+        assert_eq!(status["waiting_reason"], "actor_busy");
+
+        let mut accepted = Event::new("runtime.delivery", &group.group_id);
+        accepted.by = "system".into();
+        accepted.data = json!({
+            "actor_id": "peer",
+            "source_event_id": message.id,
+            "state": "accepted",
+            "delivery_evidence": "channel_accepted",
+            "transport": "managed_session"
+        })
+        .as_object()
+        .expect("accepted")
+        .clone();
+        ledger::append(&path, &accepted).expect("append accepted");
+
+        let statuses = for_events(
+            &home,
+            &group.group_id,
+            std::slice::from_ref(&message.id),
+            false,
+        )
+        .expect("accepted status");
+        let status = &statuses[&message.id]["obligation_status"]["peer"];
+        assert_eq!(status["delivery_state"], "accepted");
         assert!(status.get("waiting_reason").is_none());
     }
 }

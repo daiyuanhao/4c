@@ -159,7 +159,12 @@ impl LedgerFollower {
         }
 
         let source_set_changed = self.sources.keys().ne(next_sources.keys());
-        let appended = if source_set_changed {
+        // Rotation only adds segments. When they are all gone the Group was
+        // emptied in place, and nothing in the new file has been delivered.
+        let emptied = source_set_changed && next_sources.keys().eq([path]);
+        let appended = if emptied {
+            read_after_cursor(path, None, &group_id)?
+        } else if source_set_changed {
             // Byte offsets belong to files, not the reused active pathname.
             // Search backward only as far as the last delivered ID; rotation
             // must not build an index of the entire historical prefix.
@@ -213,8 +218,8 @@ pub fn append_with_seal(path: &Path, event: &Event) -> io::Result<Option<Event>>
             "shared metadata is reserved for the ledger",
         ));
     }
-    crate::shared_group::append::preflight(path, event)?;
-    append_with(path, event, false, append_locked)
+    let endpoint_local = crate::shared_group::append::preflight(path, event)?;
+    append_with(path, event, endpoint_local, append_locked)
 }
 
 /// Only for verified Connect deliveries, replies quoting a pair-local message,

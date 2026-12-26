@@ -61,6 +61,10 @@ mod team_review;
 
 #[path = "suite/bridge_retirement.rs"]
 mod bridge_retirement;
+#[path = "suite/external_sender.rs"]
+mod external_sender;
+#[path = "suite/group_clear.rs"]
+mod group_clear;
 #[path = "suite/group_creation.rs"]
 mod group_creation;
 #[cfg(target_os = "linux")]
@@ -80,5 +84,7 @@ mod source_control;
 #[cfg(unix)]
 #[path = "suite/source_diagnostics.rs"]
 mod source_diagnostics;
+#[path = "suite/task_answered.rs"]
+mod task_answered;
 
 cccc_daemon::session_owner_test_entry!();

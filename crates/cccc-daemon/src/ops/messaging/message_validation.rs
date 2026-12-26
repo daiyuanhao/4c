@@ -268,7 +268,7 @@ fn shared_participant(group: &GroupDoc, parent: &Event, later: &[Event], id: &st
 
 // Apply the same rule to replies and sends with reply_to, before either
 // upload or delivery. Ordinary sends and exact IDs need no parent lookup.
-fn check_reply_participants(
+pub(super) fn check_reply_participants(
     home: &HomeLayout,
     group: &GroupDoc,
     source_group_id: Option<&str>,

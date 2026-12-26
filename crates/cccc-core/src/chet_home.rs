@@ -3,6 +3,7 @@
 //!
 //! CCCC writes the two guide files. Everything else belongs to the user and Chet: it is
 //! created once and never replaced.
+use crate::chet_personal::documents::File;
 use crate::fs::atomic_write;
 use std::io;
 use std::path::Path;
@@ -24,6 +25,8 @@ fn agents(name: &str) -> String {
         "# {name}\n\n\
 You are {name}, an assistant that runs in CCCC. This folder is your home, not a project.\n\n\
 Read SOUL.md, MEMORY.md and GOALS.md at the start of every session.\n\n\
+- In your first conversations, help with one concrete task before asking for anything else. \
+Then write down what you learned: habits in SOUL.md, long-term goals in GOALS.md, key background in MEMORY.md.\n\
 - SOUL.md says who you are and how you work. When the user changes how you work, update it to match.\n\
 - MEMORY.md is your memory: one line per fact, newest first, each starting with its date. \
 Put details in memory/<topic>.md and open them when they matter.\n\
@@ -43,6 +46,20 @@ fn soul(name: &str) -> String {
     format!(
         "# {name}\n\nDescribe {name} here: what it is for, how it talks, and what it must never do.\n"
     )
+}
+
+/// Whether nobody has written anything into this file yet. SOUL.md keeps the name it was
+/// created with, so a renamed Chet's is still untouched.
+#[must_use]
+pub fn is_default(file: File, text: &str) -> bool {
+    let text = text.trim();
+    let name = || text.lines().next().unwrap_or_default();
+    text.is_empty()
+        || match file {
+            File::Memory => text == MEMORY.trim(),
+            File::Goals => text == GOALS.trim(),
+            File::Soul => text == soul(name().trim_start_matches("# ")).trim(),
+        }
 }
 
 /// Create what is missing in `root` and bring CCCC's guide files up to date.

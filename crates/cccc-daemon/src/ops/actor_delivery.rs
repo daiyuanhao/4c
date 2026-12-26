@@ -4,8 +4,8 @@ use cccc_core::{GroupDoc, HomeLayout, inbox};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::ops::actor_delivery_worker;
 use crate::ops::runtime_delivery::{DeliveryOutcome, DeliveryReason, DeliveryRecord};
@@ -23,7 +23,8 @@ pub(super) use gaps::pause_after_resume_refusal;
 #[cfg(test)]
 pub(crate) use lifecycle::{ShutdownHook, on_shutdown};
 pub use lifecycle::{
-    ShutdownReason, pause_group, shutdown_actor, shutdown_actor_for, shutdown_all, shutdown_group,
+    ShutdownReason, pause_group, purge_group, shutdown_actor, shutdown_actor_for, shutdown_all,
+    shutdown_group,
 };
 pub(crate) use terminal::{submit_terminal_text_for_session, submit_viewer_text};
 
@@ -136,11 +137,96 @@ impl CompletedDelivery {
     }
 }
 
+/// 轻量事件唤醒信号：允许外部（如成员回合结束变 idle 或新消息入队）毫秒级打断
+/// `DeliveryWorker` 的退避睡眠，避免 4 秒退避空等，且通过递增序号彻底杜绝丢信号竞态。
+pub(super) struct WakeSignal {
+    seq: Mutex<u64>,
+    cv: Condvar,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WaitOutcome {
+    Woken,
+    TimedOut,
+    Cancelled,
+}
+
+impl WakeSignal {
+    pub(super) fn new() -> Self {
+        Self {
+            seq: Mutex::new(0),
+            cv: Condvar::new(),
+        }
+    }
+
+    pub(super) fn snapshot(&self) -> u64 {
+        self.seq.lock().map(|guard| *guard).unwrap_or(0)
+    }
+
+    pub(super) fn notify(&self) {
+        if let Ok(mut guard) = self.seq.lock() {
+            *guard = guard.wrapping_add(1);
+            self.cv.notify_all();
+        }
+    }
+
+    /// 休眠最多 `duration`；期间若 `cancelled` 置位立即返回 `Cancelled`，
+    /// 若收到晚于 `since` 的唤醒信号立即返回 `Woken`。
+    pub(super) fn wait_or_wake(
+        &self,
+        duration: std::time::Duration,
+        cancelled: &AtomicBool,
+        since: u64,
+    ) -> WaitOutcome {
+        if cancelled.load(Ordering::Acquire) {
+            return WaitOutcome::Cancelled;
+        }
+        let deadline = std::time::Instant::now() + duration;
+        let Ok(mut guard) = self.seq.lock() else {
+            return WaitOutcome::TimedOut;
+        };
+        loop {
+            if cancelled.load(Ordering::Acquire) {
+                return WaitOutcome::Cancelled;
+            }
+            if *guard != since {
+                return WaitOutcome::Woken;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return WaitOutcome::TimedOut;
+            }
+            let Ok((next_guard, _)) = self.cv.wait_timeout(guard, remaining) else {
+                return WaitOutcome::TimedOut;
+            };
+            guard = next_guard;
+        }
+    }
+}
+
+/// 立即唤醒指定成员的投递 worker（若存在），打断其退避睡眠并立刻重投排队批次。
+pub(crate) fn wake_actor(group_id: &str, actor_id: &str) -> bool {
+    let wake = {
+        let Ok(map) = workers().lock() else {
+            return false;
+        };
+        map.get(&(group_id.to_owned(), actor_id.to_owned()))
+            .map(|worker| Arc::clone(&worker.wake))
+    };
+    if let Some(wake) = wake {
+        wake.notify();
+        true
+    } else {
+        false
+    }
+}
+
 struct DeliveryWorker {
     sender: Option<SyncSender<DeliveryJob>>,
     cancelled: Arc<AtomicBool>,
     /// Set before cancellation when the Actor's runtime owner is replaced.
     replaced: Arc<AtomicBool>,
+    wake: Arc<WakeSignal>,
     #[cfg(test)]
     shutdown_hook: Option<Box<dyn FnOnce() + Send>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -160,6 +246,7 @@ impl DeliveryWorker {
 
     fn stop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
+        self.wake.notify();
         self.sender.take();
         #[cfg(test)]
         if let Some(hook) = self.shutdown_hook.take() {
@@ -1607,7 +1694,10 @@ fn enqueue(job: DeliveryJob) -> Offer {
         return Offer::Refused;
     };
     match sender.try_send(job) {
-        Ok(()) => Offer::Queued,
+        Ok(()) => {
+            worker.wake.notify();
+            Offer::Queued
+        }
         Err(TrySendError::Full(_)) => {
             tracing::warn!(group_id = %key.0, actor_id = %key.1, "PTY delivery queue is full");
             Offer::Refused
@@ -1618,6 +1708,9 @@ fn enqueue(job: DeliveryJob) -> Offer {
                 .sender
                 .as_ref()
                 .is_some_and(|sender| sender.try_send(job).is_ok());
+            if result {
+                replacement.wake.notify();
+            }
             let stale = map.insert(key, replacement);
             drop(map);
             if let Some(stale) = stale {
@@ -1639,6 +1732,8 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
     let thread_cancelled = Arc::clone(&cancelled);
     let replaced = Arc::new(AtomicBool::new(false));
     let thread_replaced = Arc::clone(&replaced);
+    let wake = Arc::new(WakeSignal::new());
+    let thread_wake = Arc::clone(&wake);
     let thread = std::thread::Builder::new().name(name).spawn(move || {
         let mut preamble_session = String::new();
         // Deferred work whose submission may have started. Only a runtime
@@ -1646,6 +1741,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
         let mut attempted = HashSet::<String>::new();
         let mut deferred = Vec::new();
         let mut deferred_failures: u32 = 0;
+        let mut last_wake_seq = thread_wake.snapshot();
         let mut wakes = actor_delivery_worker::WakeBudget::default();
         while !thread_cancelled.load(Ordering::Acquire) {
             let mut batch = if deferred.is_empty() {
@@ -1653,27 +1749,28 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                     break;
                 };
                 vec![job]
-            } else if !attempted.is_empty() || deferred.len() >= BATCH_CAPACITY {
-                // Failed startup or paused delivery must not grow this batch
-                // beyond its limit by draining the bounded channel on retries.
-                // An admitted batch keeps its original event set until settled.
-                if !actor_delivery_worker::interruptible_sleep(
+            } else {
+                match thread_wake.wait_or_wake(
                     deferred_retry_delay(deferred_failures),
                     &thread_cancelled,
+                    last_wake_seq,
                 ) {
-                    break;
-                }
-                std::mem::take(&mut deferred)
-            } else {
-                match receiver.recv_timeout(deferred_retry_delay(deferred_failures)) {
-                    Ok(job) => {
-                        let mut batch = std::mem::take(&mut deferred);
-                        batch.push(job);
-                        batch
+                    WaitOutcome::Cancelled => break,
+                    WaitOutcome::Woken => {
+                        // 收到回合空闲唤醒或新消息入队，立刻重置退避计数并重投。
+                        deferred_failures = 0;
                     }
-                    Err(RecvTimeoutError::Timeout) => std::mem::take(&mut deferred),
-                    Err(RecvTimeoutError::Disconnected) => break,
+                    WaitOutcome::TimedOut => {}
                 }
+                let mut batch = std::mem::take(&mut deferred);
+                if attempted.is_empty() && batch.len() < BATCH_CAPACITY {
+                    match receiver.try_recv() {
+                        Ok(job) => batch.push(job),
+                        Err(mpsc::TryRecvError::Empty) => {}
+                        Err(mpsc::TryRecvError::Disconnected) => break,
+                    }
+                }
+                batch
             };
             if attempted.is_empty() && actor_delivery_worker::merges_batches(&batch[0]) {
                 while batch.len() < BATCH_CAPACITY {
@@ -1686,6 +1783,8 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
             }
             let mut delivered = false;
             let mut terminal_reason = None;
+            // 在本轮提交尝试前拍下唤醒序号，避免提交碰壁与回合结束竞态丢唤醒。
+            last_wake_seq = thread_wake.snapshot();
             for attempt in 0..3 {
                 match actor_delivery_worker::process_batch_tracked(
                     &mut batch,
@@ -1702,16 +1801,25 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                         terminal_reason = Some(reason);
                         break;
                     }
+                    actor_delivery_worker::BatchOutcome::RetryBusy => {
+                        // 对方明确处于忙碌回合，立刻退出快重试循环并挂起等待 idle 唤醒。
+                        break;
+                    }
                     actor_delivery_worker::BatchOutcome::Retry => {}
                 }
                 if thread_cancelled.load(Ordering::Acquire) {
                     break;
                 }
-                if !actor_delivery_worker::interruptible_sleep(
+                match thread_wake.wait_or_wake(
                     std::time::Duration::from_millis(250 * (attempt + 1)),
                     &thread_cancelled,
+                    last_wake_seq,
                 ) {
-                    break;
+                    WaitOutcome::Cancelled => break,
+                    WaitOutcome::Woken => {
+                        last_wake_seq = thread_wake.snapshot();
+                    }
+                    WaitOutcome::TimedOut => {}
                 }
             }
             if let Some(reason) = terminal_reason {
@@ -1798,6 +1906,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
         sender: thread.as_ref().map(|_| sender),
         cancelled,
         replaced,
+        wake,
         #[cfg(test)]
         shutdown_hook: None,
         thread,

@@ -2,19 +2,24 @@
 use axum::{
     Json, Router,
     extract::{Path, State},
+    http::{HeaderMap, header::ACCEPT_LANGUAGE},
     routing::{get, post, put},
 };
 use cccc_core::HomeLayout;
+use cccc_core::chet_history::TextRequest;
 use cccc_core::chet_personal::{
     documents::{self, File},
+    first_run::{self, FirstRun},
+    look_around,
     proactive::{self, Settings},
+    upkeep,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io;
 use uuid::Uuid;
 
-use super::chet::require_interactive_web;
+use super::chet::{SubmitInput, admit, require_interactive_web};
 use crate::{
     AppState,
     api::{ApiError, ApiResult, success},
@@ -27,6 +32,13 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/chet/personal/changes/{id}", get(snapshot))
         .route("/api/v1/chet/personal/changes/{id}/restore", post(restore))
         .route("/api/v1/chet/personal/proactive", put(update_proactive))
+        .route("/api/v1/chet/personal/look-around", put(update_look_around))
+        .route("/api/v1/chet/personal/upkeep", put(update_upkeep))
+        .route(
+            "/api/v1/chet/personal/init-suggestions",
+            get(init_suggestions),
+        )
+        .route("/api/v1/chet/personal/first-run", post(open_first_run))
 }
 
 #[derive(Deserialize)]
@@ -68,11 +80,29 @@ async fn answer(
     state: &AppState,
     change: impl FnOnce(&HomeLayout) -> Result<(), documents::Error> + Send + 'static,
 ) -> ApiResult {
-    blocking(state, |home| {
+    let live = live(state)?;
+    blocking(state, move |home| {
         change(home)?;
-        view(home)
+        view(home, &live)
     })
     .await
+}
+
+/// Which inputs Chet still works on. While its owner is busy nothing is known to be lost.
+fn live(state: &AppState) -> Result<impl Fn(Uuid) -> bool + Send + 'static, ApiError> {
+    require_interactive_web(state)?;
+    let status = state
+        .codex_voice
+        .chet_user_status(&state.home)
+        .unwrap_or(Value::Null);
+    let ids = ["preparing", "queued", "working"]
+        .iter()
+        .filter_map(|name| status[*name].as_array())
+        .flatten()
+        .filter_map(|id| id.as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    let unknown = ids.is_empty() && status["owner_busy"] != false;
+    Ok(move |id: Uuid| unknown || ids.contains(&id.to_string()))
 }
 
 async fn blocking(
@@ -88,16 +118,17 @@ async fn blocking(
         .map_err(map_error)
 }
 
-fn view(home: &HomeLayout) -> Result<Value, documents::Error> {
+fn view(home: &HomeLayout, live: &dyn Fn(Uuid) -> bool) -> Result<Value, documents::Error> {
     let files = documents::list(home)?;
     let goals = files
         .iter()
         .find(|document| document.file == File::Goals)
         .map(|document| documents::open_goals(&document.text))
         .unwrap_or_default();
+    let history = documents::history(home)?;
     // Each text is read on its own, when the user looks at that change.
-    let changes = documents::history(home)?
-        .into_iter()
+    let changes = history
+        .iter()
         .map(|change| {
             json!({
                 "id":change.id,
@@ -107,16 +138,28 @@ fn view(home: &HomeLayout) -> Result<Value, documents::Error> {
                 "excerpt":change.excerpt,
                 "added":change.added,
                 "removed":change.removed,
+                "result_id":change.result_id,
             })
         })
         .collect::<Vec<_>>();
     Ok(json!({
+        "first_run":first_run::state(home, &files, live)?.name(),
         "files":files,
         "goals":goals,
         "changes":changes,
+        "receipts":documents::receipts(&history),
         "proactive":proactive::settings(home)?,
         "checked_at":proactive::patrol(home)?.checked_at,
-        "briefings":proactive::briefings(home)?,
+        "briefings":proactive::about_existing_groups(home, proactive::briefings(home)?)?,
+        "look_around":{
+            "settings":look_around::settings(home)?,
+            "checked_at":look_around::seen(home)?.checked_at,
+            "reports":proactive::about_existing_groups(home, look_around::reports(home)?)?,
+        },
+        "upkeep":{
+            "settings":upkeep::settings(home)?,
+            "last_run":upkeep::last_run(home, &history, live)?,
+        },
     }))
 }
 
@@ -161,3 +204,97 @@ async fn update_proactive(
     })
     .await
 }
+
+async fn update_look_around(
+    State(state): State<AppState>,
+    Json(settings): Json<look_around::Settings>,
+) -> ApiResult {
+    answer(&state, move |home| {
+        Ok(look_around::save_settings(home, settings)?)
+    })
+    .await
+}
+
+async fn update_upkeep(
+    State(state): State<AppState>,
+    Json(settings): Json<upkeep::Settings>,
+) -> ApiResult {
+    answer(&state, move |home| {
+        Ok(upkeep::save_settings(home, settings)?)
+    })
+    .await
+}
+
+async fn init_suggestions(State(state): State<AppState>) -> ApiResult {
+    blocking(&state, |home| {
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        Ok(json!(first_run::suggestions(home, &today)?))
+    })
+    .await
+}
+
+async fn first_run_state(state: &AppState) -> Result<FirstRun, ApiError> {
+    let live = live(state)?;
+    let home = state.home.clone();
+    tokio::task::spawn_blocking(move || {
+        Ok(first_run::state(&home, &documents::list(&home)?, &live)?)
+    })
+    .await
+    .map_err(|_| map_error(io::Error::other("task failed").into()))?
+    .map_err(map_error)
+}
+
+/// Let Chet speak first, when nobody has talked to it. Asking again is harmless.
+async fn open_first_run(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let answer = |name: &str, id: Option<Uuid>| success(json!({"state":name,"input_id":id}));
+    let id = match first_run_state(&state).await? {
+        FirstRun::Pending(id) => id,
+        FirstRun::Running(id) => return Ok(answer("running", Some(id))),
+        FirstRun::Done => return Ok(answer("done", None)),
+    };
+    // An assistant that cannot start does not use up an opening.
+    let ready = super::process_recovery::ensure_voice_start_allowed(&state)
+        .await
+        .is_ok()
+        && matches!(
+            state
+                .codex_voice
+                .prepare_chet_for_group_input(&state.home)
+                .await,
+            Ok(Some(_))
+        );
+    if !ready {
+        return Ok(answer("unavailable", None));
+    }
+    let home = state.home.clone();
+    let language = headers
+        .get(ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let text = tokio::task::spawn_blocking(move || first_run::opening(&home, language.as_deref()))
+        .await
+        .unwrap_or_else(|_| Err(io::Error::other("task failed")))
+        .map_err(|error| map_error(error.into()))?;
+    let request = TextRequest {
+        text,
+        context: None,
+        groups: Vec::new(),
+        attachments: Vec::new(),
+    };
+    let registered = admit(state.clone(), SubmitInput { id, request }).await;
+    Ok(match registered {
+        Ok(response) if response.0["result"]["registration"] == "inserted" => {
+            answer("started", Some(id))
+        }
+        // Another tab was first, perhaps with other words.
+        _ => match first_run_state(&state).await? {
+            FirstRun::Running(id) => answer("running", Some(id)),
+            FirstRun::Done => answer("done", None),
+            FirstRun::Pending(_) => answer("unavailable", None),
+        },
+    })
+}
+
+#[cfg(test)]
+#[path = "chet_personal_tests.rs"]
+mod tests;

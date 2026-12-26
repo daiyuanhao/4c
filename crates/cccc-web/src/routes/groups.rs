@@ -20,6 +20,7 @@ pub fn routes() -> Router<AppState> {
             get(delete_preview),
         )
         .route("/api/v1/groups/{group_id}/reset", post(reset))
+        .route("/api/v1/groups/{group_id}/clear", post(clear))
         .route("/api/v1/groups/{group_id}/start", post(start))
         .route("/api/v1/groups/{group_id}/stop", post(stop))
         .route("/api/v1/groups/{group_id}/foreman", post(set_foreman))
@@ -187,8 +188,45 @@ async fn reset(
     Ok(response)
 }
 
+/// The Group keeps its ID and its IM bridge, so only its browsers are closed.
+async fn clear(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(query): Query<ResetQuery>,
+) -> ApiResult {
+    let mut response = call(
+        &state,
+        "group_clear",
+        object(json!({"group_id":group_id,"confirm":query.confirm,"by":"user"})),
+    )
+    .await?;
+    close_group_browsers(
+        &state,
+        &group_id,
+        &mut response,
+        cccc_core::group_disk::clear_browser_data,
+    )
+    .await;
+    Ok(response)
+}
+
 async fn cleanup_group_resources(state: &AppState, group_id: &str, response: &mut Json<Value>) {
     state.im_workers.stop(group_id).await;
+    close_group_browsers(
+        state,
+        group_id,
+        response,
+        cccc_core::group_disk::remove_browser_data,
+    )
+    .await;
+}
+
+async fn close_group_browsers(
+    state: &AppState,
+    group_id: &str,
+    response: &mut Json<Value>,
+    remove: fn(&cccc_core::HomeLayout, &str) -> std::io::Result<()>,
+) {
     let prefixes = [format!("{group_id}::"), format!("web-model::{group_id}::")];
     if let Err(error) = state.browser_surfaces.close_prefixes(&prefixes).await {
         response.0["result"]["browser_cleanup_warning"] = Value::String(error.to_string());
@@ -196,11 +234,10 @@ async fn cleanup_group_resources(state: &AppState, group_id: &str, response: &mu
     }
     // The daemon already removed these files; a browser open until now may have written more.
     let (home, id) = (state.home.clone(), group_id.to_owned());
-    let removed =
-        tokio::task::spawn_blocking(move || cccc_core::group_disk::remove_browser_data(&home, &id))
-            .await
-            .map_err(std::io::Error::other)
-            .and_then(|result| result);
+    let removed = tokio::task::spawn_blocking(move || remove(&home, &id))
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|result| result);
     if let Err(error) = removed {
         response.0["result"]["browser_cleanup_warning"] = Value::String(error.to_string());
     }

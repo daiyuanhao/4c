@@ -650,6 +650,15 @@ fn purge_deleted_group_from_store(
     if groups.group_dir(group_id)?.exists() {
         return Ok(());
     }
+    purge_group(home, group_id, store)
+}
+
+/// The Group stays, so only what the Voice Secretary did for it is removed.
+pub(super) fn purge_cleared_group(home: &HomeLayout, group_id: &str) -> io::Result<()> {
+    purge_group(home, group_id, &task_store(home))
+}
+
+fn purge_group(home: &HomeLayout, group_id: &str, store: &SecretaryTaskStore) -> io::Result<()> {
     let tasks = store.group_tasks(group_id)?;
     if tasks
         .iter()

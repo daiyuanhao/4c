@@ -351,6 +351,10 @@ Notes:
   browser-attach operations, and optional terminal-attach extensions here.
 - `actor_avatar_update=true` advertises the avatar update operation. The
   operation still applies its normal authorization and argument checks.
+- `message_source_metadata=true` means `send`, `reply` and `send_files` accept
+  and keep `source_platform`, `source_user_id`, `source_user_name` and
+  `source_message_id`, and `send_files` also accepts `reply_to` and
+  `quote_text`. Gateways SHOULD omit these arguments when it is absent or false.
 - Each optional browser stream is advertised under its exact operation name (`presentation_browser_attach`, `presentation_browser_vnc_attach`, `web_model_browser_attach`, or `web_model_browser_vnc_attach`). `true` means the daemon recognizes that streaming upgrade; `false` means callers MUST use another product surface or treat the operation as unavailable.
 - A product implementation MAY serve an equivalent ephemeral browser surface directly through its local Web port. That does not make the daemon IPC upgrade supported: the exact daemon capability MUST remain `false` unless that daemon recognizes and serves the operation itself.
 - `term_attachment_status=true` means `term_attach` returns a positive
@@ -3058,6 +3062,38 @@ Notes:
 - Successful deletion MUST retire every Web Model conversation binding and pending pairing belonging to the deleted Group, without revoking the shared connector or other Groups’ authority. A failure that leaves the group registered and available MUST preserve its pre-delete connector authority.
 - Successful deletion MUST retire every local external-space binding, queued job, and referenced job payload owned by the deleted group. It MUST NOT delete the user's remote notebook or other provider space. A failure that leaves the group registered and available MUST restore the pre-delete local binding and queue state.
 - Deletion first renames the Group directory away. While the original Group path is absent, a ledger read, follow or append that opens the Group's ledger or ledger lock by that path, such as the next poll of an open event stream, MUST fail with not found. It MUST NOT recreate the Group directory or its ledger lock, which would leave an empty directory behind and block the rename that restores the Group when deletion fails. An operation that already held them open when the rename happened may complete.
+
+#### `group_clear`
+
+Empties a Group in place. It keeps its `group_id`, title, projects, members with their
+avatars and private environment, automation rules, prompts, IM bridge and Connect links.
+Messages, tasks, memory, attachments, logs, runtime sessions, the Group's own browser
+data and its Voice Secretary tasks are deleted. Members and the Group terminal are
+stopped as in `group_delete`. Web Model bindings and Direct records are retired, as they
+belong to the deleted conversations.
+
+Args:
+```ts
+{ group_id: string; confirm: string; by?: string }  // confirm must equal group_id
+```
+
+Result:
+```ts
+{
+  group_id: string
+  cleared: true
+  cleanup_error: string | null  // the Group is empty, but some old files remain on disk
+  reaped_processes: ReapedProcess[]
+  group: Group
+}
+```
+
+Notes:
+- A shared Group is refused with `shared_group_not_clearable`; an unfinished runtime
+  switch is refused as in `group_reset`.
+- The first event of the new ledger is `group.create` with `cleared: true`. Clients that
+  cached the Group's messages MUST drop them.
+- `group_reset` still creates a replacement Group with a new ID.
 
 #### `group_use`
 
@@ -7437,8 +7473,42 @@ environment. It never copies Analyst, Actor or ASR credentials.
 `MessageWrite` in `crates/cccc-contracts/src/message_args.rs` defines the
 accepted top-level keys for chat, Connect, tracked, local-session, notification
 and upload operations, including port-supplied metadata. The MCP message tools
-map `idempotency_key` to the IPC replay key `client_id`. A reply drops incoming
-IM provenance.
+map `idempotency_key` to the IPC replay key `client_id`.
+
+A gateway outside CCCC names the person it speaks for with four optional
+strings on `send`, `reply` and same-Group `send_files`:
+
+```ts
+{
+  source_platform?: string    // e.g. "dingtalk"
+  source_user_id?: string     // the person's stable ID on that platform
+  source_user_name?: string   // the name to show
+  source_message_id?: string  // the original message
+}
+```
+
+They are attribution for display. They grant nothing, and `by` keeps its usual
+permission and audit meaning. The first three are stored as one line: control
+characters become spaces, invisible direction marks are removed and the value is
+cut to 120 characters. A blank value is dropped and a non-string one fails with
+`invalid_args`. `cccc_connect` and `group_bridge_session` are written only by
+CCCC, so a caller naming either as `source_platform` loses all four fields.
+
+An agent's delivery envelope names that person before the platform, as in
+`水榜 [dingtalk / open-1]`, instead of `by`, when `by` is `system` or a gateway's
+own ID that is not a member. Without a name it uses the ID. With `by="user"` the
+user stays the subject: `user [水榜 / dingtalk / open-1]`, or `user[telegram / 42]`
+without a name. Another sender named `user` is shown under its own `by`. Members,
+Chet, Connect, relays and the no-MCP advisory route keep their own forms.
+
+Agents act on `user` as the Group's owner. A gateway MUST send `by="user"` only for
+the owner's own messages. For anyone else it MUST use its own ID that is not `user`
+or a member's ID, and `by="system"` for `send_files`.
+
+A reply drops the IM echo markers (`transport`, `im_platform`, `im_chat_id` and
+`im_thread_id`), so it still reaches IM subscribers. It keeps the four source
+fields, unless its author is a Group member or Chet, who writes for itself. A
+reply or `send_files` that goes to another Group does not carry them.
 
 Connect writes accept their qualified destination (`instance_id` and
 `target_group_id`), canonical `client_id`, and message content. The operations
@@ -8223,6 +8293,12 @@ Args:
   insight?: string
   client_id?: string
   path?: string                 // accepted but ignored
+  reply_to?: string             // as for `send`
+  quote_text?: string           // as for `send`; not filled in from reply_to
+  source_platform?: string      // source_*: see Message write arguments
+  source_user_id?: string
+  source_user_name?: string
+  source_message_id?: string
   refs?: ReferenceV1[]
   format?: "plain" | "markdown"
   suggested_user_message?: string
@@ -9566,6 +9642,10 @@ Notes:
   counts, attention, and rows use that same snapshot. Stored relationships and
   dependent task revisions are unchanged when a dependency completes or reopens.
   An explicit `waiting_on=actor` or `external` still blocks independently.
+- When `user` sends a chat message that names an open task or carries its
+  `task_ref`, or replies to a message that carries it, the daemon changes that
+  task's `waiting_on` from `user` to `none` and records a `context.sync`. A
+  member that still needs the user sets it again.
 - `task_id` takes precedence over other arguments, followed by `task_ids`.
   `status` and `statuses` MUST NOT be combined. A `statuses` request reads one
   task snapshot and returns every requested column at the same `tasks_version`.

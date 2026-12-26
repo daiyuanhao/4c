@@ -440,7 +440,7 @@ async fn reply_request_routes_act_as_the_user_within_the_principals_groups() {
             "member",
             vec![group_id.clone()],
             false,
-            Some("member-token"),
+            Some("member-token-fixture"),
         )
         .expect("member token");
     let app = auth_support::authenticated_app(home.clone());
@@ -466,7 +466,7 @@ async fn reply_request_routes_act_as_the_user_within_the_principals_groups() {
     let (_, admin_summary) = get("/api/v1/reply-requests/summary".into(), None).await;
     let (member_status, member_summary) = get(
         "/api/v1/reply-requests/summary".into(),
-        Some("member-token"),
+        Some("member-token-fixture"),
     )
     .await;
     let answer = app

@@ -635,6 +635,7 @@ fn worker_shutdown_cancels_blocked_terminal_submission_before_runtime_stop() {
         sender: None,
         cancelled,
         replaced: Arc::new(AtomicBool::new(false)),
+        wake: Arc::new(WakeSignal::new()),
         #[cfg(test)]
         shutdown_hook: None,
         thread: Some(thread),
@@ -793,6 +794,7 @@ fn install_stub_worker(group_id: &str, actor_id: &str) -> mpsc::Receiver<Deliver
             sender: Some(tx),
             cancelled: Arc::new(AtomicBool::new(false)),
             replaced: Arc::new(AtomicBool::new(false)),
+            wake: Arc::new(WakeSignal::new()),
             #[cfg(test)]
             shutdown_hook: None,
             thread: None,
@@ -1005,4 +1007,58 @@ fn a_read_only_shared_replica_delivers_like_a_paused_group() {
     );
     assert!(attempted.is_empty(), "nothing reaches the runtime");
     assert_eq!(dispatch_unread(&home, &group, "peer1"), 0);
+}
+
+#[test]
+fn wake_actor_interrupts_deferred_backoff_sleep_immediately_without_losing_early_signals() {
+    let group_id = format!("g_wake_test_{}", uuid::Uuid::new_v4().simple());
+    let actor_id = "peer_wake";
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(WakeSignal::new());
+    workers().lock().expect("workers").insert(
+        (group_id.clone(), actor_id.to_owned()),
+        DeliveryWorker {
+            sender: None,
+            cancelled: Arc::clone(&cancelled),
+            replaced: Arc::new(AtomicBool::new(false)),
+            wake: Arc::clone(&wake),
+            #[cfg(test)]
+            shutdown_hook: None,
+            thread: None,
+        },
+    );
+
+    // 1. 退避睡眠中收到 wake_actor 必须在毫秒级立即打断（远小于 4 秒退避上限）。
+    let seq_before = wake.snapshot();
+    let waiter_wake = Arc::clone(&wake);
+    let waiter_cancel = Arc::clone(&cancelled);
+    let started = std::time::Instant::now();
+    let waiter = std::thread::spawn(move || {
+        waiter_wake.wait_or_wake(DEFERRED_RETRY_MAX, &waiter_cancel, seq_before)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    assert!(wake_actor(&group_id, actor_id));
+    let outcome = waiter.join().expect("waiter join");
+    let elapsed = started.elapsed();
+    assert_eq!(outcome, WaitOutcome::Woken);
+    assert!(
+        elapsed < std::time::Duration::from_millis(400),
+        "expected immediate wake, took {elapsed:?}"
+    );
+
+    // 2. 在进入 wait_or_wake 之前就发生的唤醒信号也不会丢失。
+    let seq_early = wake.snapshot();
+    assert!(wake_actor(&group_id, actor_id));
+    assert_eq!(
+        wake.wait_or_wake(DEFERRED_RETRY_MAX, &cancelled, seq_early),
+        WaitOutcome::Woken
+    );
+
+    let removed = workers()
+        .lock()
+        .expect("workers")
+        .remove(&(group_id, actor_id.to_owned()));
+    if let Some(worker) = removed {
+        worker.shutdown();
+    }
 }

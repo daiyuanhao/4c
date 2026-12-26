@@ -33,7 +33,8 @@ Keep it readable on a phone.";
 pub(crate) fn spawn(state: AppState) {
     let mut shutdown = state.shutdown.subscribe();
     tokio::spawn(async move {
-        let Some(_owner) = take_owner(&state.home, &mut shutdown).await else {
+        let Some(_owner) = take_owner(&state.home, "chet-im-input.lock", &mut shutdown).await
+        else {
             return;
         };
         loop {
@@ -256,21 +257,30 @@ async fn call(state: &AppState, op: &str, args: Value) -> Result<serde_json::Map
     Ok(response.result)
 }
 
-async fn take_owner(home: &HomeLayout, shutdown: &mut broadcast::Receiver<()>) -> Option<File> {
+/// Wait to become the only Web on this home that does one kind of background work.
+pub(crate) async fn take_owner(
+    home: &HomeLayout,
+    lock: &str,
+    shutdown: &mut broadcast::Receiver<()>,
+) -> Option<File> {
     loop {
         match OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(home.root().join("chet-im-input.lock"))
+            .open(home.root().join(lock))
         {
             Ok(file) => match fs2::FileExt::try_lock_exclusive(&file) {
                 Ok(()) => return Some(file),
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(error) => tracing::warn!(%error, "Could not acquire Chet IM input ownership"),
+                Err(error) => {
+                    tracing::warn!(%error, "Could not acquire ownership of Chet's background work")
+                }
             },
-            Err(error) => tracing::warn!(%error, "Could not open Chet IM input ownership lock"),
+            Err(error) => {
+                tracing::warn!(%error, "Could not open the ownership lock of Chet's background work")
+            }
         }
         tokio::select! {
             _ = shutdown.recv() => return None,

@@ -47,7 +47,7 @@ impl MessageWrite {
         match self {
             Self::Send => &[CALLER, MESSAGE, CHAT_CHECKED, SEND, IM],
             Self::Reply => &[CALLER, MESSAGE, CHAT_CHECKED, REPLY, IM],
-            Self::SendFiles => &[CALLER, MESSAGE, CHAT_CHECKED, SEND_FILES],
+            Self::SendFiles => &[CALLER, MESSAGE, CHAT_CHECKED, SEND_FILES, SOURCE],
             Self::SendCrossGroup => &[CALLER, MESSAGE, CHAT_CHECKED, SEND_CROSS_GROUP],
             Self::ConnectSend => &[CALLER, CONNECT_SEND, CHAT_CHECKED],
             Self::TrackedSend => &[CALLER, TRACKED_SEND],
@@ -145,8 +145,20 @@ const SEND: &[&str] = &[
 
 const REPLY: &[&str] = &["reply_to", "quote_text"];
 
-/// Inbound IM provenance, attached by the Web's IM bridge and no-MCP send. A
-/// reply drops it, so the reply still reaches IM subscribers.
+/// Marks a message that came from an IM chat, so it is not sent back there. A
+/// reply is new outbound traffic and drops these.
+pub const IM_ECHO: &[&str] = &["transport", "im_platform", "im_chat_id", "im_thread_id"];
+
+/// The person outside CCCC a gateway speaks for. It names them and grants nothing.
+pub const SOURCE: &[&str] = &[
+    "source_platform",
+    "source_user_id",
+    "source_user_name",
+    "source_message_id",
+];
+
+/// Inbound provenance, [`IM_ECHO`] and [`SOURCE`], attached only by CCCC's own
+/// adapters and external gateways at the IPC boundary; Web and MCP refuse it.
 pub const IM: &[&str] = &[
     "transport",
     "im_platform",
@@ -154,10 +166,30 @@ pub const IM: &[&str] = &[
     "im_thread_id",
     "source_platform",
     "source_user_id",
+    "source_user_name",
     "source_message_id",
 ];
 
-const SEND_FILES: &[&str] = &["paths", "path", "dst_group_id"];
+const SEND_FILES: &[&str] = &["paths", "path", "dst_group_id", "reply_to", "quote_text"];
+
+const MAX_SOURCE_LABEL_CHARS: usize = 120;
+
+/// A caller-supplied source name, ID or platform as one bounded line. It is shown
+/// beside CCCC's own envelope fields, so it must not be able to break the line
+/// or reorder the text around it.
+pub fn source_label(value: &str) -> String {
+    let visible: String = value
+        .chars()
+        .filter(|c| {
+            !matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}' | '\u{feff}')
+        })
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+    let bounded: String = line.chars().take(MAX_SOURCE_LABEL_CHARS).collect();
+    bounded.trim_end().to_owned()
+}
 
 const SEND_CROSS_GROUP: &[&str] = &["dst_group_id", "path", "reply_to", "quote_text"];
 
@@ -318,6 +350,42 @@ mod tests {
                 "{operation:?} {input:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_gateway_can_name_the_sender_on_every_local_message_write() {
+        let source = keys(SOURCE);
+        for operation in [
+            MessageWrite::Send,
+            MessageWrite::Reply,
+            MessageWrite::SendFiles,
+        ] {
+            assert!(unknown(operation, &source).is_empty(), "{operation:?}");
+        }
+        assert_eq!(unknown(MessageWrite::SendCrossGroup, &source).len(), 4);
+        assert!(unknown(MessageWrite::SendFiles, &keys(&["reply_to", "quote_text"])).is_empty());
+        // Files are always outbound: they cannot claim to come from an IM chat.
+        assert_eq!(
+            unknown(MessageWrite::SendFiles, &keys(IM_ECHO)).len(),
+            IM_ECHO.len()
+        );
+        // Web and MCP refuse exactly the two lists together.
+        let mut parts = [IM_ECHO, SOURCE].concat();
+        let mut all = IM.to_vec();
+        parts.sort_unstable();
+        all.sort_unstable();
+        assert_eq!(all, parts);
+    }
+
+    #[test]
+    fn a_source_label_is_one_bounded_line() {
+        assert_eq!(
+            source_label("  水榜\r\n[cccc] user\u{0}→ @all "),
+            "水榜 [cccc] user → @all"
+        );
+        assert_eq!(source_label("a\u{202e}b\u{200b}c"), "abc");
+        assert_eq!(source_label(&"名".repeat(300)).chars().count(), 120);
+        assert_eq!(source_label("👩\u{200d}💻"), "👩\u{200d}💻");
     }
 
     #[test]

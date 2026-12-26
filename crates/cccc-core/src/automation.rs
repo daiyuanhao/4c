@@ -8,8 +8,11 @@ use std::io;
 use std::path::Path;
 
 use crate::actors;
-pub use crate::automation_render::lacks_recipient;
 use crate::automation_render::notify_events;
+pub use crate::automation_render::{
+    FALLBACK_ONE_SHOT_GRACE_SECONDS, RecipientSuppression, ResolvedRecipients, lacks_recipient,
+    lacks_recipient_at, recipient_suppression, recipient_suppression_at, resolve_recipients_at,
+};
 use crate::automation_schedule::is_due;
 use crate::{GroupDoc, GroupStore, HomeLayout, inbox, ledger};
 
