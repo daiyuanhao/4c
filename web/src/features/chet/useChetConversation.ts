@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerGroupMentionToken } from "../../hooks/composerGroupMentions";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useUIStore } from "../../stores";
 import {
   CHET_ID_CONFLICT,
   chetSubmissionRefused,
@@ -56,7 +56,7 @@ import {
 export type { ChetComposerProblem, ChetLifecycleAction, ChetLifecycleFailure, ChetSendProblem };
 import { useChetDraftState } from "./useChetDraftState";
 import { useChetLinkedGroups } from "./useChetLinkedGroups";
-import { useChetPersonal } from "./useChetPersonal";
+import { useChetPersonal, useChetPersonalSync } from "./useChetPersonal";
 import {
   buildChetTimeline,
   hasLiveWork,
@@ -953,6 +953,25 @@ export function useChetConversation({
     runningGeneration,
   );
   const shownRestartOutcome = resolveShownRestartOutcome(restartOutcome, runningGeneration);
+  const webReadOnly = useUIStore((state) => state.webReadOnly);
+  const latestResultId = useMemo(() => {
+    for (let i = shownRecords.length - 1; i >= 0; i -= 1) {
+      if (shownRecords[i].kind === "result") return shownRecords[i].id;
+    }
+    return "";
+  }, [shownRecords]);
+  const triggerReadSoon = useCallback(() => {
+    readSoonRef.current?.();
+  }, []);
+  useChetPersonalSync({
+    personal,
+    open,
+    loaded,
+    readOnly: webReadOnly,
+    stopped: lifecycle === "stopped" || lifecycle === "stop_pending",
+    latestResultId,
+    onFirstRunStarted: triggerReadSoon,
+  });
 
   return {
     items,

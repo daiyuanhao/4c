@@ -52,6 +52,50 @@ describe("message row grouping", () => {
     });
     expect(getMessageRowGrouping(im("staff-1"), discord).sameSender).toBe(false);
     expect(getMessageRowGrouping(im("staff-1"), im("staff-1")).sameSender).toBe(true);
+
+    // 相同 by（system 或桥接 ID）下仅 source_user_name / source_user_id / source_platform 不同时必须拆组
+    const sysAlice = message("system", "2026-11-02T15:00:00Z", {
+      source_platform: "dingtalk",
+      source_user_name: "张三",
+    });
+    const sysBob = message("system", "2026-11-02T15:00:20Z", {
+      source_platform: "dingtalk",
+      source_user_name: "李四",
+    });
+    expect(getMessageRowGrouping(sysAlice, sysBob)).toEqual({
+      collapseHeader: false,
+      compactSpacing: false,
+      sameSender: false,
+    });
+    expect(
+      getMessageRowGrouping(sysAlice, { ...sysAlice, id: "sys-2", ts: "2026-11-02T15:00:30Z" }),
+    ).toEqual({ collapseHeader: true, compactSpacing: true, sameSender: true });
+
+    const bridgeA = message("dingtalk-bridge-9f3a", "2026-11-02T15:00:00Z", {
+      source_platform: "dingtalk",
+      source_user_id: "u1",
+      source_user_name: "王五",
+    });
+    const bridgeB = message("dingtalk-bridge-9f3a", "2026-11-02T15:00:15Z", {
+      source_platform: "dingtalk",
+      source_user_id: "u2",
+      source_user_name: "赵六",
+    });
+    const bridgeFeishu = message("dingtalk-bridge-9f3a", "2026-11-02T15:00:20Z", {
+      source_platform: "feishu",
+      source_user_id: "u1",
+      source_user_name: "王五",
+    });
+    expect(getMessageRowGrouping(bridgeA, bridgeB).sameSender).toBe(false);
+    expect(getMessageRowGrouping(bridgeA, bridgeFeishu).sameSender).toBe(false);
+    expect(
+      getMessageRowGrouping(bridgeA, { ...bridgeA, id: "bridge-2", ts: "2026-11-02T15:00:25Z" })
+        .collapseHeader,
+    ).toBe(true);
+
+    // 本机网页 user 与 IM 转入 user 拆组
+    const localUser = message("user", "2026-11-02T15:00:00Z", { to: ["dev"] });
+    expect(getMessageRowGrouping(localUser, im("staff-1")).sameSender).toBe(false);
   });
 
   it("does not join a message to anything but a message", () => {

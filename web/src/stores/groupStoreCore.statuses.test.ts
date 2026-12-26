@@ -159,6 +159,33 @@ it("updates delivery evidence and waiting reasons from SSE receipts without stal
     waiting_reason: "not_submitted",
   });
 
+  // SSE retryable actor_busy maps directly to waitingReason="actor_busy" without waiting for snapshot.
+  const actorBusyFailed = extractRuntimeDeliveryData({
+    kind: "runtime.delivery",
+    data: {
+      actor_id: "worker",
+      source_event_id: "request",
+      state: "failed",
+      retryable: true,
+      reason: "actor busy",
+      reason_code: "actor_busy",
+    },
+  });
+  expect(actorBusyFailed).toMatchObject({
+    state: "failed",
+    reasonCode: "actor_busy",
+    waitingReason: "actor_busy",
+  });
+  const afterActorBusy = updateObligationAtIndex([unblocked], 0, {
+    actorId: actorBusyFailed!.actorId,
+    deliveryState: actorBusyFailed!.state,
+    deliveryReason: actorBusyFailed!.reason,
+    deliveryReasonCode: actorBusyFailed!.reasonCode,
+    deliveryEvidence: actorBusyFailed!.evidence,
+    waitingReason: actorBusyFailed!.waitingReason,
+  });
+  expect(afterActorBusy.next[0]._obligation_status?.worker?.waiting_reason).toBe("actor_busy");
+
   // Authoritative backend snapshot overrides the local SSE not_submitted fallback (e.g. group_paused).
   const pausedSnapshot = mergeLedgerEventStatuses(afterRetryable.next, {
     request: {

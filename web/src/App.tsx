@@ -825,7 +825,7 @@ export default function App({
           <Suspense fallback={null}>
             <AppModalsComponent
               codexVoice={codexVoice}
-              voiceHeaderKey={voiceAllowed}
+              voiceHeaderKey={false}
               isDark={isDark}
               theme={theme}
               textScale={textScale}

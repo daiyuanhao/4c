@@ -374,11 +374,39 @@ it("quotes a Group message where it was sent and opens it, or its reply, there",
   ]);
 });
 
-it("says when a finished Group request shows no reply, and offers no link to a gone message", () => {
+it("says when a finished Group request shows no reply only if reply was requested, and keeps actor messages on the left", () => {
+  // 普通 send 来信（未要求回复）完成后不再误导显示「尚未看到工作组中的回复」。
   timeline([groupRequest(groupMessage())], {}, [], null, vi.fn());
-  expect(host.textContent).toContain("chet.noGroupReply");
-  timeline([groupRequest(groupMessage(), { state: "working" })], {}, [], null, vi.fn());
   expect(host.textContent).not.toContain("chet.noGroupReply");
+  const actorRow = host.querySelector('[data-chet-group-message="available"]')!;
+  expect(actorRow.getAttribute("data-lcd-user")).toBeNull();
+  expect(actorRow.getAttribute("data-chet-group-sender")).toBe("actor");
+
+  // 显式 request_reply 且无 reply_event_id 时，完成后仍显示未见到回复提示。
+  timeline([groupRequest(groupMessage({ reply_requested: true }))], {}, [], null, vi.fn());
+  expect(host.textContent).toContain("chet.noGroupReply");
+
+  // 进行中不显示未见到回复提示。
+  timeline(
+    [groupRequest(groupMessage({ reply_requested: true }), { state: "working" })],
+    {},
+    [],
+    null,
+    vi.fn(),
+  );
+  expect(host.textContent).not.toContain("chet.noGroupReply");
+
+  // 用户本人从工作组发来的消息保留靠右用户样式。
+  const userGroupReq = groupRequest(groupMessage());
+  userGroupReq.group = {
+    ...userGroupReq.group!,
+    input: { ...userGroupReq.group!.input, sender: { kind: "user" } },
+  };
+  timeline([userGroupReq], {}, [], null, vi.fn());
+  expect(
+    host.querySelector('[data-chet-group-message="available"]')?.getAttribute("data-lcd-user"),
+  ).toBe("true");
+
   timeline([groupRequest({ status: "unavailable" }, { state: "waiting" })], {}, [], null, vi.fn());
   expect(host.querySelector('[data-chet-group-message="unavailable"]')?.textContent).toContain(
     "chet.groupMessageUnavailable",

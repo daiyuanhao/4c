@@ -63,7 +63,6 @@ it("says what is cleared and kept before it can be confirmed", async () => {
   });
   expect(host.textContent).toContain("2.0\u00a0GiB");
   expect(host.textContent).toContain(modals.groupClear.kept);
-  expect(host.textContent).toContain(modals.groupClear.redo);
   act(() => button.click());
   expect(onConfirm).toHaveBeenCalledOnce();
 });

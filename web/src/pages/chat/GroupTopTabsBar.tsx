@@ -375,8 +375,8 @@ function GroupTopMemberTabView({
               data-group-tab-active={activeMode !== "none" ? activeMode : undefined}
               data-tone={ringTone}
               className={classNames(
-                "inline-flex h-full shrink-0 items-center gap-1.5 rounded-t-md text-xs focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
-                showMenuSlot ? "pl-2 pr-0.5" : "px-2",
+                "inline-flex h-full !min-w-0 shrink-0 items-center gap-1.5 rounded-t-md text-xs focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
+                showMenuSlot ? "pl-1.5 pr-0.5 sm:pl-2" : "px-1.5 sm:px-2",
               )}
               {...getReferenceProps({
                 onClick: () => {
@@ -402,7 +402,7 @@ function GroupTopMemberTabView({
                 "aria-describedby": statusId,
               })}
             >
-              <span className="relative inline-flex shrink-0 items-center justify-center">
+              <span className="relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                 <ActorAvatar
                   avatarUrl={item.actor.avatar_url || undefined}
                   avatarBadge={item.actor.avatar_badge || undefined}
@@ -411,20 +411,45 @@ function GroupTopMemberTabView({
                   isDark={isDark}
                   sizeClassName="h-[18px] w-[18px]"
                   textClassName="text-[10px]"
-                  className={classNames("rounded-[5px]", isStopped && "opacity-50 grayscale-[40%]")}
+                  className={classNames("rounded-full", isStopped && "opacity-50 grayscale-[40%]")}
                 />
                 {isAttention ? (
-                  <span
+                  <svg
                     aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
                     data-member-tab-dot="attention"
-                    className="pointer-events-none absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500 ring-[1.5px] ring-[var(--color-bg-primary)] dark:bg-amber-400"
-                  />
+                    className="pointer-events-none absolute -inset-[3px] h-6 w-6 text-amber-500/85 dark:text-amber-400/85"
+                  >
+                    <circle cx="12" cy="12" r="10.75" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
                 ) : working ? (
-                  <span
+                  <svg
                     aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
                     data-member-tab-dot="working"
-                    className="pointer-events-none absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-[1.5px] ring-[var(--color-bg-primary)] animate-pulse dark:bg-emerald-400"
-                  />
+                    className="pointer-events-none absolute -inset-[3px] h-6 w-6 text-emerald-600/80 dark:text-emerald-400/80"
+                  >
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10.75"
+                      stroke="currentColor"
+                      strokeOpacity="0.16"
+                      strokeWidth="1.5"
+                    />
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10.75"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeDasharray="22 48"
+                      className="origin-center animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none"
+                    />
+                  </svg>
                 ) : null}
                 {inVoiceCall ? (
                   <VoiceCallTargetBadge
@@ -480,12 +505,12 @@ function GroupTopMemberTabView({
               menu.toggle(event.currentTarget);
             }}
             className={classNames(
-              "mr-0.5 inline-flex h-5 w-4 shrink-0 items-center justify-center rounded-md transition-opacity focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--color-text-secondary)] pointer-coarse:h-7 pointer-coarse:w-6",
+              "mr-0.5 inline-flex h-5 w-4 !min-h-5 !min-w-4 shrink-0 items-center justify-center rounded-md transition-opacity focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--color-text-secondary)] max-sm:h-7 max-sm:w-5 max-sm:!min-h-7 max-sm:!min-w-5",
               menu.open
                 ? "pointer-events-auto bg-[var(--glass-tab-bg-hover)] text-[var(--color-text-primary)] opacity-100"
                 : activeMode === "primary"
                   ? "pointer-events-auto text-[var(--color-text-tertiary)] opacity-50 hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] hover:opacity-100"
-                  : "pointer-events-none text-[var(--color-text-tertiary)] opacity-0 group-hover/member-tab:pointer-events-auto group-hover/member-tab:opacity-50 hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] hover:!opacity-100",
+                  : "pointer-events-none text-[var(--color-text-tertiary)] opacity-0 max-sm:hidden group-hover/member-tab:pointer-events-auto group-hover/member-tab:opacity-50 hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] hover:!opacity-100",
             )}
           >
             <MoreIcon size={13} aria-hidden="true" />
@@ -660,18 +685,20 @@ export function GroupTopTabsBar({
         type="button"
         role="tab"
         aria-selected={isMessagesTabActive}
+        aria-label={t("workView.messages")}
+        title={t("workView.messages")}
         data-group-tab="messages"
         onClick={onSelectMessages}
         className={classNames(
-          "relative inline-flex shrink-0 items-center gap-1.5 rounded-t-md px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
+          "relative inline-flex !min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-t-md px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
           embedded ? "h-full" : "h-9 pointer-coarse:h-11",
           isMessagesTabActive
             ? "text-[var(--color-text-primary)]"
             : "text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)]/60 hover:text-[var(--color-text-primary)]",
         )}
       >
-        <WorkMessagesIcon size={14} strokeWidth={1.6} aria-hidden="true" />
-        <span className="leading-none">{t("workView.messages")}</span>
+        <WorkMessagesIcon size={15} strokeWidth={1.6} aria-hidden="true" />
+        <span className="hidden leading-none sm:inline">{t("workView.messages")}</span>
         {unreadCount > 0 ? (
           <span
             aria-label={t("workView.unread", { count: unreadCount })}
@@ -696,12 +723,12 @@ export function GroupTopTabsBar({
       ) : null}
 
       <ScrollFade
-        className={classNames("min-w-0", embedded && "h-full")}
+        className={classNames("min-w-0 flex-1", embedded && "h-full")}
         innerClassName={classNames(
           "flex w-full items-center gap-0.5 scrollbar-hide",
           embedded && "h-full",
         )}
-        fadeWidth={18}
+        fadeWidth={12}
       >
         {items.map((item) => {
           const activeMode: "primary" | "visible" | "none" = isTerminalView
@@ -740,7 +767,7 @@ export function GroupTopTabsBar({
             data-group-tab-add
             aria-label={t("addAgent", { defaultValue: "Add an agent" })}
             title={t("addAgent", { defaultValue: "Add an agent" })}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] pointer-coarse:h-9 pointer-coarse:w-9"
+            className="inline-flex h-8 w-8 !min-h-8 !min-w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] sm:h-7 sm:w-7"
           >
             <PlusIcon size={15} strokeWidth={1.8} aria-hidden="true" />
           </button>
@@ -764,7 +791,7 @@ export function GroupTopTabsBar({
             title={terminalLabel}
             onClick={onToggleTuiMode}
             className={classNames(
-              "relative inline-flex w-7 shrink-0 items-center justify-center rounded-t-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)] pointer-coarse:w-9",
+              "relative inline-flex w-8 !min-w-8 shrink-0 items-center justify-center rounded-t-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)] sm:w-7",
               embedded ? "h-full" : "h-9 pointer-coarse:h-11",
               terminalActiveMode === "primary"
                 ? "bg-[var(--glass-tab-bg)]/60 text-[var(--color-text-primary)]"

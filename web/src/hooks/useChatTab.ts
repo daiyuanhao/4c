@@ -109,7 +109,7 @@ interface UseChatTabOptions {
   actors: Actor[];
   recipientActors: Actor[];
   /** 顶部选中某成员 Tab 进入 1 对 1 对话模式时传入：过滤为「你 ↔ 该成员」并锁定发送目标。 */
-  directMember?: { id: string; role?: string } | null;
+  directMember?: { id: string; role?: string; createdAt?: string } | null;
   showMentionMenu?: boolean;
   mentionFilter?: string;
   mentionKind?: ComposerMentionKind;
@@ -725,11 +725,13 @@ export function useChatTab({
         directMember.id,
         directMember.role,
         unfilteredLiveChatMessages,
+        directMember.createdAt,
       )
     ) {
       setReplyTarget(null);
     }
   }, [
+    directMember?.createdAt,
     directMember?.id,
     directMember?.role,
     replyTarget,

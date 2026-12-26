@@ -1,4 +1,4 @@
-import { useId, useState, type Ref } from "react";
+import { useEffect, useId, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { inputClass, labelClass } from "../../components/modals/settings/types";
@@ -6,12 +6,18 @@ import { SelectCombobox } from "../../components/SelectCombobox";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { createChet } from "../../services/api/chets";
+import { useGroupStore } from "../../stores";
 import { useChetsStore } from "../../stores/useChetsStore";
 import {
   emptyVoiceAnalystSettings,
   managedAnalystRuntimes,
 } from "../codexVoice/codexVoiceAnalystSettingsModel";
-import { structuredVoiceRuntimeLabel, voiceRuntimeMode } from "../voice/voiceRuntimeOptions";
+import {
+  isStructuredRuntimeMissing,
+  pickDefaultInstalledStructuredRuntime,
+  structuredRuntimeSelectorItems,
+  voiceRuntimeMode,
+} from "../voice/voiceRuntimeOptions";
 import { CHET_NAME_MAX, chetManageErrorText } from "./chetErrors";
 
 /** A new Chet's name and Runtime; the rest is in its settings. */
@@ -34,16 +40,38 @@ export function ChetCreateForm({
   const { t } = useTranslation(["modals", "actors", "common"]);
   const nameId = useId();
   const refresh = useChetsStore((state) => state.refresh);
+  const runtimes = useGroupStore((state) => state.runtimes);
+  const detectionStatus = useGroupStore((state) => state.runtimeDetectionStatus);
+  const refreshRuntimes = useGroupStore((state) => state.refreshRuntimes);
+  useEffect(() => {
+    if (detectionStatus === "idle") void refreshRuntimes();
+  }, [detectionStatus, refreshRuntimes]);
   const [name, setName] = useState("");
   const [picked, setRuntime] = useState("");
+  const candidates = [...managedAnalystRuntimes];
   const runtime =
     picked ||
-    (defaultRuntime && managedAnalystRuntimes.has(defaultRuntime)
-      ? defaultRuntime
-      : emptyVoiceAnalystSettings.runtime);
+    pickDefaultInstalledStructuredRuntime(
+      candidates,
+      defaultRuntime,
+      emptyVoiceAnalystSettings.runtime,
+      runtimes,
+      detectionStatus,
+      "chet",
+    );
+  const selectedMissing = isStructuredRuntimeMissing(runtime, runtimes, detectionStatus, "chet");
+  const runtimeItems = structuredRuntimeSelectorItems({
+    availableRuntimes: candidates,
+    runtimes,
+    status: detectionStatus,
+    role: "chet",
+    value: runtime,
+    notDetectedGroup: t("actors:runtimeSwitch.notDetected"),
+    retiredOptionLabel: t("actors:runtimeDetection.retiredOption"),
+  });
   const [error, setError] = useState("");
   const create = async () => {
-    if (saving || !name.trim()) return;
+    if (saving || !name.trim() || selectedMissing) return;
     onSavingChange(true);
     setError("");
     const { runtime_mode: _defaultMode, ...baseSettings } = emptyVoiceAnalystSettings;
@@ -95,11 +123,14 @@ export function ChetCreateForm({
           value={runtime}
           disabled={saving}
           onChange={setRuntime}
-          items={[...managedAnalystRuntimes].map((value) => ({
-            value,
-            label: structuredVoiceRuntimeLabel(value, "chet"),
-          }))}
+          items={runtimeItems}
+          searchable
         />
+        {selectedMissing ? (
+          <SettingsNotice tone="warning" role="status" className="mt-2">
+            {t("actors:runtimeDetection.missing")}
+          </SettingsNotice>
+        ) : null}
       </div>
       <p className="text-xs leading-5 text-[var(--color-text-muted)]">
         {t("modals:chet.create.hint")}
@@ -109,7 +140,7 @@ export function ChetCreateForm({
         <Button type="button" variant="secondary" disabled={saving} onClick={onCancel}>
           {t("common:cancel")}
         </Button>
-        <Button type="submit" disabled={saving || !name.trim()}>
+        <Button type="submit" disabled={saving || !name.trim() || selectedMissing}>
           {saving ? t("modals:chet.create.creating") : t("modals:chet.create.submit")}
         </Button>
       </div>

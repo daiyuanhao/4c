@@ -54,46 +54,79 @@ export function TaskViewBanner({
       : contextIncomplete
         ? t("taskView.contextIncomplete")
         : "";
+  const noteToneClass = error
+    ? "bg-rose-500/10 text-rose-700 dark:text-rose-300"
+    : "bg-amber-500/10 text-amber-700 dark:text-amber-300";
+
   return (
     <div
-      className="flex min-h-[44px] min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm md:min-h-9"
+      className="flex min-h-[40px] min-w-0 flex-1 items-center justify-between gap-3 py-1 text-sm md:min-h-9"
       role="status"
       data-task-view={taskId}
     >
-      <span className="flex-none text-[var(--color-text-secondary)]">{t("taskView.viewing")}</span>
-      <span className="flex-none font-semibold text-[var(--color-text-primary)]">{taskId}</span>
-      {title ? (
-        <span
-          className="min-w-0 max-w-[24rem] truncate text-[var(--color-text-primary)]"
-          title={title}
-        >
-          {title}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="sr-only">{t("taskView.viewing")}</span>
+        <span className="inline-flex h-5 shrink-0 items-center rounded border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-1.5 font-mono text-[11px] font-semibold tracking-tight text-[var(--color-text-primary)]">
+          {taskId}
         </span>
-      ) : null}
-      <span className="flex-none text-xs text-[var(--color-text-tertiary)]" data-task-view-count>
-        {loading ? t("taskView.loading") : t("taskView.count", { count })}
-      </span>
-      {note ? (
+        {title ? (
+          <span
+            className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-text-primary)]"
+            title={title}
+          >
+            {title}
+          </span>
+        ) : null}
         <span
-          className="min-w-0 text-xs text-amber-700 dark:text-amber-300"
-          data-task-view-note={error ? "error" : truncated ? "truncated" : "incomplete"}
+          className="shrink-0 text-xs tabular-nums text-[var(--color-text-tertiary)]"
+          data-task-view-count
         >
-          {note}
+          {loading ? t("taskView.loading") : t("taskView.count", { count })}
         </span>
-      ) : null}
-      <span className="ml-auto flex flex-none items-center gap-1">
+        {note ? (
+          <span
+            className={`hidden max-w-[13rem] shrink-0 truncate rounded-full px-2 py-0.5 text-[11px] sm:inline-flex ${noteToneClass}`}
+            title={note}
+            data-task-view-note={error ? "error" : truncated ? "truncated" : "incomplete"}
+          >
+            {note}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
         {error ? (
-          <Button type="button" variant="ghost" size="sm" data-lcd-key onClick={onRetry}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            data-lcd-key
+            onClick={onRetry}
+          >
             {t("taskView.retry")}
           </Button>
         ) : null}
-        <Button type="button" variant="ghost" size="sm" data-lcd-key onClick={onDetails}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+          data-lcd-key
+          onClick={onDetails}
+        >
           {t("taskView.details")}
         </Button>
-        <Button type="button" variant="outline" size="sm" data-lcd-key onClick={onExit}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 px-2.5 text-xs"
+          data-lcd-key
+          onClick={onExit}
+        >
           {t("taskView.exit")}
         </Button>
-      </span>
+      </div>
     </div>
   );
 }

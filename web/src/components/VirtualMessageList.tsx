@@ -297,7 +297,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     },
     overscan: VIRTUAL_OVERSCAN_ROWS,
     paddingStart: 72 + topInset,
-    paddingEnd: bottomInset,
+    paddingEnd: liveTurnFooter ? 0 : bottomInset,
   });
 
   // The default rule misjudges rows measured in one batch after a scroll jump

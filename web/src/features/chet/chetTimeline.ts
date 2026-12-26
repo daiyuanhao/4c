@@ -4,6 +4,7 @@ import type {
   ChetGroupInput,
   ChetGroupSource,
   ChetImInput,
+  ChetInputOrigin,
   ChetLiveTurn,
   ChetOutcome,
   ChetRecord,
@@ -48,6 +49,8 @@ export type ChetRequestItem = {
    * Group input is a message someone in a Group sent Chet; an IM input came from a direct chat.
    */
   source: "text" | "voice" | "group" | "im";
+  /** Present for system-initiated turns (first_run / memory_upkeep); hide user bubble in UI. */
+  origin?: ChetInputOrigin;
   createdAt: string;
   text: string;
   context: ChetGroupContext | null;
@@ -260,6 +263,7 @@ export function buildChetTimeline(
             : source?.kind === "im_input"
               ? "im"
               : "text",
+      ...(source?.kind === "input" && source.origin ? { origin: source.origin } : {}),
       createdAt: source?.created_at || "",
       text: !source
         ? ""

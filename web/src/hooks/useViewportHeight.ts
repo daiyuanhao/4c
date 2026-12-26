@@ -41,42 +41,64 @@ export function getVisualViewportLayout(
   // keyboard animation.
   const pageOffset =
     Number.isFinite(pageTop) && Number.isFinite(windowScrollY) ? pageTop - windowScrollY : 0;
-  const top = Math.max(0, Number.isFinite(offsetTop) ? offsetTop : 0, pageOffset);
-  return { height: `${height}px`, offsetTop: `${top}px` };
+  const top = Math.round(Math.max(0, Number.isFinite(offsetTop) ? offsetTop : 0, pageOffset));
+  const roundedHeight = Math.round(height);
+  if (roundedHeight <= 0) return null;
+  return { height: `${roundedHeight}px`, offsetTop: `${top}px` };
 }
 
 export function useViewportHeight() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return; // Not supported (desktop browsers, older mobile)
+    let rafId: number | null = null;
     let delayedSync: number | undefined;
+    let lastHeight = "";
+    let lastOffsetTop = "";
 
     function syncViewport() {
       if (!vv) return;
       const layout = getVisualViewportLayout(vv.height, vv.offsetTop, vv.pageTop, window.scrollY);
       if (!layout) return;
-      document.documentElement.style.setProperty("--app-viewport-height", layout.height);
-      document.documentElement.style.setProperty("--app-viewport-offset-top", layout.offsetTop);
+      if (layout.height !== lastHeight) {
+        lastHeight = layout.height;
+        document.documentElement.style.setProperty("--app-viewport-height", layout.height);
+      }
+      if (layout.offsetTop !== lastOffsetTop) {
+        lastOffsetTop = layout.offsetTop;
+        document.documentElement.style.setProperty("--app-viewport-offset-top", layout.offsetTop);
+      }
     }
 
-    function scheduleSync() {
-      syncViewport();
-      window.clearTimeout(delayedSync);
-      // WebKit can expose the final offset a frame after the resize event.
-      delayedSync = window.setTimeout(syncViewport, 50);
+    function scheduleSync(withDelayedFollowUp: boolean) {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          syncViewport();
+        });
+      }
+      if (withDelayedFollowUp) {
+        window.clearTimeout(delayedSync);
+        // WebKit can expose the final offset a frame after the resize event.
+        delayedSync = window.setTimeout(syncViewport, 50);
+      }
     }
 
-    vv.addEventListener("resize", scheduleSync);
-    vv.addEventListener("scroll", scheduleSync);
-    window.addEventListener("resize", scheduleSync);
-    window.addEventListener("scroll", scheduleSync);
-    scheduleSync();
+    const onResize = () => scheduleSync(true);
+    const onScroll = () => scheduleSync(false);
+
+    vv.addEventListener("resize", onResize);
+    vv.addEventListener("scroll", onScroll);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll);
+    syncViewport();
 
     return () => {
-      vv.removeEventListener("resize", scheduleSync);
-      vv.removeEventListener("scroll", scheduleSync);
-      window.removeEventListener("resize", scheduleSync);
-      window.removeEventListener("scroll", scheduleSync);
+      vv.removeEventListener("resize", onResize);
+      vv.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.clearTimeout(delayedSync);
       document.documentElement.style.removeProperty("--app-viewport-height");
       document.documentElement.style.removeProperty("--app-viewport-offset-top");

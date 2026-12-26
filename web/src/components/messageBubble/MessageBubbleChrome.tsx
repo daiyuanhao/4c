@@ -88,12 +88,30 @@ export function MessageFooter({
   // Mail stays in the Inbox whatever became of an extra push. A Web Model shows
   // its own delivery above, with its way to recover.
   const isMail = (event.data as ChatMessageData | undefined)?.message_mode === "mail";
-  const undelivered = Object.entries(isMail ? {} : (event._obligation_status ?? {})).filter(
+  const obligationEntries = Object.entries(isMail ? {} : (event._obligation_status ?? {}));
+  const undelivered = obligationEntries.filter(
     ([id, status]) =>
       status.delivery_state === "failed" &&
       !status.waiting_reason &&
       id !== webModelDeliveryStatus?.actorId,
   );
+  // 成员忙碌排队等待本轮结束时，在气泡下方展示一行极轻灰字，送达后自动消失。
+  const queuedBusy = obligationEntries.filter(
+    ([id, status]) =>
+      status.waiting_reason === "actor_busy" &&
+      status.delivery_state !== "accepted" &&
+      !status.replied &&
+      !status.cancelled &&
+      id !== webModelDeliveryStatus?.actorId,
+  );
+  const queuedBusyLabel =
+    queuedBusy.length === 0
+      ? ""
+      : obligationEntries.length > 1
+        ? t("deliveryQueuedBusyFor", {
+            names: queuedBusy.map(([id]) => displayNameMap.get(id) || id).join(", "),
+          })
+        : t("deliveryQueuedBusy");
   // Chet is addressed alone. CCCC proved this request never reached it, so the
   // whole outcome is shown, not only a reason on hover.
   // Older receipts carry the code as their reason.
@@ -214,6 +232,7 @@ export function MessageFooter({
     deliveryShown ||
     unverified.length > 0 ||
     undelivered.length > 0 ||
+    queuedBusy.length > 0 ||
     obligationSummary ||
     visibleReadStatusEntries.length > 0,
   );
@@ -310,6 +329,25 @@ export function MessageFooter({
             isDark={isDark}
           />
         ))}
+        {queuedBusy.length > 0 ? (
+          statusStatic ? (
+            <span
+              className="min-w-0 max-w-full truncate text-[11px] leading-4 text-[var(--color-text-tertiary)]"
+              data-delivery-queued-busy
+            >
+              {queuedBusyLabel}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="touch-target-sm min-w-0 max-w-full truncate text-left text-[11px] leading-4 text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-secondary)]"
+              data-delivery-queued-busy
+              onClick={onShowRecipients}
+            >
+              {queuedBusyLabel}
+            </button>
+          )
+        ) : null}
         {undelivered.length > 0 ? (
           statusStatic ? (
             <span className={STATUS_LABEL_CLASS} data-status-tone="error" data-delivery-failed>

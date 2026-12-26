@@ -29,14 +29,14 @@ export function ComposerSendControl({
   return (
     <div
       data-composer-send-control
-      className={`ml-auto flex shrink-0 items-stretch rounded-xl transition-colors ${
+      className={`ml-auto flex shrink-0 items-stretch rounded-full transition-colors ${
         emphasizePrimary || showStopPrimary ? "" : "bg-[var(--glass-tab-bg)]"
       }`}
     >
       {onStopUploadWaiting && (
         <Button
           variant="ghost"
-          className="h-[44px] min-h-[44px] w-[44px] px-0 @min-[600px]/composer:h-8 @min-[600px]/composer:min-h-8 @min-[600px]/composer:w-8"
+          className="!h-9 !min-h-9 !w-9 !min-w-9 rounded-full px-0 @min-[600px]/composer:!h-8 @min-[600px]/composer:!min-h-8 @min-[600px]/composer:!w-8 @min-[600px]/composer:!min-w-8"
           onClick={onStopUploadWaiting}
           aria-label={t("stopUploadWaiting")}
           title={t("stopUploadWaiting")}
@@ -49,7 +49,7 @@ export function ComposerSendControl({
           variant="default"
           data-composer-stop-primary
           disabled={stoppingActiveTurn}
-          className="h-[44px] min-h-[44px] min-w-[44px] rounded-xl px-3 text-xs shadow-none @min-[600px]/composer:h-8 @min-[600px]/composer:min-h-8 @min-[600px]/composer:min-w-9 @min-[600px]/composer:px-3"
+          className="!h-9 !min-h-9 !w-9 !min-w-9 rounded-full px-0 text-xs shadow-none @min-[600px]/composer:!h-8 @min-[600px]/composer:!min-h-8 @min-[600px]/composer:!w-auto @min-[600px]/composer:!min-w-9 @min-[600px]/composer:px-3"
           onClick={onStopActiveTurn}
           aria-label={t("stopActiveTurn", { defaultValue: "停止当前执行" })}
           title={t("stopActiveTurn", { defaultValue: "停止当前执行" })}
@@ -70,7 +70,7 @@ export function ComposerSendControl({
           variant={emphasizePrimary ? "default" : "ghost"}
           data-composer-send-primary
           data-busy={busy ? "" : undefined}
-          className={`h-[44px] min-h-[44px] min-w-[44px] rounded-xl px-3 text-xs shadow-none @min-[600px]/composer:h-8 @min-[600px]/composer:min-h-8 @min-[600px]/composer:min-w-9 @min-[600px]/composer:px-3 ${
+          className={`!h-9 !min-h-9 !w-9 !min-w-9 rounded-full px-0 text-xs shadow-none @min-[600px]/composer:!h-8 @min-[600px]/composer:!min-h-8 @min-[600px]/composer:!w-auto @min-[600px]/composer:!min-w-9 @min-[600px]/composer:px-3 ${
             emphasizePrimary
               ? "hover:brightness-100 hover:bg-[color-mix(in_srgb,var(--primary)_86%,var(--primary-foreground))] active:bg-[color-mix(in_srgb,var(--primary)_94%,var(--primary-foreground))] dark:hover:bg-[color-mix(in_srgb,var(--primary)_55%,white)] dark:active:bg-[color-mix(in_srgb,var(--primary)_90%,black)]"
               : ""

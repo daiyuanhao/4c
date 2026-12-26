@@ -700,3 +700,143 @@ it("uses current shared names for chat, keeping previous shares and recorded tit
   expect(show("user:alice", { sg, to: ["@all"] }).route).toContain("sharedChat.all");
   expect(show("user", { to: ["@all"] }, false).route).toContain("@all");
 });
+
+it("renders native external senders for user, system, and bridge IDs without duplicating platform labels", async () => {
+  const show = (by: string, data: Record<string, unknown>, groupId = "g_local") => {
+    host.innerHTML = renderStatic(
+      { id: `ext-${by}`, kind: "chat.message", by, data: { text: "hello", ...data } },
+      { groupId },
+    );
+    const row = host.querySelector("[data-lcd-row]");
+    return {
+      isRightAligned: row?.hasAttribute("data-lcd-user") ?? false,
+      name: host.querySelector(".lcd-row-name")?.textContent,
+      tags: [...host.querySelectorAll(".lcd-row-head > .lcd-tag")].map((el) => el.textContent),
+      avatar: host.querySelector(".lcd-tile")?.textContent?.trim(),
+    };
+  };
+
+  // 本机网页用户发言保持靠右「你」且无平台角标
+  expect(show("user", { to: ["dev"] })).toEqual({
+    isRightAligned: true,
+    name: "messageAuthorYou",
+    tags: [],
+    avatar: undefined,
+  });
+
+  // IM 转入的 by="user" 保持靠右，展示外部发件人名 + 克制平台标签
+  expect(
+    show("user", {
+      to: ["dev"],
+      source_platform: "dingtalk",
+      source_user_id: "u_100",
+      source_user_name: "张三",
+    }),
+  ).toEqual({ isRightAligned: true, name: "张三", tags: ["DingTalk"], avatar: undefined });
+
+  // 仅有 source_platform 的 by="user" 保留「你」并展示平台标签
+  expect(show("user", { to: ["dev"], source_platform: "telegram" })).toEqual({
+    isRightAligned: true,
+    name: "messageAuthorYou",
+    tags: ["Telegram"],
+    avatar: undefined,
+  });
+
+  // send_files (by="system") 靠左展示真实外部发件人名 + 平台标签
+  expect(
+    show("system", {
+      to: ["dev"],
+      source_platform: "dingtalk",
+      source_user_id: "u_200",
+      source_user_name: "李四",
+    }),
+  ).toEqual({ isRightAligned: false, name: "李四", tags: ["DingTalk"], avatar: "李" });
+
+  // 非本群成员桥接 ID 缺省 source_user_name 时回退 source_user_id，且不暴露桥接进程 ID
+  expect(
+    show("dingtalk-bridge-9f3a", {
+      to: ["dev"],
+      source_platform: "dingtalk",
+      source_user_id: "staff_007",
+    }),
+  ).toEqual({ isRightAligned: false, name: "staff_007", tags: ["DingTalk"], avatar: "S" });
+
+  // 仅有平台或名字与平台同名时不重复渲染两份平台名
+  expect(show("system", { to: ["dev"], source_platform: "dingtalk" })).toEqual({
+    isRightAligned: false,
+    name: "DingTalk",
+    tags: [],
+    avatar: "D",
+  });
+  expect(
+    show("hub-orchestrator", {
+      to: ["dev"],
+      source_platform: "dingtalk",
+      source_user_name: "DingTalk",
+    }),
+  ).toEqual({ isRightAligned: false, name: "DingTalk", tags: [], avatar: "D" });
+
+  // Connect 跨实例与 Chet 保持原有逻辑零回归
+  expect(
+    show("connect:instance-b12345678", {
+      to: ["user"],
+      source_platform: "cccc_connect",
+      source_user_name: "Remote worker",
+      src_instance_id: "instance-b12345678",
+      src_group_id: "g_remote",
+      src_event_id: "e_remote",
+    }),
+  ).toMatchObject({ isRightAligned: false, name: "Remote worker", tags: ["remoteBadge"] });
+
+  expect(
+    show("group_bridge:g_other", {
+      to: ["user"],
+      source_platform: "group_bridge_session",
+      source_user_name: "Bridge peer",
+      src_group_id: "g_other",
+      src_event_id: "e_bridge",
+    }),
+  ).toMatchObject({ isRightAligned: false, name: "Bridge peer", tags: ["remoteBadge"] });
+
+  useGroupStore.setState({
+    groupDoc: {
+      group_id: "g_local",
+      title: "Local",
+      topic: "",
+      state: "active",
+      actors: [],
+      generation: "gen-1",
+    } as unknown as GroupDoc,
+  });
+  await act(async () =>
+    root.render(
+      <MessageBubble
+        event={{
+          id: "ext-chet",
+          kind: "chat.message",
+          by: "svc:chet",
+          data: {
+            text: "hello",
+            to: ["user"],
+            _cccc_chet_group_generation: "gen-1",
+            source_platform: "dingtalk",
+            source_user_name: "不应覆盖",
+          },
+        }}
+        actorById={new Map()}
+        actors={[]}
+        displayNameMap={new Map()}
+        agentState={null}
+        taskById={new Map()}
+        isDark={false}
+        groupId="g_local"
+        groupLabelById={{}}
+        onReply={() => undefined}
+        onShowRecipients={() => undefined}
+        onOpenSource={() => undefined}
+      />,
+    ),
+  );
+  expect(host.querySelector(".lcd-row-name")?.textContent).toBe("Chet");
+  expect([...host.querySelectorAll(".lcd-row-head > .lcd-tag")]).toHaveLength(0);
+});

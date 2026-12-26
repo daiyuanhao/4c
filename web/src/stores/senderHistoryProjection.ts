@@ -5,7 +5,7 @@ import {
   projectCrossGroupReceipts,
 } from "../utils/mergeLedgerEvents";
 
-export type SenderHistoryMember = { id: string; role?: string };
+export type SenderHistoryMember = { id: string; role?: string; createdAt?: string };
 
 export type SenderHistory = {
   key: string;
@@ -27,9 +27,31 @@ function matchesHistoryScope(event: LedgerEvent, history: SenderHistory): boolea
   if (!isTrackedHistoryKind(event, hasMember)) return false;
   if (history.senders.length > 0 && !history.senders.includes(event.by ?? "")) return false;
   if (history.member?.id) {
-    return matchesDirectMemberChat(event, history.member.id, history.member.role);
+    return matchesDirectMemberChat(
+      event,
+      history.member.id,
+      history.member.role,
+      history.member.createdAt,
+    );
   }
   return true;
+}
+
+function isRelevantDeliveryReceipt(
+  event: LedgerEvent,
+  history: SenderHistory,
+  known: ReadonlySet<string | undefined>,
+): boolean {
+  if (event.kind === "chat.cross_group_receipt" || event.kind === "chat.reply_request.cancelled") {
+    return true;
+  }
+  if (event.kind !== "runtime.delivery") return false;
+  const data = event.data as { source_event_id?: unknown; actor_id?: unknown } | undefined;
+  const sourceEventId = String(data?.source_event_id || "").trim();
+  if (sourceEventId && known.has(sourceEventId)) return true;
+  const actorId = String(data?.actor_id || "").trim();
+  if (history.member?.id && actorId === history.member.id) return true;
+  return false;
 }
 
 /** Reads order new rows; transport updates only hydrate known rows and invalidate the forward read. */
@@ -53,10 +75,7 @@ export function projectSenderHistory(
     (event) =>
       matchesHistoryScope(event, history) && !known.has(event.id) && !alreadyReceived.has(event.id),
   );
-  const hasReceipt = incoming.some(
-    (event) =>
-      event.kind === "chat.cross_group_receipt" || event.kind === "chat.reply_request.cancelled",
-  );
+  const hasReceipt = incoming.some((event) => isRelevantDeliveryReceipt(event, history, known));
   return {
     ...history,
     events,

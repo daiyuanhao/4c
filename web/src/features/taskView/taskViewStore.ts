@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { clearOpenedMessageFromUrl } from "../../hooks/chat/chatTabBasics";
 import { useGroupStore } from "../../stores/useGroupStore";
 import { useResourcePanelStore } from "../../stores/useResourcePanelStore";
-import { groupMessagesVisible, useUIStore } from "../../stores/useUIStore";
+import { getChatSession, groupMessagesVisible, useUIStore } from "../../stores/useUIStore";
 
 export type TaskView = { groupId: string; taskId: string; title: string };
 
@@ -45,7 +45,8 @@ export function getDisplayedTaskView(groupId: string): TaskView | null {
     groups.selectedGroupId !== groupId ||
     ui.webReadOnly ||
     groups.chatByGroup[groupId]?.chatWindow?.groupId === groupId ||
-    !groupMessagesVisible(groupId, ui)
+    !groupMessagesVisible(groupId, ui) ||
+    getChatSession(groupId, ui.chatSessions).activeMemberId !== null
   ) {
     return null;
   }
@@ -54,7 +55,7 @@ export function getDisplayedTaskView(groupId: string): TaskView | null {
 
 /**
  * The task view while its conversation is on screen, as `getDisplayedTaskView` decides, kept up
- * to date: a message's context window or another surface over the chat hides the view.
+ * to date: a message's context window, a member 1-on-1 tab, or another surface over the chat hides it.
  */
 export function useDisplayedTaskView(groupId: string): TaskView | null {
   const view = useTaskView(groupId);
@@ -63,11 +64,16 @@ export function useDisplayedTaskView(groupId: string): TaskView | null {
       state.selectedGroupId === groupId &&
       state.chatByGroup[groupId]?.chatWindow?.groupId !== groupId,
   );
-  const visible = useUIStore((state) => !state.webReadOnly && groupMessagesVisible(groupId, state));
+  const visible = useUIStore(
+    (state) =>
+      !state.webReadOnly &&
+      groupMessagesVisible(groupId, state) &&
+      getChatSession(groupId, state.chatSessions).activeMemberId === null,
+  );
   return view && shown && visible ? view : null;
 }
 
-/** Opening a task's conversation leaves other chat surfaces before the view starts. */
+/** Opening a task's conversation leaves other chat surfaces (including member tabs) before the view starts. */
 export function openTaskConversation(groupId: string, taskId: string, title = "") {
   const groups = useGroupStore.getState();
   const ui = useUIStore.getState();
@@ -83,19 +89,25 @@ export function openTaskConversation(groupId: string, taskId: string, title = ""
   ) {
     resources.setOpen(groupId, false);
   }
-  ui.setGroupWorkView(groupId, "messages");
+  ui.selectGroupMessagesTab(groupId);
   ui.setChatMobileSurface(groupId, "messages");
   ui.setActiveTab("chat");
   useTaskViewStore.getState().open(groupId, taskId, title);
 }
 
 /**
- * Ends a task view when the chat turns to another Group, so coming back shows the full
- * conversation rather than a view the user left behind.
+ * Ends a task view when switching to another Group or entering a member 1-on-1 tab,
+ * so returning to the group messages tab shows the full conversation instead of a stale task view.
  */
 export function useEndTaskViewOnGroupChange(groupId: string): void {
+  const activeMemberId = useUIStore(
+    (state) => getChatSession(groupId, state.chatSessions).activeMemberId,
+  );
   useEffect(() => {
     const view = useTaskViewStore.getState().view;
-    if (view && view.groupId !== groupId) useTaskViewStore.getState().close();
-  }, [groupId]);
+    if (!view) return;
+    if (view.groupId !== groupId || activeMemberId !== null) {
+      useTaskViewStore.getState().close();
+    }
+  }, [activeMemberId, groupId]);
 }

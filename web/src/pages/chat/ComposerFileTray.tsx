@@ -28,7 +28,7 @@ export function ComposerFileTray({
   return (
     <ul
       data-composer-file-tray
-      className="mb-2 flex max-h-40 list-none flex-wrap gap-2 overflow-y-auto px-2 pt-2 pb-1"
+      className="mb-1 flex max-h-40 list-none flex-wrap gap-2 overflow-y-auto px-2 pt-1.5 pb-0.5"
       aria-live="polite"
     >
       {files.map((file, index) => (

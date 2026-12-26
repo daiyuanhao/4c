@@ -5,7 +5,7 @@ import { useGroupStore } from "../../stores";
 import type { Actor, LedgerEvent } from "../../types";
 import { CHET_NAME, chetGeneration, isChetAnswer, isChetMessage } from "../../utils/chetIdentity";
 import { isCrossInstanceInboundMessage } from "../../utils/crossInstanceMessages";
-import { getSenderDisplayName } from "../messageBubble/model";
+import { getSenderDisplayName, resolveExternalSender } from "../messageBubble/model";
 
 const NO_GROUP_LABELS: Record<string, string> = {};
 
@@ -40,21 +40,39 @@ export function useMessageRowNames(
   const senderOf = useCallback(
     (event: LedgerEvent) => {
       const id = String(event.by || "").trim();
-      if (!id || id === "user" || id === "system") return id ? nameOf(id) : "";
+      if (!id) return "";
       const data = (event.data ?? {}) as Record<string, unknown>;
       const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const senderActor = id === "user" || id === "system" ? null : (actorById.get(id) ?? null);
+      const isRemoteSource = isCrossInstanceInboundMessage(id, data);
+      const isChet = isChetMessage(event, generation);
       const sourceName = text(data.source_user_name);
+      const sourceId = text(data.source_user_id);
+      const externalSender = resolveExternalSender({
+        senderId: id,
+        senderActor,
+        isRemoteSource,
+        isChet,
+        sourcePlatform: text(data.source_platform),
+        sourceUserName: sourceName,
+        sourceUserId: sourceId,
+        translate: t,
+      });
+      if (id === "user" || id === "system") {
+        return externalSender.displayName || nameOf(id);
+      }
       return getSenderDisplayName({
         senderId: id,
-        senderActor: actorById.get(id) ?? null,
-        senderTitle: isChetMessage(event, generation)
+        senderActor,
+        senderTitle: isChet
           ? isChetAnswer(event)
             ? t("pendingReply.chetAnswered")
             : CHET_NAME
           : text(data.sender_title),
-        remoteSourceName: isCrossInstanceInboundMessage(id, data)
-          ? sourceName || text(data.source_user_id) || t("remoteGroupFallback")
+        remoteSourceName: isRemoteSource
+          ? sourceName || sourceId || t("remoteGroupFallback")
           : sourceName,
+        externalSenderName: externalSender.displayName,
         groupLabelById,
         displayNameMap,
       });

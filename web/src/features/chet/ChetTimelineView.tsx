@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/ui/button";
 import type { ChetLiveTurn } from "../../services/api/chet";
-import type { ChetBriefing } from "../../services/api/chetPersonal";
+import type { ChetBriefing, ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
 import { classNames } from "../../utils/classNames";
 import type { VoiceConversationTurn } from "../codexVoice/codexVoiceProtocol";
 import { ChetBriefingLines } from "./ChetBriefingLines";
@@ -20,13 +20,16 @@ import {
   type ChetRequestActions,
   type OpenGroupMessage,
 } from "./ChetTimelineRows";
+import type { ChetSaveError } from "./useChetPersonal";
 
 export type { ChetRequestActions };
+
+type TimelineBriefingEntry = { briefing: ChetBriefing; kind: "proactive" | "look_around" };
 
 type TimelineRow =
   | { kind: "entry"; item: ChetRequestItem | ChetTranscriptItem }
   | { kind: "voice"; turns: ChetTranscriptItem[] }
-  | { kind: "briefing"; briefing: ChetBriefing };
+  | { kind: "briefing"; entry: TimelineBriefingEntry };
 
 /** Groups each run of Chet's adjacent voice turns from one call into a single row. */
 function timelineRows(items: readonly ChetTimelineItem[]): TimelineRow[] {
@@ -50,18 +53,18 @@ const rowTime = (row: TimelineRow) =>
       ? row.item.createdAt
       : row.kind === "voice"
         ? row.turns[0].createdAt
-        : row.briefing.created_at,
+        : row.entry.briefing.created_at,
   );
 
 /** Puts each report after the last entry older than it; one older than the loaded page waits. */
 function withBriefings(
   rows: readonly TimelineRow[],
-  briefings: readonly ChetBriefing[],
+  briefings: readonly TimelineBriefingEntry[],
   hasOlder: boolean,
 ): TimelineRow[] {
   const all = [...rows];
-  for (const briefing of briefings) {
-    const row: TimelineRow = { kind: "briefing", briefing };
+  for (const entry of briefings) {
+    const row: TimelineRow = { kind: "briefing", entry };
     const at = rowTime(row);
     let place = all.length;
     while (place > 0 && !(rowTime(all[place - 1]) <= at)) place -= 1;
@@ -71,6 +74,7 @@ function withBriefings(
 }
 
 const NO_BRIEFINGS: readonly ChetBriefing[] = [];
+const NO_RECEIPTS: readonly ChetReceipt[] = [];
 
 /**
  * 与工作组消息流共享同一套 `.chat-reading-width` + `.lcd-row` 设计语言的 Chet 对话时间线。
@@ -79,6 +83,11 @@ const NO_BRIEFINGS: readonly ChetBriefing[] = [];
 export function ChetTimeline({
   items,
   briefings = NO_BRIEFINGS,
+  lookAroundReports = NO_BRIEFINGS,
+  receipts = NO_RECEIPTS,
+  receiptBusy = false,
+  onRestoreReceipt,
+  onOpenPersonalTab,
   liveTurns,
   liveCallId = null,
   liveTurn = null,
@@ -95,6 +104,11 @@ export function ChetTimeline({
 }: {
   items: readonly ChetTimelineItem[];
   briefings?: readonly ChetBriefing[];
+  lookAroundReports?: readonly ChetBriefing[];
+  receipts?: readonly ChetReceipt[];
+  receiptBusy?: boolean;
+  onRestoreReceipt?: (changeId: string) => Promise<ChetSaveError>;
+  onOpenPersonalTab?: (tab: ChetFileId) => void;
   liveTurns: readonly VoiceConversationTurn[];
   liveCallId?: string | null;
   liveTurn?: ChetLiveTurn | null;
@@ -122,11 +136,15 @@ export function ChetTimeline({
   } | null>(null);
   const firstId = items[0]?.id;
   const liveOwnerId = liveTurnOwnerInputId(items, liveTurn);
+  const allBriefings: TimelineBriefingEntry[] = [
+    ...briefings.map((briefing) => ({ briefing, kind: "proactive" as const })),
+    ...lookAroundReports.map((briefing) => ({ briefing, kind: "look_around" as const })),
+  ];
   const contentKey = `${items.length}:${items[items.length - 1]?.id || ""}:${
     items[items.length - 1]?.kind === "request"
       ? (items[items.length - 1] as ChetRequestItem).state
       : ""
-  }:${liveTurn ? `${liveTurn.turn_id}:${liveTurn.revision}` : ""}:${liveTurns.map((turn) => turn.text.length).join(",")}:${briefings[briefings.length - 1]?.id || ""}`;
+  }:${liveTurn ? `${liveTurn.turn_id}:${liveTurn.revision}` : ""}:${liveTurns.map((turn) => turn.text.length).join(",")}:${briefings[briefings.length - 1]?.id || ""}:${lookAroundReports[lookAroundReports.length - 1]?.id || ""}:${receipts.length}`;
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -184,8 +202,8 @@ export function ChetTimeline({
     }
   };
 
-  const empty = loaded && !items.length && !liveTurns.length && !briefings.length;
-  const rows = loaded ? withBriefings(timelineRows(items), briefings, hasOlder) : [];
+  const empty = loaded && !items.length && !liveTurns.length && !allBriefings.length;
+  const rows = loaded ? withBriefings(timelineRows(items), allBriefings, hasOlder) : [];
   let speakingRow = -1;
   let latestSeq = -Infinity;
   rows.forEach((row, index) => {
@@ -244,15 +262,19 @@ export function ChetTimeline({
         ) : null}
         {rows.map((row, index) => {
           if (row.kind === "briefing") {
-            const { briefing } = row;
+            const { briefing, kind } = row.entry;
             return (
               <ChetBlock
-                key={briefing.id}
+                key={`${kind}:${briefing.id}`}
                 meta={
                   <>
                     <span className="lcd-row-name">{chetName}</span>
                     <span className="text-[var(--color-text-tertiary)]">
-                      {t("chet.personal.briefing")}
+                      {t(
+                        kind === "look_around"
+                          ? "chet.personal.lookAroundBriefing"
+                          : "chet.personal.briefing",
+                      )}
                     </span>
                     <Time value={briefing.created_at} />
                   </>
@@ -289,6 +311,10 @@ export function ChetTimeline({
               isDark={isDark}
               actions={actions}
               liveTurn={item.id === liveOwnerId ? liveTurn : null}
+              receipts={receipts}
+              receiptBusy={receiptBusy}
+              onRestoreReceipt={onRestoreReceipt}
+              onOpenPersonalTab={onOpenPersonalTab}
               onOpenGroup={onOpenGroup}
               onOpenGroupMessage={onOpenGroupMessage}
               onBringToTerminal={

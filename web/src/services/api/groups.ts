@@ -1575,18 +1575,17 @@ export async function deleteGroup(groupId: string, options?: DeleteGroupWorkspac
   );
 }
 
-export interface GroupResetResult {
-  old_group_id?: string;
-  new_group_id?: string;
+export interface GroupClearResult {
   group_id?: string;
-  deleted_old?: boolean;
+  /** The Group is empty, but some of its old files are still on disk. */
+  cleanup_error?: string | null;
 }
 
-export async function resetGroup(groupId: string) {
+export async function clearGroupData(groupId: string) {
   clearActorsReadOnlyRequest(groupId);
   clearGroupsReadRequest();
-  return apiJson<GroupResetResult>(
-    `/api/v1/groups/${encodeURIComponent(groupId)}/reset?confirm=${encodeURIComponent(groupId)}&by=user`,
+  return apiJson<GroupClearResult>(
+    `/api/v1/groups/${encodeURIComponent(groupId)}/clear?confirm=${encodeURIComponent(groupId)}`,
     { method: "POST" },
   );
 }

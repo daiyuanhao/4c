@@ -71,7 +71,7 @@ export function ComposerRecipientsRow({
   const popover = useRecipientPopover({ isSmallScreen });
   const row = useRef<HTMLDivElement | null>(null);
   const lastSelected = useRef<HTMLButtonElement | null>(null);
-  const fadeWidth = 20;
+  const fadeWidth = isSmallScreen ? 12 : 20;
   useLayoutEffect(() => {
     if (sharedChat && toTokens.length === 0) {
       const port = row.current?.querySelector<HTMLElement>(".composer-recipient-scroll");
@@ -111,12 +111,12 @@ export function ComposerRecipientsRow({
     const resize = new ResizeObserver(reveal);
     resize.observe(scrollPort);
     return () => resize.disconnect();
-  }, [sharedChat, toTokens]);
+  }, [fadeWidth, sharedChat, toTokens]);
   const actorChipDisabled = !selectedGroupId || busy === "send" || !!selectedGroupActorsHydrating;
   const chipBaseClass =
-    "touch-target-sm flex h-6 flex-shrink-0 items-center justify-center whitespace-nowrap rounded-lg border px-2 text-xs font-medium leading-none transition-all sm:px-2.5 sm:text-xs";
+    "flex h-6 !min-h-6 !min-w-0 flex-shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-2 text-xs font-medium leading-none transition-colors sm:px-2.5 sm:text-xs";
   const chipActiveClass =
-    "border-[var(--preview-selected-border)] bg-[var(--preview-selected-bg)] text-[var(--color-text-primary)] shadow-none";
+    "border-transparent bg-[var(--preview-selected-bg)] text-[var(--color-text-primary)] shadow-none ring-1 ring-inset ring-[var(--preview-selected-border)]/70";
   const chipInactiveClass =
     "border-transparent bg-transparent text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]";
   function toggle(token: string, button: HTMLButtonElement, active: boolean) {
@@ -155,7 +155,10 @@ export function ComposerRecipientsRow({
       ref={row}
       data-composer-recipient-row
       data-shared-chat={sharedChat ? "" : undefined}
-      className="relative flex items-center gap-2 px-3 py-1"
+      className={classNames(
+        "relative flex items-center gap-1.5",
+        isSmallScreen ? "px-2 py-0.5" : "px-3 py-1",
+      )}
     >
       <ScrollFade
         className="min-w-0 flex-1"
@@ -263,7 +266,7 @@ export function ComposerRecipientsRow({
       {(toTokens.length > 0 || unavailableRecipients.length > 0) && (
         <button
           className={classNames(
-            "touch-target-sm flex-shrink-0 h-7 w-7 rounded-md flex items-center justify-center transition-colors opacity-50 hover:opacity-100",
+            "flex-shrink-0 !h-6 !w-6 !min-h-6 !min-w-6 rounded-full flex items-center justify-center transition-colors opacity-55 hover:opacity-100",
             isDark
               ? "text-[var(--color-text-tertiary)] hover:bg-white/10 hover:text-[var(--color-text-primary)]"
               : "text-gray-400 hover:bg-black/5 hover:text-gray-700",

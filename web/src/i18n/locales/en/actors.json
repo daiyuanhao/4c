@@ -281,7 +281,7 @@
   "saveFailed": "Save failed",
   "failedToLoadSecrets": "Failed to load secret env metadata",
   "deleteGroupConfirm": "Delete group \"{{name}}\"?",
-  "resetGroupOldDeleteFailed": "Data cleared, but the old group could not be deleted automatically.",
+  "clearDataLeftover": "Data cleared, but some old files could not be deleted.",
   "saveAndRestartConfirm": "Save changes and restart \"{{label}}\" now? This will interrupt any running work.",
   "saveSecretsAndRestartConfirm": "Save changes, apply secrets, and restart \"{{label}}\" now? This will interrupt any running work.",
   "savedRestartRequired": "Saved for the next start. Restart \"{{label}}\" when ready to apply the launch changes, including its working directory.",

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { MessageSearch } from "./MessageSearch";
 import { apiJson } from "../services/api";
 import { clearAuthToken } from "../services/api/base";
-import type { Actor } from "../types";
+import type { Actor, LedgerEvent } from "../types";
 import { capturedActors, capturedSenderEvents } from "./senderEvents.fixture";
 vi.mock("../services/api", () => ({ apiJson: vi.fn() }));
 vi.mock("../hooks/chat/useGroupTaskIndex", () => {
@@ -188,6 +188,43 @@ it("names result senders from the actor list and keeps its fallback for user, un
       "searchSenderSystem",
     ].reverse(),
   );
+});
+
+it("names external gateway senders across user, system, and bridge IDs in message rows", async () => {
+  await renderWith(capturedActors);
+  const events: LedgerEvent[] = [
+    {
+      id: "ext-1",
+      kind: "chat.message",
+      ts: "2026-12-26T10:00:00Z",
+      by: "user",
+      data: { text: "sync", source_platform: "dingtalk", source_user_name: "张三" },
+    },
+    {
+      id: "ext-2",
+      kind: "chat.message",
+      ts: "2026-12-26T10:01:00Z",
+      by: "system",
+      data: { text: "sync", source_platform: "dingtalk", source_user_name: "李四" },
+    },
+    {
+      id: "ext-3",
+      kind: "chat.message",
+      ts: "2026-12-26T10:02:00Z",
+      by: "dingtalk-bridge-9f3a",
+      data: { text: "sync", source_platform: "dingtalk", source_user_id: "staff_007" },
+    },
+  ];
+  vi.mocked(apiJson).mockResolvedValueOnce({
+    ok: true,
+    result: { events, has_more: false, count: events.length },
+  });
+  await query("sync");
+  await submit();
+  const names = [...host.querySelectorAll("[data-search-row] span.font-semibold")].map(
+    (el) => el.textContent,
+  );
+  expect(names).toEqual(["staff_007", "李四", "张三"]);
 });
 it("marks each submitted word and shows the attachment names and linked tasks it also searched", async () => {
   await render();

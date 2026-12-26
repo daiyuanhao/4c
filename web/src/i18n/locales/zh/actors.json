@@ -281,7 +281,7 @@
   "saveFailed": "保存失败",
   "failedToLoadSecrets": "加载密钥元数据失败",
   "deleteGroupConfirm": "删除工作组 \"{{name}}\"？",
-  "resetGroupOldDeleteFailed": "数据已清空，但旧工作组没能自动删除。",
+  "clearDataLeftover": "数据已清空，但有些旧文件没能删掉。",
   "saveAndRestartConfirm": "保存更改并重启 \"{{label}}\"？这将中断正在进行的工作。",
   "saveSecretsAndRestartConfirm": "保存更改、应用密钥并重启 \"{{label}}\"？这将中断正在进行的工作。",
   "savedRestartRequired": "已保存为下次启动配置。准备好后请重启 \"{{label}}\"，以应用工作目录等启动设置变更。",

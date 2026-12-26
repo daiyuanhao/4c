@@ -38,7 +38,7 @@ export function DeleteGroupConfirmModal({
   onCancel,
 }: DeleteGroupConfirmModalProps) {
   const { t, i18n } = useTranslation("modals");
-  const { modalRef } = useModalA11y(isOpen, onCancel);
+  const { modalRef } = useModalA11y(isOpen, onCancel, { preventReturnScroll: true });
   if (!isOpen) return null;
 
   const hasManaged = phase === "ready" && !!preview?.has_managed_workspace;

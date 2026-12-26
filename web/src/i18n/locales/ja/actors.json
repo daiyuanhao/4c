@@ -281,7 +281,7 @@
   "saveFailed": "保存に失敗しました",
   "failedToLoadSecrets": "シークレット環境メタデータのロードに失敗しました",
   "deleteGroupConfirm": "グループ「{{name}}」を削除しますか？",
-  "resetGroupOldDeleteFailed": "データを消去しましたが、古いグループを自動削除できませんでした。",
+  "clearDataLeftover": "データを消去しましたが、一部の古いファイルを削除できませんでした。",
   "saveAndRestartConfirm": "変更を保存して「{{label}}」を今すぐ再起動しますか？これにより、実行中の作業が中断されます。",
   "saveSecretsAndRestartConfirm": "変更を保存し、シークレットを適用して、「{{label}}」を今すぐ再起動しますか？これにより、実行中の作業が中断されます。",
   "savedRestartRequired": "次回の起動設定を保存しました。作業ディレクトリなどの起動設定を反映するには、準備ができてから「{{label}}」を再起動してください。",

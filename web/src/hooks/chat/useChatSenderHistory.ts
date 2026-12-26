@@ -4,7 +4,7 @@ import { useGroupStore } from "../../stores";
 import type { SenderHistoryMember } from "../../stores/senderHistoryProjection";
 import type { LedgerEvent } from "../../types";
 import { keepLiveReceipts, mergeEventWithExistingStatus } from "../../utils/mergeLedgerEvents";
-import { matchesDirectMemberChat } from "./chatMessageFilters";
+import { isBeforeMemberCreation, matchesDirectMemberChat } from "./chatMessageFilters";
 
 type Page = {
   before: string;
@@ -48,13 +48,14 @@ export function useChatSenderHistory(
   const senderIds = useMemo<string[]>(() => JSON.parse(senderKey), [senderKey]);
   const memberId = String(member?.id || "").trim();
   const memberRole = member?.role;
+  const memberCreatedAt = String(member?.createdAt || "").trim() || undefined;
   const activeMember = useMemo<SenderHistoryMember | null>(
-    () => (memberId ? { id: memberId, role: memberRole } : null),
-    [memberId, memberRole],
+    () => (memberId ? { id: memberId, role: memberRole, createdAt: memberCreatedAt } : null),
+    [memberCreatedAt, memberId, memberRole],
   );
   const active = senderIds.length > 0 || Boolean(memberId);
   const key = memberId
-    ? JSON.stringify([groupId, senderIds, memberId])
+    ? JSON.stringify([groupId, senderIds, memberId, memberCreatedAt ?? ""])
     : JSON.stringify([groupId, senderIds]);
   const history = useGroupStore((state) => state.chatByGroup[groupId]?.senderHistory);
   const [state, setState] = useState<{ key: string; page: Page }>({ key, page: EMPTY });
@@ -123,7 +124,11 @@ export function useChatSenderHistory(
           }
           const events = response.result.events;
           received.push(...events);
-          hasMore = events.length > 0 && response.result.has_more;
+          const reachedBeforeMemberBirth =
+            Boolean(targetMember && visit.member?.createdAt) &&
+            events.length > 0 &&
+            isBeforeMemberCreation(events[0]?.ts, visit.member?.createdAt);
+          hasMore = events.length > 0 && response.result.has_more && !reachedBeforeMemberBirth;
           if (forward && hasMore && (!events.at(-1)?.id || events.at(-1)?.id === after))
             throw new Error("Ledger cursor did not advance");
           after = events.at(-1)?.id || after;
@@ -142,7 +147,12 @@ export function useChatSenderHistory(
             if (visit.member?.id) {
               return (
                 (event.kind === "chat.message" || event.kind === "system.notify") &&
-                matchesDirectMemberChat(event, visit.member.id, visit.member.role)
+                matchesDirectMemberChat(
+                  event,
+                  visit.member.id,
+                  visit.member.role,
+                  visit.member.createdAt,
+                )
               );
             }
             return event.kind === "chat.message";

@@ -70,6 +70,7 @@ export type PairingSessionResponse = {
   allowed_groups: string[];
   expires_at: string;
   base_url?: string | null;
+  lan_url?: string | null;
   lan_reachable?: boolean;
   relay_url?: string | null;
   host_e2ee_public_key?: string | null;

@@ -105,10 +105,7 @@ export function ClearGroupDataDialog({
                 {t("groupDelete.projectKept")}
               </span>
             </p>
-            <p>
-              {t("groupClear.kept")}
-              <span className="block">{t("groupClear.redo")}</span>
-            </p>
+            <p>{t("groupClear.kept")}</p>
           </>
         )}
       </div>

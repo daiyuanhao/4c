@@ -310,3 +310,58 @@ it("replyTargetMatchesDirectMember keeps matching/cross-group replies and reject
     ),
   ).toBe(true);
 });
+
+it("matchesDirectMemberChat hides messages predating a newly created member", () => {
+  const createdAt = "2026-12-26T17:13:48.144327Z";
+  const mkTs = (by: string, to: string[], ts: string): LedgerEvent => ({
+    id: `${by}-${ts}`,
+    kind: "chat.message",
+    by,
+    ts,
+    data: { to, text: "hi" },
+  });
+
+  // 成员出生前的 @all、@peers 以及已删同名旧成员消息均不显示
+  expect(
+    matchesDirectMemberChat(
+      mkTs("user", ["@all"], "2026-10-11T21:14:00Z"),
+      "claude-2",
+      "peer",
+      createdAt,
+    ),
+  ).toBe(false);
+  expect(
+    matchesDirectMemberChat(
+      mkTs("dev", ["@peers"], "2026-10-11T21:15:00Z"),
+      "claude-2",
+      "peer",
+      createdAt,
+    ),
+  ).toBe(false);
+  expect(
+    matchesDirectMemberChat(
+      mkTs("claude-2", ["user"], "2026-10-11T21:16:00Z"),
+      "claude-2",
+      "peer",
+      createdAt,
+    ),
+  ).toBe(false);
+
+  // 成员出生之后（含同一毫秒）的消息正常显示
+  expect(
+    matchesDirectMemberChat(
+      mkTs("user", ["claude-2"], "2026-12-26T17:13:48.500000Z"),
+      "claude-2",
+      "peer",
+      createdAt,
+    ),
+  ).toBe(true);
+  expect(
+    matchesDirectMemberChat(
+      mkTs("user", ["@all"], "2026-12-26T17:14:00Z"),
+      "claude-2",
+      "peer",
+      createdAt,
+    ),
+  ).toBe(true);
+});

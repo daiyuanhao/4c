@@ -347,3 +347,53 @@
   [data-sidebar-group-name] {
   opacity: 0.8;
 }
+
+/* macOS 桌面壳沉浸式标题栏融合（普通浏览器不生效） */
+@media (min-width: 768px) {
+  :root[data-desktop-shell="macos"] [data-sidebar-header],
+  :root[data-desktop-shell="macos"] [data-app-header],
+  :root[data-desktop-shell="macos"] [data-chet-header],
+  :root[data-desktop-shell="macos"] [data-pending-inbox-header] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"]) [data-sidebar-header] {
+    padding-left: 88px;
+  }
+
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
+    [data-sidebar-brand-logo] {
+    display: none;
+  }
+
+  :root[data-desktop-shell="macos"] [data-sidebar-header] [data-brand-name] {
+    font-size: 13px;
+    letter-spacing: -0.02em;
+  }
+
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
+    aside.glass-sidebar[class*="w-[60px]"] {
+    width: 86px;
+  }
+
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
+    aside.glass-sidebar[class*="w-[60px]"]
+    [data-sidebar-header] {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
+    aside.glass-sidebar[class*="w-[60px]"]
+    [data-sidebar-header]
+    > * {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  :root[data-desktop-shell="macos"] [data-app-status-bar] {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}

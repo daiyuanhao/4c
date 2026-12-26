@@ -2,12 +2,52 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { PendingSummaryContext } from "../../features/pendingReplies/context";
+import {
+  createPendingReplyStore,
+  PendingReplyStoreContext,
+} from "../../features/pendingReplies/store";
 import { useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { useGroupStore, useUIStore } from "../../stores";
+import type { LedgerEvent } from "../../types";
 import { GroupTasksSidePanel } from "./GroupTasksSidePanel";
 
 const mockEntries = vi.hoisted(() => ({
-  current: [] as Array<{ id: string; title: string; status: string }>,
+  current: [] as Array<{
+    id: string;
+    title: string;
+    status: string;
+    assignee?: string;
+    waitingOn?: string;
+  }>,
+}));
+
+const mockPendingEvents = vi.hoisted(() => ({ current: [] as LedgerEvent[] }));
+
+const api = vi.hoisted(() => ({
+  fetchTaskById: vi.fn(),
+  moveCoordinationTask: vi.fn(),
+  updateCoordinationTask: vi.fn(),
+  sendMessage: vi.fn(),
+}));
+vi.mock("../../services/api/tasks", () => ({ fetchTaskById: api.fetchTaskById }));
+vi.mock("../../services/api/context", () => ({
+  moveCoordinationTask: api.moveCoordinationTask,
+  updateCoordinationTask: api.updateCoordinationTask,
+  sendMessage: api.sendMessage,
+  cancelReplyRequest: vi.fn(),
+}));
+vi.mock("../../features/pendingReplies/usePendingPages", () => ({
+  usePendingPages: (_groupId: string, enabled: boolean) => ({
+    events: enabled ? mockPendingEvents.current : [],
+    loaded: enabled,
+    loading: false,
+    error: false,
+    hasMore: false,
+    active: enabled,
+    loadMore: vi.fn(),
+    refresh: vi.fn(),
+  }),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -38,10 +78,27 @@ describe("GroupTasksSidePanel", () => {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    useGroupStore.setState({ selectedGroupId: "g1" });
-    useUIStore.setState({ webReadOnly: false });
+    useGroupStore.setState({ selectedGroupId: "g1", actors: [{ id: "dev" } as never] });
+    useUIStore.setState({ webReadOnly: false, isSmallScreen: false, notice: null });
+    api.fetchTaskById.mockReset().mockResolvedValue({
+      ok: true,
+      result: {
+        task: {
+          id: "T1",
+          rev: 7,
+          checklist: [
+            { id: "a", text: "Built", status: "done" },
+            { id: "b", text: "Restart and check", status: "pending" },
+          ],
+        },
+      },
+    });
+    api.moveCoordinationTask.mockReset().mockResolvedValue({ ok: true, result: {} });
+    api.updateCoordinationTask.mockReset().mockResolvedValue({ ok: true, result: {} });
+    api.sendMessage.mockReset().mockResolvedValue({ ok: true, result: {} });
     useTaskViewStore.getState().close();
     mockEntries.current = [];
+    mockPendingEvents.current = [];
   });
 
   afterEach(async () => {
@@ -94,5 +151,163 @@ describe("GroupTasksSidePanel", () => {
     });
     expect(host.querySelectorAll("[data-tasks-panel-item]").length).toBe(1);
     expect(host.querySelector('[data-tasks-panel-item="T6"]')).not.toBeNull();
+  });
+
+  it("shows what is left of the open task, and lets it be finished and undone in place", async () => {
+    mockEntries.current = [{ id: "T1", title: "Alpha task", status: "active" }];
+    await act(async () => root.render(<GroupTasksSidePanel groupId="g1" onClose={vi.fn()} />));
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-tasks-panel-item="T1"]')!.click(),
+    );
+    const actions = host.querySelector('[data-task-quick-actions="T1"]')!;
+    expect(actions.textContent).toContain("Restart and check");
+    expect(actions.textContent).not.toContain("Built");
+
+    const done = [...actions.querySelectorAll("button")].find(
+      (button) => button.textContent === "tasksPanel.markDone",
+    )!;
+    await act(async () => done.click());
+    expect(api.moveCoordinationTask).toHaveBeenLastCalledWith("g1", "T1", "done", 7);
+    await act(async () => useUIStore.getState().notice!.onAction!());
+    expect(api.moveCoordinationTask).toHaveBeenLastCalledWith("g1", "T1", "active", 7);
+  });
+
+  it("opens a task in place on a phone, and its conversation only on reply", async () => {
+    useUIStore.setState({ isSmallScreen: true });
+    mockEntries.current = [{ id: "T1", title: "Alpha task", status: "active", assignee: "dev" }];
+    const onReplyTask = vi.fn();
+    await act(async () =>
+      root.render(<GroupTasksSidePanel groupId="g1" onClose={vi.fn()} onReplyTask={onReplyTask} />),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-tasks-panel-item="T1"]')!.click(),
+    );
+    expect(useTaskViewStore.getState().view).toBeNull();
+    const reply = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "tasksPanel.reply",
+    )!;
+    await act(async () => reply.click());
+    expect(useTaskViewStore.getState().view?.taskId).toBe("T1");
+    expect(onReplyTask).toHaveBeenCalledWith("dev");
+  });
+
+  it("clears waiting_on when dropping a waiting-for-user task and restores it on undo", async () => {
+    mockEntries.current = [
+      { id: "T1", title: "Wait task", status: "active", assignee: "dev", waitingOn: "user" },
+    ];
+    api.fetchTaskById.mockResolvedValue({
+      ok: true,
+      result: { task: { id: "T1", rev: 9, waiting_on: "user", checklist: [] } },
+    });
+    await act(async () => root.render(<GroupTasksSidePanel groupId="g1" onClose={vi.fn()} />));
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-tasks-panel-item="T1"]')!.click(),
+    );
+    const drop = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "tasksPanel.dropTask",
+    )!;
+    await act(async () => drop.click());
+    expect(api.updateCoordinationTask).toHaveBeenLastCalledWith(
+      "g1",
+      "T1",
+      { status: "archived", waiting_on: "none" },
+      9,
+    );
+    await act(async () => useUIStore.getState().notice!.onAction!());
+    expect(api.updateCoordinationTask).toHaveBeenLastCalledWith(
+      "g1",
+      "T1",
+      { status: "active", waiting_on: "user" },
+      9,
+    );
+  });
+
+  it("lets the user approve a waiting-for-user task inline and clears waiting_on after sending", async () => {
+    mockEntries.current = [
+      { id: "T1", title: "Wait task", status: "active", assignee: "dev", waitingOn: "user" },
+    ];
+    api.fetchTaskById.mockResolvedValue({
+      ok: true,
+      result: { task: { id: "T1", rev: 11, waiting_on: "user", checklist: [] } },
+    });
+    await act(async () => root.render(<GroupTasksSidePanel groupId="g1" onClose={vi.fn()} />));
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-tasks-panel-item="T1"]')!.click(),
+    );
+    const approve = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "tasksPanel.approve",
+    )!;
+    await act(async () => approve.click());
+    const input = host.querySelector<HTMLInputElement>('[data-task-quick-approve="T1"] input')!;
+    expect(input.value).toBe("tasksPanel.approveDefault");
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      "g1",
+      "tasksPanel.approveDefault",
+      ["dev"],
+      undefined,
+      "send",
+      expect.any(String),
+      [{ kind: "task_ref", task_id: "T1" }],
+    );
+    expect(api.updateCoordinationTask).toHaveBeenLastCalledWith(
+      "g1",
+      "T1",
+      { waiting_on: "none" },
+      11,
+    );
+  });
+
+  it("embeds the linked open pending-reply question inside the expanded task", async () => {
+    const store = createPendingReplyStore();
+    mockEntries.current = [
+      { id: "T9", title: "Choice task", status: "active", assignee: "dev", waitingOn: "user" },
+    ];
+    mockPendingEvents.current = [
+      {
+        id: "ev-q9",
+        kind: "chat.message",
+        by: "dev",
+        ts: "2026-12-26T17:00:00Z",
+        group_id: "g1",
+        data: {
+          text: "Pick an option",
+          to: ["user"],
+          message_mode: "request_reply",
+          refs: [{ kind: "task_ref", task_id: "T9" }],
+          question: {
+            v: 1,
+            prompt: "Ship option A or B?",
+            options: [
+              { id: "A", label: "Option A" },
+              { id: "B", label: "Option B" },
+            ],
+          },
+        },
+        _user_request: { requester: "available", question: "valid" },
+        _obligation_status: { user: { reply_requested: true, replied: false, cancelled: false } },
+      } as unknown as LedgerEvent,
+    ];
+    await act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <PendingSummaryContext.Provider
+            value={{ summaries: { g1: { state: "fresh", pending: 1 } }, refresh: vi.fn() }}
+          >
+            <GroupTasksSidePanel groupId="g1" onClose={vi.fn()} />
+          </PendingSummaryContext.Provider>
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-tasks-panel-item="T9"]')!.click(),
+    );
+    const linked = host.querySelector('[data-task-linked-pending="ev-q9"]');
+    expect(linked).not.toBeNull();
+    expect(linked!.textContent).toContain("Ship option A or B?");
+    expect(linked!.textContent).toContain("Option A");
+    expect(linked!.textContent).toContain("Option B");
   });
 });

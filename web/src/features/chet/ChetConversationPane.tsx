@@ -7,6 +7,7 @@ import {
   formatFolderAttachmentsError,
 } from "../../hooks/useDragDrop";
 import { CHET_MAX_ATTACHMENTS, type ChetStartProblem } from "../../services/api/chet";
+import type { ChetFileId } from "../../services/api/chetPersonal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
 import { useChetDomId, useChetName, useChetScope } from "./chetScope";
@@ -43,6 +44,7 @@ export function ChetConversationPane({
   onOpenGroup,
   onOpenGroupMessage,
   onBringToTerminal,
+  onOpenPersonalTab,
 }: {
   controller: CodexVoiceSessionController;
   chet: ChetConversation;
@@ -62,6 +64,8 @@ export function ChetConversationPane({
   onOpenGroupMessage?: (groupId: string, eventId: string) => void;
   /** Brings a command from an answer to a Group terminal; absent where none can open. */
   onBringToTerminal?: (command: string, groupId: string | null) => void;
+  /** Opens Chet's right-hand Goals & Memory panel on a specific file tab. */
+  onOpenPersonalTab?: (tab: ChetFileId) => void;
 }) {
   const { t } = useTranslation(["modals", "chat"]);
   const paneRef = useRef<HTMLElement | null>(null);
@@ -224,6 +228,11 @@ export function ChetConversationPane({
         <ChetTimeline
           items={chet.items}
           briefings={chet.personal.data?.briefings}
+          lookAroundReports={chet.personal.data?.look_around?.reports}
+          receipts={chet.personal.data?.receipts}
+          receiptBusy={chet.personal.busy}
+          onRestoreReceipt={chet.personal.restore}
+          onOpenPersonalTab={onOpenPersonalTab}
           liveTurns={savedTurnsNotYetLoaded(chet.items, controller.conversation)}
           liveCallId={controller.call?.generation ?? null}
           liveTurn={chet.status?.live ?? null}

@@ -23,6 +23,8 @@ export interface RecipientEntry {
 
 function waitingReasonKey(reason: string): string {
   switch (reason) {
+    case "actor_busy":
+      return "recipients.waitingReason.actorBusy";
     case "group_paused":
       return "recipients.waitingReason.groupPaused";
     case "group_stopped":

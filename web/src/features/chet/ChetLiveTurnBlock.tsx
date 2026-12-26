@@ -3,6 +3,7 @@ import { Check, Circle, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
+import { SmoothDisclosure } from "../../components/ui/SmoothDisclosure";
 import { WorkStepTimeline } from "../../components/messageBubble/WorkStepTimeline";
 import {
   buildWorkTimelineStepFromActivity,
@@ -272,15 +273,24 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
             </div>
           </div>
 
-          {timelineSteps.length > 0 && live ? (
-            <div className="mb-2" data-chet-live-steps>
-              <WorkStepTimeline
-                steps={timelineSteps}
-                previewLimit={LIVE_TIMELINE_PREVIEW_LIMIT}
-                disclosurePrefix={`chet:${live.turn_id}`}
-              />
-            </div>
-          ) : null}
+          <SmoothDisclosure
+            open={timelineSteps.length > 0 && Boolean(live)}
+            className={classNames(
+              "duration-[200ms]",
+              timelineSteps.length > 0 && Boolean(live) ? "mb-2" : "mb-0",
+            )}
+          >
+            {timelineSteps.length > 0 && live ? (
+              <div data-chet-live-steps>
+                <WorkStepTimeline
+                  steps={timelineSteps}
+                  previewLimit={LIVE_TIMELINE_PREVIEW_LIMIT}
+                  disclosurePrefix={`chet:${live.turn_id}`}
+                  live
+                />
+              </div>
+            ) : null}
+          </SmoothDisclosure>
 
           {planEntries.length > 0 ? (
             <div

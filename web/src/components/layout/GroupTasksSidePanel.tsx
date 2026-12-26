@@ -1,5 +1,8 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { PendingSummaryContext } from "../../features/pendingReplies/context";
+import { inboxStillOpen } from "../../features/pendingReplies/inbox";
+import { usePendingPages } from "../../features/pendingReplies/usePendingPages";
 import {
   openTaskConversation,
   useTaskView,
@@ -9,11 +12,31 @@ import { GroupTimers } from "../../features/timers/GroupTimers";
 import { openTimerSettings } from "../../features/timers/openTimerSettings";
 import { useGroupTimers } from "../../features/timers/useGroupTimers";
 import { useGroupTaskIndex } from "../../hooks/chat/useGroupTaskIndex";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useUIStore } from "../../stores";
+import type { ChatMessageData, LedgerEvent } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { memberDisplayNames } from "../../utils/memberDisplayNames";
+import { getTaskMessageRefs } from "../../utils/taskRefs";
 import { ClipboardIcon, SearchIcon, SettingsIcon } from "../Icons";
+import { SmoothDisclosure } from "../ui/SmoothDisclosure";
+import { GroupTaskQuickActions } from "./GroupTaskQuickActions";
 import { SidePanelButton, SidePanelHeader } from "./SidePanelHeader";
+
+/** 找出挂钩到该任务的最新一条未答复提问，供任务展开区直接行内决策。 */
+function findLinkedPendingReply(
+  events: readonly LedgerEvent[],
+  taskId: string,
+): LedgerEvent | null {
+  const target = taskId.trim();
+  if (!target) return null;
+  for (let idx = events.length - 1; idx >= 0; idx -= 1) {
+    const event = events[idx];
+    if (!event?.id || !inboxStillOpen(event)) continue;
+    const refs = getTaskMessageRefs((event.data as ChatMessageData | undefined)?.refs);
+    if (refs.some((ref) => String(ref.task_id || "").trim() === target)) return event;
+  }
+  return null;
+}
 
 function PanelSection({
   title,
@@ -65,23 +88,43 @@ function TimersSection({ groupId }: { groupId: string }) {
 /**
  * 聊天区右侧的面板，定时器在上、活跃任务在下，同一页滚动（复用现有 ResizableSidePanel / MobilePresentationSurface）：
  * - 仅在面板打开时按需拉取任务索引，平时收起不挤占聊天区；
- * - 点击任意活跃任务切到该任务对话流（发消息自动归属），再点一次或用聊天区顶部的任务条退出。
+ * - 点击任意活跃任务就地展开还差什么和可做的操作；桌面同时切到该任务对话流（发消息自动归属），再点一次退出；
+ *   手机上面板盖住聊天，所以只展开，点「回复」才进入对话。
  */
 export function GroupTasksSidePanel({
   groupId,
   onClose,
   onOpenBoard,
+  onReplyTask,
+  onOpenTask,
 }: {
   groupId: string;
   onClose: () => void;
   onOpenBoard?: () => void;
+  /** Starts a message about the task, to its assignee when that is a member. */
+  onReplyTask?: (assignee: string) => void;
+  onOpenTask?: (taskId: string) => void;
 }) {
   const { t } = useTranslation("chat");
   const taskIndex = useGroupTaskIndex(groupId, Boolean(groupId));
   const activeView = useTaskView(groupId);
+  const isSmallScreen = useUIStore((state) => state.isSmallScreen);
+  const readOnly = useUIStore((state) => state.webReadOnly);
+  const [mobileTaskId, setMobileTaskId] = useState("");
+  const openTaskId = isSmallScreen ? mobileTaskId : (activeView?.taskId ?? "");
+  // The one just closed stays mounted, so it folds away instead of vanishing.
+  const [shown, setShown] = useState({ current: openTaskId, previous: "" });
+  if (shown.current !== openTaskId) setShown({ current: openTaskId, previous: shown.current });
   const [query, setQuery] = useState("");
   const actors = useGroupStore((state) => state.actors);
   const names = useMemo(() => memberDisplayNames(actors), [actors]);
+  const pendingSummary = useContext(PendingSummaryContext);
+  const hasGroupPending = (pendingSummary?.summaries[groupId]?.pending ?? 0) > 0;
+  // 仅当展开了任务且本群存在待答复提问时才按需拉取，避免多余网络开销。
+  const pendingPages = usePendingPages(
+    groupId,
+    !readOnly && Boolean(openTaskId) && hasGroupPending,
+  );
 
   const activeTasks = useMemo(
     // Those waiting for the user come first; the rest keep their order.
@@ -167,58 +210,95 @@ export function GroupTasksSidePanel({
           ) : (
             <div className="space-y-0.5" role="list" aria-label={t("tasksPanel.title")}>
               {filteredTasks.map((task) => {
-                const selected = activeView?.taskId === task.id;
+                const selected = openTaskId === task.id;
                 const assignee =
                   task.assignee === "user"
                     ? t("messageAuthorYou")
                     : task.assignee && (names.get(task.assignee) || task.assignee);
                 const waiting = task.waitingOn === "user";
                 return (
-                  <button
+                  <div
                     key={task.id}
-                    type="button"
                     role="listitem"
-                    data-tasks-panel-item={task.id}
-                    aria-current={selected ? "page" : undefined}
-                    title={task.title ? `${task.id} · ${task.title}` : task.id}
-                    onClick={() => {
-                      if (selected) {
-                        useTaskViewStore.getState().close();
-                      } else {
-                        openTaskConversation(groupId, task.id, task.title);
-                      }
-                    }}
                     className={classNames(
-                      "group/task flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-border-focus)]",
-                      selected
-                        ? "bg-[var(--color-sidebar-item-active)] font-medium text-[var(--color-text-primary)]"
-                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]",
+                      "rounded-lg transition-colors",
+                      selected && "bg-[var(--color-sidebar-item-active)]",
                     )}
                   >
-                    <span
+                    <button
+                      type="button"
+                      aria-expanded={readOnly ? undefined : selected}
+                      data-tasks-panel-item={task.id}
+                      aria-current={selected ? "page" : undefined}
+                      title={task.title ? `${task.id} · ${task.title}` : task.id}
+                      onClick={() => {
+                        if (isSmallScreen) {
+                          setMobileTaskId(selected ? "" : task.id);
+                        } else if (selected) {
+                          useTaskViewStore.getState().close();
+                        } else {
+                          openTaskConversation(groupId, task.id, task.title);
+                        }
+                      }}
                       className={classNames(
-                        "mt-0.5 min-w-[5ch] shrink-0 font-mono text-[11px] tabular-nums",
+                        "group/task flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-border-focus)]",
                         selected
-                          ? "text-[var(--color-text-primary)]"
-                          : "text-[var(--color-text-tertiary)] group-hover/task:text-[var(--color-text-secondary)]",
+                          ? "font-medium text-[var(--color-text-primary)]"
+                          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]",
                       )}
                     >
-                      {task.id}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="line-clamp-2 leading-4">{task.title || task.id}</span>
-                      {assignee || waiting ? (
-                        <span className="mt-0.5 flex min-w-0 gap-2 font-normal leading-4 text-[var(--color-text-tertiary)]">
-                          {assignee ? <span className="truncate">{assignee}</span> : null}
-                          {waiting ? (
-                            <span className="shrink-0 text-amber-700 dark:text-amber-300">
-                              {t("tasksPanel.waitingForYou")}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
+                      <span
+                        className={classNames(
+                          "mt-0.5 min-w-[5ch] shrink-0 font-mono text-[11px] tabular-nums",
+                          selected
+                            ? "text-[var(--color-text-primary)]"
+                            : "text-[var(--color-text-tertiary)] group-hover/task:text-[var(--color-text-secondary)]",
+                        )}
+                      >
+                        {task.id}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 leading-4">{task.title || task.id}</span>
+                        {assignee || waiting ? (
+                          <span className="mt-0.5 flex min-w-0 gap-2 font-normal leading-4 text-[var(--color-text-tertiary)]">
+                            {assignee ? <span className="truncate">{assignee}</span> : null}
+                            {waiting ? (
+                              <span className="shrink-0 text-amber-700 dark:text-amber-300">
+                                {t("tasksPanel.waitingForYou")}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                    {readOnly ? null : (
+                      <SmoothDisclosure open={selected}>
+                        {selected || shown.previous === task.id ? (
+                          <GroupTaskQuickActions
+                            groupId={groupId}
+                            taskId={task.id}
+                            tasksKey={taskIndex.entries}
+                            open={selected}
+                            assignee={task.assignee}
+                            assigneeLabel={assignee || undefined}
+                            waitingForUser={waiting}
+                            pendingEvent={
+                              selected ? findLinkedPendingReply(pendingPages.events, task.id) : null
+                            }
+                            onReply={
+                              onReplyTask
+                                ? () => {
+                                    openTaskConversation(groupId, task.id, task.title);
+                                    onReplyTask(task.assignee ?? "");
+                                  }
+                                : undefined
+                            }
+                            onDetails={onOpenTask ? () => onOpenTask(task.id) : undefined}
+                          />
+                        ) : null}
+                      </SmoothDisclosure>
+                    )}
+                  </div>
                 );
               })}
             </div>

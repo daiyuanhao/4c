@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import type { Actor } from "../../types";
 import { useUIStore } from "../../stores";
 import { getChatSession } from "../../stores/useUIStore";
+import { getTaskView, useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../components/Icons";
 import { framedTouchIconKey, framedTouchTextKey } from "../../components/ui/toolbarKey";
@@ -570,13 +571,17 @@ export function GroupWorkArea({
         terminal={terminalAvailable ? { running: terminalRunning } : null}
         pager={!isSmallScreen && paneLimit > 1 ? pager : null}
         embedded={Boolean(workControlsHost)}
-        onSelectMessages={() => selectMessagesTab(groupId)}
+        onSelectMessages={() => {
+          if (getTaskView(groupId)) useTaskViewStore.getState().close();
+          selectMessagesTab(groupId);
+        }}
         onSelectActor={(actorId) => {
           lastFocused.current = { groupId, actorId };
           setActivePane({ groupId, actorId });
           if (tiled) {
             revealTerminal(groupId, actorId);
           } else {
+            if (getTaskView(groupId)) useTaskViewStore.getState().close();
             selectMemberChat(groupId, actorId);
           }
         }}

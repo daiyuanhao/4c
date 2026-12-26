@@ -204,12 +204,31 @@ function isActorRunning(actor: Actor): boolean {
   return Boolean(actor.enabled);
 }
 
-function findLastUserMessage(messages: LedgerEvent[]): {
-  index: number;
-  id: string;
-  tsMs: number | null;
-  to: string[];
-} {
+type UserMessageAnchor = { index: number; id: string; tsMs: number | null; to: string[] };
+
+function messageTargetsActor(recipients: readonly string[], actor: Actor): boolean {
+  const actorId = String(actor.id || "").trim();
+  if (!actorId) return false;
+  if (recipients.length === 0) return actor.role === "foreman";
+  for (const raw of recipients) {
+    const token = raw.trim();
+    if (!token) continue;
+    const normalized = token.replace(/^@/, "").toLowerCase();
+    if (normalized === "all") return true;
+    if (normalized === "foreman") {
+      if (actor.role === "foreman") return true;
+      continue;
+    }
+    if (normalized === "peers") {
+      if (actor.role !== "foreman") return true;
+      continue;
+    }
+    if (token === actorId || normalized === actorId.toLowerCase()) return true;
+  }
+  return false;
+}
+
+function findLastUserMessage(messages: LedgerEvent[]): UserMessageAnchor {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const ev = messages[i];
     if (String(ev.kind || "") === "chat.message" && isHumanAuthorId(ev.by)) {
@@ -218,6 +237,23 @@ function findLastUserMessage(messages: LedgerEvent[]): {
         ? data.to.map((item) => String(item || "").trim()).filter(Boolean)
         : [];
       return { index: i, id: String(ev.id || "").trim(), tsMs: parseTsMs(ev.ts), to };
+    }
+  }
+  return { index: -1, id: "", tsMs: null, to: [] };
+}
+
+/** 查找最近一条明确发给该成员（含 @all / @foreman / @peers）的用户消息，避免给其他成员发消息误截断本成员活跃进度。 */
+function findLastUserMessageForActor(messages: LedgerEvent[], actor: Actor): UserMessageAnchor {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const ev = messages[i];
+    if (String(ev.kind || "") === "chat.message" && isHumanAuthorId(ev.by)) {
+      const data = ev.data as ChatMessageData | undefined;
+      const to = Array.isArray(data?.to)
+        ? data.to.map((item) => String(item || "").trim()).filter(Boolean)
+        : [];
+      if (messageTargetsActor(to, actor)) {
+        return { index: i, id: String(ev.id || "").trim(), tsMs: parseTsMs(ev.ts), to };
+      }
     }
   }
   return { index: -1, id: "", tsMs: null, to: [] };
@@ -306,27 +342,32 @@ function getFinalizedUserRepliesAfter(
  */
 function selectCurrentTurnPreviewSessions(
   sessions: HeadlessPreviewSession[] | undefined,
-  lastUser: { index: number; id: string; tsMs: number | null },
+  turnUser: { index: number; id: string; tsMs: number | null },
 ): HeadlessPreviewSession[] {
   if (!Array.isArray(sessions) || sessions.length === 0) return [];
-  if (lastUser.index < 0) return sessions.slice(-1);
+  if (turnUser.index < 0) {
+    const liveOnly = sessions.filter((session) => {
+      const phase = String(session.phase || "").toLowerCase();
+      return phase === "streaming" || phase === "pending";
+    });
+    return liveOnly.length > 0 ? liveOnly : sessions.slice(-1);
+  }
 
-  // 1. Exact pendingEventId match for the latest user message.
-  if (lastUser.id) {
+  // 1. Exact pendingEventId match for this actor's latest user message.
+  if (turnUser.id) {
     const exact = sessions.filter(
-      (session) => String(session.pendingEventId || "").trim() === lastUser.id,
+      (session) => String(session.pendingEventId || "").trim() === turnUser.id,
     );
     if (exact.length > 0) return exact;
   }
 
-  // 2. Otherwise keep only sessions whose updatedAt is at or after the latest user message
-  //    (with a small 1.5s clock jitter allowance) AND still streaming/pending.
-  if (lastUser.tsMs !== null) {
-    const cutoff = lastUser.tsMs - 1500;
+  // 2. Otherwise keep only sessions updated at or after this actor's latest user message
+  //    (with a small 1.5s clock jitter allowance), so a previous turn never bleeds into a new turn.
+  if (turnUser.tsMs !== null) {
+    const cutoff = turnUser.tsMs - 1500;
     return sessions.filter((session) => {
       const ts = parseTsMs(session.updatedAt);
-      if (ts !== null && ts >= cutoff) return true;
-      return false;
+      return ts !== null && ts >= cutoff;
     });
   }
 
@@ -438,11 +479,16 @@ export function buildInlineLiveTurnModel(args: {
   }
 
   const lastUser = findLastUserMessage(messages);
-  const isTurnStoppedForActor = (actorId: string): boolean => {
-    if (!lastUser.id) return false;
-    if (stoppedUserMessageId && stoppedUserMessageId === lastUser.id) return true;
+  const isTurnStoppedForActor = (actorId: string, anchorId = lastUser.id): boolean => {
+    if (!anchorId && !lastUser.id) return false;
+    if (
+      stoppedUserMessageId &&
+      (stoppedUserMessageId === anchorId || stoppedUserMessageId === lastUser.id)
+    ) {
+      return true;
+    }
     const perActor = String(stoppedUserMessageByActorId?.[actorId] || "").trim();
-    return Boolean(perActor && perActor === lastUser.id);
+    return Boolean(perActor && (perActor === anchorId || perActor === lastUser.id));
   };
   const finalizedReplies = getFinalizedUserRepliesAfter(messages, lastUser, actorById);
   const turns: InlineLiveActorTurn[] = [];
@@ -458,10 +504,16 @@ export function buildInlineLiveTurnModel(args: {
     const running = isActorRunning(actor);
     const managed = hasManagedRuntimeOutput(actor);
     const card = cardByActorId.get(actorId);
-    const finalizedReply = finalizedReplies.get(actorId);
+    const actorLastUser = findLastUserMessageForActor(messages, actor);
+    const effectiveTurnUser = actorLastUser.index >= 0 ? actorLastUser : lastUser;
+    const actorFinalizedReplies =
+      actorLastUser.index >= 0 && actorLastUser.id !== lastUser.id
+        ? getFinalizedUserRepliesAfter(messages, actorLastUser, actorById)
+        : finalizedReplies;
+    const finalizedReply = actorFinalizedReplies.get(actorId);
 
     if (managed) {
-      if (isTurnStoppedForActor(actorId)) {
+      if (isTurnStoppedForActor(actorId, effectiveTurnUser.id)) {
         settledActorIds.add(actorId);
         continue;
       }
@@ -474,15 +526,19 @@ export function buildInlineLiveTurnModel(args: {
         continue;
       }
 
-      // Filter preview sessions strictly to the current user turn so previous-turn text
-      // never bleeds into a new turn.
-      const scopedSessions = selectCurrentTurnPreviewSessions(card?.previewSessions, lastUser);
+      // 按发给当前成员的最新 user 消息界定回合范围；若该成员是受队友委派在工作（无直接发给它的
+      // user 消息，actorLastUser.index < 0）且正在流式输出，则不被发给其他成员的新消息截断。
+      const sessionAnchor =
+        actorLastUser.index >= 0 ? actorLastUser : { index: -1, id: "", tsMs: null };
+      const scopedSessions = selectCurrentTurnPreviewSessions(card?.previewSessions, sessionAnchor);
       const cardUpdatedMs = parseTsMs(card?.updatedAt);
       const cardMatchesCurrentTurn =
         scopedSessions.length > 0 ||
-        lastUser.index < 0 ||
-        (lastUser.id !== "" && card?.pendingEventId === lastUser.id) ||
-        (cardUpdatedMs !== null && lastUser.tsMs !== null && cardUpdatedMs >= lastUser.tsMs - 1500);
+        actorLastUser.index < 0 ||
+        (actorLastUser.id !== "" && card?.pendingEventId === actorLastUser.id) ||
+        (cardUpdatedMs !== null &&
+          actorLastUser.tsMs !== null &&
+          cardUpdatedMs >= actorLastUser.tsMs - 1500);
 
       const entries =
         card && cardMatchesCurrentTurn
@@ -694,8 +750,11 @@ export function buildInlineLiveTurnModel(args: {
 
       const startedAtMs =
         earliestTsMs ??
-        (lastUser.tsMs !== null
-          ? Math.max(lastUser.tsMs, parseTsMs(actor.effective_working_updated_at) ?? lastUser.tsMs)
+        (effectiveTurnUser.tsMs !== null
+          ? Math.max(
+              effectiveTurnUser.tsMs,
+              parseTsMs(actor.effective_working_updated_at) ?? effectiveTurnUser.tsMs,
+            )
           : parseTsMs(actor.effective_working_updated_at));
 
       const statusKey: InlineStatusKey =
@@ -714,7 +773,7 @@ export function buildInlineLiveTurnModel(args: {
         actorId,
         actorLabel,
         runtime,
-        turnEventId: lastUser.id || String(card?.pendingEventId || "").trim(),
+        turnEventId: String(card?.pendingEventId || "").trim() || effectiveTurnUser.id,
         avatarUrl: String(actor.avatar_url || "").trim() || undefined,
         avatarBadge: actor.avatar_badge,
         mode: "structured",
@@ -891,4 +950,44 @@ export function formatElapsedSeconds(startedAtMs: number | null, nowMs: number):
   const mins = Math.floor(elapsedSec / 60);
   const secs = elapsedSec % 60;
   return `${mins}m ${secs}s`;
+}
+
+/** 是否已产出实质内容（正文、计划、工具步骤或思考文本）；此类回合直接进入消息流原地承接落盘。 */
+export function isDetailedInlineLiveTurn(turn: InlineLiveActorTurn): boolean {
+  return (
+    turn.narrativeBlocks.length > 0 ||
+    turn.planSteps.length > 0 ||
+    turn.completedTools.length > 0 ||
+    turn.activeTool !== null ||
+    Boolean(turn.thoughtText)
+  );
+}
+
+/**
+ * 将实时模型拆分为「消息流内实质回合」与「悬浮贴底纯等待回合」：
+ * - 纯等待态（仅处理中/思考中/排队中/PTY 运行中）不撑开消息流高度，彻底消除页面上下抖动；
+ * - 一旦产生思考、工具或流式正文立即进入消息流，完成时原地无缝落盘。
+ */
+export function splitInlineLiveTurnModel(model: InlineLiveTurnModel): {
+  streamModel: InlineLiveTurnModel;
+  waitingTurns: InlineLiveActorTurn[];
+} {
+  const streamTurns: InlineLiveActorTurn[] = [];
+  const waitingTurns: InlineLiveActorTurn[] = [];
+  for (const turn of model.turns) {
+    if (isDetailedInlineLiveTurn(turn)) {
+      streamTurns.push(turn);
+    } else {
+      waitingTurns.push(turn);
+    }
+  }
+  const streamModel: InlineLiveTurnModel = {
+    turns: streamTurns,
+    delegations: model.delegations,
+    activeCount: streamTurns.length,
+    headline: streamTurns[0]?.actorLabel ?? "",
+    activeActorIds: new Set(streamTurns.map((turn) => turn.actorId)),
+    settledActorIds: model.settledActorIds,
+  };
+  return { streamModel, waitingTurns };
 }

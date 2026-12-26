@@ -3,7 +3,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ConnectPhoneModal } from "./ConnectPhoneModal";
-import { buildPairingDeepLink, isValidPhoneReachableUrl } from "./settings/qrMatrixUtils";
+import {
+  buildPairingDeepLink,
+  buildQrSvgData,
+  isValidPhoneReachableUrl,
+} from "./settings/qrMatrixUtils";
 import * as companionApi from "../../services/api/companion";
 import * as webAccessApi from "../../services/api/webAccess";
 
@@ -233,7 +237,8 @@ describe("ConnectPhoneModal", () => {
     const jsonSession = makePairingSession({
       lan_reachable: false,
       relay_reachable: true,
-      base_url: "http://127.0.0.1:8848",
+      base_url: "https://cccc.example.com",
+      lan_url: "http://192.168.1.24:8848",
       relay_url: "https://relay.example.com",
       host_e2ee_public_key: "e2ee-pub-key",
       qr_payload: JSON.stringify({
@@ -242,6 +247,7 @@ describe("ConnectPhoneModal", () => {
         host_public_key: "pk-1",
         pairing_id: "pair-1",
         pairing_code: "123456",
+        lan_url: "http://192.168.1.24:8848",
         relay_url: "https://relay.example.com",
         host_e2ee_public_key: "e2ee-pub-key",
         scopes: ["read", "reply"],
@@ -258,6 +264,7 @@ describe("ConnectPhoneModal", () => {
     expect(params.get("pairing_id")).toBe("pair-1");
     expect(params.get("pairing_code")).toBe("123456");
     expect(params.get("base_url")).toBeNull();
+    expect(params.get("lan_url")).toBe("http://192.168.1.24:8848");
     expect(params.get("relay_url")).toBe("https://relay.example.com");
     expect(params.get("host_e2ee_public_key")).toBe("e2ee-pub-key");
     expect(params.get("scopes")).toBe("read,reply");
@@ -267,6 +274,66 @@ describe("ConnectPhoneModal", () => {
     expect(isValidPhoneReachableUrl("http://127.0.0.1:8848")).toBe(false);
     expect(isValidPhoneReachableUrl("http://localhost:8848")).toBe(false);
     expect(isValidPhoneReachableUrl("192.168.1.24:8848")).toBe(false);
+  });
+
+  it("renders the QR matrix from the cccc://pair deep link rather than raw JSON", async () => {
+    vi.mocked(webAccessApi.fetchRemoteAccessState).mockResolvedValue({
+      ok: true,
+      result: {
+        remote_access: {
+          provider: "manual",
+          mode: "lan",
+          require_access_token: true,
+          enabled: true,
+          status: "running",
+          endpoint: "https://cccc.example.com",
+          diagnostics: { exposure_class: "private", web_host: "0.0.0.0", web_port: 8848 },
+        },
+      },
+    });
+    vi.mocked(companionApi.fetchRelaySettings).mockResolvedValue({
+      ok: true,
+      result: {
+        enabled: false,
+        relay_url: "",
+        e2ee_enabled: true,
+        host_e2ee_public_key: "e2ee-pk",
+        e2ee_fingerprint: "ABCD-1234",
+        auth_token_configured: false,
+        connected: false,
+      },
+    });
+    const jsonSession = makePairingSession({
+      base_url: "https://cccc.example.com",
+      lan_url: "http://192.168.1.24:8848",
+      qr_payload: JSON.stringify({
+        v: 1,
+        host_id: "host-qr-deeplink",
+        host_public_key: "pk-qr-deeplink",
+        pairing_id: "pair-qr-deeplink",
+        pairing_code: "654321",
+        base_url: "https://cccc.example.com",
+        lan_url: "http://192.168.1.24:8848",
+        scopes: ["read", "reply"],
+        expires_at: "2099-01-01T00:00:00Z",
+      }),
+    });
+    vi.mocked(companionApi.createCompanionPairing).mockResolvedValue({
+      ok: true,
+      result: jsonSession,
+    });
+
+    await act(async () => {
+      root.render(<ConnectPhoneModal open isDark={false} onClose={vi.fn()} />);
+    });
+    await flushMicrotasks();
+
+    const qrPath = document.body.querySelector("[data-companion-qr-svg] path")?.getAttribute("d");
+    const expectedDeepLinkPath = buildQrSvgData(buildPairingDeepLink(jsonSession))?.path;
+    const rawJsonPath = buildQrSvgData(jsonSession.qr_payload)?.path;
+    expect(qrPath).toBeTruthy();
+    expect(qrPath).toBe(expectedDeepLinkPath);
+    expect(qrPath).not.toBe(rawJsonPath);
   });
 
   it("auto-detects active Reach public URL and passes it as base_url straight to QR scan", async () => {

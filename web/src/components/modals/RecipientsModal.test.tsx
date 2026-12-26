@@ -205,23 +205,25 @@ describe("delivery evidence and waiting reasons", () => {
   it("shows waiting reasons for unsubmitted or paused recipients instead of terminal failure", () => {
     const markup = renderModal(
       [
-        entry({ id: "a", waitingReason: "group_paused" }),
-        entry({ id: "b", waitingReason: "group_stopped" }),
-        entry({ id: "c", waitingReason: "member_disabled" }),
-        entry({ id: "d", waitingReason: "runtime_switch" }),
+        entry({ id: "a", waitingReason: "actor_busy" }),
+        entry({ id: "b", waitingReason: "group_paused" }),
+        entry({ id: "c", waitingReason: "group_stopped" }),
+        entry({ id: "d", waitingReason: "member_disabled" }),
+        entry({ id: "e", waitingReason: "runtime_switch" }),
         entry({
-          id: "e",
+          id: "f",
           deliveryState: "failed",
           waitingReason: "not_submitted",
           deliveryReason: "held while switching",
         }),
-        entry({ id: "f", waitingReason: "future_reason" }),
-        entry({ id: "g", waitingReason: "toString" }),
+        entry({ id: "g", waitingReason: "future_reason" }),
+        entry({ id: "h", waitingReason: "toString" }),
       ],
       { statusKind: "delivery", messageMode: "send" },
     );
 
     expect(statusCells(markup)).toEqual([
+      ["img", "Queued · sends after this turn", "○", false],
       ["img", "Waiting · Group paused", "○", false],
       ["img", "Waiting · Group stopped", "○", false],
       ["img", "Waiting · Member disabled", "○", false],

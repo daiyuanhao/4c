@@ -79,6 +79,10 @@ export type ChetGroupSource =
       truncated: boolean;
       /** Sent to the user; Chet held it as an unattended copy. */
       copy?: boolean;
+      /** True when the Group message explicitly asked for a reply (`request_reply`). */
+      reply_requested?: boolean;
+      /** Optional delivery mode from the Group ledger (`send`, `request_reply`, `mail`). */
+      message_mode?: string;
       /** Chet's reply to the sender that this Group's ledger shows, if any. */
       reply_event_id: string | null;
     }
@@ -132,8 +136,11 @@ type Base = { id: string; created_at: string };
  * Runtime received it, and a voice delegation is the voice model's request, not the
  * user's words.
  */
+/** System-initiated input origins that do not represent a user-spoken bubble. */
+export type ChetInputOrigin = "first_run" | "memory_upkeep";
+
 export type ChetRecord =
-  | (Base & { kind: "input"; request: ChetTextRequest })
+  | (Base & { kind: "input"; request: ChetTextRequest; origin?: ChetInputOrigin })
   | (Base & {
       kind: "voice_delegation";
       delegation: { call_id: string; delegation_id: string; text: string };
@@ -347,6 +354,8 @@ function isGroupSource(value: unknown): value is ChetGroupSource {
     typeof value.has_attachments === "boolean" &&
     typeof value.truncated === "boolean" &&
     (value.copy === undefined || typeof value.copy === "boolean") &&
+    (value.reply_requested === undefined || typeof value.reply_requested === "boolean") &&
+    (value.message_mode === undefined || isString(value.message_mode)) &&
     (value.reply_event_id === null || isString(value.reply_event_id))
   );
 }
@@ -452,6 +461,10 @@ export function isChetRecord(value: unknown): value is ChetRecord {
         isObject(value.request) &&
         isString(value.request.text) &&
         isContext(value.request.context) &&
+        (value.origin === undefined ||
+          value.origin === null ||
+          value.origin === "first_run" ||
+          value.origin === "memory_upkeep") &&
         (value.request.groups === undefined ||
           (Array.isArray(value.request.groups) && value.request.groups.every(isGroupContext))) &&
         (value.request.attachments === undefined ||

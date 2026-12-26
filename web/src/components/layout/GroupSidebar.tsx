@@ -406,7 +406,11 @@ export function GroupSidebar({
         )}
       >
         {/* Header */}
-        <div className="flex h-14 min-h-[44px] shrink-0 items-center md:h-11 md:min-h-0 [@media(pointer:coarse)]:min-h-[44px] border-b border-[var(--glass-border-subtle)] px-3">
+        <div
+          data-sidebar-header=""
+          data-tauri-drag-region="deep"
+          className="flex h-14 min-h-[44px] shrink-0 items-center md:h-11 md:min-h-0 [@media(pointer:coarse)]:min-h-[44px] border-b border-[var(--glass-border-subtle)] px-3"
+        >
           <div
             className={classNames(
               "@container/brand flex w-full items-center gap-1.5",
@@ -420,6 +424,7 @@ export function GroupSidebar({
               )}
             >
               <div
+                data-sidebar-brand-logo=""
                 className={classNames(
                   "flex items-center justify-center overflow-hidden rounded-xl bg-transparent",
                   "w-8 h-8 shrink-0",

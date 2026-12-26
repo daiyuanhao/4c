@@ -20,6 +20,11 @@ function loaded(automation: GroupAutomation): Loaded {
   };
 }
 
+function isDeletedGroupError(error: { code?: unknown } | undefined): boolean {
+  const code = String(error?.code || "").toLowerCase();
+  return code === "not_found" || code === "group_not_found";
+}
+
 /** The timers of some Groups, kept current while they are on screen. */
 export function useGroupTimers(groupIds: readonly string[]) {
   const key = groupIds.join("\n");
@@ -28,6 +33,8 @@ export function useGroupTimers(groupIds: readonly string[]) {
   const mounted = useRef(true);
   /** A read that started before a write must not undo it. */
   const writes = useRef(0);
+  const activeIdsRef = useRef<Set<string>>(new Set(groupIds));
+  activeIdsRef.current = new Set(groupIds);
 
   useEffect(() => {
     mounted.current = true;
@@ -35,6 +42,20 @@ export function useGroupTimers(groupIds: readonly string[]) {
       mounted.current = false;
     };
   }, []);
+
+  // 删群或移除工作组后立即剔除其缓存条目，防止残留幽灵定时规则。
+  useEffect(() => {
+    const active = new Set(key.split("\n").filter(Boolean));
+    setByGroup((current) => {
+      const keys = Object.keys(current);
+      if (keys.every((id) => active.has(id))) return current;
+      const next: Record<string, Loaded> = {};
+      for (const id of keys) {
+        if (active.has(id)) next[id] = current[id];
+      }
+      return next;
+    });
+  }, [key]);
 
   const refresh = useCallback(async () => {
     const at = writes.current;
@@ -44,17 +65,26 @@ export function useGroupTimers(groupIds: readonly string[]) {
         .filter(Boolean)
         .map(async (groupId) => {
           const response = await fetchAutomation(groupId);
-          if (!mounted.current || at !== writes.current) return;
-          setByGroup((current) => ({
-            ...current,
-            [groupId]: response.ok
-              ? loaded(response.result)
-              : {
-                  automation: current[groupId]?.automation ?? null,
-                  failed: true,
-                  clockAhead: current[groupId]?.clockAhead ?? 0,
-                },
-          }));
+          if (!mounted.current || at !== writes.current || !activeIdsRef.current.has(groupId))
+            return;
+          setByGroup((current) => {
+            if (!response.ok && isDeletedGroupError(response.error)) {
+              if (!(groupId in current)) return current;
+              const next = { ...current };
+              delete next[groupId];
+              return next;
+            }
+            return {
+              ...current,
+              [groupId]: response.ok
+                ? loaded(response.result)
+                : {
+                    automation: current[groupId]?.automation ?? null,
+                    failed: true,
+                    clockAhead: current[groupId]?.clockAhead ?? 0,
+                  },
+            };
+          });
         }),
     );
   }, [key]);

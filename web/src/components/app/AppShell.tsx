@@ -264,6 +264,23 @@ export function AppShell({
       onCloseSidebar();
     });
   }, [codexVoice, connect, onCloseSidebar, selectedGroupId, visiblePending]);
+  // 支持 ?view=pending 深链（冷启动直达）与 cccc:open-pending-inbox 事件（桌面壳热窗口零刷新切入）
+  useEffect(() => {
+    if (!visiblePending || connectEmbedded) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") !== "pending") return;
+    params.delete("view");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+    openPendingInbox();
+  }, [connectEmbedded, openPendingInbox, visiblePending]);
+  useEffect(() => {
+    if (!visiblePending || connectEmbedded) return;
+    const handleOpen = () => openPendingInbox();
+    window.addEventListener("cccc:open-pending-inbox", handleOpen);
+    return () => window.removeEventListener("cccc:open-pending-inbox", handleOpen);
+  }, [connectEmbedded, openPendingInbox, visiblePending]);
   const openChetWorkspace = useCallback(
     (chetId: string | null) => {
       const normalized = chetId ? String(chetId).trim() || null : null;
@@ -478,7 +495,6 @@ export function AppShell({
                   onOpenAccount={onOpenAccount}
                   onOpenMobileMenu={onOpenMobileMenu}
                   hostStatusAllowed={hostStatusAllowed}
-                  voiceKey={voiceMenuKey}
                   chetAttention={chetAttention}
                 />
                 {voiceStatusBar && <div className="mt-12 shrink-0 md:hidden">{voiceStatusBar}</div>}
@@ -503,7 +519,7 @@ export function AppShell({
                         readOnly={webReadOnly}
                         canCreateGroup={!!onCreateGroup}
                         mobileAppHeaderReserved={!!voiceStatusBar}
-                        voiceHeaderKey={!webReadOnly && canUseVoice}
+                        voiceHeaderKey={false}
                         selectedGroupId={selectedGroupId}
                         selectedGroupRunning={selectedGroupRunning}
                         selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}

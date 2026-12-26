@@ -32,13 +32,31 @@ function focusableElements(modal: HTMLElement): HTMLElement[] {
   });
 }
 
-type BodyStyleSnapshot = { overflow: string; position: string; top: string; width: string };
+type BodyStyleSnapshot = {
+  fixedLock: boolean;
+  overflow: string;
+  position: string;
+  top: string;
+  width: string;
+};
 
 const modalStack: string[] = [];
 const modalElements = new Map<string, HTMLElement>();
 let sessionOriginFocus: HTMLElement | null = null;
 let bodySnapshot: BodyStyleSnapshot | null = null;
 let lockedScrollY = 0;
+
+function isOverflowLocked(element: HTMLElement): boolean {
+  const style = getComputedStyle(element);
+  const value = style.overflowY || style.overflow;
+  return value === "hidden" || value === "clip";
+}
+
+function isRootScrollLockedByCss(): boolean {
+  if (typeof document === "undefined" || typeof window === "undefined") return false;
+  if (window.scrollY !== 0) return false;
+  return isOverflowLocked(document.documentElement) || isOverflowLocked(document.body);
+}
 
 function isTopModal(id: string): boolean {
   return modalStack.length > 0 && modalStack[modalStack.length - 1] === id;
@@ -75,29 +93,40 @@ function lockBodyScroll(): void {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   if (bodySnapshot) return;
 
-  lockedScrollY = window.scrollY;
+  const fixedLock = !isRootScrollLockedByCss();
+  lockedScrollY = fixedLock ? window.scrollY : 0;
   bodySnapshot = {
+    fixedLock,
     overflow: document.body.style.overflow,
     position: document.body.style.position,
     top: document.body.style.top,
     width: document.body.style.width,
   };
 
-  document.body.style.overflow = "hidden";
-  document.body.style.position = "fixed";
-  document.body.style.top = `-${lockedScrollY}px`;
-  document.body.style.width = "100%";
+  // 全屏 SPA 根文档本身已由 CSS 锁定 overflow: hidden 且 scrollY === 0 时，
+  // 禁止将 body 强切 position: fixed 再切回，避免 macOS WKWebView 触发整页合成层与命中区失步。
+  if (fixedLock) {
+    document.body.style.overflow = "hidden";
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${lockedScrollY}px`;
+    document.body.style.width = "100%";
+  }
 }
 
 function unlockBodyScroll(): void {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   if (!bodySnapshot) return;
 
-  document.body.style.overflow = bodySnapshot.overflow;
-  document.body.style.position = bodySnapshot.position;
-  document.body.style.top = bodySnapshot.top;
-  document.body.style.width = bodySnapshot.width;
-  window.scrollTo(0, lockedScrollY);
+  if (bodySnapshot.fixedLock) {
+    document.body.style.overflow = bodySnapshot.overflow;
+    document.body.style.position = bodySnapshot.position;
+    document.body.style.top = bodySnapshot.top;
+    document.body.style.width = bodySnapshot.width;
+    window.scrollTo(0, lockedScrollY);
+  } else {
+    if (document.documentElement.scrollTop !== 0) document.documentElement.scrollTop = 0;
+    if (document.body.scrollTop !== 0) document.body.scrollTop = 0;
+  }
 
   bodySnapshot = null;
   lockedScrollY = 0;

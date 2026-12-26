@@ -172,15 +172,141 @@ export function formatAutomationTime(value: string | undefined): string {
 // the Web does not work that out again here.
 // A rule that is already due reports the time it was owed, at or before the
 // daemon's clock, until a scheduler tick carries it out.
+
+/** 从提醒正文提取首句/首行可读摘要，避免把整段长指令或机器 slug 当作标题。 */
+export function summarizeAutomationMessage(raw: string, maxChars = 36): string {
+  const firstLine =
+    String(raw || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .split(/\r?\n/)
+      .map((line) =>
+        line
+          .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+)/, "")
+          .replace(/\*\*([^*]+)\*\*/g, "$1")
+          .replace(/`([^`]+)`/g, "$1")
+          .replace(/\s+/g, " ")
+          .trim(),
+      )
+      .find(Boolean) || "";
+  if (!firstLine) return "";
+  // 若首句较短则按句末标点自然收口，保持标题是一句人话。
+  const sentenceEnd = firstLine.search(/[。！？!?](?:\s|$)|\. (?=[A-Z0-9\u4e00-\u9fff])/);
+  const candidate =
+    sentenceEnd > 0 && sentenceEnd < maxChars ? firstLine.slice(0, sentenceEnd + 1) : firstLine;
+  const chars = Array.from(candidate);
+  if (chars.length <= maxChars) return candidate;
+  return `${chars.slice(0, maxChars - 1).join("")}…`;
+}
+
+/** 统一计算自动化规则的可读主标题：action.title → 内置名称 → 正文首句摘要 → 模板名 → 兜底 rule.id。 */
+export function formatAutomationRuleTitle(rule: AutomationRule, t: TFunction): string {
+  const ruleId = String(rule.id || "").trim();
+  const kind = actionKind(rule.action);
+  if (kind === "task_upkeep") return t("ruleEditor.tidyTasks");
+  if (kind === "group_state") {
+    const stateValue = String(
+      rule.action && "state" in rule.action ? rule.action.state || "paused" : "paused",
+    );
+    const normalized = (
+      ["active", "idle", "paused", "stopped"].includes(stateValue) ? stateValue : "paused"
+    ) as "active" | "idle" | "paused" | "stopped";
+    return getGroupStateCopy(t)[normalized].label;
+  }
+  if (kind === "actor_control") {
+    const operation = String(
+      rule.action && "operation" in rule.action ? rule.action.operation || "restart" : "restart",
+    );
+    const normalized = (
+      ["start", "stop", "restart"].includes(operation) ? operation : "restart"
+    ) as "start" | "stop" | "restart";
+    const targets =
+      rule.action && "targets" in rule.action && Array.isArray(rule.action.targets)
+        ? rule.action.targets.map((item) => String(item || "").trim()).filter(Boolean)
+        : [];
+    const label = getActorOperationCopy(t)[normalized].label;
+    return targets.length > 0 ? `${label} ${targets.join(", ")}` : label;
+  }
+  const explicitTitle =
+    rule.action && "title" in rule.action ? String(rule.action.title || "").trim() : "";
+  if (explicitTitle) return explicitTitle;
+  if (ruleId === "standup") return t("ruleList.standupTitle");
+  const message =
+    rule.action && "message" in rule.action ? String(rule.action.message || "").trim() : "";
+  const summary = summarizeAutomationMessage(message);
+  if (summary) return summary;
+  const snippetRef =
+    rule.action && "snippet_ref" in rule.action ? String(rule.action.snippet_ref || "").trim() : "";
+  if (snippetRef) return t("ruleList.snippetLabel", { id: snippetRef });
+  return ruleId || t("ruleList.rule");
+}
+
+/** 判定一次性 at 规则是否已过触发时间仍未发出（优先信任后端 status.expired，旧后端本地兜底）。 */
+export function isAutomationRuleExpired(
+  rule: AutomationRule,
+  status: AutomationRuleStatus | undefined,
+  serverNow?: string,
+): boolean {
+  if (status?.completed) return false;
+  if (typeof status?.expired === "boolean") return status.expired;
+  if (rule.trigger?.kind !== "at") return false;
+  const atMs = Date.parse(String(rule.trigger.at || ""));
+  if (Number.isNaN(atMs)) return false;
+  const nowMs = serverNow ? Date.parse(serverNow) : Date.now();
+  if (Number.isNaN(nowMs) || atMs >= nowMs) return false;
+  const enabled = rule.enabled !== false;
+  return !enabled || Boolean(status?.suppressed_reason);
+}
+
+/** 已完成或已过期（含过期且已关闭）的规则均可一键清理。 */
+export function isAutomationRuleClearable(
+  rule: AutomationRule,
+  status: AutomationRuleStatus | undefined,
+  serverNow?: string,
+): boolean {
+  return Boolean(status?.completed) || isAutomationRuleExpired(rule, status, serverNow);
+}
+
+/** 将后端的抑制原因与细化诊断转换为可读文案。 */
+export function formatAutomationSuppression(
+  status: AutomationRuleStatus,
+  t: TFunction,
+  rule?: AutomationRule,
+): string | null {
+  if (status.suppressed_reason === "group_paused") return t("layout:statusPaused");
+  if (status.suppressed_reason === "group_stopped") return t("layout:statusStopped");
+  if (status.suppressed_reason === "idle_standup") return t("ruleList.idleStandup");
+  if (status.suppressed_reason === "no_recipient") {
+    const detail = status.suppressed_detail;
+    const targets = (detail?.targets ?? []).filter(Boolean).join(", ");
+    if (detail?.kind === "no_targets") return t("ruleList.noTargetsSpecified");
+    if (detail?.kind === "targets_disabled" && targets) {
+      return t("ruleList.targetsNotRunning", { targets });
+    }
+    if (detail?.kind === "targets_missing" && targets) {
+      return t("ruleList.targetsMissing", { targets });
+    }
+    if (detail?.kind === "selector_empty" && targets) {
+      return t("ruleList.selectorNoRunning", { targets });
+    }
+    if (rule && Array.isArray(rule.to) && rule.to.filter(Boolean).length === 0) {
+      return t("ruleList.noTargetsSpecified");
+    }
+    return t("ruleList.noRecipient");
+  }
+  return null;
+}
+
 export function formatAutomationNext(
   status: AutomationRuleStatus,
   t: TFunction,
   serverNow?: string,
+  rule?: AutomationRule,
 ): string {
-  if (status.suppressed_reason === "group_paused") return t("layout:statusPaused");
-  if (status.suppressed_reason === "group_stopped") return t("layout:statusStopped");
-  if (status.suppressed_reason === "idle_standup") return t("ruleList.idleStandup");
-  if (status.suppressed_reason === "no_recipient") return t("ruleList.noRecipient");
+  if (rule ? isAutomationRuleExpired(rule, status, serverNow) : Boolean(status.expired)) {
+    return t("ruleList.expiredLabel");
+  }
+  const suppressed = formatAutomationSuppression(status, t, rule);
+  if (suppressed) return suppressed;
   if (!status.next_fire_at) return "—";
   const time = formatAutomationTime(status.next_fire_at);
   const next = Date.parse(status.next_fire_at);

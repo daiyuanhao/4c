@@ -138,3 +138,16 @@ it("does not enter a task conversation on an exhibit", () => {
   openTaskConversation("g1", "T98");
   expect(getTaskView("g1")).toBeNull();
 });
+
+it("clears member tab selection when opening a task view and hides task view inside a member tab", () => {
+  const ui = useUIStore.getState();
+  ui.selectGroupMemberChat("g1", "design");
+  expect(getChatSession("g1", useUIStore.getState().chatSessions).activeMemberId).toBe("design");
+
+  openTaskConversation("g1", "T968", "Mod planning");
+  expect(getChatSession("g1", useUIStore.getState().chatSessions).activeMemberId).toBeNull();
+  expect(getDisplayedTaskView("g1")?.taskId).toBe("T968");
+
+  useUIStore.getState().selectGroupMemberChat("g1", "testagy");
+  expect(getDisplayedTaskView("g1")).toBeNull();
+});

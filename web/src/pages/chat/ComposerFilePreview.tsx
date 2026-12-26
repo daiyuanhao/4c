@@ -110,18 +110,18 @@ export function ComposerFilePreview({
         <button
           type="button"
           className={classNames(
-            // Touch keeps its 44px target; the negative margins stop it from inflating the chip.
-            "flex shrink-0 h-6 w-6 items-center justify-center rounded-full",
+            // 视觉收口为 20px 精致小圆点，并用伪元素保留 36px 透明点击热区，避免在手机端被 44px 规则撑成遮挡缩略图的大黑饼。
+            "relative flex shrink-0 !h-5 !w-5 !min-h-5 !min-w-5 items-center justify-center rounded-full before:absolute before:-inset-2 before:content-['']",
             showThumbnail
-              ? "absolute -right-1 -top-1 border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] shadow-sm"
-              : "-my-3",
+              ? "!absolute -right-1.5 -top-1.5 border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] shadow-sm"
+              : "",
             "text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]",
           )}
           onClick={onRemove}
           aria-label={removeLabel}
           title={removeLabel}
         >
-          <CloseIcon size={14} />
+          <CloseIcon size={11} />
         </button>
       )}
       {showThumbnail && isPreviewOpen && (

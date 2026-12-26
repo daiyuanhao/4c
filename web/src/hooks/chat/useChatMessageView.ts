@@ -44,6 +44,58 @@ function laterBrowserDelivery(was: string, now: string): boolean {
   );
 }
 
+/**
+ * 稀疏视图（成员 Tab / 发送人筛选）收到实时新事件后，服务端 forward 补拉存在网络空窗。
+ * 当 outbox 已按主事件流结算而 senderHistory 尚未回包时，桥接主事件流中严格晚于
+ * sparseEvents 尾部的新事件，避免发送确认瞬间气泡消失再闪回。
+ */
+export function mergeSparseLiveTailEvents(
+  sparseEvents: readonly LedgerEvent[],
+  liveEvents: readonly LedgerEvent[],
+): LedgerEvent[] {
+  if (liveEvents.length === 0) return sparseEvents as LedgerEvent[];
+  if (sparseEvents.length === 0) return liveEvents as LedgerEvent[];
+
+  const knownIds = new Set<string>();
+  for (const event of sparseEvents) {
+    const id = String(event.id || "").trim();
+    if (id) knownIds.add(id);
+  }
+
+  const liveIndexById = new Map<string, number>();
+  for (let i = 0; i < liveEvents.length; i += 1) {
+    const id = String(liveEvents[i]?.id || "").trim();
+    if (id) liveIndexById.set(id, i);
+  }
+  let anchorIdx = -1;
+  for (let i = sparseEvents.length - 1; i >= 0; i -= 1) {
+    const id = String(sparseEvents[i]?.id || "").trim();
+    const idx = id ? liveIndexById.get(id) : undefined;
+    if (idx !== undefined) {
+      anchorIdx = idx;
+      break;
+    }
+  }
+
+  let trailing: LedgerEvent[];
+  if (anchorIdx >= 0) {
+    trailing = liveEvents.slice(anchorIdx + 1).filter((event) => {
+      const id = String(event.id || "").trim();
+      return !id || !knownIds.has(id);
+    });
+  } else {
+    const lastSparseTs = String(sparseEvents[sparseEvents.length - 1]?.ts || "").trim();
+    trailing = liveEvents.filter((event) => {
+      const id = String(event.id || "").trim();
+      if (id && knownIds.has(id)) return false;
+      const ts = String(event.ts || "").trim();
+      return !lastSparseTs || !ts || ts >= lastSparseTs;
+    });
+  }
+
+  return trailing.length > 0 ? [...sparseEvents, ...trailing] : (sparseEvents as LedgerEvent[]);
+}
+
 export function useChatMessageView(input: {
   selectedGroupId: string;
   liveJump: {
@@ -60,7 +112,7 @@ export function useChatMessageView(input: {
   chatFilter: ReturnType<typeof getChatSession>["chatFilter"];
   senders?: readonly string[];
   /** 顶部选中某成员 Tab 进入 1 对 1 对话模式时传入，仅展示「你 ↔ 该成员」双向消息。 */
-  directMember?: { id: string; role?: string } | null;
+  directMember?: { id: string; role?: string; createdAt?: string } | null;
   /** The task whose conversation replaces the full one; empty shows the full conversation. */
   taskId?: string;
   scrollSnapshot: ReturnType<typeof getChatSession>["scrollSnapshot"];
@@ -77,6 +129,7 @@ export function useChatMessageView(input: {
   const directMember = input.directMember ?? null;
   const directMemberId = directMember?.id ?? "";
   const directMemberRole = directMember?.role;
+  const directMemberCreatedAt = directMember?.createdAt;
   const inChatWindow =
     !!input.chatWindow &&
     String(input.chatWindow.groupId || "") === String(input.selectedGroupId || "");
@@ -105,8 +158,10 @@ export function useChatMessageView(input: {
     senders.length === 0 &&
     !senderHistory.loaded &&
     senderHistory.events.length === 0;
-  const conversationEvents =
-    !useSparseHistory || memberInitialFallback ? input.events : senderHistory.events;
+  const conversationEvents = useMemo(() => {
+    if (!useSparseHistory || memberInitialFallback) return input.events;
+    return mergeSparseLiveTailEvents(senderHistory.events, input.events);
+  }, [input.events, memberInitialFallback, senderHistory.events, useSparseHistory]);
   // A jump lands in All, or in User-related when that view shows the message.
   const liveJump =
     !inChatWindow &&
@@ -178,10 +233,12 @@ export function useChatMessageView(input: {
     return ordered.filter(
       (event) =>
         matchesChatFilters(event, input.chatFilter, senders) &&
-        (!directMemberId || matchesDirectMemberChat(event, directMemberId, directMemberRole)),
+        (!directMemberId ||
+          matchesDirectMemberChat(event, directMemberId, directMemberRole, directMemberCreatedAt)),
     );
   }, [
     conversationEvents,
+    directMemberCreatedAt,
     directMemberId,
     directMemberRole,
     input.chatFilter,

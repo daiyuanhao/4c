@@ -55,8 +55,19 @@ function isCrossGroupInboundEvent(by: string, data?: ChatMessageData): boolean {
   );
 }
 
+export function isBeforeMemberCreation(eventTs: unknown, memberCreatedAt?: string): boolean {
+  const createdRaw = String(memberCreatedAt || "").trim();
+  const eventRaw = String(eventTs || "").trim();
+  if (!createdRaw || !eventRaw) return false;
+  const createdMs = Date.parse(createdRaw);
+  const eventMs = Date.parse(eventRaw);
+  if (Number.isNaN(createdMs) || Number.isNaN(eventMs)) return false;
+  return eventMs < createdMs;
+}
+
 /**
  * 成员 Tab「1 对 1 对话模式」过滤规则：
+ * - 忽略早于该成员创建时间（created_at）之前的历史消息（含过往 @all/@peers 与已删同名旧成员记录）；
  * - 你 ↔ 该成员的双向对话（展开展示）：含发给你、@all、共享群公屏（group_chat），
  *   以及你发给该成员或按角色覆盖到该成员（@foreman / 空收件人命中领班，@peers 命中普通成员）的消息；
  * - 涉及该成员的同群协作与跨群/跨设备通信（在成员 Tab 中默认以折叠横条展示）：
@@ -68,9 +79,11 @@ export function matchesDirectMemberChat(
   event: LedgerEvent,
   memberId: string,
   memberRole?: string,
+  memberCreatedAt?: string,
 ): boolean {
   const targetId = String(memberId || "").trim();
   if (!targetId) return true;
+  if (isBeforeMemberCreation(event.ts, memberCreatedAt)) return false;
   if (event.kind === "system.notify") {
     const data = event.data as { target_actor_id?: unknown } | undefined;
     return String(data?.target_actor_id || "").trim() === targetId;
@@ -128,6 +141,7 @@ export function replyTargetMatchesDirectMember(
   memberId: string,
   memberRole: string | undefined,
   events: readonly LedgerEvent[],
+  memberCreatedAt?: string,
 ): boolean {
   if (!replyTarget) return true;
   if (replyTarget.crossGroup || replyTarget.connectInstanceId) return true;
@@ -139,7 +153,7 @@ export function replyTargetMatchesDirectMember(
   if (eventId) {
     const matched = events.find((event) => String(event.id || "").trim() === eventId);
     if (matched) {
-      return matchesDirectMemberChat(matched, targetId, memberRole);
+      return matchesDirectMemberChat(matched, targetId, memberRole, memberCreatedAt);
     }
   }
   return String(replyTarget.by || "").trim() === targetId;

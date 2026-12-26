@@ -101,7 +101,11 @@ export function SortableGroupItem({
     transition,
     isDragging,
   } = useSortable({ id: gid, disabled: dragDisabled });
-  const style = { transform: CSS.Transform.toString(transform), transition };
+  // 非拖拽且无位移时不挂 inline transform/transition，避免删行收缩时在 WKWebView 触发合成层与命中区错位。
+  const style =
+    isDragging || transform
+      ? { transform: CSS.Transform.toString(transform), transition }
+      : undefined;
   const { t } = useTranslation("layout");
   const status = getGroupStatusFromSource(group);
   const groupTitle = group.title || gid;

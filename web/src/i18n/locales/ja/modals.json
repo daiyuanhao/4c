@@ -119,8 +119,7 @@
     "checking": "確認中…",
     "body": "「{{name}}」のデータを消去しますか？",
     "removed": "チャット、タスク、メモリ、添付ファイル、実行ログは完全に削除されます。",
-    "kept": "エージェント、シークレット、自動化は残ります。エージェントは停止します。",
-    "redo": "グループ ID が変わります。IM ブリッジ、グループ接続、カスタムガイダンスは再設定が必要です。",
+    "kept": "エージェント、シークレット、自動化、IM ブリッジ、グループ接続、カスタムガイダンスは残ります。エージェントは停止します。",
     "sharedBody": "共有グループは消去できません。他のメンバーの接続が切れるためです。",
     "failedBody": "グループを確認できませんでした。後でもう一度お試しください。"
   },
@@ -166,6 +165,7 @@
     "deliveryChannelAccepted": "Runtime が受理",
     "deliveryWaiting": "待機中",
     "waitingReason": {
+      "actorBusy": "待機中 · このターン終了後に送信",
       "groupPaused": "待機中 · グループ一時停止中",
       "groupStopped": "待機中 · グループ停止中",
       "memberDisabled": "待機中 · メンバー無効",
@@ -1227,6 +1227,7 @@
       "addGoal": "長期目標を追加",
       "goalsHint": "長期的に成し遂げたいことを書いてください。{{name}} が覚えておきます。",
       "soulHint": "{{name}} の役割、話し方、絶対にしてはいけないことを書いてください。",
+      "memoryHint": "進行中のプロジェクト背景やルール、覚えておきたい前提を書きます。",
       "unsaved": "未保存",
       "add": "追加",
       "goalDone": "完了：{{goal}}",
@@ -1253,9 +1254,11 @@
         "chet_change_not_found": "この記録はもうありません。"
       },
       "noChanges": "変更はまだありません",
+      "noChangesHint": "あなたや {{name}} が目標・スタイル・メモリを更新すると、ここに履歴が残り、確認や復元ができます。",
       "origin": {
         "user": "あなたが編集",
         "folder": "{{name}} が更新",
+        "upkeep": "定期メモリ整理",
         "restore": "復元",
         "refused": "未適用"
       },
@@ -1263,7 +1266,7 @@
       "accept": "この変更を適用",
       "restoreText": "復元後の内容",
       "empty": "（空）",
-      "refusedNote": "あなたではなく、メンバーのメッセージによる変更の可能性があります。",
+      "refusedNote": "あなたの指示による変更ではないため、適用されませんでした。",
       "withheld": {
         "secret": "ブロック済み（機密情報を含む内容は保存していません）",
         "too_long": "ブロック済み（長すぎる内容は保存していません）"
@@ -1275,7 +1278,62 @@
       "member_stopped": "{{member}} が停止しました",
       "no_progress": "{{member}} は催促後も進展がありません",
       "not_started": "{{member}} はまだ着手していません",
-      "more": "ほか {{count}} 件"
+      "more": "ほか {{count}} 件",
+      "upkeepBadge": "メモリ整理",
+      "lookAroundBriefing": "定期巡回",
+      "receiptUpdated": "{{file}}を更新",
+      "receiptView": "確認",
+      "receiptHide": "閉じる",
+      "receiptUndo": "元に戻す",
+      "receiptUndoing": "戻しています…",
+      "receiptUndone": "元に戻しました",
+      "receiptOpenFile": "{{file}}を開く",
+      "starters": {
+        "goalsFromGroups": "現在のグループからの提案",
+        "goalsAsk": "{{name}} と整理する",
+        "goalsAskPrompt": "今の各グループで進めていることから、長期目標のリストを一緒に整理してください。",
+        "soulAsk": "3つの質問で設定",
+        "soulAskPrompt": "あなたの話し方や進める範囲を決めたいので、短い質問を3つしてください。",
+        "soulPresets": {
+          "direct": {
+            "label": "簡潔・率直",
+            "text": "結論から先に述べ、理由は簡潔に。前置きは省き、リスクははっきり伝えてください。"
+          },
+          "strict": {
+            "label": "慎重に確認",
+            "text": "事実と前提を先に確認し、曖昧な点は質問してください。外部送信や取り消せない操作は必ず私の確認を得てからにしてください。"
+          },
+          "collaborative": {
+            "label": "進行サポート",
+            "text": "複数グループの進行を見守り、詰まりがあれば具体的な選択肢と推奨案を添えて提案してください。"
+          }
+        },
+        "memoryFill": "現在のグループ背景を入力"
+      },
+      "lookAround": "定期巡回",
+      "lookAroundHint": "各グループの状況を読み取り専用で確認し、動きや詰まりがあれば要約します。メンバーへの催促やモデル消費はありません。",
+      "weekdaysOnly": "平日のみ",
+      "weekdaysShort": "平日",
+      "activeHours": "巡回時間帯",
+      "startHour": "開始時刻",
+      "endHour": "終了時刻",
+      "upkeep": "定期メモリ整理",
+      "upkeepHint": "決まった時刻に {{name}} が最近の会話を振り返ってメモリを整理します。モデルを1回消費します。",
+      "upkeepCadence": "整理頻度",
+      "upkeepHour": "実行時刻",
+      "everyDay": "毎日",
+      "everyWeek": "毎週",
+      "everyDayAt": "毎日 {{time}}",
+      "everyWeekAt": "毎週 {{time}}",
+      "upkeepLastRun": "前回：{{time}} · {{outcome}}",
+      "upkeepPausedSecret": "ファイル内の機密情報を削除するまで定期整理は一時停止します。",
+      "upkeepPausedShort": "一時停止中（機密情報を削除）",
+      "upkeepOutcome": {
+        "running": "整理中…",
+        "changed": "更新あり",
+        "unchanged": "変更なし",
+        "failed": "失敗"
+      }
     },
     "linkedGroups": {
       "button": "関連グループ",

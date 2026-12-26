@@ -330,3 +330,21 @@ it("returns focus to the page launcher when a secondary modal outlives the menu 
   expect(document.activeElement).toBe(launcher);
   await act(async () => root.unmount());
 });
+
+it("skips body position:fixed lock when root document is already overflow:hidden at scrollY 0", async () => {
+  const prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
+  const scrollToSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Fixture />));
+    expect(document.body.style.position).toBe("");
+    await act(async () => root.unmount());
+    expect(document.body.style.position).toBe("");
+    expect(scrollToSpy).not.toHaveBeenCalled();
+  } finally {
+    document.body.style.overflow = prevOverflow;
+  }
+});

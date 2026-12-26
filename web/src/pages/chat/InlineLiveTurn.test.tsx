@@ -3,7 +3,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { InlineLiveTurn } from "./InlineLiveTurn";
-import type { InlineLiveActorTurn, InlineLiveTurnModel } from "./inlineLiveTurnModel";
+import { InlineLiveWaitingBar } from "./InlineLiveWaitingBar";
+import {
+  splitInlineLiveTurnModel,
+  type InlineLiveActorTurn,
+  type InlineLiveTurnModel,
+} from "./inlineLiveTurnModel";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -88,5 +93,167 @@ describe("InlineLiveTurn multi-actor compact row & live timeline", () => {
       devTermBtn.click();
     });
     expect(onOpen).toHaveBeenCalledWith("dev");
+  });
+
+  it("splits pure waiting turns into the floating bar with grace hold and hands off to stream immediately", async () => {
+    vi.useFakeTimers();
+    try {
+      const waitingTurn: InlineLiveActorTurn = {
+        ...makePtyTurn("claude-2"),
+        mode: "structured",
+        phase: "thinking",
+        statusKey: "thinking",
+        needsTerminalFallback: false,
+      };
+      const streamTurn: InlineLiveActorTurn = {
+        ...waitingTurn,
+        narrativeBlocks: [{ id: "b1", text: "你好", live: true, streamPhase: "commentary" }],
+      };
+      const mixedModel: InlineLiveTurnModel = {
+        turns: [waitingTurn, { ...streamTurn, actorId: "dev", actorLabel: "dev" }],
+        delegations: [],
+        activeCount: 2,
+        headline: "claude-2",
+        activeActorIds: new Set(["claude-2", "dev"]),
+        settledActorIds: new Set(),
+      };
+      const split = splitInlineLiveTurnModel(mixedModel);
+      expect(split.waitingTurns.map((t) => t.actorId)).toEqual(["claude-2"]);
+      expect(split.streamModel.turns.map((t) => t.actorId)).toEqual(["dev"]);
+
+      const onOpen = vi.fn();
+      await act(async () => {
+        root.render(
+          <InlineLiveWaitingBar
+            groupId="g1"
+            turns={[waitingTurn]}
+            streamActorIds={new Set()}
+            isDark
+            onOpenRuntimeActor={onOpen}
+          />,
+        );
+      });
+      expect(host.querySelector('[data-inline-live-waiting-actor="claude-2"]')).not.toBeNull();
+
+      // 短暂空窗在 400ms 缓冲期内不闪灭，超过缓冲+淡出后才卸载
+      await act(async () => {
+        root.render(
+          <InlineLiveWaitingBar
+            groupId="g1"
+            turns={[]}
+            streamActorIds={new Set()}
+            isDark
+            onOpenRuntimeActor={onOpen}
+          />,
+        );
+      });
+      await act(async () => vi.advanceTimersByTime(200));
+      expect(host.querySelector("[data-inline-live-waiting-pill]")).not.toBeNull();
+      await act(async () => vi.advanceTimersByTime(450));
+      expect(host.querySelector("[data-inline-live-waiting-pill]")).toBeNull();
+
+      // 升级为流式正文时 0ms 立即让出，绝不双影
+      await act(async () => {
+        root.render(
+          <InlineLiveWaitingBar
+            groupId="g1"
+            turns={[waitingTurn]}
+            streamActorIds={new Set()}
+            isDark
+            onOpenRuntimeActor={onOpen}
+          />,
+        );
+      });
+      await act(async () => {
+        root.render(
+          <InlineLiveWaitingBar
+            groupId="g1"
+            turns={[]}
+            streamActorIds={new Set(["claude-2"])}
+            isDark
+            onOpenRuntimeActor={onOpen}
+          />,
+        );
+      });
+      expect(host.querySelector("[data-inline-live-waiting-pill]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("smoothly collapses live timeline into the header summary once final text starts streaming", async () => {
+    const baseTurn: InlineLiveActorTurn = {
+      ...makePtyTurn("dev"),
+      mode: "structured",
+      phase: "working",
+      statusKey: "working",
+      needsTerminalFallback: false,
+      completedTools: [
+        { id: "t1", kind: "read", summary: "Read file", detail: "", status: "completed" },
+      ],
+      activeTool: { id: "t2", kind: "command", summary: "Run test", detail: "", status: "running" },
+      timelineSteps: [
+        { id: "t1", kind: "read", summary: "Read file", detail: "", status: "completed" },
+        { id: "t2", kind: "command", summary: "Run test", detail: "", status: "running" },
+      ],
+    };
+    const renderTurn = async (turn: InlineLiveActorTurn) => {
+      await act(async () => {
+        root.render(
+          <InlineLiveTurn
+            groupId="g1"
+            model={{
+              turns: [turn],
+              delegations: [],
+              activeCount: 1,
+              headline: "dev",
+              activeActorIds: new Set(["dev"]),
+              settledActorIds: new Set(),
+            }}
+            isDark
+            onOpenRuntimeActor={vi.fn()}
+          />,
+        );
+      });
+    };
+
+    // 工具运行中：实时时间线处于展开态且开启 live 单步生长标记
+    await renderTurn(baseTurn);
+    expect(
+      host
+        .querySelector("[data-inline-live-tools]")
+        ?.closest("[data-smooth-disclosure]")
+        ?.getAttribute("data-smooth-disclosure"),
+    ).toBe("open");
+    expect(host.querySelector('[data-work-timeline-list][data-live="true"]')).not.toBeNull();
+
+    // 工具完成且开始输出最终正文：时间线自动平滑收折进顶部摘要行，点击顶部行可重新展开
+    await renderTurn({
+      ...baseTurn,
+      activeTool: null,
+      timelineSteps: [
+        { id: "t1", kind: "read", summary: "Read file", detail: "", status: "completed" },
+        { id: "t2", kind: "command", summary: "Run test", detail: "", status: "completed" },
+      ],
+      narrativeBlocks: [
+        { id: "n1", text: "已经修完并通过测试。", live: true, streamPhase: "final_answer" },
+      ],
+    });
+    expect(
+      host
+        .querySelector("[data-inline-live-tools]")
+        ?.closest("[data-smooth-disclosure]")
+        ?.getAttribute("data-smooth-disclosure"),
+    ).toBe("closed");
+
+    const headerToggle = host.querySelector<HTMLButtonElement>("[data-inline-live-rhythm] button")!;
+    expect(headerToggle.disabled).toBe(false);
+    await act(async () => headerToggle.click());
+    expect(
+      host
+        .querySelector("[data-inline-live-tools]")
+        ?.closest("[data-smooth-disclosure]")
+        ?.getAttribute("data-smooth-disclosure"),
+    ).toBe("open");
   });
 });

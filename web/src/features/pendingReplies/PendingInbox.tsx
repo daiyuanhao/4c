@@ -369,7 +369,11 @@ export function PendingInbox({
         );
       })}
 
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-3">
+      <div
+        data-pending-inbox-header=""
+        data-tauri-drag-region="deep"
+        className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-3 md:h-11"
+      >
         <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
         {voiceMenuKey}
         <h1

@@ -4,9 +4,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import {
   actionKind,
+  formatAutomationRuleTitle,
   formatAutomationSchedule,
+  formatAutomationSuppression,
+  isAutomationRuleExpired,
 } from "../../components/modals/settings/automationUtils";
-import type { AutomationRule } from "../../types";
+import type { AutomationRule, AutomationRuleStatus } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { TimerRow, type Timer } from "./TimerRow";
 import type { useGroupTimers } from "./useGroupTimers";
@@ -15,56 +18,76 @@ type Timers = ReturnType<typeof useGroupTimers>;
 type Texts = ReturnType<typeof useTranslation>["t"];
 type Entry = Timer & { groupId: string; groupTitle?: string; ruleId: string };
 
-const STANDUP = "standup";
-
-function timerName(rule: AutomationRule, t: Texts): string {
-  if (rule.action?.kind === "task_upkeep") return t("settings:ruleEditor.tidyTasks");
-  const title = rule.action?.kind === "notify" ? rule.action.title?.trim() : "";
-  return title || (rule.id === STANDUP ? t("chat:timers.standup") : rule.id);
-}
-
-function timerAction(rule: AutomationRule, t: Texts): string {
+function timerAction(rule: AutomationRule, status: AutomationRuleStatus, t: Texts): string {
   const kind = actionKind(rule.action);
   if (kind === "group_state") return t("chat:timers.groupState");
   if (kind === "actor_control") return t("chat:timers.actorControl");
   if (kind === "task_upkeep") return t("chat:timers.taskUpkeep");
   const to = (rule.to ?? []).filter(Boolean).join(", ");
+  if (status.fallback_to_foreman) {
+    return to
+      ? `${t("chat:timers.remind", { to })} · ${t("chat:timers.fallbackToForeman")}`
+      : t("chat:timers.fallbackToForeman");
+  }
   return to ? t("chat:timers.remind", { to }) : "";
 }
 
-const HELD = {
-  group_paused: "layout:statusPaused",
-  group_stopped: "layout:statusStopped",
-  idle_standup: "chat:timers.idle",
-  no_recipient: "chat:timers.noRecipient",
-} as const;
+function timerHeldLabel(
+  rule: AutomationRule,
+  status: AutomationRuleStatus,
+  expired: boolean,
+  t: Texts,
+  settings: Texts,
+): string | undefined {
+  if (expired) return t("chat:timers.expired");
+  if (!status.suppressed_reason) return undefined;
+  if (status.suppressed_reason === "group_paused") return t("layout:statusPaused");
+  if (status.suppressed_reason === "group_stopped") return t("layout:statusStopped");
+  if (status.suppressed_reason === "idle_standup") return t("chat:timers.idle");
+  if (status.suppressed_reason === "no_recipient") {
+    // 存在结构化诊断时直接展示细化原因，旧后端无详情时回退原简短文案。
+    if (status.suppressed_detail) {
+      return formatAutomationSuppression(status, settings, rule) ?? t("chat:timers.noRecipient");
+    }
+    return t("chat:timers.noRecipient");
+  }
+  return undefined;
+}
 
-/** Timers that will run first, those held back or off after them, finished ones not at all. */
+/** Timers that will run first, those held back or off after them; completed and disabled-expired one-shots stay out. */
 function listTimers(
   groups: readonly { id: string; title?: string }[],
   byGroup: Timers["byGroup"],
   t: Texts,
 ): Entry[] {
   const settings = ((key: string, options?: Record<string, unknown>) =>
-    t(`settings:${key}`, options)) as Texts;
+    t(key.includes(":") ? key : `settings:${key}`, options)) as Texts;
   const entries = groups.flatMap(({ id, title }) => {
     const { automation, clockAhead } = byGroup[id] ?? {};
+    const serverNow = automation?.server_now;
     return (automation?.ruleset.rules ?? []).flatMap((rule): Entry[] => {
       const status = automation?.status[rule.id] ?? {};
-      if (status.completed) return [];
+      const enabled = rule.enabled !== false;
+      const expired = isAutomationRuleExpired(rule, status, serverNow);
+      // 已完成、以及已过期且已关闭的历史一次性规则不再塞进右侧定时栏。
+      if (status.completed || (expired && !enabled)) return [];
       const next = Date.parse(status.next_fire_at ?? "");
       return [
         {
           groupId: id,
           groupTitle: title,
           ruleId: rule.id,
-          name: timerName(rule, t),
-          detail: [title, formatAutomationSchedule(rule.trigger, settings), timerAction(rule, t)]
+          name: formatAutomationRuleTitle(rule, settings),
+          detail: [
+            title,
+            formatAutomationSchedule(rule.trigger, settings),
+            timerAction(rule, status, t),
+          ]
             .filter(Boolean)
             .join(" · "),
-          enabled: rule.enabled !== false,
-          nextAt: Number.isNaN(next) ? null : next - (clockAhead ?? 0),
-          held: status.suppressed_reason ? t(HELD[status.suppressed_reason]) : undefined,
+          enabled,
+          nextAt: Number.isNaN(next) || expired ? null : next - (clockAhead ?? 0),
+          held: timerHeldLabel(rule, status, expired, t, settings),
           error: status.last_error || undefined,
         },
       ];

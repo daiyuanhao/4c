@@ -287,6 +287,20 @@ export function ChetWorkspace({
     },
     [personalRefused, personalSecretFile, personalTab, splitLayout],
   );
+  const askChetFromPersonal = useCallback(
+    (prompt: string) => {
+      if (!splitLayout) setMobilePane("conversation");
+      const trimmed = prompt.trim();
+      if (!trimmed) return;
+      if (chet.draft.trim()) {
+        chet.setText((current) => (current.trim() ? `${current.trim()}\n${trimmed}` : trimmed));
+        return;
+      }
+      chet.setText(trimmed);
+      void chet.send();
+    },
+    [chet, splitLayout],
+  );
   const terminalVisible = analystVisible && Boolean(analyst?.structured || analyst?.tui_ready);
   const analystProblem = codexVoiceAnalystReadinessProblem(t, controller.readiness);
   const showReadiness = Boolean(analystProblem) && analystProblem !== controller.analystError;
@@ -350,7 +364,11 @@ export function ChetWorkspace({
           }}
         >
           {/* Header matching AppHeader height, identity layout, and status menu. */}
-          <header className="@container/chet-header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--glass-border-subtle)] px-3 md:h-10 sm:px-4">
+          <header
+            data-chet-header=""
+            data-tauri-drag-region="deep"
+            className="@container/chet-header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--glass-border-subtle)] px-3 md:h-11 sm:px-4"
+          >
             <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-2 @container/chetTitle">
               <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
               {voiceMenuKey}
@@ -713,6 +731,7 @@ export function ChetWorkspace({
                         onOpenGroup={onOpenGroup}
                         onOpenGroupMessage={openSource}
                         onBringToTerminal={bringToTerminal}
+                        onOpenPersonalTab={openPersonalSidePanel}
                       />
                     }
                     analyst={
@@ -766,6 +785,7 @@ export function ChetWorkspace({
                       onTab={setPersonalTab}
                       drafts={personalDrafts}
                       onDrafts={setPersonalDrafts}
+                      onAskChet={webReadOnly ? undefined : askChetFromPersonal}
                       onClose={splitLayout ? () => setPersonalOpen(false) : undefined}
                     />
                   </div>

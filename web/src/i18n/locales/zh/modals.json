@@ -119,8 +119,7 @@
     "checking": "正在检查…",
     "body": "清空「{{name}}」的数据？",
     "removed": "聊天、任务、记忆、附件和运行记录会永久删除。",
-    "kept": "成员、密钥和自动化会保留，成员会停止运行。",
-    "redo": "工作组 ID 会改变。IM 桥接、工作组连接和自定义引导需要重新设置。",
+    "kept": "成员、密钥、自动化、IM 桥接、工作组连接和自定义引导会保留，成员会停止运行。",
     "sharedBody": "共享工作组不能清空，否则其他成员会失去连接。",
     "failedBody": "没能检查这个工作组，请稍后再试。"
   },
@@ -166,6 +165,7 @@
     "deliveryChannelAccepted": "Runtime 已受理",
     "deliveryWaiting": "等待中",
     "waitingReason": {
+      "actorBusy": "排队中 · 本轮结束后送达",
       "groupPaused": "等待中 · 工作组已暂停",
       "groupStopped": "等待中 · 工作组已停止",
       "memberDisabled": "等待中 · 成员已禁用",
@@ -1227,6 +1227,7 @@
       "addGoal": "添加长期目标",
       "goalsHint": "写下长期想做成的事，{{name}} 会记着。",
       "soulHint": "写下 {{name}} 负责什么、怎么说话、绝不能做什么。",
+      "memoryHint": "记下当前项目背景、重要约定，或需要长期记住的事实。",
       "unsaved": "没保存",
       "add": "添加",
       "goalDone": "完成：{{goal}}",
@@ -1253,9 +1254,11 @@
         "chet_change_not_found": "这条记录已经不在了。"
       },
       "noChanges": "还没有改动",
+      "noChangesHint": "以后你或 {{name}} 改了目标、风格或记忆，这里会留记录，随时可以查看或恢复。",
       "origin": {
         "user": "你修改",
         "folder": "{{name}} 更新",
+        "upkeep": "定时整理",
         "restore": "已恢复",
         "refused": "未采用"
       },
@@ -1263,7 +1266,7 @@
       "accept": "采用这次改动",
       "restoreText": "恢复后的内容",
       "empty": "（空）",
-      "refusedNote": "这次改动可能来自成员的消息，不是你的要求。",
+      "refusedNote": "这次改动不是你要求的，系统已拦截。",
       "withheld": {
         "secret": "已拦截，未保留含敏感信息的内容",
         "too_long": "已拦截，未保留超长内容"
@@ -1275,7 +1278,62 @@
       "member_stopped": "{{member}} 已停止运行",
       "no_progress": "{{member}} 提醒后仍没有进展",
       "not_started": "{{member}} 还没有开始",
-      "more": "另有 {{count}} 项"
+      "more": "另有 {{count}} 项",
+      "upkeepBadge": "记忆整理",
+      "lookAroundBriefing": "定时巡检",
+      "receiptUpdated": "已更新{{file}}",
+      "receiptView": "查看",
+      "receiptHide": "收起",
+      "receiptUndo": "撤销",
+      "receiptUndoing": "撤销中…",
+      "receiptUndone": "已撤销",
+      "receiptOpenFile": "打开{{file}}",
+      "starters": {
+        "goalsFromGroups": "来自当前工作组的建议",
+        "goalsAsk": "让 {{name}} 帮你梳理",
+        "goalsAskPrompt": "帮我梳理一下当前各工作组的长期目标，整理成几条具体的清单。",
+        "soulAsk": "聊 3 句定制",
+        "soulAskPrompt": "问我 3 个简短问题，帮我定一下你的协作风格和边界。",
+        "soulPresets": {
+          "direct": {
+            "label": "简短直接",
+            "text": "先给结论，再给理由。少说客套话，遇到风险直接指出来。"
+          },
+          "strict": {
+            "label": "严谨把关",
+            "text": "动手前先核对事实和边界；拿不准的先问清楚，不要擅自替我对外发消息或做不可逆操作。"
+          },
+          "collaborative": {
+            "label": "积极推进",
+            "text": "帮我盯住跨组进度，发现卡点先给出具体选项和建议，重大决定再由我拍板。"
+          }
+        },
+        "memoryFill": "填入当前工作组背景"
+      },
+      "lookAround": "定时巡检",
+      "lookAroundHint": "只读查看各工作组进度，有阻塞或新动态时发简报。不会提醒成员，也不消耗模型额度。",
+      "weekdaysOnly": "仅工作日",
+      "weekdaysShort": "工作日",
+      "activeHours": "巡检时段",
+      "startHour": "开始时间",
+      "endHour": "结束时间",
+      "upkeep": "定时记忆整理",
+      "upkeepHint": "按计划让 {{name}} 复盘最近对话并整理记忆文件，会消耗一次模型额度。",
+      "upkeepCadence": "整理周期",
+      "upkeepHour": "执行时间",
+      "everyDay": "每天",
+      "everyWeek": "每周",
+      "everyDayAt": "每天 {{time}}",
+      "everyWeekAt": "每周 {{time}}",
+      "upkeepLastRun": "上次整理：{{time}} · {{outcome}}",
+      "upkeepPausedSecret": "有文件疑似含密钥，清理后才会继续定时整理。",
+      "upkeepPausedShort": "已暂停（需清理密钥）",
+      "upkeepOutcome": {
+        "running": "整理中…",
+        "changed": "已更新记忆",
+        "unchanged": "无需调整",
+        "failed": "整理失败"
+      }
     },
     "linkedGroups": {
       "button": "关联工作组",

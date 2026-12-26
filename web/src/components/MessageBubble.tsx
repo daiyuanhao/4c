@@ -49,6 +49,7 @@ import {
   buildVisibleReadStatusEntries,
   computeObligationSummary,
   getSenderDisplayName,
+  resolveExternalSender,
 } from "./messageBubble/model";
 import { ActorAvatar } from "./ActorAvatar";
 import { normalizeAvatarBadge } from "../utils/actorAvatarBadge";
@@ -256,7 +257,8 @@ export const MessageBubble = memo(
     const groupGeneration = useGroupStore((state) =>
       state.groupDoc?.group_id === groupId ? chetGeneration(state.groupDoc) : "",
     );
-    const senderSnapshotTitle = isChetMessage(ev, groupGeneration)
+    const isChetSender = isChetMessage(ev, groupGeneration);
+    const senderSnapshotTitle = isChetSender
       ? isChetAnswerMessage
         ? t("pendingReply.chetAnswered")
         : CHET_NAME
@@ -601,6 +603,30 @@ export const MessageBubble = memo(
       return actorById.get(senderId) || null;
     }, [actorById, ev.by, isUserMessage]);
 
+    const externalSender = useMemo(
+      () =>
+        resolveExternalSender({
+          senderId: String(ev.by || ""),
+          senderActor,
+          isRemoteSource,
+          isChet: isChetSender,
+          sourcePlatform,
+          sourceUserName: remoteSourceName,
+          sourceUserId: remoteSourceId,
+          translate: t,
+        }),
+      [
+        ev.by,
+        isChetSender,
+        isRemoteSource,
+        remoteSourceId,
+        remoteSourceName,
+        senderActor,
+        sourcePlatform,
+        t,
+      ],
+    );
+
     const senderDisplayName = useMemo(() => {
       return getSenderDisplayName({
         senderId: String(ev.by || ""),
@@ -609,12 +635,14 @@ export const MessageBubble = memo(
         remoteSourceName: isRemoteSource
           ? remoteSourceName || remoteSourceId || t("remoteGroupFallback")
           : remoteSourceName,
+        externalSenderName: externalSender.displayName,
         groupLabelById,
         displayNameMap,
       });
     }, [
       displayNameMap,
       ev.by,
+      externalSender.displayName,
       groupLabelById,
       remoteSourceName,
       remoteSourceId,
@@ -855,11 +883,9 @@ export const MessageBubble = memo(
       senderActorId,
       bubbleTurnTrace.turnEventId,
     );
-    const lcdAuthorName = fromReader
-      ? t("messageAuthorYou")
-      : isUserMessage
-        ? t("senderUser")
-        : senderDisplayName;
+    const lcdAuthorName = isUserMessage
+      ? externalSender.displayName || (fromReader ? t("messageAuthorYou") : t("senderUser"))
+      : senderDisplayName;
     const isCrossGroupMessage = hasDestination || hasSource || isRemoteSource;
     const isSharedSidebandMessage = Boolean(msgData?.sg) && isInternalAgentChatter(ev);
     const isLongSubduedBody = useMemo(() => {
@@ -968,7 +994,7 @@ export const MessageBubble = memo(
       !obligationSummary &&
       visibleReadStatusEntries.length === 0 &&
       Object.keys(ev._obligation_status ?? {}).some((id) => id !== "user");
-    const showAgentState = canShowAgentState && !collapseHeader;
+    const showAgentState = canShowAgentState && !collapseHeader && !externalSender.isExternal;
     const messageActionProps = {
       readOnly,
       copyableMessageText,
@@ -1000,7 +1026,11 @@ export const MessageBubble = memo(
         data-lcd-continued={collapseHeader || undefined}
         data-lcd-same-sender={sameSender || undefined}
         data-lcd-show-in-chat={showInConversation ? true : undefined}
-        data-lcd-accent={isUserMessage ? undefined : getActorAccentIndex(String(ev.by || ""))}
+        data-lcd-accent={
+          isUserMessage
+            ? undefined
+            : getActorAccentIndex(externalSender.accentKey || String(ev.by || ""))
+        }
       >
         {/* One head line, so names never truncate and the text keeps the full width. */}
         <div className="lcd-row-head">
@@ -1041,6 +1071,11 @@ export const MessageBubble = memo(
             </span>
           )}
           {remoteBadgeLabel ? <span className="lcd-tag">{remoteBadgeLabel}</span> : null}
+          {!collapseHeader && !remoteBadgeLabel && externalSender.platformBadge ? (
+            <span className="lcd-tag" data-external-platform={sourcePlatform || undefined}>
+              {externalSender.platformBadge}
+            </span>
+          ) : null}
           {voiceRelayOrigin ? (
             <span className="lcd-tag" title={t("voiceRelay.originTitle")} data-voice-relay-origin>
               {t("voiceRelay.origin")}

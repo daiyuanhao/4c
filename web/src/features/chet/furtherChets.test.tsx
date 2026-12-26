@@ -17,6 +17,7 @@ vi.mock("../../services/api/chets", async (original) => ({
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 import { chetRoute } from "../../services/api/chets";
+import { useGroupStore } from "../../stores";
 import { useChetsStore } from "../../stores/useChetsStore";
 import { ChetCreateDialog } from "./ChetCreateDialog";
 import { ChetDeleteSettings } from "./ChetIdentitySettings";
@@ -39,6 +40,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   localStorage.clear();
+  useGroupStore.setState({ runtimeDetectionStatus: "ready", runtimes: [] });
   useChetsStore.setState({ chets: [ops], summaries: {} });
   Object.values(api).forEach((mock) => mock.mockReset());
   api.fetchChets.mockResolvedValue({ ok: true, result: { chets: [ops] } });
@@ -46,6 +48,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  useGroupStore.setState(useGroupStore.getInitialState(), true);
   vi.restoreAllMocks();
 });
 
@@ -105,6 +108,42 @@ it("creates a Chet from a name and a Runtime, and keeps the form when the name i
     expect.objectContaining({ runtime: "antigravity", runtime_mode: "acp" }),
   );
   expect(onCreated).toHaveBeenCalledWith("ops");
+});
+
+it("disables uninstalled runtimes in Chet creation and defaults to an installed runtime", async () => {
+  const { useGroupStore } = await import("../../stores");
+  const prevRuntimes = useGroupStore.getState().runtimes;
+  const prevStatus = useGroupStore.getState().runtimeDetectionStatus;
+  try {
+    useGroupStore.setState({
+      runtimeDetectionStatus: "ready",
+      runtimes: [
+        { name: "codex", available: false },
+        { name: "antigravity", available: true, mode_availability: { default: true, acp: true } },
+        { name: "copilot", available: false, mode_availability: { default: false, acp: false } },
+      ] as never,
+    });
+    await act(async () =>
+      root.render(
+        <ChetCreateDialog
+          isDark={false}
+          defaultRuntime="codex"
+          onClose={vi.fn()}
+          onCreated={vi.fn()}
+        />,
+      ),
+    );
+    const trigger = document.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
+    // 默认选中的 codex 未安装，自动落到已安装的 antigravity。
+    expect(trigger.textContent).toContain("Antigravity");
+    await act(async () => trigger.click());
+    const copilot = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
+      el.textContent?.includes("Copilot"),
+    );
+    expect(copilot?.getAttribute("aria-disabled")).toBe("true");
+  } finally {
+    useGroupStore.setState({ runtimes: prevRuntimes, runtimeDetectionStatus: prevStatus });
+  }
 });
 
 it("deletes only after the user agrees", async () => {

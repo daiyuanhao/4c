@@ -17,6 +17,7 @@ import {
   actionKind,
   clampInt,
   defaultNotifyAction,
+  isAutomationRuleClearable,
   isValidId,
   nowId,
 } from "./automationUtils";
@@ -239,24 +240,17 @@ export function AutomationTab(props: AutomationTabProps) {
     return out;
   }, [props.devActors]);
 
+  // 已完成或已过期（含过期且已关闭的一次性 at 规则）均计入可清理历史。
   const completedRuleIds = useMemo(() => {
     return draft.rules
       .filter((rule) => {
         const rid = String(rule.id || "").trim();
-        const st = status[rid] || {};
-        return Boolean(rid) && Boolean(st.completed);
+        return Boolean(rid) && isAutomationRuleClearable(rule, status[rid], serverNow);
       })
       .map((rule) => String(rule.id || "").trim());
-  }, [draft.rules, status]);
+  }, [draft.rules, serverNow, status]);
 
-  const visibleRules = useMemo(() => {
-    if (showCompletedRules) return draft.rules;
-    return draft.rules.filter((rule) => {
-      const rid = String(rule.id || "").trim();
-      const st = status[rid] || {};
-      return !st.completed;
-    });
-  }, [draft.rules, status, showCompletedRules]);
+  const visibleRules = draft.rules;
 
   const setDraft = (next: AutomationRuleSet) => setRuleset(next);
 
@@ -271,8 +265,16 @@ export function AutomationTab(props: AutomationTabProps) {
     const normalizedRules = source.rules.map((rule) => {
       if (!rule.action || rule.action.kind !== "notify") return rule;
       const notifyAction = rule.action as Extract<AutomationRuleAction, { kind: "notify" }>;
-      const { kind: _kind, title: _unusedTitle, ...rest } = notifyAction;
-      return { ...rule, action: { kind: "notify", ...rest } as AutomationRuleAction };
+      const { kind: _kind, title, ...rest } = notifyAction;
+      const trimmedTitle = typeof title === "string" ? title.trim() : "";
+      return {
+        ...rule,
+        action: {
+          kind: "notify",
+          ...rest,
+          ...(trimmedTitle ? { title: trimmedTitle } : {}),
+        } as AutomationRuleAction,
+      };
     });
     return { ...source, rules: normalizedRules };
   };

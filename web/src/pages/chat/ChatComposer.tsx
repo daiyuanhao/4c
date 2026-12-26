@@ -347,11 +347,11 @@ export function ChatComposer({
     scale: rootFontScale,
   });
   const composerFontSize = (isSmallScreen ? 15 : 13) * rootFontScale;
-  const composerLineHeight = (isSmallScreen ? 24 : 20) * rootFontScale;
+  const composerLineHeight = (isSmallScreen ? 22 : 20) * rootFontScale;
   const minComposerHeight = compactMode
-    ? Math.max(44, composerLineHeight + 16 * rootFontScale)
+    ? Math.max(36, composerLineHeight + 12 * rootFontScale)
     : composerResize.minHeight;
-  const maxComposerHeight = compactMode ? 128 * rootFontScale : composerResize.maxHeight;
+  const maxComposerHeight = compactMode ? 112 * rootFontScale : composerResize.maxHeight;
   const expandedMinHeight = compactMode
     ? `${minComposerHeight}px`
     : `var(--composer-min-height, ${minComposerHeight}px)`;
@@ -877,8 +877,8 @@ export function ChatComposer({
   });
   const composerTextLayout = classNames(
     "whitespace-pre-wrap break-words",
-    compactViewport ? "py-2" : "py-3",
-    showSuggestedUserMessage ? "pl-11 pr-4" : "px-4",
+    compactViewport ? "py-1.5" : "py-3",
+    showSuggestedUserMessage ? "pl-11 pr-4" : compactViewport ? "px-3" : "px-4",
   );
   const compact = Boolean(
     compactMode &&
@@ -997,13 +997,25 @@ export function ChatComposer({
   };
 
   const composerToolButtonClassName = classNames(
-    "flex h-[44px] w-[44px] items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60 @min-[600px]/composer:h-9 @min-[600px]/composer:w-9",
+    "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
     busy !== "send" && selectedGroupId
       ? isDark
         ? "hover:bg-white/10 hover:text-[var(--color-text-primary)]"
         : "hover:bg-black/5 hover:text-gray-800"
       : "",
   );
+  // 清洗引用预览里的常见 Markdown 标记，避免手机窄屏下露出原始 ** 或换行。
+  const replyPreviewText = replyTarget?.text
+    ? replyTarget.text
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/__([^_]+)__/g, "$1")
+        .replace(/~~([^~]+)~~/g, "$1")
+        .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
 
   return (
     <footer
@@ -1045,8 +1057,13 @@ export function ChatComposer({
         }
       }}
       className={classNames(
-        "relative z-40 flex-shrink-0 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] sm:px-4 sm:pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]",
-        compactMode ? "pt-1" : "pt-1.5",
+        "relative z-40 flex-shrink-0 px-2 sm:px-4",
+        // 手机软键盘弹起时不再保留底部 Home Indicator 安全区，避免键盘上方出现一大块死空白。
+        compactMode && composerFocused
+          ? "pt-1 pb-1.5"
+          : compactMode
+            ? "pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))]"
+            : "pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]",
         "bg-[var(--color-chat-bg)]",
       )}
     >
@@ -1060,45 +1077,48 @@ export function ChatComposer({
       ) : null}
       <div
         data-composer-surface
-        className="@container/composer chat-reading-width rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-panel-bg)] px-1.5 pt-1 shadow-sm transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--color-border-secondary)] motion-reduce:transition-none"
+        className={classNames(
+          "@container/composer chat-reading-width rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-panel-bg)] shadow-sm transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--color-border-secondary)] motion-reduce:transition-none",
+          compactMode ? "px-1 pt-0.5" : "px-1.5 pt-1",
+        )}
       >
         <ComposerFailedSends groupId={selectedGroupId} isDark={isDark} />
 
-        {/* Reply indicator */}
+        {/* Reply indicator：贴顶无框引文行，避免框套框嵌套并压缩移动端高度 */}
         {replyTarget && (
           <div
             className={classNames(
-              "mb-2.5 flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs",
+              "mx-1 mb-0.5 flex items-center gap-1.5 border-b px-2 py-1.5 text-xs",
               isDark
-                ? "border-white/[0.06] bg-white/[0.035] text-[var(--color-text-tertiary)]"
-                : "border-black/[0.05] bg-black/[0.025] text-gray-500",
+                ? "border-white/[0.06] text-[var(--color-text-tertiary)]"
+                : "border-black/[0.06] text-gray-500",
             )}
           >
-            <ReplyIcon size={12} className="flex-shrink-0 opacity-45" />
+            <ReplyIcon size={12} className="flex-shrink-0 opacity-50" />
             <span
               className={classNames(
                 "min-w-0 flex-1",
                 fixedReply ? "[overflow-wrap:anywhere]" : "truncate",
               )}
             >
-              <span className="mr-1 opacity-55">{t("replyingTo")}</span>
+              <span className="mr-1 opacity-60">{t("replyingTo")}</span>
               <span
                 className={classNames(
                   "font-medium",
-                  isDark ? "text-slate-300/90" : "text-gray-700",
+                  isDark ? "text-slate-200/90" : "text-gray-700",
                 )}
               >
                 {replyByDisplayName}
               </span>
-              <span className={fixedReply ? "block truncate" : undefined}>
-                <span className="mx-1 opacity-40">"</span>
-                <span className="opacity-75">{replyTarget.text}</span>
-                <span className="opacity-40">"</span>
-              </span>
+              {replyPreviewText ? (
+                <span className={fixedReply ? "block truncate opacity-70" : "ml-1.5 opacity-70"}>
+                  {replyPreviewText}
+                </span>
+              ) : null}
             </span>
             <button
               className={classNames(
-                "rounded-full p-1 transition-colors",
+                "shrink-0 !h-7 !w-7 !min-h-7 !min-w-7 inline-flex items-center justify-center rounded-full transition-colors",
                 isDark
                   ? "text-[var(--color-text-tertiary)] hover:bg-white/[0.08] hover:text-[var(--color-text-primary)]"
                   : "text-gray-400 hover:bg-black/[0.06] hover:text-gray-600",
@@ -1107,13 +1127,13 @@ export function ChatComposer({
               title={t("cancelReply")}
               aria-label={t("cancelReply")}
             >
-              <CloseIcon size={14} />
+              <CloseIcon size={13} />
             </button>
           </div>
         )}
 
         {quotedPresentationRef && (
-          <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)]">
+          <div className="mx-1 mb-0.5 flex items-center gap-1.5 border-b border-[var(--glass-border-subtle)]/70 px-2 py-1.5 text-xs text-[var(--color-text-secondary)]">
             <span className="shrink-0 font-medium text-[var(--color-text-primary)]">
               {t("presentationQuotedViewLabel", { defaultValue: "Quoted view" })}
             </span>
@@ -1129,13 +1149,13 @@ export function ChatComposer({
               title={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
               aria-label={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
             >
-              <CloseIcon size={14} />
+              <CloseIcon size={13} />
             </button>
           </div>
         )}
 
         {quotedVoiceDocumentRef && (
-          <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)]">
+          <div className="mx-1 mb-0.5 flex items-center gap-1.5 border-b border-[var(--glass-border-subtle)]/70 px-2 py-1.5 text-xs text-[var(--color-text-secondary)]">
             <span className="shrink-0 font-medium text-[var(--color-text-primary)]">
               {t("voiceSecretaryQuotedDocumentLabel", { defaultValue: "Quoted document" })}
             </span>
@@ -1155,7 +1175,7 @@ export function ChatComposer({
                 defaultValue: "Remove quoted document",
               })}
             >
-              <CloseIcon size={14} />
+              <CloseIcon size={13} />
             </button>
           </div>
         )}
@@ -1452,8 +1472,8 @@ export function ChatComposer({
             <div
               data-composer-action-bar
               className={classNames(
-                "flex flex-wrap items-center gap-2 px-2 @max-[320px]/composer:gap-x-1 @max-[320px]/composer:px-1 @min-[600px]/composer:flex-nowrap @min-[600px]/composer:justify-between",
-                compactViewport ? "pb-1 pt-0" : "pb-2 pt-1",
+                "flex flex-wrap items-center gap-1.5 px-1.5 @max-[320px]/composer:gap-x-1 @max-[320px]/composer:px-1 @min-[600px]/composer:flex-nowrap @min-[600px]/composer:justify-between @min-[600px]/composer:gap-2 @min-[600px]/composer:px-2",
+                compactViewport ? "pb-1.5 pt-0" : "pb-2 pt-1",
               )}
             >
               <div

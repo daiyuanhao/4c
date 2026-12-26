@@ -119,8 +119,7 @@
     "checking": "Checking…",
     "body": "Clear the data of \"{{name}}\"?",
     "removed": "Its chats, tasks, memory, attachments and logs will be permanently deleted.",
-    "kept": "Agents, secrets and automation stay. Agents will stop.",
-    "redo": "The group ID changes. IM bridge, group connections and custom guidance must be set up again.",
+    "kept": "Agents, secrets, automation, IM bridge, group connections and custom guidance stay. Agents will stop.",
     "sharedBody": "A shared group cannot be cleared, because other members would lose their connection.",
     "failedBody": "Could not check this group. Try again later."
   },
@@ -166,6 +165,7 @@
     "deliveryChannelAccepted": "Accepted by the runtime",
     "deliveryWaiting": "Waiting",
     "waitingReason": {
+      "actorBusy": "Queued · sends after this turn",
       "groupPaused": "Waiting · Group paused",
       "groupStopped": "Waiting · Group stopped",
       "memberDisabled": "Waiting · Member disabled",
@@ -1227,6 +1227,7 @@
       "addGoal": "Add a long-term goal",
       "goalsHint": "Write down what you want to achieve in the long run. {{name}} will keep it in mind.",
       "soulHint": "What {{name}} is for, how it talks, and what it must never do.",
+      "memoryHint": "Project background, key conventions, and facts worth keeping across sessions.",
       "unsaved": "Not saved",
       "add": "Add",
       "goalDone": "Complete: {{goal}}",
@@ -1253,9 +1254,11 @@
         "chet_change_not_found": "This change is no longer in the history."
       },
       "noChanges": "No changes yet",
+      "noChangesHint": "Edits you or {{name}} make to goals, style, or memory will show up here so you can inspect or undo them.",
       "origin": {
         "user": "You edited",
         "folder": "{{name}} updated",
+        "upkeep": "Memory upkeep",
         "restore": "Restored",
         "refused": "Not applied"
       },
@@ -1263,7 +1266,7 @@
       "accept": "Apply this change",
       "restoreText": "Text after restoring",
       "empty": "(empty)",
-      "refusedNote": "This may have come from a member’s message, not from you.",
+      "refusedNote": "This change didn’t come from you, so it was not applied.",
       "withheld": {
         "secret": "Blocked — text with sensitive info was not kept",
         "too_long": "Blocked — oversized text was not kept"
@@ -1275,7 +1278,62 @@
       "member_stopped": "{{member}} stopped running",
       "no_progress": "{{member}} made no progress after reminders",
       "not_started": "{{member}} has not started",
-      "more": "{{count}} more"
+      "more": "{{count}} more",
+      "upkeepBadge": "Memory upkeep",
+      "lookAroundBriefing": "Look around",
+      "receiptUpdated": "Updated {{file}}",
+      "receiptView": "View",
+      "receiptHide": "Hide",
+      "receiptUndo": "Undo",
+      "receiptUndoing": "Undoing…",
+      "receiptUndone": "Undone",
+      "receiptOpenFile": "Open {{file}}",
+      "starters": {
+        "goalsFromGroups": "Suggested from your Groups",
+        "goalsAsk": "Sort out with {{name}}",
+        "goalsAskPrompt": "Help me turn what matters across my Groups into a short list of long-term goals.",
+        "soulAsk": "Customize in 3 questions",
+        "soulAskPrompt": "Ask me 3 quick questions to set up how you should work with me and where your boundaries are.",
+        "soulPresets": {
+          "direct": {
+            "label": "Short & direct",
+            "text": "Lead with the conclusion, then the reason. Skip filler, and call out risks plainly."
+          },
+          "strict": {
+            "label": "Careful & thorough",
+            "text": "Verify facts and edge cases first. Ask when unsure, and never send external messages or take irreversible actions without my confirmation."
+          },
+          "collaborative": {
+            "label": "Hands-on tracker",
+            "text": "Track cross-Group progress proactively. When something stalls, bring concrete options and a recommendation for me to decide."
+          }
+        },
+        "memoryFill": "Fill with current Group context"
+      },
+      "lookAround": "Look around",
+      "lookAroundHint": "Read-only check across your Groups. Posts a brief when something blocks or shifts, without nudging members or using model quota.",
+      "weekdaysOnly": "Weekdays only",
+      "weekdaysShort": "Weekdays",
+      "activeHours": "Active hours",
+      "startHour": "Start hour",
+      "endHour": "End hour",
+      "upkeep": "Memory upkeep",
+      "upkeepHint": "Runs {{name}} on a schedule to review recent chats and tidy memory files. Uses one model turn.",
+      "upkeepCadence": "Frequency",
+      "upkeepHour": "Run at",
+      "everyDay": "Daily",
+      "everyWeek": "Weekly",
+      "everyDayAt": "Daily {{time}}",
+      "everyWeekAt": "Weekly {{time}}",
+      "upkeepLastRun": "Last run: {{time}} · {{outcome}}",
+      "upkeepPausedSecret": "Paused until the suspected key in your files is removed.",
+      "upkeepPausedShort": "Paused (remove key)",
+      "upkeepOutcome": {
+        "running": "Running…",
+        "changed": "Updated",
+        "unchanged": "No changes",
+        "failed": "Failed"
+      }
     },
     "linkedGroups": {
       "button": "Link Groups",

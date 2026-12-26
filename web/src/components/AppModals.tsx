@@ -1,4 +1,5 @@
 import { requestWorkspaceNavigation } from "../stores/workspaceNavigation";
+import { useChatOutboxStore } from "../stores/chatOutboxStore";
 import { useGroupResourcePanel, useResourcePanelStore } from "../stores/useResourcePanelStore";
 // AppModals renders all modal components in one place.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -191,8 +192,6 @@ export function AppModals({
     runtimes,
     runtimeDetectionStatus,
     setSelectedGroupId,
-    setGroupContext,
-    setGroupSettings,
     setGroupPresentation,
     refreshGroups,
     refreshSettings,
@@ -217,8 +216,6 @@ export function AppModals({
         runtimes: s.runtimes,
         runtimeDetectionStatus: s.runtimeDetectionStatus,
         setSelectedGroupId: s.setSelectedGroupId,
-        setGroupContext: s.setGroupContext,
-        setGroupSettings: s.setGroupSettings,
         setGroupPresentation: s.setGroupPresentation,
         refreshGroups: s.refreshGroups,
         refreshSettings: s.refreshSettings,
@@ -1156,36 +1153,21 @@ export function AppModals({
 
   const handleClearGroupData = async () => {
     if (!clearDialog) return;
-    const oldGroupId = clearDialog.groupId;
-    setBusy("group-reset");
-    try {
-      const resp = await api.resetGroup(oldGroupId);
-      if (!resp.ok) {
-        showError(formatDaemonError(resp.error));
-        return;
-      }
-      const result = resp.result || {};
-      const newGroupId = String(result.new_group_id || result.group_id || "").trim();
-      if (!newGroupId) {
-        showError("group_reset_failed: missing new_group_id");
-        return;
-      }
-      setClearDialog(null);
-      closeModal("groupEdit");
-      closeModal("settings");
-      useGroupStore.getState().setEvents([]);
-      useGroupStore.getState().setActors([]);
-      setGroupContext(null);
-      setGroupSettings(null);
-      await refreshGroups();
-      setSelectedGroupId(newGroupId);
-      await loadGroup(newGroupId);
-      if (result.deleted_old === false) {
-        showNotice({ message: t("resetGroupOldDeleteFailed") });
-      }
-    } finally {
+    const { groupId } = clearDialog;
+    setBusy("group-clear");
+    const resp = await api.clearGroupData(groupId);
+    if (!resp.ok) {
+      showError(formatDaemonError(resp.error));
       setBusy("");
+      return;
     }
+    useChatOutboxStore.getState().clearGroup(groupId);
+    // The Group keeps its ID, so everything this page cached for it is out of date.
+    const reload = () => window.location.reload();
+    if (resp.result.cleanup_error) {
+      showError(t("clearDataLeftover"));
+      window.setTimeout(reload, 5000);
+    } else reload();
   };
 
   const handleCreateGroup = async () => {
@@ -1825,7 +1807,7 @@ export function AppModals({
           groupId={clearDialog.groupId}
           groupTitle={clearDialog.title}
           isDark={isDark}
-          busy={busy === "group-reset"}
+          busy={busy === "group-clear"}
           onConfirm={() => void handleClearGroupData()}
           onCancel={() => setClearDialog(null)}
         />

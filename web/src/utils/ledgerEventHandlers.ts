@@ -34,6 +34,7 @@ export function isRuntimeDeliveryEvent(
     reason?: string | null;
     reason_code?: string | null;
     delivery_evidence?: string | null;
+    waiting_reason?: string | null;
     retryable?: boolean | null;
   };
 } {
@@ -258,14 +259,21 @@ export function extractRuntimeDeliveryData(ev: unknown): RuntimeDeliveryData | n
   if (!actorId || !eventId || !state) return null;
   const rawEvidence = String(ev.data?.delivery_evidence || "").trim();
   const evidence = state === "accepted" && rawEvidence ? rawEvidence : undefined;
+  const reasonCode = String(ev.data?.reason_code || "").trim() || undefined;
+  const rawWaitingReason = String(ev.data?.waiting_reason || "").trim();
   const waitingReason =
-    state === "failed" && ev.data?.retryable === true ? "not_submitted" : undefined;
+    rawWaitingReason ||
+    (state === "failed" && ev.data?.retryable === true
+      ? reasonCode === "actor_busy"
+        ? "actor_busy"
+        : "not_submitted"
+      : undefined);
   return {
     actorId,
     eventId,
     state,
     reason: String(ev.data?.reason || "").trim(),
-    reasonCode: String(ev.data?.reason_code || "").trim() || undefined,
+    reasonCode,
     evidence,
     waitingReason,
   };

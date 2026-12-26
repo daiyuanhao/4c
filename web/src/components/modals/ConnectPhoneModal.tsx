@@ -1040,10 +1040,10 @@ export function ConnectPhoneModal({
                   })}
                 </div>
 
-                {/* 白底高清矢量二维码 */}
+                {/* 白底高清矢量二维码：使用 cccc://pair 深链，系统相机与 App 内扫码双通 */}
                 {session ? (
                   <QrMatrixSvg
-                    value={session.qr_payload}
+                    value={buildPairingDeepLink(session)}
                     label={t("connectPhone.qrAriaLabel")}
                     expired={expired}
                   />

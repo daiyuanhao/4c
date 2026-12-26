@@ -320,20 +320,24 @@ it("keeps the Group behind the list loaded, its messages unread, and shows it ag
   expect(closeChatWindow).not.toHaveBeenCalled();
 });
 
-it("keeps one phone call entry and status through the local, waiting and remote workspaces", async () => {
+it("keeps voice status in local groups while reserving header call entry for Chet, waiting list, and remote workspaces", async () => {
   voice.controller.isEngaged = true;
   voice.controller.analystError = "An approval needs attention";
   await start();
+  const callEntries = () =>
+    [...host.querySelectorAll("button")].filter((node) => node.textContent === "Open call panel");
+  // 工作组顶栏不再放置语音按钮（已收归 Chet 等非工作组页），但通话状态条与 Chet 提醒仍保持可见。
+  expect(callEntries()).toHaveLength(0);
+  expect(host.querySelectorAll("[data-active-call]")).toHaveLength(1);
+  expect(host.querySelectorAll("[data-chet-attention]")).toHaveLength(1);
+
   const expectOneCall = async () => {
-    const entries = [...host.querySelectorAll("button")].filter(
-      (node) => node.textContent === "Open call panel",
-    );
+    const entries = callEntries();
     expect(entries).toHaveLength(1);
     expect(host.querySelectorAll("[data-active-call]")).toHaveLength(1);
     expect(host.querySelectorAll("[data-chet-attention]")).toHaveLength(1);
     await act(async () => entries[0].click());
   };
-  await expectOneCall();
   await click("Waiting list");
   expect(waitingList()).not.toBeNull();
   await expectOneCall();
@@ -342,7 +346,7 @@ it("keeps one phone call entry and status through the local, waiting and remote 
   );
   expect(remotePanel()).not.toBeNull();
   await expectOneCall();
-  expect(voice.openCallPanel).toHaveBeenCalledTimes(3);
+  expect(voice.openCallPanel).toHaveBeenCalledTimes(2);
 });
 
 it.each(
@@ -435,4 +439,23 @@ it("shows a Group created while the list is open", async () => {
   expect(waitingList()).toBeNull();
   expect(useGroupStore.getState().selectedGroupId).toBe(NEW_GROUP);
   expect(localWorkspace()).toBe(`Local ${NEW_GROUP}`);
+});
+
+it("opens the waiting list from ?view=pending and cccc:open-pending-inbox", async () => {
+  window.history.replaceState(null, "", "/?view=pending");
+  useGroupStore.getState().setGroups([group(GROUP_A), group(GROUP_B)]);
+  useGroupStore.getState().setSelectedGroupId(GROUP_A);
+  await act(async () => root.render(<App />));
+  await settle();
+  expect(waitingList()).not.toBeNull();
+  expect(new URLSearchParams(window.location.search).get("view")).toBeNull();
+
+  await click("Select alpha");
+  expect(waitingList()).toBeNull();
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent("cccc:open-pending-inbox"));
+  });
+  await settle();
+  expect(waitingList()).not.toBeNull();
 });

@@ -30,6 +30,7 @@
   grid-row: 1;
   display: flex;
   align-items: center;
+  gap: 0.25rem;
 }
 [data-composer-compact="true"] [data-composer-input] textarea {
   min-width: 0;
@@ -51,20 +52,32 @@
   overflow: hidden;
   font-size: 0;
 }
+/* 保留 44px 触摸热区的同时，把视觉收口为 26px 居中胶囊，避免方框上下顶死输入框。 */
 .compact-composer-recipients {
-  display: flex;
+  display: inline-flex;
   height: 44px;
-  max-width: 50%;
+  max-width: 48%;
   min-width: 44px;
   flex: 0 1 auto;
   align-items: center;
-  border: 1px solid var(--glass-border-subtle);
-  border-radius: 0.5rem;
-  padding: 0 0.375rem;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
   color: var(--color-text-secondary);
   font-size: 0.75rem;
+  line-height: 1;
 }
 .compact-composer-recipients span {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 0.625rem;
+  border-radius: 9999px;
+  border: 1px solid var(--glass-border-subtle);
+  background: var(--glass-tab-bg);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

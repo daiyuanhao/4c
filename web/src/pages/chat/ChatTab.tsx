@@ -58,9 +58,11 @@ import {
 import type { ActorTabActions } from "./GroupTopTabsBar";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
 import { InlineLiveTurn } from "./InlineLiveTurn";
+import { InlineLiveWaitingBar } from "./InlineLiveWaitingBar";
 import {
   buildInlineLiveTurnModel,
   filterInlineLiveTurnModelForMember,
+  splitInlineLiveTurnModel,
 } from "./inlineLiveTurnModel";
 import { cancelHeadlessTurn } from "../../services/api/headlessControl";
 import { pinnedEmptyKey } from "../../hooks/chat/chatMessageFilters";
@@ -372,7 +374,11 @@ export function ChatTab({
   const directMember = useMemo(
     () =>
       displayedView === "messages" && activeMemberActor
-        ? { id: activeMemberActor.id, role: activeMemberActor.role }
+        ? {
+            id: activeMemberActor.id,
+            role: activeMemberActor.role,
+            createdAt: activeMemberActor.created_at,
+          }
         : null,
     [activeMemberActor, displayedView],
   );
@@ -693,6 +699,10 @@ export function ChatTab({
   const visibleInlineLiveModel = useMemo(
     () => filterInlineLiveTurnModelForMember(inlineLiveModel, directMember?.id ?? null),
     [inlineLiveModel, directMember?.id],
+  );
+  const { streamModel: streamInlineLiveModel, waitingTurns: waitingLiveTurns } = useMemo(
+    () => splitInlineLiveTurnModel(visibleInlineLiveModel),
+    [visibleInlineLiveModel],
   );
   useEffect(() => {
     if (inlineLiveModel.activeCount <= 0) return;
@@ -1128,6 +1138,17 @@ export function ChatTab({
       setPresentationPin({ groupId: selectedGroupId, slotId });
     },
     [readOnly, selectedGroupId, setPresentationPin],
+  );
+
+  /** The task's view already ties the message to it; this picks who gets it. */
+  const replyToTask = useCallback(
+    (assignee: string) => {
+      const composer = useComposerStore.getState();
+      if (!composer.replyTarget && actors.some((actor) => actor.id === assignee))
+        composer.setToText(assignee);
+      window.setTimeout(() => composerRef.current?.focus(), 0);
+    },
+    [actors, composerRef],
   );
 
   /** Drops a workspace-relative path into the composer so the next message can name the file. */
@@ -2092,7 +2113,7 @@ export function ChatTab({
                               webModelDeliveryStatusByEventId={webModelDeliveryStatuses.rows}
                               viewKey={chatViewKey}
                               topInsetPx={overlayMobileChrome ? mobileReadingChromeHeightPx : 0}
-                              bottomInsetPx={0}
+                              bottomInsetPx={chatWindowProps || hasChatFilter ? 0 : 40}
                               collapseInternalChatter={
                                 (directMember ? true : collapseInternalChatter) &&
                                 !hasChatFilter &&
@@ -2182,10 +2203,11 @@ export function ChatTab({
                                 !chatWindowProps &&
                                 !hasChatFilter &&
                                 selectedGroupId &&
-                                visibleInlineLiveModel.activeCount > 0 ? (
+                                (streamInlineLiveModel.activeCount > 0 ||
+                                  streamInlineLiveModel.delegations.length > 0) ? (
                                   <InlineLiveTurn
                                     groupId={selectedGroupId}
-                                    model={visibleInlineLiveModel}
+                                    model={streamInlineLiveModel}
                                     isDark={isDark}
                                     readOnly={readOnly}
                                     onOpenRuntimeActor={(actorId) => {
@@ -2203,13 +2225,26 @@ export function ChatTab({
                       </PendingReplyEditingContext.Provider>
                     )}
 
+                    {!chatWindowProps && !hasChatFilter && !chatCovered && selectedGroupId ? (
+                      <InlineLiveWaitingBar
+                        groupId={selectedGroupId}
+                        turns={waitingLiveTurns}
+                        streamActorIds={streamInlineLiveModel.activeActorIds}
+                        isDark={isDark}
+                        readOnly={readOnly}
+                        onOpenRuntimeActor={(actorId) => {
+                          useUIStore.getState().revealTerminal(selectedGroupId, actorId);
+                        }}
+                      />
+                    ) : null}
+
                     <div
                       className={classNames(
                         "shrink-0 px-3 sm:px-4 empty:hidden",
                         chatCovered && "hidden",
                       )}
                       data-chat-bottom-row
-                      data-floating={!isSmallScreen || undefined}
+                      data-floating=""
                     >
                       <div
                         className="chat-reading-width flex min-w-0 items-end"
@@ -2435,6 +2470,8 @@ export function ChatTab({
                           selectSidePanel("tasks");
                         }}
                         onOpenBoard={() => useModalStore.getState().openModal("context")}
+                        onReplyTask={replyToTask}
+                        onOpenTask={openContextTask}
                       />
                     </div>
                   ) : columnSurface === "presentation" ? (
@@ -2573,6 +2610,11 @@ export function ChatTab({
                 onOpenBoard={() => {
                   closeMobileFiles();
                   useModalStore.getState().openModal("context");
+                }}
+                onReplyTask={replyToTask}
+                onOpenTask={(taskId) => {
+                  closeMobileFiles();
+                  openContextTask(taskId);
                 }}
               />
             </div>

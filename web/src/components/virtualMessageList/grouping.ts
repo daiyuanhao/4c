@@ -9,9 +9,12 @@ function messageAuthor(message: LedgerEvent): string {
   const by = String(message.by || "").trim();
   if (!by) return "";
   const data = message.data as ChatMessageData | undefined;
-  const source = [data?.src_group_id, data?.source_platform, data?.source_user_id].map((part) =>
-    String(part || "").trim(),
-  );
+  const source = [
+    data?.src_group_id,
+    data?.source_platform,
+    data?.source_user_id,
+    data?.source_user_name,
+  ].map((part) => String(part || "").trim());
   return source.some(Boolean) ? [by, ...source].join("\u0000") : by;
 }
 

@@ -4,10 +4,17 @@ import {
   fetchChetPersonal,
   restoreChetChange,
   saveChetFile,
+  saveChetLookAround,
   saveChetProactive,
+  saveChetUpkeep,
+  triggerChetFirstRun,
+  type ChetBriefing,
   type ChetFileId,
+  type ChetFirstRunResponse,
+  type ChetLookAroundSettings,
   type ChetPersonal,
   type ChetProactiveSettings,
+  type ChetUpkeepSettings,
 } from "../../services/api/chetPersonal";
 
 const OPEN_POLL_MS = 30_000;
@@ -31,6 +38,22 @@ function saveSeen(key: string, id: string) {
   }
 }
 
+function latestBriefingId(data: ChetPersonal | null): string {
+  if (!data) return "";
+  const all: ChetBriefing[] = [...data.briefings, ...(data.look_around?.reports ?? [])];
+  if (all.length === 0) return "";
+  let newest = all[0];
+  let newestAt = Date.parse(newest.created_at) || 0;
+  for (let i = 1; i < all.length; i += 1) {
+    const at = Date.parse(all[i].created_at) || 0;
+    if (at >= newestAt) {
+      newest = all[i];
+      newestAt = at;
+    }
+  }
+  return newest.id;
+}
+
 /** Why a change was not saved; empty once it was. */
 export type ChetSaveError = string;
 
@@ -48,6 +71,8 @@ export function useChetPersonal({
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [switchTo, setSwitchTo] = useState<boolean | null>(null);
+  const [lookAroundSwitchTo, setLookAroundSwitchTo] = useState<boolean | null>(null);
+  const [upkeepSwitchTo, setUpkeepSwitchTo] = useState<boolean | null>(null);
   const key = seenKey(chet);
   const [seen, setSeen] = useState(() => loadSeen(key));
   const mounted = useRef(true);
@@ -72,11 +97,14 @@ export function useChetPersonal({
   }, [chet]);
 
   const watching = data?.proactive.enabled === true;
+  const lookAroundActive = data?.look_around?.settings.enabled === true;
+  const upkeepActive = data?.upkeep?.settings.enabled === true;
+  const anyScheduleActive = watching || lookAroundActive || upkeepActive;
   useEffect(() => {
     if (!enabled) return undefined;
     void refresh();
-    // Closed, only a report can bring something new.
-    if (!open && !watching) return undefined;
+    // Closed, only a scheduled check/report can bring something new.
+    if (!open && !anyScheduleActive) return undefined;
     const timer = window.setInterval(
       () => {
         if (document.visibilityState === "visible") void refresh();
@@ -84,9 +112,9 @@ export function useChetPersonal({
       open ? OPEN_POLL_MS : CLOSED_POLL_MS,
     );
     return () => window.clearInterval(timer);
-  }, [enabled, open, refresh, watching]);
+  }, [anyScheduleActive, enabled, open, refresh]);
 
-  const latest = data?.briefings[data.briefings.length - 1]?.id ?? "";
+  const latest = useMemo(() => latestBriefingId(data), [data]);
   useEffect(() => {
     if (!open || !latest || latest === seen) return;
     saveSeen(key, latest);
@@ -148,6 +176,43 @@ export function useChetPersonal({
     [chet, data, write],
   );
 
+  const setLookAround = useCallback(
+    async (change: Partial<ChetLookAroundSettings>): Promise<ChetSaveError> => {
+      if (!data?.look_around) return "failed";
+      if (change.enabled !== undefined) setLookAroundSwitchTo(change.enabled);
+      const error = await write(() =>
+        saveChetLookAround({ ...data.look_around!.settings, ...change }, chet),
+      );
+      if (mounted.current) setLookAroundSwitchTo(null);
+      return error;
+    },
+    [chet, data, write],
+  );
+
+  const setUpkeep = useCallback(
+    async (change: Partial<ChetUpkeepSettings>): Promise<ChetSaveError> => {
+      if (!data?.upkeep) return "failed";
+      if (change.enabled !== undefined) setUpkeepSwitchTo(change.enabled);
+      const error = await write(() =>
+        saveChetUpkeep({ ...data.upkeep!.settings, ...change }, chet),
+      );
+      if (mounted.current) setUpkeepSwitchTo(null);
+      return error;
+    },
+    [chet, data, write],
+  );
+
+  const triggerFirstRun = useCallback(async (): Promise<ChetFirstRunResponse | null> => {
+    const response = await triggerChetFirstRun(chet);
+    if (!mounted.current || !response.ok) return null;
+    if (response.result.state === "started" || response.result.state === "running") {
+      setData((current) => (current ? { ...current, first_run: "running" } : current));
+    } else if (response.result.state === "done") {
+      setData((current) => (current ? { ...current, first_run: "done" } : current));
+    }
+    return response.result;
+  }, [chet]);
+
   return useMemo(
     () => ({
       data,
@@ -155,12 +220,17 @@ export function useChetPersonal({
       busy,
       /** Shows the switch where the user put it while that is being saved. */
       following: switchTo ?? watching,
+      lookAroundEnabled: lookAroundSwitchTo ?? lookAroundActive,
+      upkeepEnabled: upkeepSwitchTo ?? upkeepActive,
       unread: !open && Boolean(latest) && latest !== seen,
       refresh,
       saveFile,
       editFile,
       restore,
       setProactive,
+      setLookAround,
+      setUpkeep,
+      triggerFirstRun,
     }),
     [
       busy,
@@ -168,16 +238,73 @@ export function useChetPersonal({
       editFile,
       failed,
       latest,
+      lookAroundActive,
+      lookAroundSwitchTo,
       open,
       refresh,
       restore,
       saveFile,
       seen,
+      setLookAround,
       setProactive,
+      setUpkeep,
       switchTo,
+      triggerFirstRun,
+      upkeepActive,
+      upkeepSwitchTo,
       watching,
     ],
   );
+}
+
+/**
+ * 同步对话结果与个人概览：
+ * 1) 历史首次加载之后每当收到新的 `result` 记录，刷新 `personal` 以便及时展示回复底部变更回执；
+ * 2) 打开聊天页且 `first_run === "pending"` 时触发一次首轮主动开口，失败或 unavailable 静默降级。
+ */
+export function useChetPersonalSync({
+  personal,
+  open,
+  loaded,
+  readOnly,
+  stopped,
+  latestResultId,
+  onFirstRunStarted,
+}: {
+  personal: ChetPersonalState;
+  open: boolean;
+  loaded: boolean;
+  readOnly: boolean;
+  stopped: boolean;
+  latestResultId: string;
+  onFirstRunStarted: () => void;
+}) {
+  const prevResultIdRef = useRef<string | null>(null);
+  const firstRunAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    if (!loaded) return;
+    if (prevResultIdRef.current === null) {
+      prevResultIdRef.current = latestResultId;
+      return;
+    }
+    if (latestResultId && latestResultId !== prevResultIdRef.current) {
+      prevResultIdRef.current = latestResultId;
+      void personal.refresh();
+    }
+  }, [latestResultId, loaded, personal]);
+
+  const firstRunState = personal.data?.first_run;
+  useEffect(() => {
+    if (!open || !loaded || readOnly || stopped || firstRunState !== "pending") return;
+    if (firstRunAttemptedRef.current) return;
+    firstRunAttemptedRef.current = true;
+    void personal.triggerFirstRun().then((result) => {
+      if (result && (result.state === "started" || result.state === "running")) {
+        onFirstRunStarted();
+      }
+    });
+  }, [firstRunState, loaded, onFirstRunStarted, open, personal, readOnly, stopped]);
 }
 
 export type ChetPersonalState = ReturnType<typeof useChetPersonal>;

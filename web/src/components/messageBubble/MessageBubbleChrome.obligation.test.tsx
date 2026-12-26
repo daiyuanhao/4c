@@ -136,3 +136,73 @@ describe("undelivered message", () => {
     expect(label.textContent).toBe("Delivery failed for Reviewer");
   });
 });
+
+describe("queued busy delivery", () => {
+  function renderHost(
+    states: Record<string, { state: string; waitingReason?: string }>,
+    options: { readOnly?: boolean; mode?: string } = {},
+  ) {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <I18nextProvider i18n={i18n}>
+        <MessageBubble
+          actorById={new Map()}
+          actors={[]}
+          displayNameMap={
+            new Map([
+              ["peer1", "Reviewer"],
+              ["peer2", "Builder"],
+            ])
+          }
+          agentState={null}
+          taskById={new Map()}
+          isDark={false}
+          readOnly={options.readOnly}
+          groupId="g"
+          groupLabelById={{}}
+          onReply={vi.fn()}
+          onShowRecipients={vi.fn()}
+          event={{
+            id: "event-1",
+            kind: "chat.message",
+            by: "user",
+            data: { text: "Hello", to: Object.keys(states), message_mode: options.mode ?? "send" },
+            _obligation_status: Object.fromEntries(
+              Object.entries(states).map(([id, { state, waitingReason }]) => [
+                id,
+                {
+                  replied: false,
+                  reply_requested: false,
+                  cancelled: false,
+                  delivery_state: state,
+                  waiting_reason: waitingReason,
+                },
+              ]),
+            ),
+          }}
+        />
+      </I18nextProvider>,
+    );
+    return host;
+  }
+
+  it("shows a subtle queued note while waiting on actor_busy and clears it once accepted", () => {
+    const queuedHost = renderHost({ peer1: { state: "", waitingReason: "actor_busy" } });
+    const note = queuedHost.querySelector<HTMLElement>("[data-delivery-queued-busy]");
+    expect(note?.textContent).toBe("Queued · sends after this turn");
+    expect(queuedHost.querySelector('[data-status-tone="error"]')).toBeNull();
+
+    const acceptedHost = renderHost({ peer1: { state: "accepted" } });
+    expect(acceptedHost.querySelector("[data-delivery-queued-busy]")).toBeNull();
+  });
+
+  it("names the queued recipient when a multi-recipient message is partially queued", () => {
+    const host = renderHost({
+      peer1: { state: "accepted" },
+      peer2: { state: "", waitingReason: "actor_busy" },
+    });
+    expect(host.querySelector("[data-delivery-queued-busy]")?.textContent).toBe(
+      "Queued (Builder) · sends after this turn",
+    );
+  });
+});

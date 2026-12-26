@@ -1,8 +1,98 @@
 import type { Actor, LedgerEvent } from "../../types";
+import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 import { memberLabel } from "../../utils/memberDisplayNames";
 import { getRecipientDisplayName } from "../../hooks/useActorDisplayName";
 
 const NO_NAMES: Map<string, string> = new Map();
+
+const INTERNAL_SOURCE_PLATFORMS = new Set(["group_bridge_session", "cccc_connect"]);
+
+const EXTERNAL_PLATFORM_FALLBACKS: Record<string, string> = {
+  dingtalk: "DingTalk",
+  feishu: "Feishu",
+  lark: "Lark",
+  telegram: "Telegram",
+  slack: "Slack",
+  discord: "Discord",
+  mattermost: "Mattermost",
+  wecom: "WeCom",
+  weixin: "Weixin",
+};
+
+/** 将外部平台标识格式化为克制可读的平台名；内部中继协议标识返回空串。 */
+export function formatExternalPlatformLabel(
+  platform: string,
+  translate?: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  const raw = String(platform || "").trim();
+  if (!raw) return "";
+  const normalized = raw.toLowerCase();
+  if (INTERNAL_SOURCE_PLATFORMS.has(normalized)) return "";
+  const fallback = EXTERNAL_PLATFORM_FALLBACKS[normalized] || raw;
+  if (!translate) return fallback;
+  const key = `settings:imBridge.platforms.${normalized}`;
+  const localized = translate(key, { defaultValue: fallback });
+  if (!localized || localized === key) return fallback;
+  return localized;
+}
+
+/**
+ * 解析外部 IM / 网关接入消息的原生发件人信息（供气泡与消息行列表共用）。
+ * Connect 跨实例、group_bridge、Chet 及本群在编成员保持原有身份逻辑，不被覆盖。
+ */
+export function resolveExternalSender({
+  senderId,
+  senderActor,
+  isRemoteSource,
+  isChet,
+  sourcePlatform,
+  sourceUserName,
+  sourceUserId,
+  translate,
+}: {
+  senderId: string;
+  senderActor: Actor | null;
+  isRemoteSource: boolean;
+  isChet: boolean;
+  sourcePlatform?: string;
+  sourceUserName?: string;
+  sourceUserId?: string;
+  translate?: (key: string, options?: Record<string, unknown>) => string;
+}): { isExternal: boolean; displayName: string; platformBadge: string; accentKey: string } {
+  const empty = { isExternal: false, displayName: "", platformBadge: "", accentKey: "" };
+  const id = String(senderId || "").trim();
+  if (!id || id === CHET_PRINCIPAL || isRemoteSource || isChet) return empty;
+  // 本群在编成员保持原有身份展示；仅放开 user / system 及非本群成员的桥接 ID
+  if (id !== "user" && id !== "system" && senderActor) return empty;
+
+  const userName = String(sourceUserName || "").trim();
+  const userId = String(sourceUserId || "").trim();
+  const rawPlatform = String(sourcePlatform || "").trim();
+  const platformLabel = formatExternalPlatformLabel(rawPlatform, translate);
+  const namedSender = userName || userId;
+  if (!namedSender && !platformLabel) return empty;
+
+  // 避免主名称与平台标签大小写忽略后完全相同而出现双份平台名
+  const dedupeBadge = (primary: string) =>
+    platformLabel && primary.toLowerCase() !== platformLabel.toLowerCase() ? platformLabel : "";
+
+  if (id === "user") {
+    return {
+      isExternal: true,
+      displayName: namedSender,
+      platformBadge: dedupeBadge(namedSender),
+      accentKey: "",
+    };
+  }
+
+  const displayName = namedSender || platformLabel;
+  return {
+    isExternal: true,
+    displayName,
+    platformBadge: namedSender ? dedupeBadge(namedSender) : "",
+    accentKey: [id, rawPlatform, userId || userName].filter(Boolean).join("\u0000"),
+  };
+}
 
 export function buildToLabel({
   hasDestination,
@@ -64,6 +154,7 @@ export function getSenderDisplayName({
   senderActor,
   senderTitle,
   remoteSourceName,
+  externalSenderName,
   groupLabelById = {},
   displayNameMap,
 }: {
@@ -71,6 +162,7 @@ export function getSenderDisplayName({
   senderActor: Actor | null;
   senderTitle?: string;
   remoteSourceName?: string;
+  externalSenderName?: string;
   groupLabelById?: Record<string, string>;
   displayNameMap: Map<string, string>;
 }): string {
@@ -85,6 +177,9 @@ export function getSenderDisplayName({
       String(senderTitle || "").trim() || String(senderActor?.title || "").trim() || senderActorId;
     return `${senderGroupLabel}::${senderActorLabel}`;
   }
+  // 外部平台 / 网关接入（by="system" 或非本群成员桥接 ID）优先展示原生外部发件人
+  const externalName = String(externalSenderName || "").trim();
+  if (externalName && !senderActor) return externalName;
   // 优先保留消息发送时记录的 sender_title 快照，后续改名不改写历史；不拼接 ID。
   const snapshot = String(senderTitle || "").trim();
   if (snapshot) return memberLabel({ id: senderId, title: snapshot });

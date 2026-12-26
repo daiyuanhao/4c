@@ -21,6 +21,8 @@ type WorkStepTimelineProps = {
   highlightedStepId?: string | null;
   /** 每次定位触发递增的序号，保证重复点击同一失败步也能重新滚动高亮。 */
   highlightNonce?: number;
+  /** 实时态启用新步骤沿竖轨轻柔生长入场动效；落盘历史抽屉关闭避免整批闪动。 */
+  live?: boolean;
   className?: string;
 };
 
@@ -238,6 +240,7 @@ export const WorkStepTimeline = memo(function WorkStepTimeline({
   disclosurePrefix = null,
   highlightedStepId = null,
   highlightNonce = 0,
+  live = false,
   className,
 }: WorkStepTimelineProps) {
   const { t } = useTranslation("chat");
@@ -304,6 +307,7 @@ export const WorkStepTimeline = memo(function WorkStepTimeline({
       <ul
         className="workbench-work-timeline"
         data-work-timeline-list
+        data-live={live ? "true" : undefined}
         data-continues-rail={shouldTruncate && allExpanded ? "true" : undefined}
       >
         {visibleSteps.map((step, index) => (

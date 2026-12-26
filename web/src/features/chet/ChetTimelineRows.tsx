@@ -13,6 +13,7 @@ import { LazyMarkdownRenderer } from "../../components/LazyMarkdownRenderer";
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
 import { Button } from "../../components/ui/button";
 import type { ChetLiveTurn, ChetTextRequest } from "../../services/api/chet";
+import type { ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { classNames } from "../../utils/classNames";
 import { copyTextToClipboard } from "../../utils/copy";
@@ -20,11 +21,13 @@ import { formatFullTime, formatMessageTimestamp } from "../../utils/time";
 import { ChetGroupMessageText } from "./ChetGroupMessageText";
 import { ChetHead } from "./ChetHead";
 import { ChetLiveTurnBlock } from "./ChetLiveTurnBlock";
+import { ChetReceiptList } from "./ChetReceiptLine";
 import { useChetName } from "./chetScope";
 import { chetRefusalText, formatAttachmentSize, formatImPlatformLabel } from "./chetText";
 import type { ChetRequestItem, ChetRequestState, ChetTranscriptItem } from "./chetTimeline";
 import { ChetRequestAttachments, ChetRequestGroupChips } from "./ChetUserAttachments";
 import type { ChetSendProblem } from "./useChetConversation";
+import type { ChetSaveError } from "./useChetPersonal";
 
 /** What a request entry can do; each acts on that request alone. */
 export type ChetRequestActions = {
@@ -281,8 +284,10 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
   if (!item.group) return null;
   const { input, message } = item.group;
   const shown = message?.status === "available" ? message : null;
+  const isUserSender = input.sender.kind === "user";
   const sender =
     input.sender.kind === "user" ? t("chet.you") : shown?.sender_title || input.sender.actor_id;
+  const senderInitial = Array.from(sender.trim())[0]?.toUpperCase() || "?";
   const notes = shown
     ? [
         shown.copy ? t("chet.groupMessageCopy") : "",
@@ -290,32 +295,56 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
         shown.has_attachments ? t("chet.groupMessageAttachments") : "",
       ].filter(Boolean)
     : [];
+  const headMeta = (
+    <>
+      <span className="lcd-row-name max-w-full truncate font-semibold text-[var(--color-text-primary)]">
+        {sender}
+      </span>
+      {shown ? (
+        <span className="max-w-full truncate" title={shown.group_title}>
+          · {shown.group_title}
+        </span>
+      ) : null}
+      <Time value={shown?.sent_at || item.createdAt} />
+      {shown && onOpen ? (
+        <MetaLink onClick={() => onOpen(input.group_id, input.event_id)}>
+          {t("chet.openInGroup")}
+        </MetaLink>
+      ) : null}
+    </>
+  );
   return (
     <div
       className="message-row lcd-row group"
       data-lcd-row
-      data-lcd-user="true"
+      data-lcd-user={isUserSender ? "true" : undefined}
       data-chet-side="to-chet"
+      data-chet-group-sender={isUserSender ? "user" : "actor"}
       data-chet-group-message={shown ? "available" : "unavailable"}
     >
       <div className="lcd-row-head">
-        <span className="lcd-row-name max-w-full truncate font-semibold text-[var(--color-text-primary)]">
-          {sender}
-        </span>
-        {shown ? (
-          <span className="max-w-full truncate" title={shown.group_title}>
-            · {shown.group_title}
+        {isUserSender ? (
+          headMeta
+        ) : (
+          <span className="lcd-row-who min-w-0 flex-wrap">
+            <span
+              aria-hidden="true"
+              className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] text-[10px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
+            >
+              {senderInitial}
+            </span>
+            {headMeta}
           </span>
-        ) : null}
-        <Time value={shown?.sent_at || item.createdAt} />
-        {shown && onOpen ? (
-          <MetaLink onClick={() => onOpen(input.group_id, input.event_id)}>
-            {t("chet.openInGroup")}
-          </MetaLink>
-        ) : null}
+        )}
       </div>
       <div className="lcd-row-body">
-        <div className="lcd-row-content">
+        <div
+          className={classNames(
+            "lcd-row-content",
+            !isUserSender &&
+              "rounded-xl border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/55 px-3 py-2",
+          )}
+        >
           {shown ? (
             <ChetGroupMessageText text={shown.text} />
           ) : (
@@ -348,7 +377,9 @@ function GroupReplyLine({ item, onOpen }: { item: ChetRequestItem; onOpen?: Open
       </p>
     );
   }
-  return item.state === "completed" ? (
+  const replyRequested =
+    message.reply_requested === true || message.message_mode === "request_reply";
+  return item.state === "completed" && replyRequested ? (
     <p className="ml-8 text-xs text-[var(--color-text-muted)]">{t("chet.noGroupReply")}</p>
   ) : null;
 }
@@ -704,6 +735,10 @@ export function RequestEntry({
   isDark,
   actions,
   liveTurn,
+  receipts,
+  receiptBusy,
+  onRestoreReceipt,
+  onOpenPersonalTab,
   onOpenGroup,
   onOpenGroupMessage,
   onBringToTerminal,
@@ -712,6 +747,10 @@ export function RequestEntry({
   isDark: boolean;
   actions: ChetRequestActions;
   liveTurn?: ChetLiveTurn | null;
+  receipts?: readonly ChetReceipt[];
+  receiptBusy?: boolean;
+  onRestoreReceipt?: (changeId: string) => Promise<ChetSaveError>;
+  onOpenPersonalTab?: (tab: ChetFileId) => void;
   onOpenGroup?: (groupId: string) => void;
   onOpenGroupMessage?: OpenGroupMessage;
   onBringToTerminal?: (command: string) => void;
@@ -722,6 +761,7 @@ export function RequestEntry({
   const outcome = item.outcome && !item.outcomeShownLater ? item.outcome : null;
   const answered = Boolean(outcome && (outcome.text.trim() || outcome.error.trim()));
   const folded = item.source === "voice" && answered;
+  const isSystemOrigin = Boolean(item.origin);
   const showState = item.state !== "completed" || !answered;
   const stateResultIds =
     item.source === "voice" && !answered && !item.outcomeShownLater
@@ -729,12 +769,35 @@ export function RequestEntry({
       : undefined;
   const requestGroups = item.groups ?? [];
   const requestAttachments = item.attachments ?? [];
+  const matchedResultIds = item.shownResultIds?.length
+    ? item.shownResultIds
+    : item.resultId
+      ? [item.resultId]
+      : [];
+  const entryReceipts =
+    receipts?.length && matchedResultIds.length
+      ? receipts.filter((receipt) => matchedResultIds.includes(receipt.result_id))
+      : [];
+
+  // 系统发起的首轮引导或定时整理若未启动、取消或失败，时间线里静默隐藏（整理失败由 last_run 展示）。
+  if (
+    isSystemOrigin &&
+    !isLiveRhythmState(item.state) &&
+    !(item.state === "completed" && answered)
+  ) {
+    return null;
+  }
 
   return (
-    <article className="space-y-1.5" data-chet-request={item.source} data-chet-state={item.state}>
+    <article
+      className="space-y-1.5"
+      data-chet-request={item.source}
+      data-chet-origin={item.origin}
+      data-chet-state={item.state}
+    >
       {item.sourceMissing ? (
         <p className="text-xs text-[var(--color-text-muted)]">{t("chet.sourceMissing")}</p>
-      ) : item.source === "text" ? (
+      ) : isSystemOrigin ? null : item.source === "text" ? (
         <UserBlock
           text={item.text}
           meta={
@@ -782,6 +845,11 @@ export function RequestEntry({
           meta={
             <>
               <span className="lcd-row-name">{chetName}</span>
+              {item.origin === "memory_upkeep" ? (
+                <span className="text-[var(--color-text-tertiary)]">
+                  {t("chet.personal.upkeepBadge")}
+                </span>
+              ) : null}
               <Time value={item.resultAt} />
               {folded ? (
                 <button
@@ -824,6 +892,14 @@ export function RequestEntry({
             >
               {outcome.error}
             </p>
+          ) : null}
+          {entryReceipts.length > 0 ? (
+            <ChetReceiptList
+              receipts={entryReceipts}
+              busy={receiptBusy}
+              onRestore={onRestoreReceipt}
+              onOpenPersonalTab={onOpenPersonalTab}
+            />
           ) : null}
         </ChetBlock>
       ) : null}

@@ -13,7 +13,7 @@ import {
 } from "../../../services/api/companion";
 import { copyTextToClipboard } from "../../../utils/copy";
 import { QrMatrixSvg } from "./QrMatrixSvg";
-import { formatPairingCountdown, secondsUntilIso } from "./qrMatrixUtils";
+import { buildPairingDeepLink, formatPairingCountdown, secondsUntilIso } from "./qrMatrixUtils";
 import { SettingsNotice } from "./SettingsKit";
 import {
   inputClass,
@@ -299,7 +299,7 @@ export function CompanionPairingDialog({
             ) : (
               <div className="flex flex-col items-center gap-4">
                 <QrMatrixSvg
-                  value={session.qr_payload}
+                  value={buildPairingDeepLink(session)}
                   label={t("webAccess.companion.qrAriaLabel")}
                   expired={expired}
                 />

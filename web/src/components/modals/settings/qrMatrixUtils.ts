@@ -72,6 +72,10 @@ export function buildPairingDeepLink(session: PairingSessionResponse): string {
   if (baseUrl && session.lan_reachable !== false) {
     params.set("base_url", baseUrl);
   }
+  const lanUrl = pickStr("lan_url", session.lan_url);
+  if (lanUrl && lanUrl !== baseUrl) {
+    params.set("lan_url", lanUrl);
+  }
   const relayUrl = pickStr("relay_url", session.relay_url);
   if (relayUrl) params.set("relay_url", relayUrl);
   const hostE2eeKey = pickStr("host_e2ee_public_key", session.host_e2ee_public_key);

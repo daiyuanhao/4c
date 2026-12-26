@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ActorSecretManager } from "./ActorSecretManager";
 import type { ActorSecretChanges } from "./actorSecretManagerModel";
@@ -8,13 +10,18 @@ import {
   OpenCodeManagedModelHint,
 } from "./RuntimeProfileControls";
 import { SelectCombobox } from "../SelectCombobox";
+import { Button } from "../ui/button";
+import { LcdIcon } from "../Icons";
+import { LcdSpinner } from "../LcdSpinner";
 import { inputClass } from "./settings/types";
 import { SettingsCard, SettingsNotice, SettingsRow } from "./settings/SettingsKit";
-import { isRetiredRuntime, RUNTIME_INFO, type ActorProfile } from "../../types";
+import { useGroupStore } from "../../stores";
+import { isRetiredRuntime, type ActorProfile } from "../../types";
 import { runtimeSetupHintKey } from "../../utils/runtimeModes";
 import {
+  isStructuredRuntimeMissing,
+  structuredRuntimeSelectorItems,
   structuredVoiceRuntimes,
-  structuredVoiceRuntimeLabel,
   type StructuredVoiceRole,
 } from "../../features/voice/voiceRuntimeOptions";
 
@@ -57,9 +64,33 @@ export function StructuredRuntimeSettingsFields({
 }) {
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
+  const runtimes = useGroupStore((s) => s.runtimes);
+  const detectionStatus = useGroupStore((s) => s.runtimeDetectionStatus);
+  const refreshRuntimes = useGroupStore((s) => s.refreshRuntimes);
+  useEffect(() => {
+    if (detectionStatus === "idle") void refreshRuntimes();
+  }, [detectionStatus, refreshRuntimes]);
+  const checking = detectionStatus === "idle" || detectionStatus === "loading";
   const setupHintKey = runtimeSetupHintKey(form.settings.runtime);
   // A retired saved value stays visible, cannot be chosen again, and says what to do.
   const retired = isRetiredRuntime(form.settings.runtime);
+  const selectedMissing = isStructuredRuntimeMissing(
+    form.settings.runtime,
+    runtimes,
+    detectionStatus,
+    role,
+  );
+  const runtimeItems = structuredRuntimeSelectorItems({
+    availableRuntimes,
+    runtimes,
+    status: detectionStatus,
+    role,
+    value: form.settings.runtime,
+    allowUnconfigured,
+    selectRuntimeLabel: tActors("selectRuntime"),
+    notDetectedGroup: tActors("runtimeSwitch.notDetected"),
+    retiredOptionLabel: tActors("runtimeDetection.retiredOption"),
+  });
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
       <SettingsRow label={tActors("creationMode")}>
@@ -91,34 +122,44 @@ export function StructuredRuntimeSettingsFields({
             help={t("codexVoiceAnalystSupportedRuntimesHint")}
           >
             <div className="w-full min-w-0">
-              <SelectCombobox
-                className={inputClass()}
-                ariaLabel={tActors("runtime")}
-                value={form.settings.runtime}
-                disabled={form.editingDisabled}
-                onChange={form.setRuntime}
-                items={[
-                  ...(retired
-                    ? [
-                        {
-                          value: form.settings.runtime,
-                          label:
-                            RUNTIME_INFO[form.settings.runtime]?.label || form.settings.runtime,
-                          description: tActors("runtimeDetection.retiredOption"),
-                          disabled: true,
-                        },
-                      ]
-                    : []),
-                  ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
-                  ...availableRuntimes.map((runtime) => ({
-                    value: runtime,
-                    label: structuredVoiceRuntimeLabel(runtime, role),
-                  })),
-                ]}
-              />
+              <div className="flex items-center gap-1.5">
+                <SelectCombobox
+                  className={inputClass()}
+                  ariaLabel={tActors("runtime")}
+                  value={form.settings.runtime}
+                  disabled={form.editingDisabled}
+                  onChange={form.setRuntime}
+                  items={runtimeItems}
+                  searchable
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  data-lcd-key
+                  size="sm"
+                  className="h-[44px] w-[44px] pointer-fine:h-9 pointer-fine:w-9 shrink-0 rounded-lg px-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                  disabled={form.editingDisabled || checking}
+                  title={tActors("runtimeDetection.recheck")}
+                  aria-label={tActors("runtimeDetection.recheck")}
+                  onClick={() => void refreshRuntimes()}
+                >
+                  {checking ? (
+                    <LcdSpinner className="h-[14px] w-[14px]">
+                      <LcdIcon icon={RefreshCw} glyph="reload" size={14} aria-hidden="true" />
+                    </LcdSpinner>
+                  ) : (
+                    <LcdIcon icon={RefreshCw} glyph="reload" size={14} aria-hidden="true" />
+                  )}
+                  <span className="sr-only">{tActors("runtimeDetection.recheck")}</span>
+                </Button>
+              </div>
               {retired ? (
                 <SettingsNotice tone="warning" role="status" className="mt-2">
                   {tActors("runtimeDetection.retired")}
+                </SettingsNotice>
+              ) : selectedMissing ? (
+                <SettingsNotice tone="warning" role="status" className="mt-2">
+                  {tActors("runtimeDetection.missing")}
                 </SettingsNotice>
               ) : null}
               <OpenCodeManagedModelHint runtime={form.settings.runtime} structuredRole={role} />

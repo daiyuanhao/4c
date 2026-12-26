@@ -854,4 +854,107 @@ describe("inlineLiveTurnModel", () => {
     expect(model.turns[0].completedTools.map((s) => s.kind)).toEqual(["read"]);
     expect(model.turns[0].activeTool?.kind).toBe("patch");
   });
+
+  it("preserves an actor's active progress and timer when the user sends a newer message to another actor", () => {
+    const devActor: Actor = {
+      id: "dev",
+      title: "dev",
+      role: "peer",
+      runtime: "claude",
+      runner: "headless",
+      enabled: true,
+      running: true,
+      effective_working_state: "working",
+      effective_working_updated_at: "2026-12-26T17:17:28Z",
+    };
+    const designActor: Actor = {
+      id: "design",
+      title: "design",
+      role: "peer",
+      runtime: "antigravity",
+      runner: "headless",
+      enabled: true,
+      running: true,
+      effective_working_state: "idle",
+    };
+    const devCard: LiveWorkCard = {
+      actorId: "dev",
+      actorLabel: "dev",
+      runtime: "claude",
+      phase: "streaming",
+      streamPhase: "commentary",
+      pendingEventId: "u-dev",
+      streamId: "s-dev",
+      updatedAt: "2026-12-26T17:20:23Z",
+      text: "正在改 group_clear.rs",
+      activities: [
+        {
+          id: "a1",
+          kind: "command",
+          status: "completed",
+          summary: "Running cargo test",
+          ts: "2026-12-26T17:20:23Z",
+        },
+      ],
+      previewSessions: [
+        {
+          remoteActorId: "dev",
+          pendingEventId: "u-dev",
+          currentStreamId: "s-dev",
+          phase: "streaming",
+          streamPhase: "commentary",
+          updatedAt: "2026-12-26T17:20:23Z",
+          transcriptBlocks: [
+            {
+              id: "tb1",
+              streamId: "s-dev",
+              streamPhase: "commentary",
+              text: "正在改 group_clear.rs",
+              updatedAt: "2026-12-26T17:20:23Z",
+              completed: false,
+              transient: false,
+            },
+          ],
+          activities: [
+            {
+              id: "a1",
+              kind: "command",
+              status: "completed",
+              summary: "Running cargo test",
+              ts: "2026-12-26T17:20:23Z",
+            },
+          ],
+        },
+      ],
+    };
+
+    const model = buildInlineLiveTurnModel({
+      actors: [devActor, designActor],
+      liveWorkCards: [devCard],
+      nowMs: Date.parse("2026-12-26T17:20:39Z"),
+      messages: [
+        {
+          id: "u-dev",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-26T17:17:27Z",
+          data: { text: "还在改吗", to: ["dev"] },
+        },
+        {
+          id: "u-design",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-26T17:20:25Z",
+          data: { text: "A，这首最佳实践对不对", to: ["design"] },
+        },
+      ],
+    });
+
+    const devTurn = model.turns.find((t) => t.actorId === "dev");
+    expect(devTurn).toBeDefined();
+    expect(devTurn?.completedTools).toHaveLength(1);
+    expect(devTurn?.narrativeBlocks[0]?.text).toContain("group_clear.rs");
+    expect(devTurn?.startedAtMs).toBeLessThanOrEqual(Date.parse("2026-12-26T17:20:23Z"));
+    expect(devTurn?.startedAtMs).not.toBe(Date.parse("2026-12-26T17:20:25Z"));
+  });
 });

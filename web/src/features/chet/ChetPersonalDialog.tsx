@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidePanelHeader } from "../../components/layout/SidePanelHeader";
@@ -10,14 +10,18 @@ import { Textarea } from "../../components/ui/textarea";
 import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import {
   fetchChetChangeText,
+  fetchChetInitSuggestions,
   type ChetFile,
   type ChetFileChange,
   type ChetFileId,
+  type ChetInitGoalSuggestion,
+  type ChetInitSuggestions,
 } from "../../services/api/chetPersonal";
 import { useUIStore } from "../../stores";
 import { classNames } from "../../utils/classNames";
 import { formatFullTime, formatMessageTimestamp } from "../../utils/time";
 import { addGoal, parseGoals, setGoalDone, type ChetGoal } from "./chetGoals";
+import { GoalsEmptyStarter, MemoryEmptyStarter, SoulEmptyStarter } from "./ChetPersonalStarters";
 import { useChetName, useChetScope } from "./chetScope";
 import type { ChetPersonalState, ChetSaveError } from "./useChetPersonal";
 
@@ -35,9 +39,14 @@ const KNOWN_ERRORS = new Set([
 type Draft = { text: string; base: string };
 export type ChetDrafts = Partial<Record<ChetFileId, Draft>>;
 
-/** The text a new Chet starts with, which only asks to be replaced. */
-const UNTOUCHED_SOUL =
+/** Legacy fallback when connected to an older daemon that omits `file.is_default`. */
+const LEGACY_UNTOUCHED_SOUL =
   /^# .+\n\nDescribe .+ here: what it is for, how it talks, and what it must never do\.\s*$/;
+
+function isDefaultTemplateFile(file: ChetFile): boolean {
+  if (typeof file.is_default === "boolean") return file.is_default;
+  return file.file === "soul" && LEGACY_UNTOUCHED_SOUL.test(file.text);
+}
 
 function useErrorText() {
   const { t } = useTranslation("modals");
@@ -62,6 +71,7 @@ export function ChetPersonalSidePanel({
   onTab,
   drafts,
   onDrafts,
+  onAskChet,
   onClose,
 }: {
   id: string;
@@ -71,15 +81,41 @@ export function ChetPersonalSidePanel({
   /** Kept by the page, so leaving this panel does not lose typed text. */
   drafts: ChetDrafts;
   onDrafts(update: (current: ChetDrafts) => ChetDrafts): void;
+  /** Sends a starter prompt into Chet's chat (e.g. help organize goals or customize style). */
+  onAskChet?: (prompt: string) => void;
   /** Absent where a mobile tab closes it. */
   onClose?: () => void;
 }) {
   const { t } = useTranslation(["modals", "common"]);
   const name = useChetName();
+  const chetId = useChetScope()?.id;
+  const readOnly = useUIStore((state) => state.webReadOnly);
   const [editingGoals, setEditingGoals] = useState(false);
+  const [suggestions, setSuggestions] = useState<ChetInitSuggestions | null>(null);
   const files = personal.data?.files ?? [];
+  const needsInitSuggestions =
+    !readOnly &&
+    Boolean(personal.data) &&
+    (files.some(isDefaultTemplateFile) || (personal.data?.goals.length ?? 0) === 0);
+
+  useEffect(() => {
+    if (!needsInitSuggestions) return undefined;
+    let alive = true;
+    void fetchChetInitSuggestions(chetId).then((response) => {
+      if (!alive) return;
+      if (response.ok) setSuggestions(response.result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [chetId, needsInitSuggestions]);
+
   const unsaved = (id: ChetPersonalTab) =>
-    files.some(({ file, text }) => file === id && (drafts[file]?.text ?? text) !== text);
+    files.some((item) => {
+      if (item.file !== id) return false;
+      const shown = isDefaultTemplateFile(item) ? "" : item.text;
+      return drafts[item.file] !== undefined && drafts[item.file]!.text !== shown;
+    });
   const file = files.find((item) => item.file === tab);
   const setDraft = (fileId: ChetFileId, draft: Draft | undefined) =>
     onDrafts((current) => ({ ...current, [fileId]: draft }));
@@ -145,13 +181,28 @@ export function ChetPersonalSidePanel({
           {tab === "changes" ? (
             <Changes personal={personal} />
           ) : !file ? null : tab === "goals" && !editingGoals && !drafts.goals ? (
-            <Goals personal={personal} file={file} onEditText={() => setEditingGoals(true)} />
+            <Goals
+              personal={personal}
+              file={file}
+              suggestions={suggestions?.goals ?? []}
+              onSuggestionAdded={(addedText) =>
+                setSuggestions((current) =>
+                  current
+                    ? { ...current, goals: current.goals.filter((g) => g.text !== addedText) }
+                    : current,
+                )
+              }
+              onAskChet={onAskChet}
+              onEditText={() => setEditingGoals(true)}
+            />
           ) : (
             <FileEditor
               personal={personal}
               file={file}
               draft={drafts[file.file]}
+              memoryDraft={suggestions?.memory_draft ?? ""}
               onDraft={(draft) => setDraft(file.file, draft)}
+              onAskChet={onAskChet}
               onBack={
                 tab === "goals"
                   ? () => {
@@ -184,10 +235,16 @@ function Problem({ text, action }: { text: string; action?: ReactNode }) {
 function Goals({
   personal,
   file,
+  suggestions,
+  onSuggestionAdded,
+  onAskChet,
   onEditText,
 }: {
   personal: ChetPersonalState;
   file: ChetFile;
+  suggestions: readonly ChetInitGoalSuggestion[];
+  onSuggestionAdded(text: string): void;
+  onAskChet?: (prompt: string) => void;
   onEditText(): void;
 }) {
   const { t } = useTranslation("modals");
@@ -198,7 +255,8 @@ function Goals({
   const [error, setError] = useState<ChetSaveError>("");
   /** The goal being checked off, shown as the user left it until that is saved. */
   const [pending, setPending] = useState<ChetGoal | null>(null);
-  const goals = parseGoals(file.text);
+  const isDefault = isDefaultTemplateFile(file);
+  const goals = isDefault ? [] : parseGoals(file.text);
   const held = personal.busy || readOnly;
 
   const toggle = async (goal: ChetGoal) => {
@@ -206,12 +264,26 @@ function Goals({
     setError(await personal.editFile("goals", (text) => setGoalDone(text, goal, !goal.done)));
     setPending(null);
   };
+  const writeNewGoal = async (goalText: string): Promise<ChetSaveError> => {
+    // 默认模板态直接用干净列表替换英文模板，避免把新目标拼在模板文字后面。
+    if (isDefault) {
+      return personal.saveFile("goals", `# Goals\n\n- [ ] ${goalText}\n`, file.revision);
+    }
+    return personal.editFile("goals", (text) => addGoal(text, goalText));
+  };
   const add = async () => {
     const goal = next.trim();
     if (!goal || held) return;
-    const failure = await personal.editFile("goals", (text) => addGoal(text, goal));
+    const failure = await writeNewGoal(goal);
     setError(failure);
     if (!failure) setNext("");
+  };
+  const addFromSuggestion = async (suggestion: ChetInitGoalSuggestion) => {
+    const goal = suggestion.text.trim();
+    if (!goal || held) return;
+    const failure = await writeNewGoal(goal);
+    setError(failure);
+    if (!failure) onSuggestionAdded(suggestion.text);
   };
 
   return (
@@ -300,6 +372,14 @@ function Goals({
             </Button>
           </form>
         )}
+        {!readOnly && goals.length === 0 ? (
+          <GoalsEmptyStarter
+            suggestions={suggestions}
+            busy={held}
+            onAddSuggestion={(suggestion) => void addFromSuggestion(suggestion)}
+            onAskChet={onAskChet}
+          />
+        ) : null}
       </div>
       {readOnly ? null : (
         <div className={FOOTER}>
@@ -323,13 +403,17 @@ function FileEditor({
   personal,
   file,
   draft,
+  memoryDraft,
   onDraft,
+  onAskChet,
   onBack,
 }: {
   personal: ChetPersonalState;
   file: ChetFile;
   draft: Draft | undefined;
+  memoryDraft: string;
   onDraft(draft: Draft | undefined): void;
+  onAskChet?: (prompt: string) => void;
   onBack?: () => void;
 }) {
   const { t } = useTranslation("modals");
@@ -338,9 +422,10 @@ function FileEditor({
   const [error, setError] = useState<ChetSaveError>("");
   const [saving, setSaving] = useState(false);
   const name = useChetName();
-  const untouched = file.file === "soul" && UNTOUCHED_SOUL.test(file.text);
-  const text = draft?.text ?? (untouched ? "" : file.text);
-  const changed = draft !== undefined && draft.text !== file.text;
+  const isDefault = isDefaultTemplateFile(file);
+  const initialText = isDefault ? "" : file.text;
+  const text = draft?.text ?? initialText;
+  const changed = draft !== undefined && draft.text !== initialText;
   // Chet can write here while the user types; the typed text stays until they choose.
   const outdated = changed && draft.base !== file.revision;
   const save = async () => {
@@ -352,6 +437,16 @@ function FileEditor({
     else if (failure === "chet_file_changed") void personal.refresh();
     setError(failure === "chet_file_changed" ? "" : failure);
   };
+  const applyStarterText = (starterText: string) => {
+    setError("");
+    onDraft({ text: starterText, base: draft?.base ?? file.revision });
+  };
+  const placeholder =
+    file.file === "soul"
+      ? t("chet.personal.soulHint", { name })
+      : file.file === "memory"
+        ? t("chet.personal.memoryHint", { name })
+        : undefined;
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-3.5 py-3">
@@ -369,11 +464,25 @@ function FileEditor({
             text={errorText(error) || (file.has_secret ? t("chet.personal.hasSecret") : "")}
           />
         )}
+        {!readOnly && isDefault && !text.trim() && file.file === "soul" ? (
+          <SoulEmptyStarter
+            disabled={saving || personal.busy}
+            onPickPreset={applyStarterText}
+            onAskChet={onAskChet}
+          />
+        ) : null}
+        {!readOnly && isDefault && !text.trim() && file.file === "memory" ? (
+          <MemoryEmptyStarter
+            memoryDraft={memoryDraft}
+            disabled={saving || personal.busy}
+            onFillDraft={applyStarterText}
+          />
+        ) : null}
         <Textarea
           value={text}
           readOnly={readOnly}
           spellCheck={false}
-          placeholder={file.file === "soul" ? t("chet.personal.soulHint", { name }) : undefined}
+          placeholder={placeholder}
           aria-label={t(`chet.personal.tabs.${file.file}`)}
           onChange={(event) => {
             setError("");
@@ -414,13 +523,19 @@ function FileEditor({
 
 function Changes({ personal }: { personal: ChetPersonalState }) {
   const { t } = useTranslation("modals");
+  const name = useChetName();
   const [openId, setOpenId] = useState<string | null>(null);
   const changes = personal.data?.changes ?? [];
   if (!changes.length) {
     return (
-      <p className="py-16 text-center text-sm text-[var(--color-text-muted)]">
-        {t("chet.personal.noChanges")}
-      </p>
+      <div className="px-4 py-14 text-center">
+        <p className="text-sm font-medium text-[var(--color-text-secondary)]">
+          {t("chet.personal.noChanges")}
+        </p>
+        <p className="mx-auto mt-1.5 max-w-[16rem] text-xs leading-5 text-[var(--color-text-muted)]">
+          {t("chet.personal.noChangesHint", { name })}
+        </p>
+      </div>
     );
   }
   return (

@@ -328,6 +328,17 @@ function ActorLiveTurnRow({
   const hasTimelineThinking = liveTimelineSteps.some((step) => step.kind === "thinking");
   // 若时间线中已按真实顺序穿插思考行，则顶部状态行不再重复折叠同一段思考文本。
   const hasThoughtDisclosure = Boolean(turn.thoughtText) && !hasTimelineThinking;
+  // 进入最终回复正文且工具/计划已停跑时，将 4 步实时时间线自动平滑收折进顶部单行摘要，
+  // 落盘替换成 WorkRhythmBar 时做到 0px 跳动；若用户手动点开则尊重展开态并跨落盘记忆。
+  const hasFinalStreamBody =
+    Boolean(smoothedMarkdown) &&
+    turn.activeTool === null &&
+    !turn.planSteps.some((step) => step.status === "in_progress");
+  const timelineAutoCollapsed = liveTimelineSteps.length > 0 && hasFinalStreamBody;
+  const timelineExpanded =
+    liveTimelineSteps.length > 0 && (!timelineAutoCollapsed || thoughtExpanded);
+  const canToggleHeaderProcess = hasThoughtDisclosure || timelineAutoCollapsed;
+  const headerDisclosureExpanded = hasThoughtDisclosure ? thoughtExpanded : timelineExpanded;
 
   // 冷静节流仅作用于变化频繁的动作文本；耗时秒数直接拼接，保证计时顺畅不卡顿。
   const rawActionHeadline = useMemo(() => {
@@ -405,12 +416,12 @@ function ActorLiveTurnRow({
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                 <button
                   type="button"
-                  disabled={!hasThoughtDisclosure}
-                  aria-expanded={hasThoughtDisclosure ? thoughtExpanded : undefined}
-                  onClick={() => hasThoughtDisclosure && setThoughtExpanded((prev) => !prev)}
+                  disabled={!canToggleHeaderProcess}
+                  aria-expanded={canToggleHeaderProcess ? headerDisclosureExpanded : undefined}
+                  onClick={() => canToggleHeaderProcess && setThoughtExpanded((prev) => !prev)}
                   className={classNames(
                     "group/rhythm inline-flex min-h-6 max-w-full items-center gap-2 rounded-md py-0.5 text-left text-[12px] leading-4 transition-colors",
-                    hasThoughtDisclosure
+                    canToggleHeaderProcess
                       ? "cursor-pointer hover:text-[var(--color-text-primary)]"
                       : "cursor-default",
                   )}
@@ -457,8 +468,8 @@ function ActorLiveTurnRow({
                       <span>{elapsed}</span>
                     </span>
                   ) : null}
-                  {hasThoughtDisclosure ? (
-                    thoughtExpanded ? (
+                  {canToggleHeaderProcess ? (
+                    headerDisclosureExpanded ? (
                       <ChevronDown className="h-3 w-3 shrink-0 text-[var(--color-text-tertiary)] opacity-70" />
                     ) : (
                       <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-text-tertiary)] opacity-60 transition-opacity group-hover/rhythm:opacity-95" />
@@ -499,16 +510,22 @@ function ActorLiveTurnRow({
               ) : null}
             </div>
 
-            {/* Structured / ACP 实时直出「活体时间线」：最近 4 步可见，思考与工具按真实时间序穿插 */}
-            {liveTimelineSteps.length > 0 ? (
-              <div className="mb-2" data-inline-live-tools>
-                <WorkStepTimeline
-                  steps={liveTimelineSteps}
-                  previewLimit={LIVE_TIMELINE_PREVIEW_LIMIT}
-                  disclosurePrefix={disclosureKey}
-                />
-              </div>
-            ) : null}
+            {/* Structured / ACP 实时直出「活体时间线」：0→1 步平滑展开、进入最终正文平滑收折进顶部摘要 */}
+            <SmoothDisclosure
+              open={timelineExpanded}
+              className={classNames("duration-[200ms]", timelineExpanded ? "mb-2" : "mb-0")}
+            >
+              {liveTimelineSteps.length > 0 ? (
+                <div data-inline-live-tools>
+                  <WorkStepTimeline
+                    steps={liveTimelineSteps}
+                    previewLimit={LIVE_TIMELINE_PREVIEW_LIMIT}
+                    disclosurePrefix={disclosureKey}
+                    live
+                  />
+                </div>
+              ) : null}
+            </SmoothDisclosure>
 
             {/* 去重卡片框后的轻量执行计划：1.5px 细竖线 + 一行进度，超过 4 步可收折 */}
             {turn.planSteps.length > 0 && (
@@ -886,7 +903,11 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
   const fullTurns = collapseCompactGroup ? detailedTurns : model.turns;
 
   return (
-    <div className="chat-reading-width" aria-live="polite" data-inline-live-turn>
+    <div
+      className="chat-reading-width animate-in fade-in-0 duration-150 ease-out motion-reduce:animate-none"
+      aria-live="polite"
+      data-inline-live-turn
+    >
       {fullTurns.map((turn) => (
         <ActorLiveTurnRow
           key={turn.actorId}

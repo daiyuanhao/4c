@@ -119,7 +119,7 @@ export function GroupEditModal({
                       variant="outline"
                       className="w-full sm:w-auto transition-all ease-spring duration-300"
                       onClick={onReset}
-                      disabled={busy === "group-reset"}
+                      disabled={busy === "group-clear"}
                     >
                       {t("groupEdit.resetGroup")}
                     </Button>

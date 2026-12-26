@@ -332,6 +332,7 @@ export type ChatMessageData = {
 export type DeliveryEvidence = "terminal_written" | "channel_accepted";
 
 export type DeliveryWaitingReason =
+  | "actor_busy"
   | "group_paused"
   | "group_stopped"
   | "member_disabled"
@@ -1625,6 +1626,11 @@ export type AutomationSnippetCatalog = {
   custom: Record<string, string>;
 };
 
+export type AutomationSuppressedDetail = {
+  kind: "no_targets" | "targets_disabled" | "targets_missing" | "selector_empty";
+  targets?: string[];
+};
+
 export type AutomationRuleStatus = {
   /** The scheduler's clock base, written on resume too; not evidence of a run. */
   last_fired_at?: string;
@@ -1633,12 +1639,18 @@ export type AutomationRuleStatus = {
   next_fire_at?: string | null;
   fired_count?: number;
   completed?: boolean;
+  /** True when a one-time `at` rule passed its scheduled time without firing and cannot run now. */
+  expired?: boolean;
   completed_at?: string;
   /** When a notification of this rule last reached the ledger; null when unknown. */
   last_run_at?: string | null;
   last_run_kind?: "scheduled" | "manual" | null;
   /** Why the rule will not fire now, from the daemon's own Group state. */
   suppressed_reason?: "group_paused" | "group_stopped" | "idle_standup" | "no_recipient" | null;
+  /** Structured recipient diagnosis when suppressed_reason is "no_recipient". */
+  suppressed_detail?: AutomationSuppressedDetail | null;
+  /** True when original recipients are unavailable and delivery automatically falls back to @foreman. */
+  fallback_to_foreman?: boolean;
 };
 
 export type AutomationRunResult = { rule_id: string; run_at: string; notified: string[] };
