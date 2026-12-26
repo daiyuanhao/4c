@@ -55,6 +55,15 @@ fn an_upkeep_starts_once_and_only_after_something_new_and_a_quiet_moment() {
             .expect("input");
     };
     talk();
+    assert!(settings(&home).expect("default").enabled);
+    save_settings(
+        &home,
+        Settings {
+            enabled: false,
+            ..Settings::default()
+        },
+    )
+    .expect("off");
     assert_eq!(begin(&home, &in_days(2)).expect("off"), None);
     let on = Settings {
         enabled: true,

@@ -41,7 +41,7 @@ pub enum Every {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// Off until the user turns it on: each upkeep uses their Runtime's quota.
+    /// On by default: runs only when there is new conversation/edits and after a quiet window.
     pub enabled: bool,
     pub every: Every,
     /// Local time.
@@ -51,7 +51,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             every: Every::Day,
             hour: 3,
         }

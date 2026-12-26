@@ -53,7 +53,7 @@ async fn each_chet_has_its_own_switches_and_a_stopped_one_does_not_speak_first()
     assert_eq!(status, StatusCode::OK, "{body}");
     let result = &body["result"];
     assert_eq!(result["look_around"]["settings"]["enabled"], false);
-    assert_eq!(result["upkeep"]["settings"]["enabled"], false);
+    assert_eq!(result["upkeep"]["settings"]["enabled"], true);
     assert_eq!(result["first_run"], "pending");
     assert!(
         result["files"]
