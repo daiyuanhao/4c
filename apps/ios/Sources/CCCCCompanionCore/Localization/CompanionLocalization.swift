@@ -197,8 +197,6 @@ public enum L10n {
         "connection.revoked": "Revoked",
 
         // Inbox
-        "tab.needs_you": "Needs you",
-        "tab.workspace": "Workspace",
         "inbox.title": "Needs you",
         "inbox.hosts_button": "Hosts",
         "inbox.manage_hosts_a11y": "Manage paired hosts",
@@ -243,6 +241,9 @@ public enum L10n {
 
         // Web workspace
         "web.title": "Workspace",
+        "web.open_inbox": "Needs you",
+        "web.open_inbox_count": "Needs you (%d)",
+        "web.floating_inbox_a11y": "Open Needs you and host menu",
         "web.switch_host_a11y": "Switch host",
         "web.back_a11y": "Go back",
         "web.reload_a11y": "Reload page",
@@ -253,8 +254,9 @@ public enum L10n {
         "web.login_link_placeholder": "Paste https://…/api/v1/web_access/exchange?code=…",
         "web.login_link_message": "Paste a one-time Web login link from your host to sign in inside the app.",
         "web.login_link_open": "Open",
-        "web.login_link_invalid": "Enter a valid http:// or https:// login link.",
+        "web.login_link_invalid": "Enter a valid http:// or https:// login link for a paired host.",
         "web.manage_hosts": "Manage hosts",
+        "web.pair_host": "Pair a host",
         "web.empty_no_hosts": "No web-reachable host paired",
         "web.empty_relay_only": "This host connects via Encrypted Relay only",
         "web.empty_relay_action": "Open native group chat",
@@ -484,8 +486,6 @@ public enum L10n {
         "connection.revoked": "已撤销",
 
         // Inbox
-        "tab.needs_you": "待处理",
-        "tab.workspace": "工作台",
         "inbox.title": "待你处理",
         "inbox.hosts_button": "主机",
         "inbox.manage_hosts_a11y": "管理已配对主机",
@@ -530,6 +530,9 @@ public enum L10n {
 
         // Web workspace
         "web.title": "工作台",
+        "web.open_inbox": "待处理",
+        "web.open_inbox_count": "待处理（%d）",
+        "web.floating_inbox_a11y": "打开待处理与主机菜单",
         "web.switch_host_a11y": "切换主机",
         "web.back_a11y": "返回上一页",
         "web.reload_a11y": "刷新页面",
@@ -540,8 +543,9 @@ public enum L10n {
         "web.login_link_placeholder": "粘贴 https://…/api/v1/web_access/exchange?code=…",
         "web.login_link_message": "粘贴主机生成的一次性 Web 登录链接，直接在应用内完成免密登录。",
         "web.login_link_open": "打开",
-        "web.login_link_invalid": "请输入有效的 http:// 或 https:// 登录链接。",
+        "web.login_link_invalid": "请粘贴已配对主机的有效登录链接。",
         "web.manage_hosts": "管理主机",
+        "web.pair_host": "扫码配对",
         "web.empty_no_hosts": "暂无可直连的 Web 主机",
         "web.empty_relay_only": "当前主机仅通过加密中转连接",
         "web.empty_relay_action": "使用原生轻聊",
@@ -771,8 +775,6 @@ public enum L10n {
         "connection.revoked": "失効済み",
 
         // Inbox
-        "tab.needs_you": "要対応",
-        "tab.workspace": "ワークスペース",
         "inbox.title": "要対応",
         "inbox.hosts_button": "ホスト",
         "inbox.manage_hosts_a11y": "ペアリング済みホストを管理",
@@ -817,6 +819,9 @@ public enum L10n {
 
         // Web workspace
         "web.title": "ワークスペース",
+        "web.open_inbox": "要対応",
+        "web.open_inbox_count": "要対応（%d）",
+        "web.floating_inbox_a11y": "要対応とホストメニューを開く",
         "web.switch_host_a11y": "ホストを切り替え",
         "web.back_a11y": "戻る",
         "web.reload_a11y": "再読み込み",
@@ -827,8 +832,9 @@ public enum L10n {
         "web.login_link_placeholder": "https://…/api/v1/web_access/exchange?code=… を貼り付け",
         "web.login_link_message": "ホストのワンタイム Web ログインリンクを貼り付けてアプリ内でサインインします。",
         "web.login_link_open": "開く",
-        "web.login_link_invalid": "有効な http:// または https:// リンクを入力してください。",
+        "web.login_link_invalid": "ペアリング済みホストの有効なリンクを入力してください。",
         "web.manage_hosts": "ホスト管理",
+        "web.pair_host": "ホストをペアリング",
         "web.empty_no_hosts": "Web 接続可能なホストがありません",
         "web.empty_relay_only": "このホストは暗号化リレー専用です",
         "web.empty_relay_action": "ネイティブチャットを開く",

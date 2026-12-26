@@ -26,6 +26,7 @@ public struct DevicePairingPayload: Codable, Sendable, Equatable {
     public let pairingCode: String
     public let expiresAt: String
     public let baseURL: URL?
+    public let lanURL: URL?
     public let relayURL: URL?
     public let hostE2eePublicKey: String?
     public let hostLabel: String?
@@ -39,6 +40,7 @@ public struct DevicePairingPayload: Codable, Sendable, Equatable {
         case pairingCode = "pairing_code"
         case expiresAt = "expires_at"
         case baseURL = "base_url"
+        case lanURL = "lan_url"
         case relayURL = "relay_url"
         case hostE2eePublicKey = "host_e2ee_public_key"
         case hostLabel = "label"
@@ -53,6 +55,7 @@ public struct DevicePairingPayload: Codable, Sendable, Equatable {
         pairingCode: String,
         expiresAt: String,
         baseURL: URL? = nil,
+        lanURL: URL? = nil,
         relayURL: URL? = nil,
         hostE2eePublicKey: String? = nil,
         hostLabel: String? = nil,
@@ -65,6 +68,7 @@ public struct DevicePairingPayload: Codable, Sendable, Equatable {
         self.pairingCode = pairingCode
         self.expiresAt = expiresAt
         self.baseURL = baseURL
+        self.lanURL = lanURL
         self.relayURL = relayURL
         self.hostE2eePublicKey = hostE2eePublicKey
         self.hostLabel = hostLabel
@@ -80,6 +84,7 @@ public struct DevicePairingPayload: Codable, Sendable, Equatable {
         self.pairingCode = try container.decode(String.self, forKey: .pairingCode)
         self.expiresAt = try container.decode(String.self, forKey: .expiresAt)
         self.baseURL = try container.decodeIfPresent(URL.self, forKey: .baseURL)
+        self.lanURL = try container.decodeIfPresent(URL.self, forKey: .lanURL)
         self.relayURL = try container.decodeIfPresent(URL.self, forKey: .relayURL)
         self.hostE2eePublicKey = try container.decodeIfPresent(String.self, forKey: .hostE2eePublicKey)
         self.hostLabel = try container.decodeIfPresent(String.self, forKey: .hostLabel)

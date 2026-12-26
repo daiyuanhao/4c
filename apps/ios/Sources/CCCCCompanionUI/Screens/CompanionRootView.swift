@@ -1,7 +1,10 @@
 import CCCCCompanionCore
 import SwiftUI
 
-/// iOS 伴侣客户端根视图：整合收件箱、详情 Sheet、QR 配对、Host 管理、生物识别锁、角标/小组件同步与瞬时反馈胶囊。
+/// iOS 伴侣客户端根视图：
+/// - 当存在可直连的 Web 主机时，全屏纯净呈现完整 Web 工作台（无底部 TabBar、无双层顶栏）；
+/// - 跨主机待处理、主机管理、扫码配对通过边缘可拖拽微胶囊按需拉起原生 Sheet；
+/// - 收到推送/点击小组件时直接弹出原生快办卡片；尚未配对 Web 主机或纯中继模式下自动全屏呈现原生待处理页。
 public struct CompanionRootView: View {
     @Bindable var store: CompanionStore
     @Bindable var pushManager: WakePushManager
@@ -11,18 +14,13 @@ public struct CompanionRootView: View {
     @State private var updateChecker = AppUpdateChecker()
     @State private var hasBootstrappedSession = false
 
-    private enum RootTab: Hashable {
-        case needsYou
-        case workspace
-    }
-
     private struct PairingSheetSession: Identifiable {
         let id = UUID()
         let initialPayload: String?
     }
 
-    @State private var selectedTab: RootTab = .needsYou
     @State private var webTarget: WebWorkspaceTarget?
+    @State private var isShowingInbox = false
     @State private var selectedRow: InboxRowModel?
     @State private var selectedGroupChat: GroupSummary?
     @State private var isShowingHosts = false
@@ -35,14 +33,35 @@ public struct CompanionRootView: View {
         self.pushManager = pushManager
     }
 
+    private var hasWebCapableHost: Bool {
+        store.hosts.contains(where: \.supportsWebWorkspace)
+    }
+
     private var isPresentingSheet: Bool {
-        selectedRow != nil || selectedGroupChat != nil || isShowingHosts || pairingSession != nil
+        isShowingInbox || selectedRow != nil || selectedGroupChat != nil || isShowingHosts || pairingSession != nil
     }
 
     public var body: some View {
         let _ = store.language
         ZStack(alignment: .bottom) {
-            TabView(selection: $selectedTab) {
+            if hasWebCapableHost {
+                WebWorkspaceView(
+                    store: store,
+                    target: $webTarget,
+                    onOpenInbox: {
+                        isShowingInbox = true
+                    },
+                    onOpenHosts: {
+                        isShowingHosts = true
+                    },
+                    onOpenPairing: {
+                        pairingSession = PairingSheetSession(initialPayload: nil)
+                    },
+                    onOpenNativeFallbackChat: { group in
+                        selectedGroupChat = group
+                    }
+                )
+            } else {
                 NavigationStack {
                     NeedsYouInboxView(
                         store: store,
@@ -61,36 +80,12 @@ public struct CompanionRootView: View {
                         }
                     )
                 }
-                .tabItem {
-                    Label(L10n.t("tab.needs_you"), systemImage: "tray.full")
-                }
-                .badge(store.totalNeedsYouCount)
-                .tag(RootTab.needsYou)
-
-                WebWorkspaceView(
-                    store: store,
-                    target: $webTarget,
-                    onOpenHosts: {
-                        isShowingHosts = true
-                    },
-                    onOpenPairing: {
-                        pairingSession = PairingSheetSession(initialPayload: nil)
-                    },
-                    onOpenNativeFallbackChat: { group in
-                        selectedGroupChat = group
-                    }
-                )
-                .tabItem {
-                    Label(L10n.t("tab.workspace"), systemImage: "bubble.left.and.bubble.right")
-                }
-                .tag(RootTab.workspace)
             }
-            .tint(CompanionTheme.accentCharcoal)
 
             if let banner = store.banner, !isPresentingSheet {
                 FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
                     .padding(.horizontal, CompanionTheme.Spacing.md)
-                    .padding(.bottom, 64)
+                    .padding(.bottom, CompanionTheme.Spacing.lg)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
@@ -101,6 +96,62 @@ public struct CompanionRootView: View {
         .animation(CompanionMotion.smooth, value: store.banner?.id)
         .animation(CompanionMotion.smooth, value: biometric.isUnlocked)
         .environment(\.locale, store.resolvedLocale)
+        .sheet(isPresented: $isShowingInbox) {
+            NavigationStack {
+                ZStack(alignment: .bottom) {
+                    NeedsYouInboxView(
+                        store: store,
+                        updateChecker: updateChecker,
+                        onSelectRow: { row in
+                            isShowingInbox = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(220))
+                                selectedRow = row
+                            }
+                        },
+                        onSelectGroup: { group in
+                            isShowingInbox = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(220))
+                                openGroupConversation(group: group, eventId: nil)
+                            }
+                        },
+                        onOpenHosts: {
+                            isShowingInbox = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(220))
+                                isShowingHosts = true
+                            }
+                        },
+                        onOpenPairing: {
+                            isShowingInbox = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(220))
+                                pairingSession = PairingSheetSession(initialPayload: nil)
+                            }
+                        }
+                    )
+
+                    if let banner = store.banner {
+                        FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
+                            .padding(.horizontal, CompanionTheme.Spacing.md)
+                            .padding(.bottom, CompanionTheme.Spacing.lg)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(CompanionMotion.smooth, value: store.banner?.id)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.t("common.close")) {
+                            isShowingInbox = false
+                        }
+                    }
+                }
+            }
+            .environment(\.locale, store.resolvedLocale)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(item: $selectedRow) { row in
             ActionDetailSheet(
                 row: row,
@@ -114,9 +165,9 @@ public struct CompanionRootView: View {
                     }
                 }
             )
-                .environment(\.locale, store.resolvedLocale)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            .environment(\.locale, store.resolvedLocale)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(item: $selectedGroupChat) { group in
             GroupChatSheet(group: group, store: store)
@@ -146,10 +197,12 @@ public struct CompanionRootView: View {
             guard let link = CompanionDeepLink.parse(url) else { return }
             switch link {
             case .pair(let rawURL):
+                isShowingInbox = false
                 isShowingHosts = false
                 selectedRow = nil
                 pairingSession = PairingSheetSession(initialPayload: rawURL)
             case .item(let hostId, let groupId, let itemId):
+                isShowingInbox = false
                 isShowingHosts = false
                 pairingSession = nil
                 Task {
@@ -161,6 +214,9 @@ public struct CompanionRootView: View {
                 isShowingHosts = false
                 pairingSession = nil
                 selectedRow = nil
+                if hasWebCapableHost {
+                    isShowingInbox = true
+                }
             }
         }
         .onChange(of: pushManager.pendingRouteTarget?.id) { _, _ in
@@ -231,14 +287,12 @@ public struct CompanionRootView: View {
            let url = host.webWorkspaceURL(groupId: group.groupId, eventId: eventId)
         {
             webTarget = WebWorkspaceTarget(hostId: host.hostId, url: url)
-            selectedTab = .workspace
             return
         }
         selectedGroupChat = group
     }
 
     private func openNotificationTarget(_ target: NotificationRouteTarget) async {
-        selectedTab = .needsYou
         if let row = store.resolveRow(hostId: target.hostId, groupId: target.groupId, itemId: target.itemId) {
             selectedRow = row
             return

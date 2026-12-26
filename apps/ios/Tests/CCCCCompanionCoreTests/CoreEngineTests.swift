@@ -63,11 +63,13 @@ struct CoreEngineTests {
         #expect(parsedJSON.hostId == "host_studio")
         #expect(parsedJSON.pairingId == "pair_1")
 
-        let urlString = "cccc://pair?v=1&host_id=host_2&host_public_key=pk2&pairing_id=p2&pairing_code=c2&base_url=http://192.168.1.9:8848&label=My+Mac+Studio&expires_at=\(future)"
+        let urlString = "cccc://pair?v=1&host_id=host_2&host_public_key=pk2&pairing_id=p2&pairing_code=c2&base_url=https://mac.example.com&lan_url=http://192.168.1.9:8848&label=My+Mac+Studio&expires_at=\(future)"
         let parsedURL = try QRPairingParser.parse(urlString)
         #expect(parsedURL.hostId == "host_2")
-        #expect(parsedURL.baseURL?.absoluteString == "http://192.168.1.9:8848")
+        #expect(parsedURL.baseURL?.absoluteString == "https://mac.example.com")
+        #expect(parsedURL.lanURL?.absoluteString == "http://192.168.1.9:8848")
         #expect(parsedURL.hostLabel == "My Mac Studio")
+        #expect(parsedURL.canonicalQRPayloadJSON().contains("\"lan_url\":\"http:\\/\\/192.168.1.9:8848\""))
 
         let relayOnlyDeepLink = "cccc://pair?v=1&host_id=host_r&host_e2ee_public_key=e2ee_pk&pairing_id=pr&pairing_code=cr&relay_url=https://relay.example.com&expires_at=\(future)"
         let relayPayload = try QRPairingParser.parse(relayOnlyDeepLink)

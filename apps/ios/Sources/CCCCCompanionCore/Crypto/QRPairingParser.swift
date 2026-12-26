@@ -73,6 +73,7 @@ public enum QRPairingParser {
         let version = Int(query["v"] ?? "1") ?? 1
         let baseURL = query["base_url"].flatMap(URL.init(string:))
             ?? query["endpoint"].flatMap(URL.init(string:))
+        let lanURL = query["lan_url"].flatMap(URL.init(string:))
         let relayURL = query["relay_url"].flatMap(URL.init(string:))
         let hostLabel = query["label"]?.replacingOccurrences(of: "+", with: " ")
         let scopes: [DeviceScope]? = query["scopes"]?
@@ -87,6 +88,7 @@ public enum QRPairingParser {
             pairingCode: pairingCode,
             expiresAt: expiresAt,
             baseURL: baseURL,
+            lanURL: lanURL,
             relayURL: relayURL,
             hostE2eePublicKey: hostE2eePublicKey,
             hostLabel: hostLabel,
