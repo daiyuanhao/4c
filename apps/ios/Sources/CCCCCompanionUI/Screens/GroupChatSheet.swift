@@ -71,13 +71,23 @@ public struct GroupChatSheet: View {
     public var body: some View {
         let _ = store.language
         NavigationStack {
-            VStack(spacing: 0) {
-                messageTimeline
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    messageTimeline
 
-                Divider().overlay(CompanionTheme.hairline)
+                    Divider().overlay(CompanionTheme.hairline)
 
-                composerBar
+                    composerBar
+                }
+
+                if let banner = store.banner {
+                    FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
+                        .padding(.horizontal, CompanionTheme.Spacing.md)
+                        .padding(.bottom, 108)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(CompanionMotion.smooth, value: store.banner?.id)
             .background(CompanionTheme.canvas.ignoresSafeArea())
             .navigationTitle(group.title)
             #if os(iOS)

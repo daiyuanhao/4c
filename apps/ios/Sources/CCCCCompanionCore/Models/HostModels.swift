@@ -116,6 +116,94 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
     public func hasScope(_ scope: DeviceScope) -> Bool {
         scopes.contains(scope)
     }
+
+    /// 是否具备可直接通过内嵌 `WKWebView` 加载完整 Web 工作台的地址（排除示例主机、已撤销主机与纯中继占位地址）。
+    public var supportsWebWorkspace: Bool {
+        guard !isDemo, !isRevoked else { return false }
+        guard let scheme = baseURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = baseURL.host?.lowercased(),
+              !host.isEmpty,
+              host != "relay.invalid"
+        else {
+            return false
+        }
+        return true
+    }
+
+    /// 构造该主机的 Web 工作台地址，支持通过 `?group=<id>&event=<id>&tab=chat` 直达对应群聊或原消息。
+    public func webWorkspaceURL(groupId: String? = nil, eventId: String? = nil) -> URL? {
+        guard supportsWebWorkspace else { return nil }
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.fragment = nil
+        let basePath = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if basePath.isEmpty {
+            components.path = "/ui/"
+        } else if basePath == "ui" || basePath.hasSuffix("/ui") {
+            components.path = "/\(basePath)/"
+        } else {
+            components.path = "/\(basePath)/ui/"
+        }
+
+        var queryItems: [URLQueryItem] = []
+        if let groupId = groupId?.trimmingCharacters(in: .whitespacesAndNewlines), !groupId.isEmpty {
+            queryItems.append(URLQueryItem(name: "group", value: groupId))
+            if let eventId = eventId?.trimmingCharacters(in: .whitespacesAndNewlines), !eventId.isEmpty {
+                queryItems.append(URLQueryItem(name: "event", value: eventId))
+            }
+            queryItems.append(URLQueryItem(name: "tab", value: "chat"))
+        }
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        return components.url
+    }
+
+    /// 判断目标 URL 是否与当前主机同源（同 scheme + host + 有效端口），用于区分 WebView 内跳转与系统浏览器外链。
+    public func isSameOrigin(as candidate: URL) -> Bool {
+        guard let lhsScheme = baseURL.scheme?.lowercased(),
+              let rhsScheme = candidate.scheme?.lowercased(),
+              lhsScheme == rhsScheme,
+              let lhsHost = baseURL.host?.lowercased(),
+              let rhsHost = candidate.host?.lowercased(),
+              lhsHost == rhsHost
+        else {
+            return false
+        }
+        let defaultPort: (String) -> Int = { $0 == "https" ? 443 : 80 }
+        let lhsPort = baseURL.port ?? defaultPort(lhsScheme)
+        let rhsPort = candidate.port ?? defaultPort(rhsScheme)
+        return lhsPort == rhsPort
+    }
+
+    /// 校验用户粘贴的 Web 登录链接（如 `/api/v1/web_access/exchange?code=...`），仅允许有效 `http/https` 地址。
+    public static func validatedWebLoginURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(),
+              !host.isEmpty,
+              host != "relay.invalid"
+        else {
+            return nil
+        }
+        return url
+    }
+
+    /// 将用户粘贴的一次性 Web 登录链接匹配到已配对且支持 Web 工作台的同源主机，防止跨源跳转到外部 Safari 误消费登录码。
+    public static func resolveWebLoginTarget(
+        from raw: String,
+        among hosts: [HostRecord]
+    ) -> (host: HostRecord, url: URL)? {
+        guard let url = validatedWebLoginURL(from: raw),
+              let matchedHost = hosts.first(where: { $0.supportsWebWorkspace && $0.isSameOrigin(as: url) })
+        else {
+            return nil
+        }
+        return (matchedHost, url)
+    }
 }
 
 /// 跨 Host 聚合后的组摘要（同时支撑顶部筛选与 Working 分组展示）。

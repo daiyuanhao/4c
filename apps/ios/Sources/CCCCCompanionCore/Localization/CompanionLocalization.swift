@@ -197,6 +197,8 @@ public enum L10n {
         "connection.revoked": "Revoked",
 
         // Inbox
+        "tab.needs_you": "Needs you",
+        "tab.workspace": "Workspace",
         "inbox.title": "Needs you",
         "inbox.hosts_button": "Hosts",
         "inbox.manage_hosts_a11y": "Manage paired hosts",
@@ -236,6 +238,28 @@ public enum L10n {
         "detail.dictate_start_a11y": "Dictate reply",
         "detail.dictate_stop_a11y": "Stop dictation",
         "detail.open_chat_a11y": "Open group chat",
+        "detail.open_web_a11y": "Open full conversation in Web",
+        "detail.loading_full_message": "Loading full message…",
+
+        // Web workspace
+        "web.title": "Workspace",
+        "web.switch_host_a11y": "Switch host",
+        "web.back_a11y": "Go back",
+        "web.reload_a11y": "Reload page",
+        "web.more_a11y": "More actions",
+        "web.open_in_safari": "Open in Safari",
+        "web.paste_login_link": "Open login link…",
+        "web.login_link_title": "Open Web login link",
+        "web.login_link_placeholder": "Paste https://…/api/v1/web_access/exchange?code=…",
+        "web.login_link_message": "Paste a one-time Web login link from your host to sign in inside the app.",
+        "web.login_link_open": "Open",
+        "web.login_link_invalid": "Enter a valid http:// or https:// login link.",
+        "web.manage_hosts": "Manage hosts",
+        "web.empty_no_hosts": "No web-reachable host paired",
+        "web.empty_relay_only": "This host connects via Encrypted Relay only",
+        "web.empty_relay_action": "Open native group chat",
+        "web.load_failed_title": "Could not load workspace",
+        "web.load_failed_retry": "Try again",
 
         // Group chat
         "chat.groups_section": "Groups",
@@ -460,6 +484,8 @@ public enum L10n {
         "connection.revoked": "已撤销",
 
         // Inbox
+        "tab.needs_you": "待处理",
+        "tab.workspace": "工作台",
         "inbox.title": "待你处理",
         "inbox.hosts_button": "主机",
         "inbox.manage_hosts_a11y": "管理已配对主机",
@@ -499,6 +525,28 @@ public enum L10n {
         "detail.dictate_start_a11y": "语音输入",
         "detail.dictate_stop_a11y": "停止录音",
         "detail.open_chat_a11y": "打开群聊",
+        "detail.open_web_a11y": "在完整对话中打开",
+        "detail.loading_full_message": "正在加载完整内容…",
+
+        // Web workspace
+        "web.title": "工作台",
+        "web.switch_host_a11y": "切换主机",
+        "web.back_a11y": "返回上一页",
+        "web.reload_a11y": "刷新页面",
+        "web.more_a11y": "更多操作",
+        "web.open_in_safari": "在 Safari 中打开",
+        "web.paste_login_link": "打开登录链接…",
+        "web.login_link_title": "打开 Web 登录链接",
+        "web.login_link_placeholder": "粘贴 https://…/api/v1/web_access/exchange?code=…",
+        "web.login_link_message": "粘贴主机生成的一次性 Web 登录链接，直接在应用内完成免密登录。",
+        "web.login_link_open": "打开",
+        "web.login_link_invalid": "请输入有效的 http:// 或 https:// 登录链接。",
+        "web.manage_hosts": "管理主机",
+        "web.empty_no_hosts": "暂无可直连的 Web 主机",
+        "web.empty_relay_only": "当前主机仅通过加密中转连接",
+        "web.empty_relay_action": "使用原生轻聊",
+        "web.load_failed_title": "无法加载工作台",
+        "web.load_failed_retry": "重新加载",
 
         // Group chat
         "chat.groups_section": "工作组",
@@ -723,6 +771,8 @@ public enum L10n {
         "connection.revoked": "失効済み",
 
         // Inbox
+        "tab.needs_you": "要対応",
+        "tab.workspace": "ワークスペース",
         "inbox.title": "要対応",
         "inbox.hosts_button": "ホスト",
         "inbox.manage_hosts_a11y": "ペアリング済みホストを管理",
@@ -762,6 +812,28 @@ public enum L10n {
         "detail.dictate_start_a11y": "音声入力",
         "detail.dictate_stop_a11y": "音声入力を停止",
         "detail.open_chat_a11y": "グループチャットを開く",
+        "detail.open_web_a11y": "Web ワークスペースで開く",
+        "detail.loading_full_message": "全文を読み込み中…",
+
+        // Web workspace
+        "web.title": "ワークスペース",
+        "web.switch_host_a11y": "ホストを切り替え",
+        "web.back_a11y": "戻る",
+        "web.reload_a11y": "再読み込み",
+        "web.more_a11y": "その他の操作",
+        "web.open_in_safari": "Safari で開く",
+        "web.paste_login_link": "ログインリンクを開く…",
+        "web.login_link_title": "Web ログインリンクを開く",
+        "web.login_link_placeholder": "https://…/api/v1/web_access/exchange?code=… を貼り付け",
+        "web.login_link_message": "ホストのワンタイム Web ログインリンクを貼り付けてアプリ内でサインインします。",
+        "web.login_link_open": "開く",
+        "web.login_link_invalid": "有効な http:// または https:// リンクを入力してください。",
+        "web.manage_hosts": "ホスト管理",
+        "web.empty_no_hosts": "Web 接続可能なホストがありません",
+        "web.empty_relay_only": "このホストは暗号化リレー専用です",
+        "web.empty_relay_action": "ネイティブチャットを開く",
+        "web.load_failed_title": "ワークスペースを読み込めません",
+        "web.load_failed_retry": "再試行",
 
         // Group chat
         "chat.groups_section": "グループ",

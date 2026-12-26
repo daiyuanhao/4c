@@ -58,11 +58,15 @@ public enum QRPairingParser {
         }
 
         guard let hostId = query["host_id"], !hostId.isEmpty,
-              let hostPublicKey = query["host_public_key"], !hostPublicKey.isEmpty,
               let pairingId = query["pairing_id"], !pairingId.isEmpty,
               let pairingCode = query["pairing_code"], !pairingCode.isEmpty
         else {
             throw ClientCoreError.invalidPairingPayload("Pairing link is missing required fields.")
+        }
+        let hostPublicKey = query["host_public_key"] ?? ""
+        let hostE2eePublicKey = query["host_e2ee_public_key"]
+        guard !hostPublicKey.isEmpty || !(hostE2eePublicKey?.isEmpty ?? true) else {
+            throw ClientCoreError.invalidPairingPayload("Pairing link is missing host public key.")
         }
 
         let expiresAt = query["expires_at"] ?? ISO8601DateParser.format(Date().addingTimeInterval(300))
@@ -70,7 +74,7 @@ public enum QRPairingParser {
         let baseURL = query["base_url"].flatMap(URL.init(string:))
             ?? query["endpoint"].flatMap(URL.init(string:))
         let relayURL = query["relay_url"].flatMap(URL.init(string:))
-        let hostE2eePublicKey = query["host_e2ee_public_key"]
+        let hostLabel = query["label"]?.replacingOccurrences(of: "+", with: " ")
         let scopes: [DeviceScope]? = query["scopes"]?
             .split(separator: ",")
             .compactMap { DeviceScope(rawValue: String($0).trimmingCharacters(in: .whitespaces)) }
@@ -85,7 +89,7 @@ public enum QRPairingParser {
             baseURL: baseURL,
             relayURL: relayURL,
             hostE2eePublicKey: hostE2eePublicKey,
-            hostLabel: query["label"],
+            hostLabel: hostLabel,
             scopes: scopes
         )
         try validate(payload)

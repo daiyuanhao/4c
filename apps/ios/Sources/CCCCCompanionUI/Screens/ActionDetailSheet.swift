@@ -47,24 +47,50 @@ public struct ActionDetailSheet: View {
         store.dismissingItemIds.contains(row.id)
     }
 
+    /// 当摘要被截断且无结构化 `detailPrompt` 时，从已拉取的群消息中匹配该事件的完整原文。
+    private var resolvedFullSourceText: String? {
+        guard let sourceEventId = row.item.sourceEventId, !sourceEventId.isEmpty else { return nil }
+        let messages = store.threadMessagesByKey[threadKey] ?? []
+        let matched = messages.first(where: { $0.id == sourceEventId })?.text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let matched, !matched.isEmpty else { return nil }
+        return matched
+    }
+
+    private var shouldAutoLoadFullMessage: Bool {
+        row.item.kind == .waitingReply
+            && (row.item.detailPrompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            && (row.item.sourceEventId?.isEmpty == false)
+    }
+
     public var body: some View {
         let _ = store.language
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: CompanionTheme.Spacing.lg) {
-                        headerMeta
-                        summaryBlock
-                        primaryActionsBlock
-                        lazyContextDisclosure
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: CompanionTheme.Spacing.lg) {
+                            headerMeta
+                            summaryBlock
+                            primaryActionsBlock
+                            lazyContextDisclosure
+                        }
+                        .padding(CompanionTheme.Spacing.md)
                     }
-                    .padding(CompanionTheme.Spacing.md)
+
+                    Divider().overlay(CompanionTheme.hairline)
+
+                    composerBar
                 }
 
-                Divider().overlay(CompanionTheme.hairline)
-
-                composerBar
+                if let banner = store.banner {
+                    FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
+                        .padding(.horizontal, CompanionTheme.Spacing.md)
+                        .padding(.bottom, 68)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(CompanionMotion.smooth, value: store.banner?.id)
             .background(CompanionTheme.canvas.ignoresSafeArea())
             .navigationTitle(row.groupTitle)
             #if os(iOS)
@@ -133,6 +159,15 @@ public struct ActionDetailSheet: View {
                 if row.item.kind == .doneUnread && !row.item.isResolved {
                     await store.markRead(item: row.item)
                 }
+                if shouldAutoLoadFullMessage && resolvedFullSourceText == nil {
+                    await store.loadGroupContextIfNeeded(
+                        hostId: row.item.hostId,
+                        groupId: row.item.groupId,
+                        limit: 20,
+                        force: false,
+                        silent: true
+                    )
+                }
             }
         }
     }
@@ -159,10 +194,21 @@ public struct ActionDetailSheet: View {
 
     private var summaryBlock: some View {
         VStack(alignment: .leading, spacing: CompanionTheme.Spacing.sm) {
-            Text(row.item.displaySummary)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(CompanionTheme.inkPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let fullSourceText = resolvedFullSourceText,
+               shouldAutoLoadFullMessage,
+               fullSourceText != row.item.displaySummary
+            {
+                CompanionMarkdownText(fullSourceText)
+                    .font(.body)
+                    .foregroundStyle(CompanionTheme.inkPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(row.item.displaySummary)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(CompanionTheme.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let detail = row.item.detailPrompt,
                !detail.isEmpty,

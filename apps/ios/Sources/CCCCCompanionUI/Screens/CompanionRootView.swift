@@ -11,11 +11,18 @@ public struct CompanionRootView: View {
     @State private var updateChecker = AppUpdateChecker()
     @State private var hasBootstrappedSession = false
 
+    private enum RootTab: Hashable {
+        case needsYou
+        case workspace
+    }
+
     private struct PairingSheetSession: Identifiable {
         let id = UUID()
         let initialPayload: String?
     }
 
+    @State private var selectedTab: RootTab = .needsYou
+    @State private var webTarget: WebWorkspaceTarget?
     @State private var selectedRow: InboxRowModel?
     @State private var selectedGroupChat: GroupSummary?
     @State private var isShowingHosts = false
@@ -28,32 +35,62 @@ public struct CompanionRootView: View {
         self.pushManager = pushManager
     }
 
+    private var isPresentingSheet: Bool {
+        selectedRow != nil || selectedGroupChat != nil || isShowingHosts || pairingSession != nil
+    }
+
     public var body: some View {
+        let _ = store.language
         ZStack(alignment: .bottom) {
-            NavigationStack {
-                NeedsYouInboxView(
+            TabView(selection: $selectedTab) {
+                NavigationStack {
+                    NeedsYouInboxView(
+                        store: store,
+                        updateChecker: updateChecker,
+                        onSelectRow: { row in
+                            selectedRow = row
+                        },
+                        onSelectGroup: { group in
+                            openGroupConversation(group: group, eventId: nil)
+                        },
+                        onOpenHosts: {
+                            isShowingHosts = true
+                        },
+                        onOpenPairing: {
+                            pairingSession = PairingSheetSession(initialPayload: nil)
+                        }
+                    )
+                }
+                .tabItem {
+                    Label(L10n.t("tab.needs_you"), systemImage: "tray.full")
+                }
+                .badge(store.totalNeedsYouCount)
+                .tag(RootTab.needsYou)
+
+                WebWorkspaceView(
                     store: store,
-                    updateChecker: updateChecker,
-                    onSelectRow: { row in
-                        selectedRow = row
-                    },
-                    onSelectGroup: { group in
-                        selectedGroupChat = group
-                    },
+                    target: $webTarget,
                     onOpenHosts: {
                         isShowingHosts = true
                     },
                     onOpenPairing: {
                         pairingSession = PairingSheetSession(initialPayload: nil)
+                    },
+                    onOpenNativeFallbackChat: { group in
+                        selectedGroupChat = group
                     }
                 )
+                .tabItem {
+                    Label(L10n.t("tab.workspace"), systemImage: "bubble.left.and.bubble.right")
+                }
+                .tag(RootTab.workspace)
             }
             .tint(CompanionTheme.accentCharcoal)
 
-            if let banner = store.banner {
-                feedbackPill(banner)
+            if let banner = store.banner, !isPresentingSheet {
+                FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
                     .padding(.horizontal, CompanionTheme.Spacing.md)
-                    .padding(.bottom, CompanionTheme.Spacing.md)
+                    .padding(.bottom, 64)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
@@ -69,10 +106,11 @@ public struct CompanionRootView: View {
                 row: row,
                 store: store,
                 onOpenGroupChat: { group in
+                    let eventId = row.item.sourceEventId
                     selectedRow = nil
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(220))
-                        selectedGroupChat = group
+                        openGroupConversation(group: group, eventId: eventId)
                     }
                 }
             )
@@ -188,7 +226,19 @@ public struct CompanionRootView: View {
         }
     }
 
+    private func openGroupConversation(group: GroupSummary, eventId: String?) {
+        if let host = store.hosts.first(where: { $0.hostId == group.hostId }),
+           let url = host.webWorkspaceURL(groupId: group.groupId, eventId: eventId)
+        {
+            webTarget = WebWorkspaceTarget(hostId: host.hostId, url: url)
+            selectedTab = .workspace
+            return
+        }
+        selectedGroupChat = group
+    }
+
     private func openNotificationTarget(_ target: NotificationRouteTarget) async {
+        selectedTab = .needsYou
         if let row = store.resolveRow(hostId: target.hostId, groupId: target.groupId, itemId: target.itemId) {
             selectedRow = row
             return
@@ -196,40 +246,6 @@ public struct CompanionRootView: View {
         await store.refreshAll()
         if let row = store.resolveRow(hostId: target.hostId, groupId: target.groupId, itemId: target.itemId) {
             selectedRow = row
-        }
-    }
-
-    private func feedbackPill(_ banner: FeedbackBanner) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Circle()
-                .fill(toneColor(banner.tone))
-                .frame(width: 7, height: 7)
-            Text(banner.message)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(CompanionTheme.inkInverse)
-                .lineLimit(3)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(CompanionTheme.accentCharcoal)
-                .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .onTapGesture {
-            store.dismissBanner()
-        }
-    }
-
-    private func toneColor(_ tone: FeedbackBanner.Tone) -> Color {
-        switch tone {
-        case .neutral: return CompanionTheme.inkInverse.opacity(0.75)
-        case .success: return CompanionTheme.settledEmerald
-        case .warning: return CompanionTheme.approvalAmber
-        case .error: return CompanionTheme.errorCrimson
         }
     }
 }

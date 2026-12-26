@@ -113,7 +113,10 @@ public struct PairingView: View {
                     handleRawPayload(initial)
                 }
                 #if os(iOS)
-                await requestCameraAccessIfNeeded()
+                // 通过系统相机 DeepLink 直接跳入确认页时无需弹多余的相机权限框
+                if parsedPayload == nil {
+                    await requestCameraAccessIfNeeded()
+                }
                 #endif
             }
             #if os(iOS)

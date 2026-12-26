@@ -63,10 +63,17 @@ struct CoreEngineTests {
         #expect(parsedJSON.hostId == "host_studio")
         #expect(parsedJSON.pairingId == "pair_1")
 
-        let urlString = "cccc://pair?v=1&host_id=host_2&host_public_key=pk2&pairing_id=p2&pairing_code=c2&base_url=http://192.168.1.9:8848&expires_at=\(future)"
+        let urlString = "cccc://pair?v=1&host_id=host_2&host_public_key=pk2&pairing_id=p2&pairing_code=c2&base_url=http://192.168.1.9:8848&label=My+Mac+Studio&expires_at=\(future)"
         let parsedURL = try QRPairingParser.parse(urlString)
         #expect(parsedURL.hostId == "host_2")
         #expect(parsedURL.baseURL?.absoluteString == "http://192.168.1.9:8848")
+        #expect(parsedURL.hostLabel == "My Mac Studio")
+
+        let relayOnlyDeepLink = "cccc://pair?v=1&host_id=host_r&host_e2ee_public_key=e2ee_pk&pairing_id=pr&pairing_code=cr&relay_url=https://relay.example.com&expires_at=\(future)"
+        let relayPayload = try QRPairingParser.parse(relayOnlyDeepLink)
+        #expect(relayPayload.hostId == "host_r")
+        #expect(relayPayload.hostE2eePublicKey == "e2ee_pk")
+        #expect(relayPayload.relayURL?.absoluteString == "https://relay.example.com")
 
         let past = ISO8601DateParser.format(Date().addingTimeInterval(-60))
         let expiredJSON = """
@@ -883,6 +890,99 @@ struct CoreEngineTests {
         #expect(await backend.lastCancelled == "host_a::g_1::evt_stale_1")
         #expect(!store.staleRequesterItemIds.contains(row.id))
         #expect(!store.needsYouRows.contains(where: { $0.id == row.id }))
+    }
+
+    @Test("HostRecord builds Web workspace deep links and enforces origin & relay-only boundaries")
+    func hostWebWorkspaceURLAndOriginChecks() throws {
+        let tunnelHost = HostRecord(
+            hostId: "host_tunnel",
+            displayName: "My Mac",
+            baseURL: URL(string: "https://d-030f9486c6bfd72c.cccc.foo")!,
+            hostPublicKey: "pk",
+            deviceId: "dev_1",
+            deviceName: "iPhone",
+            scopes: [.read, .reply, .approve]
+        )
+        #expect(tunnelHost.supportsWebWorkspace)
+        #expect(tunnelHost.webWorkspaceURL()?.absoluteString == "https://d-030f9486c6bfd72c.cccc.foo/ui/")
+
+        let groupURL = try #require(tunnelHost.webWorkspaceURL(groupId: "g_67dfc3efe0f5", eventId: "e71122a0"))
+        let comps = try #require(URLComponents(url: groupURL, resolvingAgainstBaseURL: false))
+        #expect(comps.path == "/ui/")
+        let queryMap = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(queryMap["group"] == "g_67dfc3efe0f5")
+        #expect(queryMap["event"] == "e71122a0")
+        #expect(queryMap["tab"] == "chat")
+
+        #expect(tunnelHost.isSameOrigin(as: URL(string: "https://d-030f9486c6bfd72c.cccc.foo:443/api/v1/web_access/exchange?code=abc")!))
+        #expect(!tunnelHost.isSameOrigin(as: URL(string: "https://github.com/cccc/cccc")!))
+        #expect(!tunnelHost.isSameOrigin(as: URL(string: "http://d-030f9486c6bfd72c.cccc.foo/ui/")!))
+
+        let relayOnlyHost = HostRecord(
+            hostId: "host_relay_only",
+            displayName: "Relay Box",
+            baseURL: URL(string: "https://relay.invalid")!,
+            hostPublicKey: "pk",
+            deviceId: "dev_2",
+            deviceName: "iPhone",
+            scopes: [.read, .reply],
+            relayUrl: "https://relay.example.com"
+        )
+        #expect(!relayOnlyHost.supportsWebWorkspace)
+        #expect(relayOnlyHost.webWorkspaceURL() == nil)
+
+        let demoHost = HostRecord(
+            hostId: "host_demo",
+            displayName: "Demo",
+            baseURL: URL(string: "http://192.168.1.24:8848")!,
+            hostPublicKey: "pk",
+            deviceId: "dev_3",
+            deviceName: "iPhone",
+            scopes: [.read],
+            isDemo: true
+        )
+        #expect(!demoHost.supportsWebWorkspace)
+        #expect(HostRecord.validatedWebLoginURL(from: "javascript:alert(1)") == nil)
+        #expect(HostRecord.validatedWebLoginURL(from: "https://d-030f9486c6bfd72c.cccc.foo/api/v1/web_access/exchange?code=123") != nil)
+
+        let lanHost = HostRecord(
+            hostId: "host_lan",
+            displayName: "Studio LAN",
+            baseURL: URL(string: "http://192.168.1.50:8848")!,
+            hostPublicKey: "pk",
+            deviceId: "dev_4",
+            deviceName: "iPhone",
+            scopes: [.read, .reply]
+        )
+        let allHosts = [tunnelHost, lanHost, relayOnlyHost, demoHost]
+
+        let matchedSecondHost = try #require(
+            HostRecord.resolveWebLoginTarget(
+                from: "http://192.168.1.50:8848/api/v1/web_access/exchange?code=lan123",
+                among: allHosts
+            )
+        )
+        #expect(matchedSecondHost.host.hostId == "host_lan")
+        #expect(matchedSecondHost.url.path == "/api/v1/web_access/exchange")
+
+        #expect(
+            HostRecord.resolveWebLoginTarget(
+                from: "https://evil.example.com/api/v1/web_access/exchange?code=123",
+                among: allHosts
+            ) == nil
+        )
+        #expect(
+            HostRecord.resolveWebLoginTarget(
+                from: "http://192.168.1.24:8848/api/v1/web_access/exchange?code=demo",
+                among: allHosts
+            ) == nil
+        )
+        #expect(
+            HostRecord.resolveWebLoginTarget(
+                from: "https://relay.invalid/api/v1/web_access/exchange?code=relay",
+                among: allHosts
+            ) == nil
+        )
     }
 }
 
