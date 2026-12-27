@@ -508,8 +508,8 @@ struct CoreEngineTests {
         #expect(L10n.t("inbox.title", language: .en) == "Needs you")
         #expect(L10n.t("inbox.title", language: .zhHans) == "待你处理")
         #expect(L10n.t("inbox.title", language: .ja) == "要対応")
-        #expect(L10n.f("inbox.connected_to_host", "Mac Studio", language: .zhHans) == "已连接 Mac Studio")
-        #expect(L10n.f("inbox.connected_to_host", "Mac Studio", language: .ja) == "Mac Studio に接続中")
+        #expect(L10n.f("inbox.host_unreachable_single", "Mac Studio", language: .zhHans) == "Mac Studio 暂时无法连接")
+        #expect(L10n.f("inbox.host_unreachable_single", "Mac Studio", language: .ja) == "Mac Studio に接続できません")
     }
 
     @Test("Offline action semantic matcher bridges Rust action IDs and host removal clears group filter")

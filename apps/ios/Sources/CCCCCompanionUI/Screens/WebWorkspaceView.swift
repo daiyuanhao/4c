@@ -116,6 +116,7 @@ public struct WebWorkspaceView: View {
                         activeHost: host,
                         validHostIds: Set(webCapableHosts.map(\.hostId)),
                         isInboxPresented: isInboxPresented,
+                        isInboxDocked: isInboxDocked,
                         target: target,
                         overrideStyle: appearance.uiUserInterfaceStyle,
                         hostColorScheme: appearance.webHostColorScheme,

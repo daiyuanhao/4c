@@ -39,6 +39,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     let activeHost: HostRecord
     let validHostIds: Set<String>
     let isInboxPresented: Bool
+    let isInboxDocked: Bool
     let target: WebWorkspaceTarget?
     let overrideStyle: UIUserInterfaceStyle
     let hostColorScheme: String?
@@ -82,6 +83,28 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         """
     }
 
+    /// 左侧已并排显示原生待办时，隐藏网页里重复的「待你答复」入口与主机资源占用。
+    private static func dockedLayoutJavaScript(isDocked: Bool) -> String {
+        """
+        (function(docked){
+          var root = document.documentElement;
+          if (!root) return;
+          var id = 'cccc-host-docked-style';
+          if (!document.getElementById(id)) {
+            var style = document.createElement('style');
+            style.id = id;
+            style.textContent = 'html[data-cccc-inbox-docked] :is([data-sidebar-pending-inbox], [data-host-status], div:has(> [data-sidebar-pending-inbox=""])) { display: none !important; }';
+            root.appendChild(style);
+          }
+          root.toggleAttribute('data-cccc-inbox-docked', docked);
+        })(\(isDocked));
+        """
+    }
+
+    private static func hostSyncJavaScript(scheme: String?, mode: String, isDocked: Bool) -> String {
+        themeSyncJavaScript(scheme: scheme, mode: mode) + "\n" + dockedLayoutJavaScript(isDocked: isDocked)
+    }
+
     func makeUIView(context: Context) -> UIView {
         let container = UIView(frame: .zero)
         container.backgroundColor = .clear
@@ -100,10 +123,11 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-        private struct AppliedThemeState: Equatable {
+        private struct AppliedHostState: Equatable {
             let overrideStyle: UIUserInterfaceStyle
             let scheme: String?
             let mode: String
+            let isDocked: Bool
         }
 
         private final class HostedWebInstance {
@@ -127,7 +151,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         private var instances: [String: HostedWebInstance] = [:]
         private var currentActiveHostId: String?
         private var lastHandledCommand: WebNavigationCommand?
-        private var lastAppliedTheme: AppliedThemeState?
+        private var lastAppliedHostState: AppliedHostState?
         private var memoryWarningObserver: (any NSObjectProtocol)?
 
         init(parent: CompanionWebWorkspacePoolView) {
@@ -182,11 +206,12 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                 instance.webView.isHidden = (hostId != activeHost.hostId)
             }
 
-            // 4. 全池同步外观主题，防止切回另一台主机时闪回旧黑夜/白天
-            syncThemeAcrossPoolIfNeeded(
+            // 4. 全池同步外观主题与并排状态，防止切回另一台主机时闪回旧黑夜/白天
+            syncHostStateAcrossPoolIfNeeded(
                 overrideStyle: view.overrideStyle,
                 scheme: view.hostColorScheme,
-                mode: view.hostThemeMode
+                mode: view.hostThemeMode,
+                isDocked: view.isInboxDocked
             )
 
             // 5. 若有针对当前主机的新显式导航目标（群聊深链或一次性登录链接），则加载之
@@ -241,9 +266,10 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
 
             // 首帧脚本加载前即注入宿主主题信号，杜绝按地区深色模式下先闪白再切黑
             let initialScript = WKUserScript(
-                source: CompanionWebWorkspacePoolView.themeSyncJavaScript(
+                source: CompanionWebWorkspacePoolView.hostSyncJavaScript(
                     scheme: view.hostColorScheme,
-                    mode: view.hostThemeMode
+                    mode: view.hostThemeMode,
+                    isDocked: view.isInboxDocked
                 ),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: true
@@ -341,21 +367,26 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             }
         }
 
-        private func syncThemeAcrossPoolIfNeeded(
+        private func syncHostStateAcrossPoolIfNeeded(
             overrideStyle: UIUserInterfaceStyle,
             scheme: String?,
-            mode: String
+            mode: String,
+            isDocked: Bool
         ) {
-            let next = AppliedThemeState(overrideStyle: overrideStyle, scheme: scheme, mode: mode)
-            if lastAppliedTheme == nil {
-                lastAppliedTheme = next
+            let next = AppliedHostState(overrideStyle: overrideStyle, scheme: scheme, mode: mode, isDocked: isDocked)
+            if lastAppliedHostState == nil {
+                lastAppliedHostState = next
                 return
             }
-            if lastAppliedTheme == next {
+            if lastAppliedHostState == next {
                 return
             }
-            lastAppliedTheme = next
-            let scriptSource = CompanionWebWorkspacePoolView.themeSyncJavaScript(scheme: scheme, mode: mode)
+            lastAppliedHostState = next
+            let scriptSource = CompanionWebWorkspacePoolView.hostSyncJavaScript(
+                scheme: scheme,
+                mode: mode,
+                isDocked: isDocked
+            )
 
             for instance in instances.values {
                 let webView = instance.webView

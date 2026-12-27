@@ -5,10 +5,9 @@ import SwiftUI
 ///
 /// 布局克制聚焦：
 /// - 浅色系统浅灰画布 + 纯白无描边大圆角分组容器 + 极细分隔线；深色纯黑画布 + 温润深灰容器；
-/// - 搜索框按需下拉展开，不常驻抢占首屏；
-/// - 单 Host 且活跃 Group ≤ 1 时隐藏顶部筛选；多 Host/Group 收口为最多 1 行轻切换；
-/// - 顶部连接/同步异常用一行极简「圆点 + 短句」交代，绝不用厚重彩色横幅；
-/// - 主体只呈现「现在要你拍板的事」；`Working` 与 `Settled` 默认折叠收于底部独立分组容器。
+/// - 主机切换、筛选、配对与管理收进标题旁的同一个菜单；搜索点图标才展开；
+/// - 只有断线或有离线操作待发时，顶部才出现一行「圆点 + 短句」；
+/// - 主体只呈现「现在要你拍板的事」；进行中、其他工作组与已处理收进底部一行「更多」。
 public struct NeedsYouInboxView: View {
     @Bindable var store: CompanionStore
     let updateChecker: AppUpdateChecker?
@@ -17,8 +16,6 @@ public struct NeedsYouInboxView: View {
     let isSplit: Bool
     let selectedRowId: String?
     let selectedGroupId: String?
-    /// 右侧没有原生详情时，在行内直接给出允许 / 拒绝。
-    let showsInlineApproval: Bool
     let onSwitchWebHost: ((HostRecord) -> Void)?
     let onSelectRow: (InboxRowModel) -> Void
     let onSelectGroup: (GroupSummary) -> Void
@@ -26,6 +23,9 @@ public struct NeedsYouInboxView: View {
     let onOpenPairing: () -> Void
 
     @Environment(\.openURL) private var openURL
+    @State private var isSearching = false
+    @FocusState private var isSearchFocused: Bool
+    @State private var showMore = false
     @State private var showWorking = false
     @State private var showIdleGroups = false
     @State private var showSettled = false
@@ -38,7 +38,6 @@ public struct NeedsYouInboxView: View {
         isSplit: Bool = false,
         selectedRowId: String? = nil,
         selectedGroupId: String? = nil,
-        showsInlineApproval: Bool = false,
         onSwitchWebHost: ((HostRecord) -> Void)? = nil,
         onSelectRow: @escaping (InboxRowModel) -> Void,
         onSelectGroup: @escaping (GroupSummary) -> Void = { _ in },
@@ -51,7 +50,6 @@ public struct NeedsYouInboxView: View {
         self.isSplit = isSplit
         self.selectedRowId = selectedRowId
         self.selectedGroupId = selectedGroupId
-        self.showsInlineApproval = showsInlineApproval
         self.onSwitchWebHost = onSwitchWebHost
         self.onSelectRow = onSelectRow
         self.onSelectGroup = onSelectGroup
@@ -59,12 +57,20 @@ public struct NeedsYouInboxView: View {
         self.onOpenPairing = onOpenPairing
     }
 
-    private var webCapableHosts: [HostRecord] {
-        store.hosts.filter(\.supportsWebWorkspace)
+    /// 平时只写工作组名；同名工作组出现在多台主机上时才补主机名，避免点错。
+    private var ambiguousGroupTitles: Set<String> {
+        guard store.hosts.count > 1, store.selectedHostId == nil else { return [] }
+        let hostIdsByTitle = Dictionary(grouping: store.allGroups, by: \.title)
+            .mapValues { Set($0.map(\.hostId)) }
+        return Set(hostIdsByTitle.filter { $0.value.count > 1 }.keys)
     }
 
-    private var showHostNameInRows: Bool {
-        store.hosts.count > 1 && store.selectedHostId == nil
+    private func showsHostName(forGroupTitle title: String) -> Bool {
+        title.isEmpty || ambiguousGroupTitles.contains(title)
+    }
+
+    private var needsConnectionNotice: Bool {
+        !store.unhealthyHosts.isEmpty || !store.pendingOfflineActions.isEmpty
     }
 
     public var body: some View {
@@ -72,8 +78,11 @@ public struct NeedsYouInboxView: View {
         ScrollView {
             // 使用普通 VStack 承载顶层区块，避免双层 LazyVStack 嵌套在乐观更新回滚时触发文本几何缓存错位
             VStack(alignment: .leading, spacing: CompanionTheme.Spacing.md) {
-                // 顶部一行极简连接状态（全健康时克制交代，有异常/离线待发时一键直达处理）
-                if !store.hosts.isEmpty {
+                if isSearching {
+                    searchField
+                }
+
+                if needsConnectionNotice {
                     connectionStatusLine
                         .padding(.horizontal, CompanionTheme.Spacing.md + 4)
                         .padding(.top, 2)
@@ -84,24 +93,11 @@ public struct NeedsYouInboxView: View {
                     updateNoticeBar(update, checker: checker)
                 }
 
-                // 仅当存在 ≥ 2 台支持 Web 的主机且在原生 Sheet 内打开时呈现一级工作台秒切条（单主机零负担隐藏）
-                if let onSwitchWebHost, webCapableHosts.count >= 2 {
-                    workspaceSwitcherStrip(onSwitch: onSwitchWebHost)
-                }
-
-                FilterBarView(
-                    hosts: store.hosts,
-                    hostStates: store.hostStates,
-                    groups: store.filteredGroups,
-                    selectedHostId: $store.selectedHostId,
-                    selectedGroupKey: $store.selectedGroupKey
-                )
-
                 // 主体：待拍板极简分组容器
                 needsYouStream
 
-                // 底部次要分区：Working、空闲工作组（非空态时）与 Settled 默认折叠收于纯白分组容器
-                if hasSecondarySections {
+                // 底部次要分区：进行中、其他工作组与已处理
+                if secondarySectionCount > 0 {
                     secondaryCollapsedSections
                 }
             }
@@ -111,122 +107,81 @@ public struct NeedsYouInboxView: View {
         .refreshable {
             await store.refreshAll()
         }
-        #if os(iOS)
-        .searchable(
-            text: $store.searchQuery,
-            placement: .navigationBarDrawer(displayMode: .automatic),
-            prompt: L10n.t("common.search")
-        )
-        #else
-        .searchable(
-            text: $store.searchQuery,
-            placement: .automatic,
-            prompt: L10n.t("common.search")
-        )
-        #endif
         .navigationTitle(L10n.t("inbox.title"))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button(action: onOpenHosts) {
-                    Text(L10n.t("inbox.hosts_button"))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(CompanionTheme.inkPrimary)
+                if !store.hosts.isEmpty {
+                    Button {
+                        isSearching ? closeSearch() : openSearch()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(CompanionTheme.inkPrimary)
+                    }
+                    .accessibilityLabel(L10n.t("common.search"))
                 }
-                .accessibilityLabel(L10n.t("inbox.manage_hosts_a11y"))
 
-                Button(action: onOpenPairing) {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(CompanionTheme.inkPrimary)
-                }
-                .accessibilityLabel(L10n.t("inbox.scan_qr_a11y"))
+                InboxHostMenu(
+                    store: store,
+                    activeWebHostId: activeWebHostId,
+                    onSwitchWebHost: onSwitchWebHost,
+                    onOpenHosts: onOpenHosts,
+                    onOpenPairing: onOpenPairing
+                )
             }
+        }
+        .onAppear {
+            if !store.searchQuery.isEmpty { isSearching = true }
         }
     }
 
-    // MARK: - Multi-Host Web Workspace Quick Switcher
+    // MARK: - Search
 
-    private func workspaceSwitcherStrip(onSwitch: @escaping (HostRecord) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.t("web.switch_workspace_section"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(CompanionTheme.inkTertiary)
-                .padding(.horizontal, CompanionTheme.Spacing.md + 4)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(webCapableHosts) { host in
-                        let isActive = host.hostId == (activeWebHostId ?? webCapableHosts.first?.hostId)
-                        let pending = store.needsYouCount(forHostId: host.hostId)
-                        let state = store.hostStates[host.hostId] ?? (host.isRevoked ? .revoked : .online)
-                        Button {
-                            CompanionHaptics.selection()
-                            onSwitch(host)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    HostStatusDot(state: state)
-                                    Text(host.displayName)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(
-                                            isActive ? CompanionTheme.inkInverse : CompanionTheme.inkPrimary
-                                        )
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                    Spacer(minLength: 4)
-                                    Image(systemName: isActive ? "checkmark.circle.fill" : "arrow.up.right")
-                                        .font(.system(size: isActive ? 13 : 11, weight: .semibold))
-                                        .foregroundStyle(
-                                            isActive
-                                                ? CompanionTheme.inkInverse.opacity(0.9)
-                                                : CompanionTheme.inkTertiary
-                                        )
-                                }
-
-                                HStack(spacing: 6) {
-                                    Text(
-                                        isActive
-                                            ? L10n.t("web.current_workspace")
-                                            : (pending > 0
-                                                ? L10n.f("web.workspace_pending_count", pending)
-                                                : L10n.t("web.workspace_ready"))
-                                    )
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(
-                                        isActive
-                                            ? CompanionTheme.inkInverse.opacity(0.76)
-                                            : (pending > 0 ? CompanionTheme.errorCrimson : CompanionTheme.inkSecondary)
-                                    )
-                                    .lineLimit(1)
-
-                                    if isActive && pending > 0 {
-                                        Text("· \(L10n.f("web.workspace_pending_count", pending))")
-                                            .font(.caption2.weight(.medium))
-                                            .foregroundStyle(CompanionTheme.inkInverse.opacity(0.76))
-                                            .lineLimit(1)
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 10)
-                            .frame(minWidth: 136, maxWidth: 184, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(
-                                        isActive
-                                            ? CompanionTheme.accentCharcoal
-                                            : CompanionTheme.groupedSurface
-                                    )
-                            )
-                        }
-                        .buttonStyle(TactileButtonStyle())
-                        .accessibilityLabel(L10n.f("web.host_switcher_a11y", host.displayName))
-                    }
-                }
-                .padding(.horizontal, CompanionTheme.Spacing.md)
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline)
+                    .foregroundStyle(CompanionTheme.inkTertiary)
+                TextField(L10n.t("common.search"), text: $store.searchQuery)
+                    .font(.body)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($isSearchFocused)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(CompanionTheme.groupedSurface)
+            )
+
+            Button(L10n.t("common.cancel"), action: closeSearch)
+                .font(.body)
+                .foregroundStyle(CompanionTheme.inkPrimary)
+                .buttonStyle(.plain)
         }
-        .padding(.bottom, 2)
+        .padding(.horizontal, CompanionTheme.Spacing.md)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func openSearch() {
+        withAnimation(CompanionMotion.snappy) {
+            isSearching = true
+        }
+        // 等输入框进入视图层级后再聚焦，否则键盘不会弹出。
+        Task { @MainActor in
+            isSearchFocused = true
+        }
+    }
+
+    private func closeSearch() {
+        isSearchFocused = false
+        withAnimation(CompanionMotion.snappy) {
+            store.searchQuery = ""
+            isSearching = false
+        }
     }
 
     // MARK: - Top One-Line Connection Status
@@ -234,7 +189,7 @@ public struct NeedsYouInboxView: View {
     private var connectionStatusLine: some View {
         HStack(spacing: 7) {
             Circle()
-                .fill(statusDotColor)
+                .fill(CompanionTheme.approvalAmber)
                 .frame(width: 7, height: 7)
 
             if !store.unhealthyHosts.isEmpty {
@@ -245,7 +200,7 @@ public struct NeedsYouInboxView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-            } else if !store.pendingOfflineActions.isEmpty {
+            } else {
                 Text(L10n.f("inbox.queued_offline_count", store.pendingOfflineActions.count))
                     .font(.footnote)
                     .foregroundStyle(CompanionTheme.inkSecondary)
@@ -254,28 +209,10 @@ public struct NeedsYouInboxView: View {
                 }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(CompanionTheme.inkPrimary)
-            } else {
-                Text(healthySummaryText)
-                    .font(.footnote)
-                    .foregroundStyle(CompanionTheme.inkSecondary)
-                    .lineLimit(1)
             }
 
             Spacer(minLength: 0)
         }
-    }
-
-    private var statusDotColor: Color {
-        if !store.unhealthyHosts.isEmpty { return CompanionTheme.approvalAmber }
-        if !store.pendingOfflineActions.isEmpty { return CompanionTheme.approvalAmber }
-        return CompanionTheme.settledEmerald
-    }
-
-    private var healthySummaryText: String {
-        if store.hosts.count == 1, let only = store.hosts.first {
-            return L10n.f("inbox.connected_to_host", only.displayName)
-        }
-        return L10n.f("inbox.hosts_connected_count", store.hosts.count)
     }
 
     private var unhealthySummaryText: String {
@@ -319,13 +256,12 @@ public struct NeedsYouInboxView: View {
                     NeedsYouRowCard(
                         row: row,
                         isSettled: false,
-                        showHostName: showHostNameInRows,
+                        showHostName: showsHostName(forGroupTitle: row.groupTitle),
                         isStaleRequester: store.staleRequesterItemIds.contains(row.id),
                         isDismissing: store.dismissingItemIds.contains(row.id),
                         showBottomDivider: row.id != lastRowId,
                         isSelected: isSplit && row.id == selectedRowId,
                         showsChevron: !isSplit,
-                        showsInlineApproval: showsInlineApproval,
                         openSwipeRowId: $openSwipeRowId,
                         onTap: {
                             openSwipeRowId = nil
@@ -374,8 +310,10 @@ public struct NeedsYouInboxView: View {
         !store.needsYouRows.isEmpty && !store.idleChatGroups.isEmpty
     }
 
-    private var hasSecondarySections: Bool {
-        !store.workingGroups.isEmpty || showsIdleGroupsInSecondary || !store.settledRows.isEmpty
+    private var secondarySectionCount: Int {
+        [!store.workingGroups.isEmpty, showsIdleGroupsInSecondary, !store.settledRows.isEmpty]
+            .filter { $0 }
+            .count
     }
 
     private func updateNoticeBar(_ update: AppUpdateInfo, checker: AppUpdateChecker) -> some View {
@@ -430,7 +368,38 @@ public struct NeedsYouInboxView: View {
 
     // MARK: - Collapsed Secondary Sections (Working / Other Groups / Settled)
 
+    /// 只有一类内容时直接显示它，不再多套一层「更多」。
     private var secondaryCollapsedSections: some View {
+        let needsMoreRow = secondarySectionCount > 1
+        return VStack(alignment: .leading, spacing: 0) {
+            if needsMoreRow {
+                collapsibleHeaderRow(title: L10n.t("inbox.more"), isExpanded: showMore) {
+                    withAnimation(CompanionMotion.snappy) {
+                        showMore.toggle()
+                    }
+                    CompanionHaptics.selection()
+                }
+            }
+
+            if !needsMoreRow || showMore {
+                VStack(alignment: .leading, spacing: 0) {
+                    if needsMoreRow {
+                        insetDivider(leading: CompanionTheme.Spacing.md)
+                    }
+                    secondarySections
+                }
+                .transition(.opacity)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: CompanionTheme.Radius.card, style: .continuous)
+                .fill(CompanionTheme.groupedSurface)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: CompanionTheme.Radius.card, style: .continuous))
+        .padding(.horizontal, CompanionTheme.Spacing.md)
+    }
+
+    private var secondarySections: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !store.workingGroups.isEmpty {
                 collapsibleHeaderRow(
@@ -499,7 +468,7 @@ public struct NeedsYouInboxView: View {
                             NeedsYouRowCard(
                                 row: row,
                                 isSettled: true,
-                                showHostName: showHostNameInRows,
+                                showHostName: showsHostName(forGroupTitle: row.groupTitle),
                                 showBottomDivider: row.id != lastSettledId,
                                 isSelected: isSplit && row.id == selectedRowId,
                                 showsChevron: !isSplit,
@@ -517,12 +486,6 @@ public struct NeedsYouInboxView: View {
                 }
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: CompanionTheme.Radius.card, style: .continuous)
-                .fill(CompanionTheme.groupedSurface)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: CompanionTheme.Radius.card, style: .continuous))
-        .padding(.horizontal, CompanionTheme.Spacing.md)
     }
 
     private func groupRowsList(_ groups: [GroupSummary], showActiveBadge: Bool) -> some View {
@@ -544,7 +507,7 @@ public struct NeedsYouInboxView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(CompanionTheme.inkPrimary)
                             .lineLimit(1)
-                        if showHostNameInRows {
+                        if showsHostName(forGroupTitle: group.title) {
                             Text(group.hostName)
                                 .font(.caption)
                                 .foregroundStyle(CompanionTheme.inkTertiary)
@@ -585,13 +548,13 @@ public struct NeedsYouInboxView: View {
 
     private func collapsibleHeaderRow(
         title: String,
-        count: Int,
+        count: Int? = nil,
         isExpanded: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text("\(title) · \(count)")
+                Text(count.map { "\(title) · \($0)" } ?? title)
                     .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(CompanionTheme.inkSecondary)
                 Spacer()
@@ -630,7 +593,7 @@ public struct NeedsYouInboxView: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(CompanionTheme.inkPrimary)
                                 .lineLimit(1)
-                            if showHostNameInRows {
+                            if showsHostName(forGroupTitle: group.title) {
                                 Text(group.hostName)
                                     .font(.caption)
                                     .foregroundStyle(CompanionTheme.inkTertiary)

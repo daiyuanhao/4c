@@ -372,7 +372,7 @@ public struct CompanionRootView: View {
         }
     }
 
-    /// 右侧是工作台时的左栏：点条目在右侧打开对应对话，审批直接在行内完成。
+    /// 右侧是工作台时的左栏：点条目在右侧打开对应对话，审批在行内左右滑动完成。
     private var dockedInbox: some View {
         NavigationStack {
             NeedsYouInboxView(
@@ -380,7 +380,6 @@ public struct CompanionRootView: View {
                 updateChecker: updateChecker,
                 activeWebHostId: activeWebHostId,
                 isSplit: true,
-                showsInlineApproval: true,
                 onSwitchWebHost: { host in
                     switchWebHost(to: host, explicitURL: nil)
                 },

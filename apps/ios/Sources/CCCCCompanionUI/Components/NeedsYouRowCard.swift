@@ -4,7 +4,7 @@ import SwiftUI
 /// 极简平铺列表行（Apple Mail / Linear Inbox 风格）：
 /// 去卡片化、无彩色大胶囊，仅保留三层核心信息：
 /// 1. 左侧 6px 语义状态点 + 清晰高对比摘要（最多 2 行）；
-/// 2. 单行克制元信息（单 Host 自动省略 Host 名，无 toolName 噪音）；
+/// 2. 单行元信息只写工作组与时间，成员与主机在详情里看；
 /// 3. 审批行去掉行内允许/拒绝按钮，改为丝滑「右滑允许（绿）/ 左滑拒绝（红）」两段阈值手势快办，
 ///    轻滑停靠可点按钮或反悔，越阈值清脆触觉反馈松手直接提交；点整行仍进详情页保留完整操作。
 public struct NeedsYouRowCard: View {
@@ -17,7 +17,6 @@ public struct NeedsYouRowCard: View {
     let showBottomDivider: Bool
     let isSelected: Bool
     let showsChevron: Bool
-    let showsInlineApproval: Bool
     let openSwipeRowId: Binding<String?>
     let previewSwipeOffset: CGFloat?
     let onTap: () -> Void
@@ -41,7 +40,6 @@ public struct NeedsYouRowCard: View {
         showBottomDivider: Bool = false,
         isSelected: Bool = false,
         showsChevron: Bool = true,
-        showsInlineApproval: Bool = false,
         openSwipeRowId: Binding<String?> = .constant(nil),
         previewSwipeOffset: CGFloat? = nil,
         onTap: @escaping () -> Void,
@@ -58,7 +56,6 @@ public struct NeedsYouRowCard: View {
         self.showBottomDivider = showBottomDivider
         self.isSelected = isSelected
         self.showsChevron = showsChevron
-        self.showsInlineApproval = showsInlineApproval
         self.openSwipeRowId = openSwipeRowId
         self.previewSwipeOffset = previewSwipeOffset
         self.onTap = onTap
@@ -85,7 +82,6 @@ public struct NeedsYouRowCard: View {
 
     private var showsQuickChoices: Bool {
         guard !isSettled && !row.item.isResolved else { return false }
-        if row.item.kind == .waitingApproval { return showsInlineApproval && !isStaleRequester }
         return row.item.kind == .waitingReply && !row.item.quickOptions.isEmpty
     }
 
@@ -125,9 +121,6 @@ public struct NeedsYouRowCard: View {
         }
         if !row.groupTitle.isEmpty {
             parts.append(row.groupTitle)
-        }
-        if !row.item.actorId.isEmpty {
-            parts.append(row.item.actorId)
         }
         parts.append(CompactRelativeTime.string(from: row.item.since))
         return parts.joined(separator: " · ")
