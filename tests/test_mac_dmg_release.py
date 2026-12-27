@@ -91,7 +91,10 @@ case "$cmd" in
   spctl) [[ "$SCENARIO" != "deny_$3" ]] ;;
   lipo) [[ "$SCENARIO" != wrong_arch ]] ;;
   shasum)
-    if [[ "$1" == -a ]]; then
+    [[ "$1" == -a && "$2" == 256 ]]
+    if [[ "$3" == -c ]]; then
+      [[ "$(cat "$4")" == "$EXPECTED  ${DMG##*/}" ]]
+    else
       [[ "$(cat "$3")" == unsigned+ticket ]]
       printf '%s  %s\n' "$EXPECTED" "$3"
     fi ;;

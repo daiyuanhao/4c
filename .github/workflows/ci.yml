@@ -58,6 +58,16 @@ jobs:
       - name: Verify CCCC workspace and package version parity
         run: python scripts/check_release_versions.py
 
+      # The crate-boundary tests run Cargo in both this checkout and temporary
+      # workspaces. Use a clean toolchain, independent of the runner's rustup state.
+      - name: Prepare Cargo for workspace checks
+        run: |
+          export RUSTUP_HOME="$RUNNER_TEMP/quality-rustup"
+          version=$(python -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+
       - name: Test quality tooling and workflow contracts
         run: python -m pytest -q
 
