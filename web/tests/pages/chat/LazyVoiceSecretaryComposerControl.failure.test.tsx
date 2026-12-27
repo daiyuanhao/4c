@@ -34,9 +34,20 @@ describe("LazyVoiceSecretaryComposerControl load failure", () => {
       ),
     );
 
+    // 未点击前保持按需懒加载，不提前触发动态导入。
+    expect(recoverDynamicImportError).not.toHaveBeenCalled();
+
+    const trigger = host.querySelector<HTMLButtonElement>("button");
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger?.click();
+    });
+
     await vi.waitFor(() => expect(recoverDynamicImportError).toHaveBeenCalledTimes(1));
-    const fallback = host.querySelector<HTMLButtonElement>("button");
-    expect(fallback?.getAttribute("aria-label")).toMatch(/failed|加载失败|読み込めません/i);
+    await vi.waitFor(() => {
+      const fallback = host.querySelector<HTMLButtonElement>("button");
+      expect(fallback?.getAttribute("aria-label")).toMatch(/failed|加载失败|読み込めません/i);
+    });
     expect(consoleError).not.toHaveBeenCalled();
 
     await act(async () => root.unmount());

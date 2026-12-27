@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
-import { ProjectedBrowserSurfacePanel } from "../browser/ProjectedBrowserSurfacePanel";
 import { ModalFrame } from "../modals/ModalFrame";
 import { primaryButtonClass, secondaryButtonClass } from "../modals/settings/types";
 import { useUIStore } from "../../stores";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 import { useGroupDeliveryBatch } from "./groupDeliveryBatches";
+
+const ProjectedBrowserSurfacePanel = lazy(() =>
+  import("../browser/ProjectedBrowserSurfacePanel").then((module) => ({
+    default: module.ProjectedBrowserSurfacePanel,
+  })),
+);
 
 type Scope = {
   groupId: string;
@@ -234,14 +239,16 @@ function RecoveryDialog({
           </p>
         ) : null}
         {result?.browser_surface.active ? (
-          <ProjectedBrowserSurfacePanel
-            isDark={isDark}
-            refreshNonce={0}
-            sessionIdentity={`${scope.groupId}/${scope.actorId}`}
-            loadSession={load}
-            webSocketUrl={api.getWebModelBrowserSurfaceWebSocketUrl(scope.groupId, scope.actorId)}
-            viewportClassName="h-[45vh] min-h-[180px]"
-          />
+          <Suspense fallback={null}>
+            <ProjectedBrowserSurfacePanel
+              isDark={isDark}
+              refreshNonce={0}
+              sessionIdentity={`${scope.groupId}/${scope.actorId}`}
+              loadSession={load}
+              webSocketUrl={api.getWebModelBrowserSurfaceWebSocketUrl(scope.groupId, scope.actorId)}
+              viewportClassName="h-[45vh] min-h-[180px]"
+            />
+          </Suspense>
         ) : result ? (
           <p>{label("browserClosed")}</p>
         ) : null}

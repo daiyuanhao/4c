@@ -1,11 +1,34 @@
 import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
 import { canOpenExistingSessions } from "../../features/connect/existingSessionsAccess";
 import { WorkspaceNavigationDialog } from "../workspace/WorkspaceNavigationDialog";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from "react";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { AppHeader } from "../layout/AppHeader";
 import { AppStatusBar } from "../layout/AppStatusBar";
-import { GroupConnectionsControl } from "../../features/connect/GroupConnectionsControl";
+const GroupConnectionsControl = lazy(() =>
+  import("../../features/connect/GroupConnectionsControl").then((module) => ({
+    default: module.GroupConnectionsControl,
+  })),
+);
+const PendingInbox = lazy(() =>
+  import("../../features/pendingReplies/PendingInbox").then((module) => ({
+    default: module.PendingInbox,
+  })),
+);
+
+function hasConnectInviteParam(): boolean {
+  if (typeof window === "undefined") return false;
+  const id = new URLSearchParams(window.location.search).get("connect_invite") || "";
+  return /^[a-f0-9-]{36}$/.test(id);
+}
 import { useModalStore } from "../../stores/useModalStore";
 import { GroupSidebar } from "../layout/GroupSidebar";
 import { HostStatusLine } from "../../features/hostStatus/HostStatusLine";
@@ -16,7 +39,6 @@ import { CodexVoiceOverlays } from "../../features/codexVoice/CodexVoiceShellSur
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { useVoiceViewedMessages } from "../../features/codexVoice/useVoiceViewedMessages";
 import { useUIStore } from "../../stores";
-import { PendingInbox } from "../../features/pendingReplies/PendingInbox";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ActorTab } from "../../pages/ActorTab";
@@ -229,7 +251,11 @@ export function AppShell({
       ? `${SIDEBAR_COLLAPSED_WIDTH}px`
       : getSidebarWidthCssValue(sidebarWidth),
   } as CSSProperties;
+  const groupConnectionsId = useModalStore((state) => state.groupConnectionsId);
   const setGroupConnections = useModalStore((state) => state.setGroupConnections);
+  const [hasInitialConnectInvite] = useState(hasConnectInviteParam);
+  const groupConnectionsActive =
+    !webReadOnly && canAccessAccount && (Boolean(groupConnectionsId) || hasInitialConnectInvite);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const [workControlsHost, setWorkControlsHost] = useState<HTMLDivElement | null>(null);
   const [sidePanelControlsHost, setSidePanelControlsHost] = useState<HTMLDivElement | null>(null);
@@ -454,19 +480,21 @@ export function AppShell({
         >
           {remoteWorkspace ||
             (inboxShown && onOpenMessage ? (
-              <PendingInbox
-                orderedGroups={orderedGroups}
-                archivedGroupIds={archivedGroupIds}
-                isDark={isDark}
-                groupLabelById={groupLabelById}
-                onOpenSidebar={onOpenSidebar}
-                chetAttention={chetAttention}
-                voiceMenuKey={voiceMenuKey}
-                voiceStatusBar={voiceStatusBar}
-                onOpenGroup={openGroupFromInbox}
-                onOpenActor={openActorFromInbox}
-                onOpenMessage={onOpenMessage}
-              />
+              <Suspense fallback={null}>
+                <PendingInbox
+                  orderedGroups={orderedGroups}
+                  archivedGroupIds={archivedGroupIds}
+                  isDark={isDark}
+                  groupLabelById={groupLabelById}
+                  onOpenSidebar={onOpenSidebar}
+                  chetAttention={chetAttention}
+                  voiceMenuKey={voiceMenuKey}
+                  voiceStatusBar={voiceStatusBar}
+                  onOpenGroup={openGroupFromInbox}
+                  onOpenActor={openActorFromInbox}
+                  onOpenMessage={onOpenMessage}
+                />
+              </Suspense>
             ) : (
               <div className={chetShown ? "hidden" : "flex h-full min-h-0 flex-1 flex-col"}>
                 <AppHeader
@@ -618,22 +646,26 @@ export function AppShell({
       ) : null}
 
       <WorkspaceNavigationDialog />
-      <GroupConnectionsControl
-        enabled={!webReadOnly && canAccessAccount}
-        groupId={selectedGroupId}
-        groups={orderedGroups}
-        onOpenAccount={onOpenAccount}
-        onOpenExistingSessions={(targetGroupId, closeConnections) =>
-          // A pending edit may hold the workbench; on cancel the connections dialog stays open.
-          requestWorkspaceNavigation(() => {
-            if (!canOpenExistingSessions(targetGroupId)) return;
-            closeConnections();
-            codexVoice.closeDetails?.({ history: "push", groupId: targetGroupId });
-            onSelectGroup(targetGroupId);
-            useModalStore.getState().openExistingSessions(targetGroupId);
-          })
-        }
-      />
+      {groupConnectionsActive ? (
+        <Suspense fallback={null}>
+          <GroupConnectionsControl
+            enabled={!webReadOnly && canAccessAccount}
+            groupId={selectedGroupId}
+            groups={orderedGroups}
+            onOpenAccount={onOpenAccount}
+            onOpenExistingSessions={(targetGroupId, closeConnections) =>
+              // A pending edit may hold the workbench; on cancel the connections dialog stays open.
+              requestWorkspaceNavigation(() => {
+                if (!canOpenExistingSessions(targetGroupId)) return;
+                closeConnections();
+                codexVoice.closeDetails?.({ history: "push", groupId: targetGroupId });
+                onSelectGroup(targetGroupId);
+                useModalStore.getState().openExistingSessions(targetGroupId);
+              })
+            }
+          />
+        </Suspense>
+      ) : null}
       <CodexVoiceOverlays voice={codexVoice} isDark={isDark} isSmallScreen={isSmallScreen} />
     </div>
   );

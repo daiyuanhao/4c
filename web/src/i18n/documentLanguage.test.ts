@@ -41,4 +41,29 @@ it("uses query language over storage and normalizes a region code", async () => 
   const i18n = await start();
   expect(i18n.resolvedLanguage).toBe("zh");
   expect(document.documentElement.lang).toBe("zh");
+  // 首屏不预加载 settings，且中文不重复下载英文 fallback。
+  expect(i18n.hasResourceBundle("zh", "common")).toBe(true);
+  expect(i18n.hasResourceBundle("zh", "layout")).toBe(true);
+  expect(i18n.hasResourceBundle("zh", "chat")).toBe(true);
+  expect(i18n.hasResourceBundle("zh", "actors")).toBe(true);
+  expect(i18n.hasResourceBundle("zh", "modals")).toBe(true);
+  expect(i18n.hasResourceBundle("zh", "settings")).toBe(false);
+  expect(i18n.hasResourceBundle("en", "chat")).toBe(false);
+});
+
+it("falls back to English for unsupported languages and loads deferred settings namespace on demand", async () => {
+  window.history.replaceState({}, "", "/ui/?lang=fr-FR");
+  const i18n = await start();
+  expect(i18n.resolvedLanguage).toBe("en");
+  expect(document.documentElement.lang).toBe("en");
+  expect(i18n.hasResourceBundle("en", "settings")).toBe(false);
+
+  await i18n.loadNamespaces(["settings"]);
+  expect(i18n.hasResourceBundle("en", "settings")).toBe(true);
+  expect(i18n.t("settings:update.releaseNotes")).not.toBe("update.releaseNotes");
+
+  await i18n.changeLanguage("ja");
+  expect(i18n.resolvedLanguage).toBe("ja");
+  expect(document.documentElement.lang).toBe("ja");
+  expect(i18n.t("settings:update.releaseNotes")).not.toBe("update.releaseNotes");
 });

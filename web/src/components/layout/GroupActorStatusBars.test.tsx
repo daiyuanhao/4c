@@ -21,6 +21,32 @@ import { getActorDisplayWorkingState } from "../../utils/terminalWorkingState";
 const { fetchActors } = vi.hoisted(() => ({ fetchActors: vi.fn() }));
 vi.mock("../../services/api/actors", () => ({ fetchActors }));
 
+// happy-dom's observer never reports; a browser does with the first frame. `visible` is what
+// it reports, and `reveal` scrolls every observed element into or out of view.
+let visible = true;
+const observers = new Set<(isIntersecting: boolean) => void>();
+class ReportingObserver {
+  private readonly report: (isIntersecting: boolean) => void;
+  constructor(callback: IntersectionObserverCallback) {
+    this.report = (isIntersecting) =>
+      callback(
+        [{ isIntersecting } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      );
+  }
+  observe() {
+    observers.add(this.report);
+    this.report(visible);
+  }
+  disconnect() {
+    observers.delete(this.report);
+  }
+}
+const reveal = (next: boolean) => {
+  visible = next;
+  observers.forEach((report) => report(next));
+};
+
 const makeActor = (id: string, state?: string, running = true, enabled = true): Actor => ({
   id,
   title: id.toUpperCase(),
@@ -87,6 +113,8 @@ describe("GroupActorStatusBars", () => {
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     fetchActors.mockReset();
+    visible = true;
+    vi.stubGlobal("IntersectionObserver", ReportingObserver);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -94,6 +122,7 @@ describe("GroupActorStatusBars", () => {
 
   afterEach(async () => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     resetGroupBarsRefreshForTests();
     await act(async () => root.unmount());
     host.remove();
@@ -238,5 +267,82 @@ describe("GroupActorStatusBars", () => {
       vi.advanceTimersByTime(GROUP_ACTIVITY_SETTLE_MS);
     });
     expect(fetchActors).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a Group's members only once its bars are on screen, and again for a change missed off screen", async () => {
+    const reply = (state: string) => ({ ok: true, result: { actors: [makeActor("peer", state)] } });
+    visible = false;
+    useGroupStore.setState({ selectedGroupId: "group-1", groups: [group(1, "group-6")] });
+    await act(async () => root.render(<GroupActorStatusBars groupId="group-6" />));
+    expect(fetchActors).not.toHaveBeenCalled();
+
+    fetchActors.mockResolvedValueOnce(reply("idle"));
+    await act(async () => reveal(true));
+    expect(fetchActors).toHaveBeenCalledTimes(1);
+    expect(tones()).toEqual(["idle"]);
+
+    // The read for a change is dropped by scrolling away, so it is made again on return.
+    fetchActors.mockResolvedValue(reply("working"));
+    await act(async () => {
+      useGroupStore.setState({ groups: [group(2, "group-6")] });
+    });
+    await act(async () => reveal(false));
+    await act(async () => useGroupStore.setState({ groups: [group(3, "group-6")] }));
+    const offscreen = fetchActors.mock.calls.length;
+    await act(async () => reveal(true));
+    expect(fetchActors).toHaveBeenCalledTimes(offscreen + 1);
+    expect(tones()).toEqual(["active"]);
+  });
+
+  it("draws the members sent with the Group list without a read, then follows changes", async () => {
+    vi.useFakeTimers();
+    const listed = (count: number): GroupMeta => ({
+      ...group(count, "group-7"),
+      actor_summaries: [
+        makeActor("peer", "working"),
+        { ...makeActor("ask", "idle"), runtime_confirmation_required: true } as Actor,
+        makeActor("rest", "stopped", false),
+      ],
+    });
+    useGroupStore.setState({ selectedGroupId: "group-1", groups: [listed(2)] });
+    await act(async () => root.render(<GroupActorStatusBars groupId="group-7" />));
+    expect(fetchActors).not.toHaveBeenCalled();
+    expect(tones()).toEqual(["active", "attention", "stopped"]);
+
+    // The same Group list read again asks for nothing.
+    await act(async () => useGroupStore.setState({ groups: [listed(2)] }));
+    expect(fetchActors).not.toHaveBeenCalled();
+
+    const reply = (state: string) => ({ ok: true, result: { actors: [makeActor("peer", state)] } });
+    fetchActors.mockResolvedValueOnce(reply("idle"));
+    await act(async () => {
+      noteGroupActivity("group-7");
+      vi.advanceTimersByTime(GROUP_ACTIVITY_SETTLE_MS);
+    });
+    expect(fetchActors).toHaveBeenCalledTimes(1);
+    expect(tones()).toEqual(["idle"]);
+
+    fetchActors.mockResolvedValueOnce(reply("working"));
+    await act(async () => vi.advanceTimersByTime(GROUP_BARS_REFRESH_MS));
+    expect(fetchActors).toHaveBeenCalledTimes(2);
+    expect(tones()).toEqual(["active"]);
+  });
+
+  it("reads the members when the list's summary is too old by the time the bars show", async () => {
+    vi.useFakeTimers();
+    visible = false;
+    useGroupStore.setState({
+      selectedGroupId: "group-1",
+      groups: [{ ...group(1, "group-8"), actor_summaries: [makeActor("peer", "idle")] }],
+    });
+    await act(async () => root.render(<GroupActorStatusBars groupId="group-8" />));
+    await act(async () => vi.advanceTimersByTime(11_000));
+    fetchActors.mockResolvedValueOnce({
+      ok: true,
+      result: { actors: [makeActor("peer", "working")] },
+    });
+    await act(async () => reveal(true));
+    expect(fetchActors).toHaveBeenCalledTimes(1);
+    expect(tones()).toEqual(["active"]);
   });
 });

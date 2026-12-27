@@ -20,6 +20,9 @@ import { limitRead, useGroupActivity, useGroupBarsBeat, useInView } from "./grou
 const moduleActorsCache = new Map<string, { actors: Actor[]; timestamp: number }>();
 const CACHE_TTL_MS = 10_000;
 
+/** When each Group list entry's member summary arrived, so an old one is not taken for new. */
+const summaryArrivedAt = new WeakMap<Actor[], number>();
+
 interface GroupActorStatusBarsProps {
   groupId: string;
   className?: string;
@@ -42,6 +45,15 @@ export function GroupActorStatusBars({ groupId, className }: GroupActorStatusBar
     const group = state.groups.find((item) => item.group_id === gid);
     return group?.runtime_status?.runtime_running !== false && group?.running !== false;
   });
+  // Newer daemons send the members' state with the Group list, which spares a read per Group.
+  const summary = useGroupStore(
+    (state) => state.groups.find((group) => group.group_id === gid)?.actor_summaries,
+  );
+  const latestSummary = useRef(summary);
+  useEffect(() => {
+    latestSummary.current = summary;
+    if (summary && !summaryArrivedAt.has(summary)) summaryArrivedAt.set(summary, Date.now());
+  }, [summary]);
   const barsRef = useRef<HTMLDivElement>(null);
   const inView = useInView(barsRef);
 
@@ -66,34 +78,51 @@ export function GroupActorStatusBars({ groupId, className }: GroupActorStatusBar
   // A member starting or finishing work reads the list again at once, even between beats.
   const activity = useGroupActivity(gid, !isSelected && inView);
   const lastActivity = useRef(activity);
+  // A due read stays due until one succeeds, also when scrolling away drops its result.
+  const readDue = useRef(false);
+  // The summary only stands in for the first read; later changes always read the members.
+  const firstRead = useRef(true);
 
   useEffect(() => {
-    if (isSelected || !gid) return;
+    if (isSelected) firstRead.current = false;
+    if (isSelected || !gid || !inView) return;
 
+    const first = firstRead.current;
+    firstRead.current = false;
+    if (first) {
+      // The beat and the activity count only start to be followed on screen; that is no change.
+      lastTick.current = tick;
+      lastActivity.current = activity;
+    }
     // A runtime change (a member started or stopped) or a refresh makes the cached list stale.
     const runtimeChanged = lastRuntimeKey.current !== runtimeKey;
     lastRuntimeKey.current = runtimeKey;
-    const refreshDue = lastTick.current !== tick || lastActivity.current !== activity;
+    if (runtimeChanged || lastTick.current !== tick || lastActivity.current !== activity) {
+      readDue.current = true;
+    }
     lastTick.current = tick;
     lastActivity.current = activity;
-    const memoryCache = moduleActorsCache.get(gid);
     const now = Date.now();
-    if (
-      !runtimeChanged &&
-      !refreshDue &&
-      memoryCache &&
-      now - memoryCache.timestamp < CACHE_TTL_MS
-    ) {
+    const seed = first ? latestSummary.current : undefined;
+    let memoryCache = moduleActorsCache.get(gid);
+    if (seed && !(memoryCache && now - memoryCache.timestamp < CACHE_TTL_MS)) {
+      memoryCache = { actors: seed, timestamp: summaryArrivedAt.get(seed) ?? now };
+      moduleActorsCache.set(gid, memoryCache);
+      setCachedActors((current) => (current.length > 0 ? current : seed));
+    }
+    if (!readDue.current && memoryCache && now - memoryCache.timestamp < CACHE_TTL_MS) {
       setCachedActors(memoryCache.actors);
       return;
     }
 
     let cancelled = false;
-    void limitRead(() => fetchActors(gid, false, { noCache: true }))
+    // A read still waiting for its turn is not sent once it is no longer wanted.
+    void limitRead(async () => (cancelled ? null : fetchActors(gid, false, { noCache: true })))
       .then((resp) => {
-        if (cancelled) return;
+        if (cancelled || !resp) return;
         if (resp.ok && resp.result?.actors) {
           const fetched = resp.result.actors;
+          readDue.current = false;
           moduleActorsCache.set(gid, { actors: fetched, timestamp: Date.now() });
           // Most beats change nothing; keep the same list so the row does not re-render.
           setCachedActors((current) =>
@@ -108,7 +137,7 @@ export function GroupActorStatusBars({ groupId, className }: GroupActorStatusBar
     return () => {
       cancelled = true;
     };
-  }, [activity, gid, isSelected, runtimeKey, tick]);
+  }, [activity, gid, inView, isSelected, runtimeKey, tick]);
 
   if (actors.length === 0) return <div ref={barsRef} aria-hidden="true" />;
 

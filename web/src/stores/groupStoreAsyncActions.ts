@@ -84,6 +84,28 @@ function splitFetchedActors(actors: Actor[]): { actors: Actor[]; internalRuntime
 
 const loadGroupAbortControllers = new Map<string, AbortController>();
 const chatWindowReaders = new Map<string, () => void>();
+
+type SettingsRead = ReturnType<typeof api.fetchSettings>;
+/** Opening a Group asks for its settings twice within one frame: the composer, then the load. */
+const SETTINGS_READ_SHARE_MS = 100;
+const startedSettingsReads = new Map<string, { at: number; read: SettingsRead }>();
+
+function startSettingsRead(groupId: string): SettingsRead {
+  const entry = { at: Date.now(), read: api.fetchSettings(groupId) };
+  startedSettingsReads.set(groupId, entry);
+  const forget = () => {
+    if (startedSettingsReads.get(groupId) === entry) startedSettingsReads.delete(groupId);
+  };
+  entry.read.then(forget, forget);
+  return entry.read;
+}
+
+/** The unfinished read that was started just now, if there is one. */
+function justStartedSettingsRead(groupId: string): SettingsRead | null {
+  const entry = startedSettingsReads.get(groupId);
+  return entry && Date.now() - entry.at < SETTINGS_READ_SHARE_MS ? entry.read : null;
+}
+
 const CHAT_WINDOW_NOTICE_DELAY_MS = 400;
 const CHAT_WINDOW_TIMEOUT_MS = 10_000;
 
@@ -394,7 +416,7 @@ export function createGroupStoreAsyncActions(
       if (!gid) return;
       const epoch = beginGroupRequestEpoch(settingsRequestEpochByGroup, gid);
       try {
-        const resp = await api.fetchSettings(gid);
+        const resp = await startSettingsRead(gid);
         if (!resp.ok) return;
         if (!isLatestGroupRequestEpoch(settingsRequestEpochByGroup, gid, epoch)) return;
         const nextSettings = resp.result.settings || null;
@@ -633,8 +655,7 @@ export function createGroupStoreAsyncActions(
           console.error(`Failed to load context for group=${gid}:`, error);
         });
 
-      void api
-        .fetchSettings(gid, { signal: loadSignal })
+      void (justStartedSettingsRead(gid) ?? api.fetchSettings(gid, { signal: loadSignal }))
         .then((settings) => {
           if (!settings.ok) return;
           if (!isLatestGroupRequestEpoch(settingsRequestEpochByGroup, gid, settingsEpoch)) return;

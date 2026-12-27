@@ -6,7 +6,10 @@ import { openEventStream, type EventStreamSource } from "../services/realtime/ev
 import { useEffect, useRef } from "react";
 import * as api from "../services/api";
 import { publishCapabilityChanged } from "../utils/capabilityEvents";
-import { publishPendingSummaryChanged } from "../features/pendingReplies/pendingSummaryEvents";
+import {
+  publishPendingSummaryChanged,
+  setPendingSummaryCatchUpExpected,
+} from "../features/pendingReplies/pendingSummaryEvents";
 import {
   handlePageSoundAuthRequired,
   handlePageSoundEvent,
@@ -90,6 +93,7 @@ export function useGlobalEvents({
     }
 
     function closeRealtime() {
+      setPendingSummaryCatchUpExpected(false);
       if (es) {
         es.close();
         es = null;
@@ -154,6 +158,7 @@ export function useGlobalEvents({
       }
       if (es) return;
       es = openEventStream(api.withAuthToken("/api/v1/events/stream"));
+      setPendingSummaryCatchUpExpected(true);
       es.addEventListener("event", (e) => {
         try {
           const ev = JSON.parse((e as MessageEvent).data || "{}");
@@ -190,6 +195,7 @@ export function useGlobalEvents({
         }
       });
       es.onopen = () => {
+        setPendingSummaryCatchUpExpected(false);
         errorCount = 0; // Reset on successful connection
         fallbackDelayMs = 10000;
         clearFallbackTimer();
@@ -201,6 +207,7 @@ export function useGlobalEvents({
         refreshAfterOpen();
       };
       es.onerror = (event) => {
+        setPendingSummaryCatchUpExpected(false);
         const code = globalEventErrorCode(event);
         if (code === "auth_required") handlePageSoundAuthRequired();
         // Giving up the sounds above may also have closed the stream.

@@ -5,6 +5,18 @@ import { createLocaleBackend, type LocaleModuleLoaders } from "./localeBackend";
 import { SUPPORTED_LANGUAGES, normalizeLanguageCode } from "./languages";
 
 const localeLoaders = import.meta.glob("./locales/*/*.json") as LocaleModuleLoaders;
+const SUPPORTED_LANGUAGE_SET = new Set<string>(SUPPORTED_LANGUAGES);
+
+function fallbackLanguagesFor(code: string): string[] {
+  const base =
+    String(code || "")
+      .trim()
+      .toLowerCase()
+      .split("-")[0] || "";
+  // 每种已支持语言（en/zh/ja）均由 localesParity.test.ts 保证键集合与英文完全对等，
+  // 避免中文/日文首屏重复并行拉取英文 fallback 语言包；仅未支持语言回退到英文。
+  return SUPPORTED_LANGUAGE_SET.has(base) ? [] : ["en"];
+}
 
 // Register before init: the first detected language must be on the document
 // before main.tsx renders, as well as after later preference changes.
@@ -23,9 +35,10 @@ export const i18nReady = i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    fallbackLng: "en",
+    fallbackLng: fallbackLanguagesFor,
     defaultNS: "common",
-    ns: ["common", "layout", "chat", "modals", "settings", "actors"],
+    // 首屏预加载工作区与语音/侧栏直接使用的命名空间；体积最大的 settings（137-189 KB）由设置页与更新提示按需加载。
+    ns: ["common", "layout", "chat", "actors", "modals"],
     load: "languageOnly",
     interpolation: {
       escapeValue: false, // React already escapes

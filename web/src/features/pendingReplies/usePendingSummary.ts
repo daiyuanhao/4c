@@ -11,7 +11,10 @@ import {
   fetchPendingReplySummary,
   type PendingReplySummary,
 } from "../../services/api/pendingReplies";
-import { subscribePendingSummaryChanged } from "./pendingSummaryEvents";
+import {
+  pendingSummaryCatchUpExpected,
+  subscribePendingSummaryChanged,
+} from "./pendingSummaryEvents";
 
 export type UnattendedBreakdown =
   | { state: "fresh"; needsUser: number; withChet: number; unknown: number }
@@ -59,6 +62,8 @@ const VALID_KINDS = new Set<NeedsYouKind>([
 ]);
 const FALLBACK_INTERVAL_MS = 30_000;
 const EVENT_DEBOUNCE_MS = 200;
+/** The longest the first read waits for the opening global stream to ask for it. */
+const FIRST_READ_WAIT_MS = 500;
 
 function nonNegativeInt(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
@@ -187,7 +192,15 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
       ...current,
       items: current.items.filter((item) => allowed.has(item.group_id)),
     }));
+    let firstReadTimer: number | null = null;
+    const stopWaiting = () => {
+      if (firstReadTimer === null) return false;
+      window.clearTimeout(firstReadTimer);
+      firstReadTimer = null;
+      return true;
+    };
     const read = async () => {
+      stopWaiting();
       if (!enabled || !ids.length || closed) return;
       if (pending) {
         again = true;
@@ -307,6 +320,11 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
     };
     const scheduleEventRead = () => {
       if (closed || document.visibilityState === "hidden") return;
+      // Nothing is shown yet, so the first read does not wait to gather events.
+      if (stopWaiting()) {
+        visibleRead();
+        return;
+      }
       if (eventDebounceTimer !== null) return;
       eventDebounceTimer = window.setTimeout(() => {
         eventDebounceTimer = null;
@@ -314,7 +332,11 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
       }, EVENT_DEBOUNCE_MS);
     };
     trigger.current = () => void read();
-    visibleRead();
+    if (pendingSummaryCatchUpExpected()) {
+      firstReadTimer = window.setTimeout(visibleRead, FIRST_READ_WAIT_MS);
+    } else {
+      visibleRead();
+    }
     // Primary updates come from global SSE events; keep a low-frequency fallback for disconnects.
     const unsubscribeEvents = subscribePendingSummaryChanged(scheduleEventRead);
     const timer = window.setInterval(visibleRead, FALLBACK_INTERVAL_MS);
@@ -323,6 +345,7 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
       closed = true;
       controller.abort();
       unsubscribeEvents();
+      stopWaiting();
       if (eventDebounceTimer !== null) window.clearTimeout(eventDebounceTimer);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", visibleRead);

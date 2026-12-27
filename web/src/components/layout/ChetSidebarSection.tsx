@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertIcon, EditIcon, PlayIcon, PlusIcon, RefreshIcon, StopIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
-import { ChetCreateDialog } from "../../features/chet/ChetCreateDialog";
 import { ChetHead } from "../../features/chet/ChetHead";
+
+const ChetCreateDialog = lazy(() =>
+  import("../../features/chet/ChetCreateDialog").then((module) => ({
+    default: module.ChetCreateDialog,
+  })),
+);
 import { chetDim, chetDimTipKey } from "../../features/chet/chetLifecycle";
 import { useChetAttention } from "../../features/chet/useChetAttention";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
@@ -146,15 +151,17 @@ export function ChetSidebarSection({
       </div>
 
       {creating ? (
-        <ChetCreateDialog
-          isDark={isDark}
-          defaultRuntime={voice.controller.readiness?.analyst_runtime}
-          onClose={() => setCreating(false)}
-          onCreated={(id) => {
-            setCreating(false);
-            onSelectChet(id);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ChetCreateDialog
+            isDark={isDark}
+            defaultRuntime={voice.controller.readiness?.analyst_runtime}
+            onClose={() => setCreating(false)}
+            onCreated={(id) => {
+              setCreating(false);
+              onSelectChet(id);
+            }}
+          />
+        </Suspense>
       ) : null}
     </section>
   );

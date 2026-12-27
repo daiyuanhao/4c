@@ -3,7 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { usePendingSummary } from "./usePendingSummary";
-import { publishPendingSummaryChanged } from "./pendingSummaryEvents";
+import {
+  publishPendingSummaryChanged,
+  setPendingSummaryCatchUpExpected,
+} from "./pendingSummaryEvents";
 
 const fetchSummary = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api/pendingReplies", () => ({ fetchPendingReplySummary: fetchSummary }));
@@ -36,7 +39,10 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   fetchSummary.mockReset();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  setPendingSummaryCatchUpExpected(false);
+});
 
 it("shows only allowed Groups and marks a failed refresh stale, then clears on lost authorization", async () => {
   const host = document.createElement("div");
@@ -267,6 +273,36 @@ it("refreshes promptly on realtime pending-summary events instead of waiting for
     await act(async () => vi.advanceTimersByTimeAsync(250));
     expect(fetchSummary).toHaveBeenCalledTimes(2);
     expect(latest!.summaries.a).toMatchObject({ state: "fresh", pending: 1 });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("reads once when the global stream opens during the first screen, and still reads when it does not", async () => {
+  vi.useFakeTimers();
+  const host = document.createElement("div");
+  document.body.append(host);
+  let root = createRoot(host);
+  fetchSummary.mockResolvedValue({ ok: true, result: { groups: [] } });
+  const show = () =>
+    act(async () => root.render(<Harness enabled groups={["a"]} update={() => {}} />));
+  try {
+    setPendingSummaryCatchUpExpected(true);
+    await show();
+    expect(fetchSummary).not.toHaveBeenCalled();
+    // The opening stream asks at once, without the wait that gathers later events.
+    await act(async () => publishPendingSummaryChanged());
+    expect(fetchSummary).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTime(5_000));
+    expect(fetchSummary).toHaveBeenCalledTimes(1);
+
+    // A stream that never opens only holds the first read back for a moment.
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await show();
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(fetchSummary).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { CodexVoiceShellState } from "../codexVoice/useCodexVoiceShell";
-import { ChetWorkspace } from "./ChetWorkspace";
+import { ChetWorkspaceSlot } from "./ChetWorkspaceSlot";
 import { FurtherChet } from "./FurtherChet";
 
 /**
@@ -33,7 +33,7 @@ export function ChetWorkspaceHost({
   if (!voice?.analystSettings || !Array.isArray(voice.furtherChets)) return null;
   return (
     <>
-      <ChetWorkspace
+      <ChetWorkspaceSlot
         isActive={visible && voice.detailsOpen}
         isDark={isDark}
         isSmallScreen={isSmallScreen}

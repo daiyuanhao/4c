@@ -101,8 +101,10 @@ export function useChetPersonal({
   const upkeepActive = data?.upkeep?.settings.enabled === true;
   const anyScheduleActive = watching || lookAroundActive || upkeepActive;
   useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, open, refresh]);
+  useEffect(() => {
     if (!enabled) return undefined;
-    void refresh();
     // Closed, only a scheduled check/report can bring something new.
     if (!open && !anyScheduleActive) return undefined;
     const timer = window.setInterval(

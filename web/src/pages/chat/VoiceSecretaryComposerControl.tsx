@@ -248,6 +248,8 @@ import {
   documentNeedsContentLoad,
 } from "./voice-secretary/documentContentLoad";
 import { useScrimEntry } from "../../components/ui/useScrimEntry";
+export type VoiceSecretaryInitialAction = "record" | "menu" | "openPanel";
+
 export type VoiceSecretaryComposerControlProps = {
   isDark: boolean;
   selectedGroupId: string;
@@ -266,6 +268,8 @@ export type VoiceSecretaryComposerControlProps = {
   onFocusComposer?: () => void;
   onCompactBlockChange?: (blocked: boolean) => void;
   initiallyOpen?: boolean;
+  initialAction?: VoiceSecretaryInitialAction;
+  onInitialActionHandled?: () => void;
   statusPortalTarget?: HTMLElement | null;
 };
 export type { VoiceSecretaryCaptureMode } from "./voice-secretary/voiceSecretaryTypes";
@@ -408,6 +412,8 @@ export function VoiceSecretaryComposerControl({
   onFocusComposer,
   onCompactBlockChange,
   initiallyOpen = false,
+  initialAction,
+  onInitialActionHandled,
 }: VoiceSecretaryComposerControlProps) {
   const readCurrentComposerText = useCallback(
     () =>
@@ -6522,6 +6528,21 @@ export function VoiceSecretaryComposerControl({
     },
     [composerCaptureMode],
   );
+  // 延迟加载壳首次被点击激活后，自动补齐该次点击意图，避免用户需要点两次。
+  const initialActionConsumedRef = useRef<VoiceSecretaryInitialAction | null>(null);
+  useEffect(() => {
+    if (!initialAction || initialActionConsumedRef.current === initialAction) return;
+    initialActionConsumedRef.current = initialAction;
+    onInitialActionHandled?.();
+    if (disabled) return;
+    if (initialAction === "menu") {
+      setShowVoiceMobileMenu(true);
+    } else if (initialAction === "openPanel") {
+      openPanel();
+    } else if (initialAction === "record") {
+      void startDictation();
+    }
+  }, [disabled, initialAction, onInitialActionHandled, openPanel, startDictation]);
   const showExecution = useCallback((task?: SecretaryTaskSummary | null) => {
     setExecutionTaskId(task?.task_id || "");
     setExecutionOpen(true);

@@ -61,9 +61,13 @@ function noSubscribe() {
   return () => undefined;
 }
 
-/** Whether the element is on screen; a browser without IntersectionObserver counts as yes. */
+/**
+ * Whether the element is on screen: no until the browser reports it, which it does with the
+ * first frame, so a long Group list is not read before it is known which Groups show. A
+ * browser without IntersectionObserver counts as yes.
+ */
 export function useInView(ref: RefObject<Element | null>): boolean {
-  const [inView, setInView] = useState(true);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver !== "function");
   useEffect(() => {
     const element = ref.current;
     if (!element || typeof IntersectionObserver !== "function") return;

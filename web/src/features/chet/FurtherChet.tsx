@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import type { FurtherChet as Chet } from "../../services/api/chets";
 import { useChetsStore } from "../../stores/useChetsStore";
 import type { CodexVoiceShellState } from "../codexVoice/useCodexVoiceShell";
-import { ChetWorkspace } from "./ChetWorkspace";
+import { ChetWorkspaceSlot } from "./ChetWorkspaceSlot";
 import { chetDim } from "./chetLifecycle";
 import { ChetScopeContext } from "./chetScope";
 import { useChetAttention } from "./useChetAttention";
@@ -61,7 +61,7 @@ export function FurtherChet({
   );
   return (
     <ChetScopeContext.Provider value={further}>
-      <ChetWorkspace
+      <ChetWorkspaceSlot
         isActive={isOpen}
         isDark={isDark}
         isSmallScreen={isSmallScreen}

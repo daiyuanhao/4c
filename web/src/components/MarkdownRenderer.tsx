@@ -6,9 +6,9 @@ import MarkdownIt from "markdown-it";
 import markdownItCjkFriendly from "markdown-it-cjk-friendly";
 import { markdownMentions } from "./markdownMentions";
 import { markdownPaths } from "./markdownPaths";
-import { renderToStaticMarkup } from "react-dom/server";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, CloseIcon, CopyIcon, ExpandIcon, TerminalIcon } from "./Icons";
+import { CheckIcon, CloseIcon, CopyIcon } from "./Icons";
+import { lcdGlyphMarkup, type LcdGlyphName } from "./lcdGlyphPaths";
 import { classNames } from "../utils/classNames";
 import { copyTextToClipboard } from "../utils/copy";
 import { activateMermaidBlocks, isMermaidFenceLanguage, toggleMermaidView } from "../utils/mermaid";
@@ -18,17 +18,30 @@ import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHigh
 import { useScrimEntry } from "./ui/useScrimEntry";
 import { bringableCommand } from "../features/groupTerminal/groupTerminalCommand";
 
-const copyIconMarkup = renderToStaticMarkup(
-  <CopyIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
+// 直接拼装与 Lucide + LcdGlyph 一致的静态 SVG 字符串，避免在浏览器端打包 react-dom/server。
+function staticMarkdownIconMarkup(iconClass: string, body: string, glyph: LcdGlyphName): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide ${iconClass} w-3.5 h-3.5" aria-hidden="true" data-lcd-icon="">${body}${lcdGlyphMarkup(glyph)}</svg>`;
+}
+
+const copyIconMarkup = staticMarkdownIconMarkup(
+  "lucide-copy",
+  '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>',
+  "copy",
 );
-const copiedIconMarkup = renderToStaticMarkup(
-  <CheckIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
+const copiedIconMarkup = staticMarkdownIconMarkup(
+  "lucide-check",
+  '<path d="M20 6 9 17l-5-5"></path>',
+  "check",
 );
-const expandIconMarkup = renderToStaticMarkup(
-  <ExpandIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
+const expandIconMarkup = staticMarkdownIconMarkup(
+  "lucide-maximize-2",
+  '<path d="M15 3h6v6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path><path d="M9 21H3v-6"></path>',
+  "maximize",
 );
-const terminalIconMarkup = renderToStaticMarkup(
-  <TerminalIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
+const terminalIconMarkup = staticMarkdownIconMarkup(
+  "lucide-square-terminal",
+  '<path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect>',
+  "terminal",
 );
 
 let sharedMarkdownCache: { key: string; instance: MarkdownIt } | null = null;

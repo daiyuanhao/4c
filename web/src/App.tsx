@@ -2,10 +2,20 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import i18n from "i18next";
 import { reloadPage } from "./features/connect/reloadPage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { DeleteGroupConfirmModal } from "./components/modals/DeleteGroupConfirmModal";
 import { DropOverlay } from "./components/DropOverlay";
-const loadAppModals = () =>
-  import("./components/AppModals").then((m) => ({ default: m.AppModals }));
+const DeleteGroupConfirmModal = lazy(() =>
+  import("./components/modals/DeleteGroupConfirmModal").then((m) => ({
+    default: m.DeleteGroupConfirmModal,
+  })),
+);
+const ConnectRemotePanel = lazy(() =>
+  import("./features/connect/ConnectRemotePanel").then((m) => ({ default: m.ConnectRemotePanel })),
+);
+const loadAppModals = () => {
+  // 打开弹窗或设置时并行预热按需语言包，减少二次等待。
+  void i18n.loadNamespaces(["modals", "settings"]);
+  return import("./components/AppModals").then((m) => ({ default: m.AppModals }));
+};
 import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdateNotice";
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
@@ -59,7 +69,6 @@ import { buildReplyComposerState } from "./utils/chatReply";
 import { chetGeneration } from "./utils/chetIdentity";
 import { useShallow } from "zustand/react/shallow";
 import { useConnectWorkbench } from "./features/connect/useConnectWorkbench";
-import { ConnectRemotePanel } from "./features/connect/ConnectRemotePanel";
 import { PendingReplyProvider } from "./features/pendingReplies/PendingReplyProvider";
 import { usePageSoundController } from "./features/pageSound/controller";
 import { useComposerDraftKeep } from "./hooks/useComposerDraftKeep";
@@ -645,13 +654,15 @@ export default function App({
           ) : webUpdateAvailable ? (
             <WebUpdateNotice onDismiss={dismissWebUpdate} onReload={reloadPage} />
           ) : releaseUpdate.notice ? (
-            <ReleaseUpdateNotice
-              notice={releaseUpdate.notice}
-              onOpenUpdate={() =>
-                openSettingsTarget({ scope: "global", tab: "update", checkRelease: true })
-              }
-              onDismiss={releaseUpdate.dismiss}
-            />
+            <Suspense fallback={null}>
+              <ReleaseUpdateNotice
+                notice={releaseUpdate.notice}
+                onOpenUpdate={() =>
+                  openSettingsTarget({ scope: "global", tab: "update", checkRelease: true })
+                }
+                onDismiss={releaseUpdate.dismiss}
+              />
+            </Suspense>
           ) : null}
         </div>
       ) : null}
@@ -666,13 +677,15 @@ export default function App({
           connect={connectEmbedded ? undefined : connect}
           remoteWorkspace={
             remoteSelected ? (
-              <ConnectRemotePanel
-                workbench={connect}
-                onOpenSidebar={() => setSidebarOpen(true)}
-                chetAttention={showChetAttention}
-                voiceMenuKey={voiceMenuKey}
-                voiceStatusBar={voiceStatusBar}
-              />
+              <Suspense fallback={null}>
+                <ConnectRemotePanel
+                  workbench={connect}
+                  onOpenSidebar={() => setSidebarOpen(true)}
+                  chetAttention={showChetAttention}
+                  voiceMenuKey={voiceMenuKey}
+                  voiceStatusBar={voiceStatusBar}
+                />
+              </Suspense>
             ) : undefined
           }
           canUseVoice={voiceAllowed}
@@ -850,19 +863,23 @@ export default function App({
         </ErrorBoundary>
       ) : null}
 
-      <DeleteGroupConfirmModal
-        isOpen={!!deleteDialog}
-        isDark={isDark}
-        busy={busy === "group-delete"}
-        phase={deleteDialog?.phase ?? "checking"}
-        groupTitle={deleteDialog?.title || ""}
-        preview={deleteDialog?.preview || null}
-        onConfirmPlain={() => void confirmDeleteDialog()}
-        onConfirmAuto={() => void confirmDeleteDialog("auto")}
-        onConfirmDeleteFolder={() => void confirmDeleteDialog("delete")}
-        onConfirmKeepFolder={() => void confirmDeleteDialog("keep")}
-        onCancel={cancelDeleteDialog}
-      />
+      {deleteDialog ? (
+        <Suspense fallback={null}>
+          <DeleteGroupConfirmModal
+            isOpen
+            isDark={isDark}
+            busy={busy === "group-delete"}
+            phase={deleteDialog.phase}
+            groupTitle={deleteDialog.title}
+            preview={deleteDialog.preview}
+            onConfirmPlain={() => void confirmDeleteDialog()}
+            onConfirmAuto={() => void confirmDeleteDialog("auto")}
+            onConfirmDeleteFolder={() => void confirmDeleteDialog("delete")}
+            onConfirmKeepFolder={() => void confirmDeleteDialog("keep")}
+            onCancel={cancelDeleteDialog}
+          />
+        </Suspense>
+      ) : null}
 
       <DropOverlay isOpen={dropOverlayOpen} isDark={isDark} maxFileMb={WEB_MAX_FILE_MB} />
     </div>

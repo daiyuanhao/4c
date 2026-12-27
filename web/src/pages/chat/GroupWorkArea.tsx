@@ -1,5 +1,7 @@
 import {
   cloneElement,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -37,7 +39,11 @@ import {
   getTerminalProgramReport,
   isUnmanagedTerminalRunning,
 } from "../../utils/terminalProgramStatus";
-import { GroupTerminalPane } from "../../features/groupTerminal/GroupTerminalPane";
+const GroupTerminalPane = lazy(() =>
+  import("../../features/groupTerminal/GroupTerminalPane").then((module) => ({
+    default: module.GroupTerminalPane,
+  })),
+);
 import {
   GROUP_TERMINAL_TAB,
   useGroupTerminalAvailable,
@@ -727,24 +733,26 @@ export function GroupWorkArea({
                   >
                     <div className={`${PANE_BODY} ${visible ? "" : "hidden"}`}>
                       <ErrorBoundary>
-                        <GroupTerminalPane
-                          groupId={groupId}
-                          titleId={titleId}
-                          isVisible={visible}
-                          density={shown && roomyPanes ? "full" : "compact"}
-                          navigation={undefined}
-                          onPage={shown ? pageBy : undefined}
-                          onMaximize={keys.onMaximize}
-                          onRestoreLayout={keys.onRestoreLayout}
-                          restoreLayout={keys.restoreLayout}
-                          onDismissPane={
-                            terminalRequested && !terminalRunning
-                              ? () => forgetTerminalRequest(groupId)
-                              : undefined
-                          }
-                          members={actors}
-                          keyboardFocus={!isSmallScreen}
-                        />
+                        <Suspense fallback={null}>
+                          <GroupTerminalPane
+                            groupId={groupId}
+                            titleId={titleId}
+                            isVisible={visible}
+                            density={shown && roomyPanes ? "full" : "compact"}
+                            navigation={undefined}
+                            onPage={shown ? pageBy : undefined}
+                            onMaximize={keys.onMaximize}
+                            onRestoreLayout={keys.onRestoreLayout}
+                            restoreLayout={keys.restoreLayout}
+                            onDismissPane={
+                              terminalRequested && !terminalRunning
+                                ? () => forgetTerminalRequest(groupId)
+                                : undefined
+                            }
+                            members={actors}
+                            keyboardFocus={!isSmallScreen}
+                          />
+                        </Suspense>
                       </ErrorBoundary>
                       {framed && visible ? <RevealFrame key={revealed.nonce} /> : null}
                     </div>

@@ -156,6 +156,9 @@ export default defineConfig({
             )
           )
             return;
+          // 远程浏览器画布（noVNC）、手机配对二维码（qrcode）与语音动效仅在打开对应面板时动态加载，
+          // 不归入首屏共享 vendor chunk。
+          if (/[\\/]node_modules[\\/](@novnc|qrcode|voice-glow)[\\/]/.test(id)) return;
           // React core + libs that import react (must stay in the same chunk
           // to avoid circular cross-chunk dependencies during initialisation)
           if (/[\\/]node_modules[\\/](react|react-dom|zustand|@tanstack|scheduler)[\\/]/.test(id))

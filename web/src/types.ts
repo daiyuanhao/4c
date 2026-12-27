@@ -24,6 +24,11 @@ export type GroupMeta = {
   running?: boolean;
   state?: "active" | "idle" | "paused" | "stopped";
   runtime_status?: GroupRuntimeStatus;
+  /**
+   * The Group's enabled members with only the fields a sidebar bar reads, named and valued as
+   * in the member list. An older daemon leaves it out; `[]` means there are none.
+   */
+  actor_summaries?: Actor[];
   /** Present for a Group shared with other people's CCCC (CCCC_SHARED_GROUP_V1). */
   shared?: {
     owner: boolean;
