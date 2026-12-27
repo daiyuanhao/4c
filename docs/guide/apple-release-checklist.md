@@ -6,46 +6,49 @@
 
 ---
 
-## 一、Mac 桌面端（`4C.app` / `.dmg`）
+## 一、官网 Mac 桌面版
 
-### 方式 1：GitHub Actions 一键发布（推荐）
+### 准备签名和公证
 
-1. **在 GitHub 仓库 → `Settings → Secrets and variables → Actions` 配置以下 Secrets**：
-   - `APPLE_CERTIFICATE_BASE64`：`Developer ID Application` 导出的 `.p12` 文件 Base64 编码
-   - `APPLE_CERTIFICATE_PASSWORD`：`.p12` 导出密码
-   - `APPLE_SIGNING_IDENTITY`：证书全称（如 `Developer ID Application: Your Name (TEAMID)`）
-   - 公证凭据（二选一）：
-     - App Store Connect API Key：`APPLE_API_KEY`、`APPLE_API_ISSUER`、`APPLE_API_KEY_PATH`
-     - 或 Apple ID：`APPLE_ID`、`APPLE_PASSWORD`（App 专用密码）、`APPLE_TEAM_ID`
-   - 自动更新签名（可选，如开启自动更新）：
-     - 本机运行 `cargo +1.94.0 tauri signer generate -w ~/.tauri/4c.key` 生成密钥对
-     - 公钥填入 `TAURI_UPDATER_PUBKEY`（或直接替换 `apps/mac-tauri/src-tauri/tauri.conf.json` 中的占位符）
-     - 私钥填入 `TAURI_SIGNING_PRIVATE_KEY`（及可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）
-2. **触发构建与发布**：
-   - 推送版本 tag（如 `git tag v0.4.88 && git push fork v0.4.88`），或在 GitHub Actions 手动运行 **`Release Apple Apps (Mac & iOS)`** 工作流。
-   - 未配证书 Secrets 时，工作流仍会产出可下载的未签名测试 `.dmg` 到 Workflow Artifacts。
+官网分发需要 **Developer ID Application** 证书和对应私钥。Apple Development、Apple Distribution 和 Developer ID Installer 都不能替代它。团队账号持有人可以在 Xcode 的 **Settings → Apple Accounts → 团队 → Manage Certificates → ＋** 中创建。
 
-### 方式 2：本机一键打出签名公证 `.dmg`
+签名机和账号持有人不在一起时，在签名机上用 Apple 证书助理[生成签名请求](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request/)，选择保存到磁盘。只将 `.certSigningRequest` 交给[账号持有人签发](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)。在原 Mac 上导入返回的 `.cer`。私钥始终留在签名机的钥匙串。
+
+本机推荐通过 `xcrun notarytool store-credentials` 交互保存公证凭据，再将配置名指定给 `NOTARY_KEYCHAIN_PROFILE`。只有一张可用签名证书时会自动选中。多张时，设置 `APPLE_SIGNING_IDENTITY` 为证书全名或其指纹，避免选错团队。
+
+### 本机正式构建
+
+在 Apple 芯片 Mac 上使用完整 Xcode、Rust 工具链、Tauri CLI 2.10.1 和已安装依赖的 Web 项目。从仓库根目录运行。先检查配置，确认通过后再构建。
 
 ```bash
-# 1. 构建 release 版 cccc sidecar
+export NOTARY_KEYCHAIN_PROFILE=4c-notary
+./apps/mac-tauri/scripts/build-dmg.sh --check
+```
+
+`--check` 检查钥匙串中可用的签名身份、工具和公证参数，不联网验证账号。下面的 `--release` 会把有签名的最终 DMG 上传给 Apple 公证，操作前要确认构建内容可以提交。
+
+```bash
+node scripts/prepare_rust_web_assets.mjs
 cargo build --release --locked --features standalone -p cccc --bin cccc
-
-# 2. 在本机注入证书与公证环境变量后打包（示例环境变量，请替换为您本机实际值）
-export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-export APPLE_ID="your-apple-id@example.com"
-export APPLE_PASSWORD="your-app-specific-password"
-export APPLE_TEAM_ID="YOURTEAMID"
-export SIDECAR_BIN="$PWD/target/release/cccc"
-
-./apps/mac-tauri/scripts/build-dmg.sh
+SIDECAR_BIN="$PWD/target/release/cccc" SKIP_WEB_BUILD=1 \
+  ./apps/mac-tauri/scripts/build-dmg.sh --release
 ```
 
-如需对已有 `.dmg` 单独执行公证与装订票据：
+Tauri 依次签署内置 `cccc`、主程序、应用包和磁盘映像。脚本只读挂载映像，检查签名链、团队、时间戳、Hardened Runtime、应用标识和架构。它只向 Apple 提交最终 DMG 一次。收到 `Accepted` 后装订并验证票据，再用 Gatekeeper 检查 DMG 和包内的 `4C.app`，核对内置程序版本。最后生成 SHA-256 校验文件。
 
-```bash
-./apps/mac-tauri/scripts/notarize-dmg.sh apps/mac-tauri/src-tauri/target/release/bundle/dmg/4C_*.dmg
-```
+- 只分发 `apps/mac-tauri/src-tauri/target/release/bundle/dmg/` 下同一次成功构建的 `.dmg` 和 `.dmg.sha256`。装订会改变文件，装订前的校验值无效。正式发布前在另一台 Mac 上从浏览器下载试装，保留系统默认安全策略。
+- 公证超时或被拒时，用 `xcrun notarytool history` 和 `xcrun notarytool log` 核对提交状态。对完成签名的 4C 映像，可以用 `./apps/mac-tauri/scripts/notarize-dmg.sh <文件路径>` 重新提交。先确认上次请求已经结束。
+- 不带参数的 `build-dmg.sh` 用于本机测试，不发送公证请求。现有的临时签名包需要重新构建，无法靠附加校验文件取得公证。
+
+### GitHub Actions
+
+`Release Apple Apps (Mac & iOS)` 手动运行且不填版本标签时，仅生成标为测试用途的 Mac 构建。推送版本标签或指定 `release_tag` 时，必须通过正式签名和公证才能上传，缺少凭据会停止。版本标签必须指向当前源码。GitHub Release 由主发布工作流创建。
+
+优先保留本机签名。只有已获授权的独立构建环境才可使用下列 CI 配置。不要导出本机私钥给他人，也不要把密钥写入仓库、命令历史或日志。
+
+- 签名使用已有的 `APPLE_CERTIFICATE_BASE64` 和 `APPLE_CERTIFICATE_PASSWORD`。工作流在 GitHub 托管的 macOS 构建机创建临时钥匙串，在退出时清理。
+- 公证可用团队 API 密钥配置 `APPLE_API_KEY`、`APPLE_API_ISSUER` 和 `APPLE_API_KEY_BASE64`。构建机会在临时目录写入密钥并在退出时清理。也可使用 `APPLE_ID`、`APPLE_PASSWORD`（App 专用密码）、`APPLE_TEAM_ID`。
+- 本机已有的 API 密钥文件可通过 `NOTARY_KEY_PATH`、`NOTARY_KEY_ID`、`NOTARY_ISSUER_ID` 使用，也支持 `APPLE_API_KEY_PATH` 配合上述团队密钥 ID 和签发者 ID。
 
 ---
 

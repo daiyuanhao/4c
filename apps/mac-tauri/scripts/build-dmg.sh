@@ -1,69 +1,92 @@
 #!/usr/bin/env bash
-# 构建 4C macOS Tauri 2 应用包与 DMG（不含任何真实证书或私钥）。
-#
-# 可选环境变量：
-#   SKIP_WEB_BUILD=1                 跳过前端 web/dist 构建检查（前提是 ../../web/dist 已存在）
-#   SIDECAR_BIN=/path/to/cccc        将指定 cccc 二进制作为 externalBin 打包进 .app
-#   APPLE_SIGNING_IDENTITY="..."     Developer ID Application 签名身份（不设则做本地未签名构建）
-#   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID 或 APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_PATH
-#                                    Tauri 原生支持的 macOS 公证环境变量
-#   TAURI_SIGNING_PRIVATE_KEY        minisign 更新包私钥（不设则不生成 .sig）
-
+# 默认只构建本机测试包。--check 检查正式分发配置，--release 另外执行公证和验收。
 set -euo pipefail
-
-# 清除可能从父 cargo 进程继承的 toolchain 覆盖，确保命中 apps/mac-tauri/rust-toolchain.toml (1.94.0)
+set +x
 unset RUSTUP_TOOLCHAIN CARGO RUSTUP_TOOLCHAIN_SOURCE CARGO_PKG_RUST_VERSION
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-REPO_ROOT="$(cd "${APP_DIR}/../.." && pwd)"
-WEB_DIR="${REPO_ROOT}/web"
-TAURI_DIR="${APP_DIR}/src-tauri"
+APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$APP_DIR/../.." && pwd)"
+WEB_DIR="$REPO_ROOT/web"
+TAURI_DIR="$APP_DIR/src-tauri"
+mode="${1:-local}"
 
-if [[ "${SKIP_WEB_BUILD:-0}" != "1" ]]; then
-  if [[ ! -d "${WEB_DIR}/dist" ]]; then
-    echo ">>> 未检测到 web/dist，开始构建前端静态产物..."
-    (cd "${WEB_DIR}" && npm run build)
-  else
-    echo ">>> 复用已有前端产物：${WEB_DIR}/dist"
-  fi
-fi
+fail() { echo "4C: $*" >&2; exit 1; }
 
-if [[ ! -d "${WEB_DIR}/dist" ]]; then
-  echo "错误：缺少前端产物目录 ${WEB_DIR}/dist，无法打包生产应用。" >&2
-  exit 1
-fi
+# 只选择带私钥的有效 Developer ID Application。多张时不能猜测签名团队。
+select_identity() {
+  local identity
+  identity="$(security find-identity -v -p codesigning | awk -F '"' '
+    $2 ~ /^Developer ID Application: / {
+      split($1, fields, " ")
+      want = ENVIRON["APPLE_SIGNING_IDENTITY"]
+      if (!want || want == $2 || toupper(want) == fields[2]) print fields[2]
+    }')"
+  [[ -n "$identity" ]] || fail "没有匹配的 Developer ID Application 证书和私钥。"
+  [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] ||
+    fail "请用 APPLE_SIGNING_IDENTITY 指定唯一的 Developer ID Application。"
+  export APPLE_SIGNING_IDENTITY="$identity"
+}
 
-EXTRA_CONFIG_ARGS=()
+[[ $# -le 1 ]] || fail "用法: $0 [--check|--release]"
+case "$mode" in
+  --release|--check)
+    [[ "$(uname -m)" == arm64 ]] || fail "正式包需要 Apple Silicon 构建机。"
+    select_identity
+    "$SCRIPT_DIR/notarize-dmg.sh" --check
+    if [[ "$mode" == --check ]]; then
+      echo "签名身份、公证参数和工具就绪。未访问 Apple 公证服务。"
+      exit 0
+    fi
+    [[ -n "${SIDECAR_BIN:-}" && -x "$SIDECAR_BIN" ]] || fail "正式包需要用 SIDECAR_BIN 指定内置 cccc。"
+    version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$REPO_ROOT/Cargo.toml" | head -1)"
+    [[ -n "$version" && "$(plutil -extract version raw -o - "$TAURI_DIR/tauri.conf.json")" == "$version" &&
+       "$("$SIDECAR_BIN" --version)" == "cccc $version" ]] || fail "桌面应用、内置 cccc 和工作区版本必须一致。"
+    ;;
+  local)
+    export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
+    echo ">>> 本机测试模式，不公证、不发布。"
+    ;;
+  *) fail "用法: $0 [--check|--release]" ;;
+esac
 
-if [[ -n "${SIDECAR_BIN:-}" ]]; then
-  "${SCRIPT_DIR}/stage-sidecar.sh" "${SIDECAR_BIN}"
-  EXTRA_CONFIG_ARGS+=(--config '{"bundle":{"externalBin":["binaries/cccc"]}}')
-fi
-
-# 支持通过 TAURI_UPDATER_PUBKEY 在打包期注入正式 minisign 公钥，避免仓库残留占位符
-if [[ -n "${TAURI_UPDATER_PUBKEY:-}" ]]; then
-  PUBKEY_ESCAPED="${TAURI_UPDATER_PUBKEY//\"/\\\"}"
-  EXTRA_CONFIG_ARGS+=(--config "{\"plugins\":{\"updater\":{\"pubkey\":\"${PUBKEY_ESCAPED}\"}}}")
-fi
-
-# 本地未提供 minisign 私钥时自动关闭 updater 签名产物生成，确保本地构建零报错
-if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
-  echo ">>> 未设置 TAURI_SIGNING_PRIVATE_KEY，跳过 updater 签名产物（本地构建模式）。"
-  EXTRA_CONFIG_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
-fi
-
-if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
-  echo ">>> 已检测到 APPLE_SIGNING_IDENTITY，启用 macOS 代码签名与 Hardened Runtime。"
-else
-  # Apple Silicon requires a valid code signature even for a local-only build.
+# 只向 Apple 提交最终 DMG 一次，避免 Tauri 另行提交中间 .app。
+build_bundles() (
   unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
-  export APPLE_SIGNING_IDENTITY="-"
-  echo ">>> 使用本机临时签名，不提交 Apple 公证。"
+  unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_CERTIFICATE_BASE64 APPLE_API_KEY_BASE64
+  unset NOTARY_KEYCHAIN_PROFILE NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
+  if [[ "${SKIP_WEB_BUILD:-0}" != 1 && ( "$mode" == --release || ! -d "$WEB_DIR/dist" ) ]]; then
+    (cd "$WEB_DIR" && npm run build)
+  fi
+  [[ -s "$WEB_DIR/dist/index.html" ]] || fail "缺少 web/dist/index.html，请先构建前端。"
+
+  local args=(--bundles app,dmg)
+  if [[ -n "${SIDECAR_BIN:-}" ]]; then
+    "$SCRIPT_DIR/stage-sidecar.sh" "$SIDECAR_BIN"
+    args+=(--config '{"bundle":{"externalBin":["binaries/cccc"]}}')
+  fi
+  if [[ -n "${TAURI_UPDATER_PUBKEY:-}" ]]; then
+    args+=(--config "{\"plugins\":{\"updater\":{\"pubkey\":\"${TAURI_UPDATER_PUBKEY//\"/\\\"}\"}}}")
+  fi
+  if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+    args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+  fi
+  cd "$TAURI_DIR"
+  # Tauri 依次签署 externalBin、主程序、.app 和 DMG。可执行文件使用 Hardened Runtime。
+  cargo tauri build "${args[@]}"
+)
+
+target_dir="${CARGO_TARGET_DIR:-target}"
+[[ "$target_dir" == /* ]] || target_dir="$TAURI_DIR/$target_dir"
+bundle_dir="$target_dir/release/bundle"
+if [[ "$mode" == --release ]]; then
+  dmg="$bundle_dir/dmg/4C_${version}_aarch64.dmg"
+  # Tauri 会重建指定版本的 DMG，不能把上次留下的包当成新产物。
+  rm -f "$dmg" "$dmg.sha256"
 fi
-
-echo ">>> 开始执行 cargo tauri build (app + dmg)..."
-cd "${TAURI_DIR}"
-cargo tauri build --bundles app,dmg "${EXTRA_CONFIG_ARGS[@]}"
-
-echo ">>> 构建完成，产物位于：${TAURI_DIR}/target/release/bundle/"
+build_bundles
+if [[ "$mode" == --release ]]; then
+  [[ -s "$dmg" && ! -L "$dmg" ]] || fail "未找到本轮 DMG。"
+  "$SCRIPT_DIR/notarize-dmg.sh" "$dmg"
+fi
+echo ">>> 构建完成，产物位于 $bundle_dir"

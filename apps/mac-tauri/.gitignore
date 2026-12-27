@@ -3,6 +3,9 @@
 /src-tauri/binaries/
 /src-tauri/gen/
 *.p12
+*.p8
+*.certSigningRequest
+*.keychain-db
 *.cer
 *.key
 *.sig

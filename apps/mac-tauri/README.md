@@ -57,23 +57,21 @@ cargo tauri dev
 | `CCCC_BIN` | 指定 `cccc` 可执行文件路径 |
 | `CCCC_TAURI_SHORTCUT` | 覆盖全局唤醒快捷键（默认 `CommandOrControl+Shift+C`） |
 
-## 打包、签名、公证与自动更新
+## 打包和公证
 
-仓库中不包含任何真实签名证书、公证凭据或更新私钥。
+在 Apple 芯片 Mac 上从仓库根目录运行。需要 Xcode、Rust 1.94、Tauri CLI 2.10.1 和前端依赖。
 
-1. **构建未签名本地 DMG**：
-   ```bash
-   cd apps/mac-tauri
-   ./scripts/build-dmg.sh
-   # 如需将已编译的 cccc 一起打入 bundle：
-   SIDECAR_BIN=../../target/release/cccc ./scripts/build-dmg.sh
-   ```
-2. **签名与公证（CI / 发布机注入环境变量，零硬编码密钥/Team ID）**：
-   - `APPLE_SIGNING_IDENTITY`：Developer ID Application 证书名；
-   - `APPLE_API_KEY`、`APPLE_API_ISSUER`、`APPLE_API_KEY_PATH`（或 `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID`）：Tauri 构建期自动公证环境变量；
-   - 如需对已签名 DMG 单独执行 `xcrun notarytool` 公证并装订票据，可运行 `./scripts/notarize-dmg.sh <dmg-path>`（通过 `NOTARY_KEYCHAIN_PROFILE` 或 `NOTARY_KEY_PATH` / `NOTARY_KEY_ID` / `NOTARY_ISSUER_ID` 注入凭据）；
-   - 权限声明文件位于 `src-tauri/entitlements.plist`，已启用 `hardenedRuntime: true`。
-3. **自动更新（`tauri-plugin-updater`）**：
-   - 使用 `cargo tauri signer generate` 生成 minisign 密钥对；
-   - 将公钥填入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`（替换 `PLACEHOLDER_REPLACE_WITH_MINISIGN_PUBLIC_KEY`）；
-   - 将私钥通过 `TAURI_SIGNING_PRIVATE_KEY` 注入发布环境，并将 `latest.json` 与签名产物上传至 GitHub Release。
+- **本机试用**运行 `./apps/mac-tauri/scripts/build-dmg.sh`。默认使用临时签名，不向 Apple 提交。可用 `SIDECAR_BIN` 指定内置的 `cccc`。
+- **官网分发**先按[Apple 发布清单](../../docs/guide/apple-release-checklist.md)配置 Developer ID Application 签名和公证凭据，再执行以下步骤。
+
+```bash
+./apps/mac-tauri/scripts/build-dmg.sh --check
+node scripts/prepare_rust_web_assets.mjs
+cargo build --release --locked --features standalone -p cccc --bin cccc
+SIDECAR_BIN="$PWD/target/release/cccc" SKIP_WEB_BUILD=1 \
+  ./apps/mac-tauri/scripts/build-dmg.sh --release
+```
+
+`--release` 会向 Apple 提交签名后的 DMG。公证、票据装订、Gatekeeper 和包内版本检查全部通过后，才会在 `src-tauri/target/release/bundle/dmg/` 生成对应的 `.dmg.sha256`。只分发此时生成的安装包和校验文件。命令本身不发布到 GitHub。
+
+Tauri 自动更新另用 minisign。可用 `TAURI_UPDATER_PUBKEY`、`TAURI_SIGNING_PRIVATE_KEY` 和相应口令生成更新产物。官网 DMG 的校验与公证不依赖这套密钥。

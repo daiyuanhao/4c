@@ -21,7 +21,11 @@ concurrency:
 jobs:
   mac-desktop:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      PUBLISH_DMG: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '' }}
+      SKIP_WEB_BUILD: "1"
+      SIDECAR_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/cccc
     permissions:
       contents: write
     defaults:
@@ -29,6 +33,16 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+
+      - name: Confirm the release tag before signing
+        if: env.PUBLISH_DMG == 'true'
+        env:
+          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          test "$TARGET_TAG" = "v$version"
+          git fetch --quiet --no-tags --depth=1 origin "refs/tags/$TARGET_TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
 
       - uses: actions/setup-node@v7
         with:
@@ -53,7 +67,7 @@ jobs:
       - name: Build cccc release sidecar
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
-          CCCC_RELEASE_ARTIFACT: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'dweb-channel/4c' && '1' || '0' }}
+          CCCC_RELEASE_ARTIFACT: ${{ env.PUBLISH_DMG == 'true' && github.repository == 'dweb-channel/4c' && '1' || '0' }}
         run: |
           touch web/dist/index.html
           cargo build --release --locked --features standalone \
@@ -69,67 +83,52 @@ jobs:
           unset RUSTUP_TOOLCHAIN
           cargo +1.94.0 install tauri-cli --version 2.10.1 --locked
 
-      - name: Import Apple Developer ID certificate (when configured)
+      - name: Build a local test DMG (manual run without a release tag)
+        if: env.PUBLISH_DMG != 'true'
+        run: ./apps/mac-tauri/scripts/build-dmg.sh
+
+      - name: Sign, notarize, staple and assess the release DMG
+        if: env.PUBLISH_DMG == 'true'
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD || 'ci-temp-keychain' }}
-        run: |
-          if [[ -z "${APPLE_CERTIFICATE_BASE64:-}" || -z "${APPLE_CERTIFICATE_PASSWORD:-}" ]]; then
-            echo "Apple Developer ID certificate secrets not configured; skipping certificate import."
-            exit 0
-          fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
-          CERT_PATH="$RUNNER_TEMP/certificate.p12"
-          echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
-          rm -f "$CERT_PATH"
-
-      - name: Build 4C macOS App and DMG
-        env:
-          SKIP_WEB_BUILD: "1"
-          SIDECAR_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/cccc
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
-        run: |
-          ./apps/mac-tauri/scripts/build-dmg.sh
+        run: ./apps/mac-tauri/scripts/ci-release-dmg.sh
 
-      - name: Collect Mac release bundle artifacts
+      - name: Collect the exact Mac bundle
         run: |
-          mkdir -p dist-mac
-          find apps/mac-tauri/src-tauri/target/release/bundle -type f \
-            \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) \
-            -exec cp {} dist-mac/ \;
-          app=apps/mac-tauri/src-tauri/target/release/bundle/macos/4C.app
+          bundle=apps/mac-tauri/src-tauri/target/release/bundle
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
-          test "$("$app/Contents/MacOS/cccc" --version)" = "cccc $version"
-          codesign --verify --deep --strict "$app"
-          cd dist-mac
           dmg="4C_${version}_aarch64.dmg"
-          hdiutil verify "$dmg"
-          shasum -a 256 "$dmg" > "$dmg.sha256"
+          mkdir dist-mac
+          cp "$bundle/dmg/$dmg" dist-mac/
+          if [[ "$PUBLISH_DMG" == true ]]; then
+            cp "$bundle/dmg/$dmg.sha256" dist-mac/
+            (cd dist-mac && shasum -a 256 -c "$dmg.sha256")
+            xcrun stapler validate "dist-mac/$dmg"
+          else
+            codesign --verify --deep --strict "$bundle/macos/4C.app"
+            test "$("$bundle/macos/4C.app/Contents/MacOS/cccc" --version)" = "cccc $version"
+            hdiutil verify "dist-mac/$dmg"
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
-          name: cccc-mac-desktop-aarch64
+          name: ${{ env.PUBLISH_DMG == 'true' && 'cccc-mac-desktop-aarch64' || 'cccc-mac-test-only-aarch64' }}
           path: dist-mac/*
           if-no-files-found: error
 
       - name: Upload Mac DMG to GitHub Release (on tag or explicit release_tag)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '' }}
+        if: env.PUBLISH_DMG == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
@@ -138,7 +137,8 @@ jobs:
           test -s "dist-mac/4C_${TARGET_TAG#v}_aarch64.dmg"
           git fetch --quiet --no-tags --depth=1 origin "refs/tags/$TARGET_TAG"
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
-          gh release upload "$TARGET_TAG" dist-mac/* --clobber
+          dmg="dist-mac/4C_${TARGET_TAG#v}_aarch64.dmg"
+          gh release upload "$TARGET_TAG" "$dmg" "$dmg.sha256" --clobber
 
   ios-verify:
     runs-on: macos-26
