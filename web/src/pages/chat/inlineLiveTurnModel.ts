@@ -336,10 +336,24 @@ function getFinalizedUserRepliesAfter(
   return latest;
 }
 
-/**
- * Filters an actor's preview sessions down to ONLY those belonging to the current turn,
- * preventing previous-turn stdout text from leaking under a brand new user message.
- */
+// A follow-up can join an existing turn. Its queued placeholder has a newer
+// message ID but doesn't own the running turn's output.
+function runningPreview(actor: Actor, sessions: HeadlessPreviewSession[] = []) {
+  const turnId = actor.effective_active_task_id?.trim();
+  const live = sessions.filter((session) => {
+    if (session.actorId !== actor.id || session.phase !== "streaming") return false;
+    const stream = session.currentStreamId.replace(/:thinking$/, "");
+    if (turnId && stream !== turnId && !stream.endsWith(`:${turnId}`)) return false;
+    return (
+      session.latestText.trim() ||
+      session.transcriptBlocks.some((block) => block.text.trim()) ||
+      session.activities.some((activity) => activity.kind !== "queued" && activity.summary.trim())
+    );
+  });
+  return live.length === 1 ? live[0] : undefined;
+}
+
+/** With no live turn, keep older previews out of a newly sent message. */
 function selectCurrentTurnPreviewSessions(
   sessions: HeadlessPreviewSession[] | undefined,
   turnUser: { index: number; id: string; tsMs: number | null },
@@ -530,7 +544,10 @@ export function buildInlineLiveTurnModel(args: {
       // user 消息，actorLastUser.index < 0）且正在流式输出，则不被发给其他成员的新消息截断。
       const sessionAnchor =
         actorLastUser.index >= 0 ? actorLastUser : { index: -1, id: "", tsMs: null };
-      const scopedSessions = selectCurrentTurnPreviewSessions(card?.previewSessions, sessionAnchor);
+      const live = actorActive ? runningPreview(actor, card?.previewSessions) : undefined;
+      const scopedSessions = live
+        ? [live]
+        : selectCurrentTurnPreviewSessions(card?.previewSessions, sessionAnchor);
       const cardUpdatedMs = parseTsMs(card?.updatedAt);
       const cardMatchesCurrentTurn =
         scopedSessions.length > 0 ||
@@ -562,7 +579,8 @@ export function buildInlineLiveTurnModel(args: {
       let activeTool: InlineToolStep | null = null;
       const timelineSteps: InlineToolStep[] = [];
       let latestActiveToolTsMs: number | null = null;
-      let earliestTsMs: number | null = null;
+      // A grouped tool row is dated by its last step. Time the turn from its first event.
+      const earliestTsMs = parseTsMs(entries.find((entry) => entry.ts)?.ts);
 
       // Identify the last activity group containing real (non-internal) tool steps so any
       // pre-tool prose can be folded into completed steps rather than stacked above the final
@@ -585,10 +603,6 @@ export function buildInlineLiveTurnModel(args: {
 
       for (let gIdx = 0; gIdx < renderGroups.length; gIdx += 1) {
         const group = renderGroups[gIdx];
-        const tsMs = parseTsMs(group.ts);
-        if (tsMs !== null && (earliestTsMs === null || tsMs < earliestTsMs)) {
-          earliestTsMs = tsMs;
-        }
         if (group.kind === "message") {
           const text = String(group.entry.text || "").trim();
           if (!text) continue;
@@ -717,10 +731,9 @@ export function buildInlineLiveTurnModel(args: {
         }
       }
 
-      // Critical settle check: once this actor has already posted its finalized chat.message
-      // reply for the latest user turn, immediately close out the live turn unless a brand new
-      // tool step started AFTER that finalized reply.
-      if (finalizedReply) {
+      // A progress message may reach chat between tool calls. The live stream
+      // stays visible until the turn ends, even when no tool is running.
+      if (finalizedReply && !live) {
         const hasNewToolAfterReply =
           activeTool !== null &&
           latestActiveToolTsMs !== null &&
@@ -734,8 +747,9 @@ export function buildInlineLiveTurnModel(args: {
 
       const thoughtText = thoughtParts.join("\n").trim();
       const activePlanStep = planSteps.find((step) => step.status === "in_progress");
-      const streamPhase = String(card?.streamPhase || "").toLowerCase();
+      const streamPhase = String(live?.streamPhase || card?.streamPhase || "").toLowerCase();
       const phase: InlineLiveActorTurn["phase"] =
+        !live &&
         card?.phase === "pending" &&
         narrativeBlocks.length === 0 &&
         !activeTool &&
@@ -773,7 +787,8 @@ export function buildInlineLiveTurnModel(args: {
         actorId,
         actorLabel,
         runtime,
-        turnEventId: String(card?.pendingEventId || "").trim() || effectiveTurnUser.id,
+        turnEventId:
+          live?.pendingEventId || String(card?.pendingEventId || "").trim() || effectiveTurnUser.id,
         avatarUrl: String(actor.avatar_url || "").trim() || undefined,
         avatarBadge: actor.avatar_badge,
         mode: "structured",

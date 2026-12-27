@@ -315,6 +315,11 @@ agent to inspect the complete output. Restoring a Group or reconnecting its acti
 restores history without replaying it as new bubbles; ordinary message unread indicators are
 independent of these brief progress previews. The same rules apply to every managed Runtime.
 
+In **Messages**, a follow-up can join a turn that's already running. Its waiting
+indicator leaves the current tool steps visible. A progress note in chat also
+keeps those steps open until the turn finishes. The timer starts at the first
+visible event and carries on as new steps arrive.
+
 ### Group terminal
 
 The terminal tile in the Runtime Dock shows the Group terminal in the current **Terminals** layout.

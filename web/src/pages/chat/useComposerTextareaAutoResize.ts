@@ -17,10 +17,19 @@ export function resizeComposerTextarea(
     if (node.style.height !== height) node.style.height = height;
     return minHeight;
   }
-  node.style.height = "auto";
-  const nextHeight = Math.min(Math.max(node.scrollHeight, minHeight), maxHeight);
-  node.style.height = `${nextHeight}px`;
-  return nextHeight;
+  // Measuring at auto height briefly enlarges the message viewport, which clamps its
+  // scrollTop. Keep the input slot's full (possibly fractional) height until we finish.
+  const slot = node.parentElement;
+  const previousMinHeight = slot?.style.minHeight ?? "";
+  if (slot) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
+  try {
+    node.style.height = "auto";
+    const nextHeight = Math.min(Math.max(node.scrollHeight, minHeight), maxHeight);
+    node.style.height = `${nextHeight}px`;
+    return nextHeight;
+  } finally {
+    if (slot) slot.style.minHeight = previousMinHeight;
+  }
 }
 
 export function useComposerTextareaAutoResize({

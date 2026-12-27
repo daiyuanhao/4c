@@ -32,6 +32,7 @@ import { ComposerSuggestionPopup } from "../../pages/chat/ComposerSuggestionPopu
 import { ComposerTriggerMenu } from "../../pages/chat/ComposerTriggerMenu";
 import { getMentionMenuLeft, getMentionTriggerX } from "../../pages/chat/mentionMenuPosition";
 import { useComposerMentionInput } from "../../pages/chat/useComposerMentionInput";
+import { resizeComposerTextarea } from "../../pages/chat/useComposerTextareaAutoResize";
 import { CHET_MAX_ATTACHMENTS, CHET_MAX_GROUPS } from "../../services/api/chet";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useGroupStore, useUIStore } from "../../stores";
@@ -202,8 +203,8 @@ export function ChetComposer({
   const draftKey = draftMessageKey(`chet:${further?.id ?? "default"}`);
   const fontSize = isSmallScreen ? 15 : 13;
   const lineHeight = isSmallScreen ? 24 : 20;
-  const minHeight = "64px";
-  const maxHeight = "160px";
+  const minHeight = 64;
+  const maxHeight = 160;
 
   const fileFormatters = useMemo<ChetFileFormatters>(
     () => ({
@@ -326,11 +327,9 @@ export function ChetComposer({
     [draft, groupTokens],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = composerRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(160, Math.max(64, el.scrollHeight))}px`;
+    if (el) resizeComposerTextarea(el, minHeight, maxHeight);
   }, [draft, isSmallScreen]);
 
   const canSend = (Boolean(draft.trim()) || files.length > 0) && !sendBlocked && !isUploading;
@@ -519,8 +518,8 @@ export function ChetComposer({
                 taskTokens={EMPTY_TASK_TOKENS}
                 scrollTop={scrollTop}
                 textLayout={TEXT_LAYOUT}
-                minHeight={minHeight}
-                maxHeight={maxHeight}
+                minHeight={`${minHeight}px`}
+                maxHeight={`${maxHeight}px`}
                 fontSize={fontSize}
                 lineHeight={lineHeight}
               />

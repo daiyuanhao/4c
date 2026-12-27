@@ -23,6 +23,82 @@ function makeActor(overrides: Partial<Actor> & { id: string }): Actor {
 }
 
 describe("inlineLiveTurnModel", () => {
+  it("keeps a running turn's steps across a queued follow-up and a progress note", () => {
+    const actor = makeActor({
+      id: "lead",
+      role: "foreman",
+      runtime: "codex",
+      runtime_mode: "structured",
+      effective_active_task_id: "run",
+    });
+    const before = "2026-12-27T10:05:00Z";
+    const after = "2026-12-27T10:18:00Z";
+    const activity = {
+      id: "check",
+      kind: "command",
+      status: "completed",
+      summary: "Run tests",
+      ts: before,
+    };
+    const live = {
+      actorId: actor.id,
+      pendingEventId: "notice",
+      currentStreamId: "generation:run",
+      phase: "streaming",
+      streamPhase: "",
+      updatedAt: before,
+      latestText: "",
+      activities: [activity],
+      transcriptBlocks: [],
+    };
+    const pending = {
+      ...live,
+      pendingEventId: "follow-up",
+      currentStreamId: "pending:follow-up",
+      phase: "pending",
+      updatedAt: after,
+      activities: [{ ...activity, kind: "queued", status: "queued", summary: "Queued" }],
+    };
+    const card: LiveWorkCard = {
+      ...pending,
+      actorLabel: actor.id,
+      runtime: "codex",
+      phase: "pending",
+      text: "",
+      streamId: pending.currentStreamId,
+      previewSessions: [live, pending],
+    };
+    const messages: LedgerEvent[] = [
+      {
+        id: "follow-up",
+        kind: "chat.message",
+        by: "user",
+        ts: after,
+        data: { text: "进度如何", to: ["lead"] },
+      },
+    ];
+    const view = () =>
+      buildInlineLiveTurnModel({ actors: [actor], liveWorkCards: [card], messages });
+    const initial = view().turns[0];
+    expect(initial.completedTools).toHaveLength(1);
+    expect(initial.turnEventId).toBe("notice");
+    messages.push({
+      id: "note",
+      kind: "chat.message",
+      by: "lead",
+      ts: "2026-12-27T10:19:00Z",
+      data: { text: "正在验证", to: ["user"] },
+    });
+    expect(view().turns[0]?.completedTools[0]?.summary).toBe("tests");
+    live.activities.push({ ...activity, id: "next", summary: "Verify", ts: after });
+    expect(view().turns[0]?.startedAtMs).toBe(Date.parse(before));
+    actor.effective_active_task_id = "different";
+    expect(view().turns).toHaveLength(0);
+    actor.effective_active_task_id = "run";
+    live.phase = "completed";
+    expect(view().turns).toHaveLength(0);
+  });
+
   it("projects structured live work cards into collapsible tools, active step, and narrative", () => {
     const actor = makeActor({ id: "foreman", title: "主控专家", role: "foreman" });
     const card: LiveWorkCard = {

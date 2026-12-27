@@ -53,6 +53,25 @@ describe("useComposerTextareaAutoResize", () => {
     }
   });
 
+  it("reserves the current input space while measuring, then lets a shorter draft shrink", async () => {
+    await act(async () => root.render(<Probe value={"one\ntwo\nthree"} />));
+    const input = host.querySelector("textarea")!;
+    host.style.minHeight = "2rem";
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 400, 133.5);
+    const reserved: string[] = [];
+    Object.defineProperty(input, "scrollHeight", {
+      get() {
+        reserved.push(host.style.minHeight);
+        return 52;
+      },
+    });
+
+    await act(async () => root.render(<Probe value="one" />));
+    expect(reserved).toEqual(["133.5px"]);
+    expect(host.style.minHeight).toBe("2rem");
+    expect(input.style.height).toBe("52px");
+  });
+
   it("keeps a fixed desktop editing viewport while the draft grows", async () => {
     await act(async () => root.render(<Probe value="one line" minHeight={64} maxHeight={64} />));
     expect(host.querySelector("textarea")?.style.height).toBe("64px");
