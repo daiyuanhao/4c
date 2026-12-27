@@ -7907,16 +7907,8 @@ has the same shape.
 On the Web, `GET /api/v1/quick-reply-templates` reads the signed-in identity's
 list and `PUT` to the same path accepts `{ if_revision, replies }`. Every
 authorized Web identity, administrator or not, reaches only its own list;
-Exhibit Web and Actor ports do not expose it. A message's quick reply menu sends
-one entry's text immediately without touching the composer's draft, attachments
-or reply target. The composer's template button inserts the text at the
-remembered caret, replacing a selection as typing would, and leaves the rest of
-the draft in place. Both use the same saved order, with neither a fixed default
-section nor separate quotas. Each reads the list again when opened and shows
-the result once that read succeeds; a failed refresh keeps the last valid list.
-Until a first read succeeds, neither offers defaults in place of unknown saved
-replies or removals.
-
+Exhibit Web and Actor ports do not expose it. The Web client no longer reads
+or edits these templates. Existing records remain available through the API.
 
 #### `send`
 

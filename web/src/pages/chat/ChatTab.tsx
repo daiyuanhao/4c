@@ -96,7 +96,6 @@ import {
 } from "../../utils/chatGptAppPermissionHint";
 import { useRuntimeDockWorkCards } from "./useRuntimeDockWorkCards";
 import { useWorkspaceTabChoice } from "./useWorkspaceTabChoice";
-import { usePreloadQuickReplyTemplates } from "../../features/quickReplies/templateStore";
 import { type ComposerMentionKind } from "./chatMentionSuggestions";
 import { useWorkspaceFiles } from "../../components/workspace/useWorkspaceFiles";
 import { WorkspaceFilesTrigger } from "../../components/workspace/WorkspaceFilesTrigger";
@@ -311,7 +310,6 @@ export function ChatTab({
         true,
   );
   const readOnly = viewReadOnly || historyOnly;
-  usePreloadQuickReplyTemplates(!readOnly);
   const shortTouchViewport = useShortTouchViewport();
   const [composerInputFocused, setComposerInputFocused] = useState(false);
   const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null);

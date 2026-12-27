@@ -32,7 +32,7 @@ export function useVirtualMessageMetadata(
   }, [agentStates]);
 
   // event.by is a principal ID. A title matching a departed sender must
-  // never make that sender eligible for a quick reply or terminal action.
+  // never make that sender eligible for a terminal action.
   const actorById = useMemo(() => new Map(actors.map((actor) => [actor.id, actor])), [actors]);
 
   const actorDisplayNames = useActorDisplayNameMap(actors);

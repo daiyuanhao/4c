@@ -6,7 +6,10 @@ import { SettingsModal } from "./SettingsModal";
 import { useModalStore } from "../stores";
 import { writeSettingsLastLocation } from "./modals/settings/settingsLastLocation";
 
-// These tests follow navigation only; the two pages they land on most are stubbed.
+// Navigation tests only need the destination pages, without their data requests.
+vi.mock("./modals/settings/AccountTab", () => ({
+  AccountTab: () => <div data-account-settings />,
+}));
 vi.mock("./modals/settings/VoiceSettingsTab", () => ({
   VoiceSettingsTab: () => <div data-voice-settings />,
 }));
@@ -124,18 +127,27 @@ it("opens the global scope when no Group is selected", async () => {
   expect(pressedScope()).toBe("navigation.global");
 });
 
-it("lets an entry with its own target open that page and remember it", async () => {
-  writeSettingsLastLocation({ scope: "group", globalTab: "voice", groupTab: "delivery" });
-
-  // An entry such as Manage in the reply templates sets its page before Settings mounts.
-  useModalStore.getState().openSettingsTarget({ scope: "global", tab: "quickReplies" });
+it("opens Account if the last visit was to the retired reply templates page", async () => {
+  window.localStorage.setItem(
+    "cccc.settings.lastLocation.v1",
+    JSON.stringify({ scope: "global", globalTab: "quickReplies", groupTab: "delivery" }),
+  );
   await open("g1");
-  await vi.waitFor(() => expect(currentTab()).toBe("tabs.quickReplies"));
+  await vi.waitFor(() => expect(host.querySelector("[data-account-settings]")).not.toBeNull());
+  expect(currentTab()).toBe("tabs.account");
+  expect(nav()?.textContent).not.toContain("tabs.quickReplies");
+});
+
+it("lets an entry with its own target open that page and remember it", async () => {
+  writeSettingsLastLocation({ scope: "group", globalTab: "account", groupTab: "delivery" });
+  useModalStore.getState().openSettingsTarget({ scope: "global", tab: "voice" });
+  await open("g1");
+  await vi.waitFor(() => expect(currentTab()).toBe("tabs.voice"));
   expect(useModalStore.getState().settingsTarget).toBeNull();
   await close();
 
   await open("g1");
-  await vi.waitFor(() => expect(currentTab()).toBe("tabs.quickReplies"));
+  await vi.waitFor(() => expect(currentTab()).toBe("tabs.voice"));
   expect(pressedScope()).toBe("navigation.global");
 });
 

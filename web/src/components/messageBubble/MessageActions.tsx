@@ -19,35 +19,21 @@ export interface MessageActionsProps {
   canReply: boolean;
   eventId?: string;
   event: LedgerEvent;
-  /** Ready replies sent to the message's author in one choice; none where they do not apply. */
-  quickReplies?: MessageAction[];
-  onQuickReplyOpen?: () => void;
   /** Whether the message is pinned, with the way to change it; absent where pins are not offered. */
   pinned?: boolean;
   onTogglePin?: () => void;
   /** Opens the recipient list where the message's footer offers no way to it. */
   onShowRecipients?: () => void;
-  /** "bar" for a pointer, shown beside the message's head on hover or focus; "menu" for touch
-   *  or a narrow column, ⋮ at the end of the head. CSS shows the one that fits. */
+  /** The footer shows the bar on hover or focus, and a single menu on touch or narrow screens. */
   part: "bar" | "menu";
 }
 
-export type MessageAction = {
-  key: string;
-  label: string;
-  emoji?: string;
-  disabled?: boolean;
-  run: () => void;
-};
-type MenuSection = { key: string; label?: string; actions: MessageAction[] };
+type MessageAction = { key: string; label: string; run: () => void };
+type MenuSection = { key: string; actions: MessageAction[] };
 
-// With a pointer, Reply, Forward and Copy (an icon named by its tip) show beside the message's
-// head on hover or focus, with quick replies, Pin and Copy link in its ⋯ menu, and a filtered
-// view's Show in chat first where the column has room; nothing is reserved for them. Touch and
-// a narrow column list every action in the ⋮ that ends the head, where Show in chat follows
-// the time (MessageBubble).
+// Touch and narrow columns put the inline actions at the top of the overflow menu.
 export function MessageActions(props: MessageActionsProps) {
-  const { t } = useTranslation(["chat", "common"]);
+  const { t } = useTranslation("chat");
   if (props.readOnly) return null;
   const primary: MessageAction[] = [];
   const show: MessageAction | null =
@@ -83,24 +69,16 @@ export function MessageActions(props: MessageActionsProps) {
       label: t("copyLink"),
       run: () => props.onCopyLink?.(props.eventId!),
     });
-  const quick: MenuSection[] = props.quickReplies?.length
-    ? [{ key: "quick", label: t("quickReply.menu"), actions: props.quickReplies }]
-    : [];
-  const more: MenuSection[] = overflow.length ? [{ key: "more", actions: overflow }] : [];
+  const more = { key: "more", actions: overflow };
   const align = props.event.by === "user" ? "end" : "start";
   if (props.part === "menu") {
-    const touchMenu = [{ key: "main", actions: primary }, ...quick, ...more].filter(
+    const touchMenu = [{ key: "main", actions: primary }, more].filter(
       (section) => section.actions.length > 0,
     );
     if (!touchMenu.length) return null;
     return (
       <div className="message-actions-menu">
-        <MessageActionMenu
-          sections={touchMenu}
-          align={align}
-          label={t("messageActions")}
-          onOpen={props.onQuickReplyOpen}
-        >
+        <MessageActionMenu sections={touchMenu} align={align} label={t("messageActions")}>
           <Button
             variant="ghost"
             size="sm"
@@ -115,8 +93,7 @@ export function MessageActions(props: MessageActionsProps) {
     );
   }
   const bar = show ? [show, ...primary] : primary;
-  const barMenu = [...quick, ...more];
-  if (!bar.length && !barMenu.length) return null;
+  if (!bar.length && !overflow.length) return null;
   return (
     <div
       className={`message-actions-inline flex-wrap items-center gap-0.5 ${align === "end" ? "justify-end" : "justify-start"}`}
@@ -140,13 +117,8 @@ export function MessageActions(props: MessageActionsProps) {
           )}
         </Button>
       ))}
-      {barMenu.length ? (
-        <MessageActionMenu
-          sections={barMenu}
-          align={align}
-          label={t("messageActions")}
-          onOpen={props.onQuickReplyOpen}
-        >
+      {overflow.length ? (
+        <MessageActionMenu sections={[more]} align={align} label={t("messageActions")}>
           <Button
             variant="ghost"
             size="sm"
@@ -164,13 +136,11 @@ export function MessageActions(props: MessageActionsProps) {
 
 function MessageActionMenu({
   sections,
-  onOpen,
   align,
   label,
   children,
 }: {
   sections: MenuSection[];
-  onOpen?: () => void;
   align: "start" | "end";
   label: string;
   children: ReactNode;
@@ -178,13 +148,7 @@ function MessageActionMenu({
   const [open, setOpen] = useState(false);
   const replySelected = useRef(false);
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) onOpen?.();
-      }}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
         align={align}
@@ -200,58 +164,33 @@ function MessageActionMenu({
           }
         }}
       >
-        {sections.map((section, index) => {
-          // When some actions lead with an emoji, the others keep its column so the names align.
-          const emojiColumn = section.actions.some((action) => action.emoji);
-          return (
-            <div
-              key={section.key}
-              className={classNames(
-                "flex flex-col",
-                index > 0 && "mt-1 border-t border-[var(--glass-border-subtle)] pt-1",
-              )}
-              role="group"
-              aria-label={section.label || label}
-            >
-              {section.label ? (
-                // A caption for the actions below it, set smaller than they are so it does not
-                // read as one of them, and kept legible at the smallest text size.
-                <div
-                  className="px-3 pt-1 text-[length:max(0.6875rem,9px)] leading-4 text-[var(--color-text-muted)]"
-                  aria-hidden="true"
-                >
-                  {section.label}
-                </div>
-              ) : null}
-              {section.actions.map((action) => (
-                <Button
-                  key={action.key}
-                  disabled={action.disabled}
-                  variant="ghost"
-                  size="sm"
-                  className="justify-start rounded-lg px-3"
-                  onClick={() => {
-                    replySelected.current = action.key === "reply";
-                    setOpen(false);
-                    action.run();
-                  }}
-                >
-                  {emojiColumn ? (
-                    <span
-                      className="w-[1.25em] shrink-0 text-center"
-                      aria-hidden="true"
-                      data-action-emoji={action.emoji ? "" : undefined}
-                    >
-                      {action.emoji}
-                    </span>
-                  ) : null}
-                  {/* A reply template's name can be long; the menu keeps its width. */}
-                  <span className="min-w-0 truncate">{action.label}</span>
-                </Button>
-              ))}
-            </div>
-          );
-        })}
+        {sections.map((section, index) => (
+          <div
+            key={section.key}
+            className={classNames(
+              "flex flex-col",
+              index > 0 && "mt-1 border-t border-[var(--glass-border-subtle)] pt-1",
+            )}
+            role="group"
+            aria-label={label}
+          >
+            {section.actions.map((action) => (
+              <Button
+                key={action.key}
+                variant="ghost"
+                size="sm"
+                className="justify-start rounded-lg px-3"
+                onClick={() => {
+                  replySelected.current = action.key === "reply";
+                  setOpen(false);
+                  action.run();
+                }}
+              >
+                <span className="min-w-0 truncate">{action.label}</span>
+              </Button>
+            ))}
+          </div>
+        ))}
       </PopoverContent>
     </Popover>
   );

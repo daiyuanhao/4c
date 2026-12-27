@@ -68,6 +68,24 @@ afterEach(async () => {
   host.remove();
 });
 
+it("offers ordinary actions on an agent message without an empty desktop menu", async () => {
+  await render({
+    id: "event-1",
+    kind: "chat.message",
+    by: "worker",
+    group_id: "g",
+    ts: "2026-11-22T00:00:00Z",
+    data: { text: "Plan ready", to: ["user"] },
+  });
+  expect(
+    host.querySelector('[data-message-actions-inline] [aria-label="messageActions"]'),
+  ).toBeNull();
+  const touch = host.querySelector<HTMLButtonElement>(".message-actions-menu button")!;
+  await act(async () => touch.click());
+  const items = document.querySelectorAll('[role="dialog"] button');
+  expect(Array.from(items, (item) => item.textContent)).toEqual(["reply", "copyText"]);
+});
+
 describe("recipient status from the action menu", () => {
   // A plain Send's footer shows nothing for delivered or waiting recipients, so the menu is the
   // way to see where it went or why it waits, and to send it now.

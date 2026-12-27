@@ -20,7 +20,6 @@ const globalTabIds = new Set<GlobalTabId>([
   "actorProfiles",
   "myProfiles",
   "notifications",
-  "quickReplies",
   "branding",
   "webAccess",
   "sessionAccess",

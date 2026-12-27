@@ -115,14 +115,10 @@ when shown, or choose **Show recipient status** in **More**. A successful delive
 the agent's Runtime accepted the message. The agent may still be working
 on an earlier request.
 A reply shows up to two lines of the message it answers; clicking or tapping that
-quote, or pressing Enter on it, opens the original message. With a mouse or trackpad
-and enough room in the message column, **Reply**, **Forward** and a copy icon appear
-beside the message header on hover or keyboard focus, after the time or before your name,
-in the free space next to it, so nothing shifts; a long header wraps to leave them room.
-The icon copies the message content as the menu item did before. **Quick reply**, **Pin message**,
-**Copy link** and other actions are in the bar's **More** menu. On touch screens or
-in a narrow message column, **More** ends each message's header and lists every
-action, including copying.
+quote, or pressing Enter on it, opens the original message. Hover over a message
+or focus it with the keyboard to see **Reply**, **Forward** and the copy icon.
+Open **More** for **Pin message** and **Copy link**. On touch screens and in
+narrow message columns, **More** lists all available actions.
 Read-only views retain status information without exposing these actions. The composer groups recipients, text and tools into one surface.
 
 When you reply through CCCC Connect, the composer shows the remote Group and
@@ -1998,45 +1994,9 @@ when the shared Group refused its copy. If the original local recipients
 are still registered, you can reply to that record. Your Group keeps the
 thread. The other Group receives only your new message and any new attachments.
 
-When an agent leaves this Group, their old messages no longer offer
-**Quick reply**. To continue with a different agent, use **Reply** and
-choose that agent explicitly. Starting with 0.4.71, a reply to the missing
-ID is refused even if a current agent uses that ID as a display name.
-
-**Quick reply**, in the **More** menu of a message from one of the Group's agents, sends a ready
-reply at once without the composer, under the caption **Quick reply · sends immediately**. It
-goes to that agent alone, quotes the message, and a notice confirms it. Chet's messages,
-messages from or sent to another Group or CCCC instance and questions answered in their own card
-have no quick replies; reply to them in the composer. When CCCC cannot confirm that a quick reply
-was sent, the notice says so and offers **Retry**; check the messages first, because a retry can
-send the reply twice.
-
-The menu lists your quick replies in the order you saved them. A new list starts with four
-default replies, **Agree, go ahead**, **Explain why**, **Try another way** and **Give me
-choices**, each led by an emoji. Manage the list in **Settings › This instance › Quick Replies**:
-add, edit, reorder or delete up to 24 replies, the default ones included, each with a name and a
-text that is sent exactly as written, then **Save**. A default reply's name or text that you
-leave unchanged follows the interface language; one you change stays as written in every
-language, and the reply is shown without its emoji. **Restore default** puts a changed default
-reply back as it was, and a deleted one can be brought back from the same page: it returns at
-the end of the list, as its default, without changing the other replies. If the list was saved
-from another window or device in the meantime, your edits stay on screen and **Reload** replaces
-them with the saved list.
-
-Each time you open the menu or the template list, it reads your replies again and shows a change
-saved on another device once that read succeeds; if the read fails, it keeps what it showed.
-Before the first read succeeds, neither offers a reply; if that read fails, they say so, and
-opening them again tries again.
-
-To start from a reply and edit it first, use **Insert a template** next to **Attach file** in
-the composer. Pick one of your quick replies, filtering by name if you like, and its text is
-inserted at the cursor, replacing any selected text. The list opens above the input, near where
-you are typing, or across the input on a phone, and each row shows the name and the first
-non-empty line of the text. **Manage templates** at the bottom of the list opens the settings
-page.
-
-The daemon keeps your quick replies for each signed-in user: browsers and phones signed in as the
-same user see the same replies, and a browser on this computer that is not signed in has its own.
+If the agent who wrote a message has left the Group, choose **Reply** and select a
+current agent as the recipient. A display name matching the former agent's ID
+does not redirect the reply.
 
 ## Project Context
 

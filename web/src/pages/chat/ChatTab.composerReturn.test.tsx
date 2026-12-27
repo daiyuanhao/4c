@@ -266,9 +266,6 @@ vi.mock("../../features/pushNotifications/useNotificationPromptOffer", () => ({
   useNotificationPromptOffer: captured.notificationOffer,
 }));
 vi.mock("../../features/pins/pinStore", () => ({ usePinnedIds: () => new Set<string>() }));
-vi.mock("../../features/quickReplies/templateStore", () => ({
-  usePreloadQuickReplyTemplates: () => undefined,
-}));
 vi.mock("../../hooks/useShortTouchViewport", () => ({ useShortTouchViewport: () => false }));
 vi.mock("../../hooks/useMobileReadingChrome", () => ({
   useMobileReadingChrome: () => ({
