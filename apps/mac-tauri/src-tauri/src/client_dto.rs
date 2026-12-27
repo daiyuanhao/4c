@@ -50,6 +50,8 @@ impl From<TransportMode> for TransportModeDto {
 pub struct HostViewDto {
     pub host_id: String,
     pub base_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan_url: Option<String>,
     pub label: String,
     pub device_id: String,
     pub scopes: Vec<DeviceScope>,
@@ -65,6 +67,7 @@ impl From<HostView> for HostViewDto {
         Self {
             host_id: view.host_id,
             base_url: view.base_url,
+            lan_url: None,
             label: view.label,
             device_id: view.device_id,
             scopes: view.scopes,

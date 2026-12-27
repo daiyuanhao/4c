@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 
 const MAX_PLAN_ENTRIES: usize = 24;
+/// Names a submitted input the running turn has read, by its `clientId`.
+pub(crate) const INPUT_READ_METHOD: &str = "cccc/inputRead";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AgentMessagePhase {
@@ -104,6 +106,9 @@ impl TurnItems {
                 self.item_phases.insert(item_id.to_owned(), phase);
             }
             return Vec::new();
+        }
+        if item_type == "userMessage" {
+            return input_read_event(params, item).into_iter().collect();
         }
         tool_activity_event(params, item, "started")
             .into_iter()
@@ -419,6 +424,20 @@ fn tool_facts(item_type: &str, item: &Value, phase: &str) -> ToolFacts {
     };
     facts.finish(&output.unwrap_or_default(), failed);
     facts
+}
+
+/// The turn read an input this session submitted. An input that arrives while a turn
+/// runs opens none of its own, so this is the only word on which turn answers it.
+fn input_read_event(params: &Value, item: &Value) -> Option<Value> {
+    let client_id = item["clientId"].as_str().filter(|id| !id.is_empty())?;
+    Some(json!({
+        "method": INPUT_READ_METHOD,
+        "params": {
+            "threadId": params["threadId"],
+            "turnId": params["turnId"],
+            "clientId": client_id,
+        }
+    }))
 }
 
 /// CCCC's own event, in the thread and turn a Codex notification names.

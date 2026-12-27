@@ -421,7 +421,7 @@ async fn path_lookup_distinguishes_files_directories_missing_and_escaped_paths()
             "other group",
             vec!["g_other".into()],
             false,
-            Some("path-test-restricted"),
+            Some("example-path-test-restricted"),
         )
         .expect("restricted token");
     let (status, _) = json(
@@ -429,7 +429,7 @@ async fn path_lookup_distinguishes_files_directories_missing_and_escaped_paths()
         Request::get(format!(
             "{base}/path?scope_key=scope_repo&scope_url={scope}&path=src"
         ))
-        .header(header::AUTHORIZATION, "Bearer path-test-restricted")
+        .header(header::AUTHORIZATION, "Bearer example-path-test-restricted")
         .body(Body::empty())
         .expect("request"),
     )

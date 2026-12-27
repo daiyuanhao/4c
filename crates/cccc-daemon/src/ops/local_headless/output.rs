@@ -1,7 +1,7 @@
 use super::{ActiveTurn, Session, events};
 use crate::ops::codex_voice_analyst::{
-    ProtocolEvent, RAW_OUTPUT_CHARS, ToolActivity, event_turn_id, redact_tool_text,
-    sanitize_multiline_diagnostic,
+    INPUT_READ_METHOD, ProtocolEvent, RAW_OUTPUT_CHARS, ToolActivity, event_turn_id,
+    redact_tool_text, sanitize_multiline_diagnostic, submitted_input,
 };
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -469,6 +469,10 @@ fn handle_announced_message(session: &Session, message: Value) {
     if is_foreign_turn(session, &message) {
         return;
     }
+    if message["method"] == INPUT_READ_METHOD {
+        note_joined_input(session, &message);
+        return;
+    }
     if session.managed.projects_live_stream() {
         project_structured_event(session, &message);
     }
@@ -532,6 +536,23 @@ fn is_foreign_thread(session_thread_id: &str, message: &Value) -> bool {
             .and_then(Value::as_str)
             .map(str::trim)
             .is_some_and(|thread_id| !thread_id.is_empty() && thread_id != session_thread_id)
+}
+
+/// Remember a message the running turn read, so its reply can answer that message. The
+/// input that opened the turn has already given up its binding.
+fn note_joined_input(session: &Session, message: &Value) {
+    let Some(source) = message["params"]["clientId"]
+        .as_str()
+        .and_then(|id| submitted_input(session.managed.generation(), id))
+        .and_then(|input| session.delivery_sources.lock().ok()?.take(input))
+    else {
+        return;
+    };
+    if let Ok(mut active) = session.active_turn.lock()
+        && let Some(turn) = active.as_mut()
+    {
+        turn.joined.push(source);
+    }
 }
 
 fn is_foreign_turn(session: &Session, message: &Value) -> bool {
@@ -605,6 +626,7 @@ fn observe_started_turn(
             *active_turn = Some(ActiveTurn {
                 turn_id: turn_id.to_owned(),
                 event_id: source.map(str::to_owned),
+                joined: Vec::new(),
                 segments: super::direct_reply::TurnTextSegments::default(),
             });
             StartedTurnDisposition::Adopted
@@ -626,6 +648,8 @@ fn complete_turn(session: &Session, message: &Value) {
     };
     let source = current.event_id.clone();
     let segments = current.segments.clone();
+    let mut sources = current.joined.clone();
+    sources.splice(0..0, source.clone());
     active_turn.take();
     drop(active_turn);
     let completed_ok = matches!(settled.outcome, TurnSettle::Completed);
@@ -716,7 +740,7 @@ fn complete_turn(session: &Session, message: &Value) {
             &session.actor_id,
             session.managed.generation(),
             &turn_id,
-            source.as_deref(),
+            &sources,
             final_text.as_ref(),
         );
     }

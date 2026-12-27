@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理 CCCC 主机</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --paper: #fff;
+    --ink: #202124;
+    --quiet: #62666d;
+    --line: #18181b1a;
+    --tint: #18181b0a;
+    --accent: #126cde;
+    --danger: #bd302d;
+    --ok: #007455;
+    --current: #f1f6ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e;
+      --paper: #262628;
+      --ink: #f5f5f7;
+      --quiet: #b1b1b8;
+      --line: #ffffff1c;
+      --tint: #ffffff0f;
+      --accent: #72b4ff;
+      --danger: #ff8780;
+      --ok: #60d6ac;
+      --current: #293341;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 20px;
+    height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    display: grid;
+    grid-template-rows: auto minmax(0,1fr) auto;
+    gap: 9px;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  header, .row, .line, .actions, .name { display: flex; align-items: center; }
+  header { justify-content: space-between; padding: 0 2px; }
+  h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  #shortcut, .address, #status, small { color: var(--quiet); font-size: 12px; }
+  #hosts { min-height: 0; align-self: start; max-height: 100%; overflow-y: auto; border-radius: 11px; border: 1px solid var(--line); background: var(--paper); }
+  .row { min-height: 60px; padding: 8px 10px; gap: 8px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row.active { background: var(--current); }
+  .check { color: var(--accent); width: 14px; text-align: center; font-weight: 600; }
+  button, input { font: inherit; color: inherit; border: 0; border-radius: 7px; }
+  button { background: transparent; padding: 6px 8px; cursor: pointer; white-space: nowrap; }
+  button:disabled { opacity: .55; cursor: default; }
+  button:hover:not(:disabled,.main) { background: var(--tint); }
+  button:focus-visible, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .main { flex: 1; min-width: 0; text-align: left; padding: 1px 0; }
+  .main:hover .name { color: var(--accent); }
+  .name { gap: 7px; font-weight: 550; }
+  .label, .address { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .address { margin-top: 2px; }
+  .count, kbd { flex: none; padding: 0 5px; font: 11px/18px -apple-system,sans-serif; border-radius: 5px; }
+  .count { color: var(--accent); background: var(--tint); }
+  kbd { color: var(--quiet); background: var(--tint); }
+  .actions { gap: 2px; color: var(--quiet); font-size: 12px; }
+  .actions button:hover { color: var(--ink); }
+  .actions .destructive:hover, .danger, #status.error { color: var(--danger); }
+  .confirm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .confirm small { display: block; }
+  form { display: grid; gap: 9px; padding-top: 6px; }
+  input { padding: 8px 10px; background: var(--paper); border: 1px solid var(--line); width: 100%; min-width: 0; }
+  input::placeholder { color: var(--quiet); }
+  .line { gap: 10px; }
+  .primary, .primary:hover:not(:disabled,.main) { padding: 8px 16px; color: var(--paper); background: var(--ink); font-weight: 500; }
+  .primary:hover:not(:disabled) { opacity: .86; }
+  #status { min-height: 17px; margin: 0; padding: 0 2px; overflow-wrap: anywhere; }
+  #status.ok { color: var(--ok); }
+  @media (prefers-reduced-motion:no-preference) {
+    button { transition: background .12s, opacity .12s; }
+    .confirm, .row input { animation: reveal .14s ease-out; }
+    @keyframes reveal { from { opacity: 0; transform: translateY(2px); } }
+  }
+</style>
+</head>
+<body>
+<header><h2>主机列表</h2><span id="shortcut"></span></header>
+<section id="hosts" aria-label="主机列表"></section>
+<form autocomplete="off">
+  <h2>添加主机</h2>
+  <input id="inputUrl" aria-label="主机地址或链接" placeholder="主机地址、一次性登录链接或 cccc://pair 配对链接" spellcheck="false" autocorrect="off" autocapitalize="off">
+  <div class="line">
+    <input id="inputLabel" aria-label="主机名称" placeholder="名称（选填）" maxlength="64" spellcheck="false">
+    <button class="primary" type="submit">添加并切换</button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</form>
+<script>
+(() => {
+  const invoke = (cmd, args = {}) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+  const list = document.getElementById("hosts");
+  const status = document.getElementById("status");
+  const address = document.getElementById("inputUrl");
+  const label = document.getElementById("inputLabel");
+  const form = document.querySelector("form");
+  let hosts = [], editing = null, busy = false;
+
+  function hint(text = "", kind = "") {
+    status.textContent = text;
+    status.className = kind;
+  }
+  function node(tag, className, text = "") {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
+  function button(text, action, className = "") {
+    const el = node("button", className, text);
+    el.type = "button";
+    el.onclick = action;
+    return el;
+  }
+  function edit(host, mode) {
+    editing = host ? { id: host.id, mode } : null;
+    hint();
+    render();
+    const input = list.querySelector("input");
+    if (input) { input.focus(); input.select(); }
+    else if (host) list.querySelector(".cancel")?.focus();
+  }
+  function hostRow(host) {
+    const row = node("div", "row" + (host.active ? " active" : ""));
+    const hostId = host.id;
+    const cancel = button("取消", () => edit(null), "cancel");
+    if (editing?.id === hostId && editing.mode === "rename") {
+      const field = node("input", "");
+      field.setAttribute("aria-label", "新名称");
+      field.maxLength = 64;
+      field.value = host.label;
+      const save = () => {
+        const value = field.value.trim();
+        if (!value) { hint("请输入名称", "error"); field.focus(); return; }
+        run("rename_workspace_host", { hostId, label: value }, "已改名");
+      };
+      field.onkeydown = e => {
+        if (!e.isComposing && e.key === "Enter") { e.preventDefault(); save(); }
+      };
+      row.append(field, cancel, button("保存", save, "primary"));
+      return row;
+    }
+    if (editing?.id === hostId) {
+      const message = node("div", "confirm");
+      message.append(node("span", "label", "移除「" + host.label + "」？"),
+        node("small", "", host.source === "paired" ? "将关闭窗口并解除这台 Mac 的配对。" : "将关闭这台主机的所有窗口。"));
+      row.append(message, cancel, button("确认移除", () => run("delete_workspace_host", {hostId}, "已移除主机"), "danger"));
+      return row;
+    }
+    const main = button("", () => run("switch_workspace_host", { hostId }), "main");
+    main.setAttribute("aria-label", (host.active ? "当前主机 " : "切换到 ") + host.label);
+    const name = node("span", "name");
+    name.append(node("span", "label", host.label));
+    if (host.urgent_count) {
+      const count = node("span", "count", String(host.urgent_count));
+      count.title = host.urgent_count + " 项待处理";
+      name.append(count);
+    }
+    const offline = !host.online && host.source !== "custom" ? "未连接 · " : "";
+    const paired = host.source === "paired" ? "已配对 · " : "";
+    const url = host.lan_url || host.base_url || "正在连接本机";
+    main.append(name, node("span", "address", offline + paired + url));
+    main.title = host.label + "\n" + [host.lan_url, host.base_url].filter(Boolean).join("\n");
+    row.append(node("span", "check", host.active ? "✓" : ""), main);
+    if (host.shortcut_index) row.append(node("kbd", "", "⌘" + host.shortcut_index));
+    const actions = node("div", "actions");
+    actions.append(button("新窗口", () => run("open_workspace_host_in_new_window", {hostId})));
+    if (host.renamable) actions.append(button("改名", () => edit(host,"rename")));
+    if (host.removable) actions.append(button("移除", () => edit(host,"remove"), "destructive"));
+    row.append(actions);
+    return row;
+  }
+  function render() {
+    document.getElementById("shortcut").textContent = hosts.length > 1
+      ? "点击主机或按 ⌘1–⌘" + Math.min(hosts.length, 9) + " 切换" : "";
+    list.replaceChildren(...hosts.map(hostRow));
+  }
+  async function load() {
+    try {
+      hosts = await invoke("list_workspace_hosts");
+      if (!editing && !busy) render();
+    } catch (err) { hint("读取主机失败，请重新打开窗口", "error"); }
+  }
+  async function run(cmd, args, success) {
+    if (busy) return;
+    busy = true;
+    const adding = cmd === "add_workspace_host";
+    form.querySelector("button").disabled = true;
+    list.inert = true;
+    hint(adding ? "正在添加…" : "");
+    try {
+      const result = await invoke(cmd, args);
+      editing = null;
+      if (adding) { form.reset(); hint("已切换至 " + result.label, "ok"); }
+      else hint(success, "ok");
+    } catch (err) {
+      if (cmd === "delete_workspace_host") editing = null;
+      hint(String(err), "error");
+    }
+    finally {
+      busy = false;
+      form.querySelector("button").disabled = false;
+      list.inert = false;
+      await load();
+    }
+  }
+  address.oninput = () => hint();
+  form.onsubmit = e => {
+    e.preventDefault();
+    const input = address.value.trim();
+    if (!input) { hint("请输入地址或配对链接", "error"); address.focus(); return; }
+    run("add_workspace_host", { input, label: label.value.trim() || null, switchImmediately: true });
+  };
+  window.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || e.isComposing || busy) return;
+    if (editing) edit(null);
+    else invoke("plugin:window|close");
+  });
+  window.addEventListener("hosts-changed", load);
+  window.addEventListener("focus", load);
+  if (new URLSearchParams(location.search).get("focus") === "add") address.focus();
+  load();
+})();
+</script>
+</body>
+</html>

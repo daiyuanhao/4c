@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-client-core"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "cccc-pair-contracts",
@@ -490,16 +490,18 @@ dependencies = [
 
 [[package]]
 name = "cccc-mac-tauri"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "cccc-client-core",
  "cccc-pair-contracts",
  "directories",
  "futures-util",
  "reqwest 0.12.28",
+ "rusqlite",
  "security-framework",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",
@@ -511,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-contracts"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

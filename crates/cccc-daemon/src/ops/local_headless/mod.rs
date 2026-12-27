@@ -295,6 +295,8 @@ impl BatchSubmission {
 struct ActiveTurn {
     turn_id: String,
     event_id: Option<String>,
+    /// Messages the turn read after it opened, oldest first.
+    joined: Vec<String>,
     segments: direct_reply::TurnTextSegments,
 }
 
@@ -317,7 +319,8 @@ struct ViewerLaunch {
 pub(super) struct DeliverySources(std::collections::VecDeque<(String, String)>);
 
 impl DeliverySources {
-    /// Inputs that joined a running turn never open one of their own.
+    /// Inputs that joined a running turn never open one of their own, and not every
+    /// provider says which turn read them.
     const LIMIT: usize = 256;
 
     pub(super) fn bind(&mut self, input_id: &str, event_id: String) {

@@ -263,14 +263,14 @@ it("keeps create's staged changes when folded and starts a new visit on the main
   expect(panel().hidden).toBe(false);
   expect(button("launchSection")?.getAttribute("aria-selected")).toBe("true");
   const environment = panel().querySelector("textarea")!;
-  props = { ...props, secretsSetText: "FIXTURE_KEY=synthetic" };
+  props = { ...props, secretsSetText: "example-FIXTURE_KEY=synthetic" };
   await renderModal();
   await act(async () => advancedDisclosure().click());
   expect(panel().hidden).toBe(true);
   expect(advancedDisclosure().textContent).toBe("sectionAdvancedadvancedChanged.environment");
   await act(async () => advancedDisclosure().click());
   expect(panel().querySelector("textarea")).toBe(environment);
-  expect(environment.value).toBe("FIXTURE_KEY=synthetic");
+  expect(environment.value).toBe("example-FIXTURE_KEY=synthetic");
 
   await act(async () => button("common:cancel")!.click());
   expect(props.onCancel).toHaveBeenCalledOnce();
@@ -1103,7 +1103,7 @@ it("does not drop a private environment draft while creating with ", async () =>
       await setupCase();
     }
     firstIter = false;
-    props = { ...props, ...target, secretsSetText: "SYNTHETIC_KEY=synthetic-value" };
+    props = { ...props, ...target, secretsSetText: "example-SYNTHETIC_KEY=synthetic-value" };
     await render();
     await act(async () => create().click());
     expect(props.onCreate).not.toHaveBeenCalled();

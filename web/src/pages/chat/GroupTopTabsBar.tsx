@@ -419,7 +419,7 @@ function GroupTopMemberTabView({
                     viewBox="0 0 24 24"
                     fill="none"
                     data-member-tab-dot="attention"
-                    className="pointer-events-none absolute -inset-[3px] h-6 w-6 text-amber-500/85 dark:text-amber-400/85"
+                    className="pointer-events-none absolute -inset-[3px] h-[24px] w-[24px] text-amber-500/85 dark:text-amber-400/85"
                   >
                     <circle cx="12" cy="12" r="10.75" stroke="currentColor" strokeWidth="1.5" />
                   </svg>
@@ -429,7 +429,7 @@ function GroupTopMemberTabView({
                     viewBox="0 0 24 24"
                     fill="none"
                     data-member-tab-dot="working"
-                    className="pointer-events-none absolute -inset-[3px] h-6 w-6 text-emerald-600/80 dark:text-emerald-400/80"
+                    className="pointer-events-none absolute -inset-[3px] h-[24px] w-[24px] text-emerald-600/80 dark:text-emerald-400/80"
                   >
                     <circle
                       cx="12"
@@ -459,7 +459,7 @@ function GroupTopMemberTabView({
                   />
                 ) : null}
               </span>
-              <span className="max-w-[7.5rem] truncate leading-none">{item.actorLabel}</span>
+              <span className="max-w-[7.5rem] truncate leading-normal">{item.actorLabel}</span>
               {mailCount > 0 ? (
                 <span
                   aria-hidden="true"

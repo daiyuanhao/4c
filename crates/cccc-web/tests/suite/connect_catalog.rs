@@ -30,7 +30,7 @@ async fn composer_catalog_obeys_web_authority_and_references_remain_local() {
             "restricted",
             vec![group.group_id.clone()],
             false,
-            Some("catalog-test-restricted"),
+            Some("example-catalog-test-restricted"),
         )
         .expect("restricted token");
     let path = format!("/api/v1/groups/{}/connect/catalog", group.group_id);
@@ -39,7 +39,10 @@ async fn composer_catalog_obeys_web_authority_and_references_remain_local() {
         .clone()
         .oneshot(
             Request::get(&path)
-                .header(header::AUTHORIZATION, "Bearer catalog-test-restricted")
+                .header(
+                    header::AUTHORIZATION,
+                    "Bearer example-catalog-test-restricted",
+                )
                 .body(Body::empty())
                 .expect("request"),
         )

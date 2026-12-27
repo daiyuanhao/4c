@@ -17,6 +17,19 @@ pub(super) const NO_INTERACTIONS: &str = "Runtime does not expose managed intera
 const NO_STEERING: &str = "this managed Runtime does not support safe in-turn steering";
 const NO_RESPONSES: &str = "This managed Runtime does not expose generic JSON-RPC responses";
 
+/// The ID Codex keeps with an input and reports when a turn reads it.
+fn client_input_id(generation: &str, input: &str) -> String {
+    format!("cccc-voice:{generation}:{input}")
+}
+
+/// The input a `clientId` names, if this generation submitted it.
+pub(crate) fn submitted_input<'a>(generation: &str, client_id: &'a str) -> Option<&'a str> {
+    client_id
+        .strip_prefix("cccc-voice:")?
+        .strip_prefix(generation)?
+        .strip_prefix(':')
+}
+
 pub(super) fn unsupported<T>(reason: &str) -> io::Result<T> {
     Err(io::Error::new(io::ErrorKind::Unsupported, reason))
 }
@@ -155,7 +168,7 @@ impl RuntimeProtocol for ProtocolClient {
                 json!({
                     "threadId":session.thread_id,
                     "input":[{"type":"text","text":text}],
-                    "clientUserMessageId":format!("cccc-voice:{}:{input}", session.generation),
+                    "clientUserMessageId":client_input_id(&session.generation, input),
                     "responsesapiClientMetadata":{
                         "cccc_voice_generation":session.generation,
                         CODEX_TURN_CORRELATION_KEY:input,

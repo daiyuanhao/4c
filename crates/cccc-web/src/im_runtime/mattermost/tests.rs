@@ -1384,7 +1384,7 @@ fn route_context(home: &HomeLayout) -> (Router, Arc<super::super::ImWorkerRegist
             "test",
             Vec::new(),
             true,
-            Some("mattermost-route-test-admin"),
+            Some("example-mattermost-route-test-admin"),
         )
         .expect("test token");
     let (shutdown, _) = tokio::sync::broadcast::channel(1);
@@ -1409,7 +1409,10 @@ async fn route_request(app: Router, path: &str, body: Option<Value>) -> (StatusC
             Method::GET
         })
         .uri(path)
-        .header("authorization", "Bearer mattermost-route-test-admin")
+        .header(
+            "authorization",
+            "Bearer example-mattermost-route-test-admin",
+        )
         .header("content-type", "application/json")
         .body(axum::body::Body::from(
             body.map_or(String::new(), |body| body.to_string()),

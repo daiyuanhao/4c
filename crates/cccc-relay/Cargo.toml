@@ -13,7 +13,7 @@ anyhow.workspace = true
 async-stream.workspace = true
 axum.workspace = true
 base64.workspace = true
-cccc-contracts = { package = "cccc-pair-contracts", version = "=0.4.87", path = "../cccc-contracts" }
+cccc-contracts = { package = "cccc-pair-contracts", version = "=0.5.0", path = "../cccc-contracts" }
 chrono.workspace = true
 ed25519-dalek.workspace = true
 futures-util.workspace = true

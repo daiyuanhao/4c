@@ -113,10 +113,11 @@ fn grok_prerequisites_keep_safe_actionable_categories() {
 
 #[tokio::test]
 async fn https_certificate_failure_preserves_tls_category_without_private_details() {
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    use rustls::pki_types::PrivatePkcs8KeyDer;
     use std::{sync::Arc, time::Duration};
 
-    let fixture = include_bytes!("testdata/untrusted-localhost.pem");
+    let identity =
+        rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).expect("test TLS identity");
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
@@ -124,8 +125,8 @@ async fn https_certificate_failure_preserves_tls_category_without_private_detail
     .expect("TLS versions")
     .with_no_client_auth()
     .with_single_cert(
-        vec![CertificateDer::from_pem_slice(fixture).expect("test certificate")],
-        PrivateKeyDer::from_pem_slice(fixture).expect("public test key"),
+        vec![identity.cert.der().clone()],
+        PrivatePkcs8KeyDer::from(identity.signing_key.serialize_der()).into(),
     )
     .expect("server config");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

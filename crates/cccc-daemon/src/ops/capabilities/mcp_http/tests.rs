@@ -140,11 +140,11 @@ fn remote_errors_preserve_the_error_kind_without_returning_known_credentials() {
     let fixture = Fixture::new(false, false);
     let url = format!("{}?key=fixture-query-secret", fixture.url);
     fixture.state.lock().expect("capture").rpc_error = Some(format!(
-        "remote rejected {url}; bearer fixture-bearer-secret"
+        "remote rejected {url}; bearer example-fixture-bearer-secret"
     ));
     let error = call_tool(
         &url,
-        Some("fixture-bearer-secret"),
+        Some("example-fixture-bearer-secret"),
         "echo",
         Map::new(),
         Duration::from_secs(3),
@@ -152,13 +152,13 @@ fn remote_errors_preserve_the_error_kind_without_returning_known_credentials() {
     .expect_err("remote error");
     assert!(error.remote, "{error:?}");
     assert!(!error.message.contains("fixture-query-secret"));
-    assert!(!error.message.contains("fixture-bearer-secret"));
+    assert!(!error.message.contains("example-fixture-bearer-secret"));
     assert!(error.message.contains("remote rejected"));
     let captured = fixture.state.lock().expect("capture");
     assert!(
         captured
             .requests
             .iter()
-            .all(|row| row["authorization"] == "Bearer fixture-bearer-secret")
+            .all(|row| row["authorization"] == "Bearer example-fixture-bearer-secret")
     );
 }

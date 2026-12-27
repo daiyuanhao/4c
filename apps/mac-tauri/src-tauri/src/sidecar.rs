@@ -688,7 +688,7 @@ mod tests {
 
         // 2. Toggle notification & tray preferences on the shared config -> persists both.
         {
-            let mut cfg = shared.lock().unwrap();
+            let mut cfg = shared.lock().expect("lock shared config for preferences");
             cfg.persisted.notifications_enabled = false;
             cfg.persisted.keep_in_tray_on_close = false;
             cfg.save().expect("save prefs");

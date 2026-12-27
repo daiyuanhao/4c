@@ -83,7 +83,7 @@ This is your App Token, used for the WebSocket connection.
 
 ```bash
 # Add to your shell profile
-export SLACK_BOT_TOKEN="xoxb-your-bot-token"
+export SLACK_BOT_TOKEN="<your Slack bot token>"
 export SLACK_APP_TOKEN="xapp-your-app-token"
 ```
 

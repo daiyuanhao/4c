@@ -1,14 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "window-chrome",
-  "description": "仅授予主窗口顶栏拖拽与双击缩放所需的最小窗口控制权限",
-  "windows": ["main"],
+  "description": "仅授予主机窗口顶栏拖拽与双击缩放所需的最小窗口控制权限",
+  "windows": ["main", "workspace-*", "detached-*"],
   "local": true,
   "remote": {
     "urls": [
-      "http://127.0.0.1:*/*",
-      "http://localhost:*/*",
-      "https://*/*"
+      "http://*:*/*",
+      "https://*:*/*"
     ]
   },
   "permissions": [

@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn declared_environment_is_redacted_on_calls_and_invoker_overrides_win() {
         const WORKER: &str = "CCCC_TEST_REQUIRED_ENV_WORKER";
-        const INHERITED: &str = "postgresql://fixture-user:fixture-private-secret@localhost/demo";
+        const INHERITED: &str = "postgresql://fixture-user:example@localhost/demo";
         const OVERRIDE: &str = "fixture-invoker-override";
         if std::env::var_os(WORKER).is_none() {
             // Set only the child test's environment; parallel tests keep their process state.

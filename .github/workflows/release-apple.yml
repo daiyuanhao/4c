@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing GitHub Release tag (e.g. v0.4.87) to attach the built Mac DMG"
+        description: "Optional existing GitHub Release tag (e.g. v0.5.0) to attach the built Mac DMG"
         type: string
         required: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-apple-${{ github.ref }}
@@ -20,8 +20,10 @@ concurrency:
 
 jobs:
   mac-desktop:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
     defaults:
       run:
         shell: bash
@@ -51,17 +53,21 @@ jobs:
       - name: Build cccc release sidecar
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+          CCCC_RELEASE_ARTIFACT: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'dweb-channel/4c' && '1' || '0' }}
         run: |
           touch web/dist/index.html
           cargo build --release --locked --features standalone \
             --target aarch64-apple-darwin \
             -p cccc --bin cccc
-          strip target/aarch64-apple-darwin/release/cccc
+          binary=target/aarch64-apple-darwin/release/cccc
+          strip "$binary"
+          codesign --force --sign - "$binary"
+          "$binary" --version
 
       - name: Install tauri-cli
         run: |
           unset RUSTUP_TOOLCHAIN
-          cargo +1.94.0 install tauri-cli --version "^2" --locked
+          cargo +1.94.0 install tauri-cli --version 2.10.1 --locked
 
       - name: Import Apple Developer ID certificate (when configured)
         env:
@@ -106,7 +112,15 @@ jobs:
           find apps/mac-tauri/src-tauri/target/release/bundle -type f \
             \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) \
             -exec cp {} dist-mac/ \;
-          ls -la dist-mac
+          app=apps/mac-tauri/src-tauri/target/release/bundle/macos/4C.app
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+          test "$("$app/Contents/MacOS/cccc" --version)" = "cccc $version"
+          codesign --verify --deep --strict "$app"
+          cd dist-mac
+          dmg="4C_${version}_aarch64.dmg"
+          hdiutil verify "$dmg"
+          shasum -a 256 "$dmg" > "$dmg.sha256"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -120,14 +134,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
-            gh release upload "$TARGET_TAG" dist-mac/* --clobber
-          else
-            gh release create "$TARGET_TAG" dist-mac/* \
-              --title "4C Desktop ${TARGET_TAG}" \
-              --notes "macOS Desktop release bundle for ${TARGET_TAG}." \
-              --prerelease
-          fi
+          # Only release.yml owns the tag's publication and release channel.
+          test -s "dist-mac/4C_${TARGET_TAG#v}_aarch64.dmg"
+          git fetch --quiet --no-tags --depth=1 origin "refs/tags/$TARGET_TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
+          gh release upload "$TARGET_TAG" dist-mac/* --clobber
 
   ios-verify:
     runs-on: macos-26

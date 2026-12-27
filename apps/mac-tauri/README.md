@@ -17,12 +17,27 @@
   - 直接以路径依赖接入共享 `crates/cccc-client-core`（关闭 `mobile` feature，零 UniFFI 开销），统一承载多 Host 配对（`pair_remote_host`）、macOS Keychain Ed25519 私钥存储、401 校时、SQLite 本地缓存、离线幂等动作队列（`submit_remote_action`）与 `mark_remote_read`；
   - 同时保留本机免配对回环 sidecar / 外部 daemon 的直连探测、SSE 唤醒与 WebView 导航体验，并按 `host_id` 自动去重聚合本机与远端 `needs-you` 快照。
 
+## 在多台 CCCC 之间切换
+
+1. 在 Mac 顶栏「主机」或 4C 菜单栏图标中选「添加 CCCC 主机…」。可以粘贴局域网地址、公网 HTTPS 地址、一次性网页登录链接、`cccc://pair` 链接或配对二维码里的 JSON。名称留空时沿用主机名。
+2. 点击「添加并切换」。同一地址再次添加会复用原来的主机，已打开的窗口也可以用新链接重新登录。设备配对与网页登录各自独立，远端如果要求登录，仍需使用该主机的网页登录方式。
+3. 多主机时，顶栏与托盘菜单显示当前主机和待处理数。应用在前台时按 `⌘1` 返回本机，`⌘2` 到 `⌘9` 按菜单顺序切换。只有本机时不占用数字快捷键。全局 `⌘⇧C` 唤醒当前主机。
+4. 打开「管理主机…」可点击主机切换、改名、移除，或选「新窗口」并排查看。移除会关闭该主机的所有窗口，在本机清理对应的会话及配对记录。需要撤销服务器授权时，请同时在对应 CCCC 的设备设置中撤销。选「退出 4C」可结束桌面应用，外部 daemon 继续运行。
+
+切换使用同位置的独立窗口，不在聊天区添加标签栏。本机与最近打开的三台远端可同时保留页面和草稿。继续打开其他主机会回收最久未使用的远端窗口，重新进入时页面会重新加载。另开的独立窗口不计入这四台。macOS 14 及以上按主机隔离 WebKit 数据，同一主机的多个窗口共享登录。macOS 13 上远端窗口使用临时会话，重开可能需要重新登录。
+
+本机始终排在首位。已配对主机需要有可用的网页地址，仅中继连接的主机不出现在切换菜单。优先核对局域网地址的主机编号，无法核对时回退到已配对的直连地址。已配对主机的待处理数来自 ClientCore，自定义主机读取保活页面的应用角标，不在桌面端复制网页登录凭据。
+
+自定义主机地址和名称保存在 `~/Library/Application Support/ai.dweb.4c.mac/shell-config.json`。应用只保存协议、主机名和端口，一次性登录码不写入该配置。配对私钥仍由 macOS 钥匙串管理。只添加信任的主机，公网连接使用 HTTPS。
+
 ## 本地开发与校验
 
 ```bash
 # 仅检查与编译 Rust 桌面壳（无需修改根 Cargo.toml）
 cd apps/mac-tauri/src-tauri
-cargo clippy -- -D warnings
+cargo fmt --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
 cargo build
 
 # 开发热连（先在仓库 web/ 启动 npm run dev，端口 5555）
@@ -36,6 +51,8 @@ cargo tauri dev
 | `CCCC_TAURI_MODE` | `auto` / `external` / `managed_sidecar` |
 | `CCCC_DESKTOP_URL` | 自定义外部 daemon 地址（如 `http://127.0.0.1:8848`） |
 | `CCCC_TAURI_HOME` | 覆盖内置 sidecar 隔离数据目录 |
+| `CCCC_TAURI_CONFIG` | 指定桌面壳配置文件，便于独立验证主机列表 |
+| `CCCC_TAURI_CLIENT_DB` | 指定独立的 ClientCore SQLite 缓存 |
 | `CCCC_TAURI_PORT` | 指定内置 sidecar 首选端口（冲突时自动顺延） |
 | `CCCC_BIN` | 指定 `cccc` 可执行文件路径 |
 | `CCCC_TAURI_SHORTCUT` | 覆盖全局唤醒快捷键（默认 `CommandOrControl+Shift+C`） |

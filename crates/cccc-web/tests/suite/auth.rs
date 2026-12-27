@@ -601,12 +601,20 @@ async fn bearer_safe_custom_token_authenticates_with_a_header() {
     let (_temp, home) = home();
     AccessTokenStore::new(home.clone())
         .expect("store")
-        .create("admin", Vec::new(), true, Some("bearer-safe-token+/_-."))
+        .create(
+            "admin",
+            Vec::new(),
+            true,
+            Some("example-bearer-safe-token+/_-."),
+        )
         .expect("token");
     let response = cccc_web::app(home)
         .oneshot(
             Request::get("/api/v1/web_access/session")
-                .header(header::AUTHORIZATION, "Bearer bearer-safe-token+/_-.")
+                .header(
+                    header::AUTHORIZATION,
+                    "Bearer example-bearer-safe-token+/_-.",
+                )
                 .body(Body::empty())
                 .expect("request"),
         )

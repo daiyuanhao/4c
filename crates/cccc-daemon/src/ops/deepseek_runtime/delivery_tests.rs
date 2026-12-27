@@ -531,10 +531,10 @@ fn a_second_source_joining_deferred_work_gets_its_own_turn_in_order() {
         process_batch(jobs, &mut String::new(), &AtomicBool::new(false))
     };
     let mut jobs = vec![claim("waiting-one")];
-    assert_eq!(attempt(&mut jobs), BatchOutcome::Retry);
+    assert_eq!(attempt(&mut jobs), BatchOutcome::RetryBusy);
     jobs.push(claim("waiting-two"));
     let ids = [first.id, jobs[0].event.id.clone(), jobs[1].event.id.clone()];
-    assert_eq!(attempt(&mut jobs), BatchOutcome::Retry);
+    assert_eq!(attempt(&mut jobs), BatchOutcome::RetryBusy);
     std::fs::write(f.temp.path().join("release"), "").expect("release first prompt");
     f.wait_for("headless.turn.completed", 1);
     assert_eq!(attempt(&mut jobs), BatchOutcome::Retry);

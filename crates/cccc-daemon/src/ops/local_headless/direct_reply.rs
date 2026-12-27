@@ -9,6 +9,9 @@
 //!   turns keep explicit MCP routing so peers never fall into ping-pong loops).
 //! - A turn that answers no known message (typed in a terminal, resumed in the
 //!   background) is shown in the live stream only, never sent.
+//! - A turn that read more messages while it ran answers the latest one the user
+//!   sent, whatever opened it: a user message must not lose its reply because a
+//!   notice or a teammate's message came first.
 //! - Guardrail 3: Steps aside if the actor output `[NO_REPLY]` / housekeeping
 //!   text, or already posted a `chat.message` to `user` (or replying to the
 //!   triggering event) via MCP during the turn. Forwarding a delegation to
@@ -412,12 +415,9 @@ pub(super) fn maybe_publish_reply(
     actor_id: &str,
     generation: &str,
     turn_id: &str,
-    source_event_id: Option<&str>,
+    source_event_ids: &[String],
     final_text: &str,
 ) {
-    let Some(source_event_id) = source_event_id.map(str::trim).filter(|id| !id.is_empty()) else {
-        return;
-    };
     let text = strip_silent_tokens(final_text);
     let text = text.trim();
     if is_silent_or_housekeeping(text) {
@@ -432,7 +432,12 @@ pub(super) fn maybe_publish_reply(
     let Ok(ledger_path) = store.ledger_path(&group.group_id) else {
         return;
     };
-    let Some((to, reply_to)) = resolve_target(&group, &ledger_path, actor_id, source_event_id)
+    let Some((to, reply_to)) = source_event_ids
+        .iter()
+        .rev()
+        .map(|id| id.trim())
+        .filter(|id| !id.is_empty())
+        .find_map(|id| resolve_target(&group, &ledger_path, actor_id, id))
     else {
         return;
     };
@@ -703,7 +708,7 @@ mod tests {
             "antigravity-1",
             "gen-deep",
             "turn-deep",
-            Some(&user_msg.id),
+            std::slice::from_ref(&user_msg.id),
             "长耗时任务排查完毕，所有检查均已通过。",
         );
 
@@ -846,14 +851,14 @@ mod tests {
 
         // A turn that answers no known message is never sent, even right after
         // an unanswered one.
-        for source in [None, Some(" "), Some("missing")] {
+        for source in [vec![], vec![" ".to_owned()], vec!["missing".to_owned()]] {
             maybe_publish_reply(
                 &home,
                 &group.group_id,
                 "antigravity-1",
                 "gen-1",
                 "turn-0",
-                source,
+                &source,
                 "后台任务的输出",
             );
         }
@@ -866,7 +871,7 @@ mod tests {
             "antigravity-1",
             "gen-1",
             "turn-1",
-            Some(&user_msg.id),
+            std::slice::from_ref(&user_msg.id),
             "你好，这是统一 ACP 直出落盘回复。",
         );
 
@@ -896,7 +901,7 @@ mod tests {
             "antigravity-1",
             "gen-1",
             "turn-1",
-            Some(&user_msg.id),
+            std::slice::from_ref(&user_msg.id),
             "你好，这是统一 ACP 直出落盘回复。",
         );
         let events_after = cccc_core::ledger::tail(&ledger_path, 20).expect("tail");

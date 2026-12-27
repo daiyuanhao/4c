@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! 4C macOS Tauri 2 桌面壳主装配模块。
 //!
 //! 职责边界：
@@ -5,9 +7,12 @@
 //! - 远端多 Host 配对、纯 Ed25519 签名、SQLite 缓存、离线幂等队列与 `mark_read` 统一委托给 `crates/cccc-client-core`。
 //! - 保留本机免配对回环 sidecar / 外部 daemon 的直连探测、SSE 唤醒与 WebView 导航体验。
 
+mod app_menu;
 mod client_bridge;
 mod client_dto;
 mod config;
+mod host_manager_ui;
+mod hosts;
 mod notifications;
 mod secure_store;
 mod shortcut;
@@ -16,6 +21,7 @@ mod tray;
 mod tray_icon;
 mod updater;
 mod window_chrome;
+mod workspace_switcher;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,18 +29,24 @@ use std::time::Duration;
 
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    WebviewWindowBuilder,
 };
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Notify, broadcast::error::RecvError};
 
+use crate::app_menu::AppMenuController;
 use crate::client_bridge::{
     ActionRequest, ActionViewDto, CoreEventDto, DaemonBridgeClient, EVENT_CLIENT_CORE,
     EVENT_DAEMON_STATUS_CHANGED, EVENT_NEEDS_YOU_UPDATED, GroupSummary, HostViewDto,
     NeedsYouSnapshot, RemoteInboxDto, RemoteMessageDto,
 };
 use crate::config::{DaemonMode, ShellConfig};
+use crate::host_manager_ui::{SHELL_PROTOCOL_SCHEME, handle_protocol_request};
+use crate::hosts::{
+    HostWindowPool, MAIN_WINDOW_LABEL, MENU_ADD_HOST, MENU_MANAGE_HOSTS,
+    MENU_OPEN_ACTIVE_NEW_WINDOW, WorkspaceHost, host_id_from_menu_id,
+};
 use crate::notifications::NotificationDispatcher;
 use crate::sidecar::{DaemonStatus, SidecarManager};
 use crate::tray::{
@@ -43,8 +55,6 @@ use crate::tray::{
     MENU_TEST_NOTIFICATION, MENU_TOGGLE_KEEP_IN_TRAY, MENU_TOGGLE_NOTIFICATIONS, TrayController,
 };
 use crate::updater::UpdateCheckResult;
-
-const MAIN_WINDOW_LABEL: &str = "main";
 // 主要靠 `/api/v1/events/stream`（SSE）实时唤醒，定时器仅保留为断线兜底。
 const NEEDS_YOU_POLL_INTERVAL: Duration = Duration::from_secs(30);
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_secs(15);
@@ -54,15 +64,19 @@ const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// 全局共享桌面壳状态，注册到 Tauri `manage`。
 #[derive(Clone)]
-struct AppState {
-    config: Arc<Mutex<ShellConfig>>,
-    sidecar: SidecarManager,
-    bridge: DaemonBridgeClient,
-    tray: TrayController,
+pub(crate) struct AppState {
+    pub(crate) config: Arc<Mutex<ShellConfig>>,
+    pub(crate) sidecar: SidecarManager,
+    pub(crate) bridge: DaemonBridgeClient,
+    pub(crate) tray: TrayController,
+    pub(crate) app_menu: AppMenuController,
+    pub(crate) host_pool: Arc<Mutex<HostWindowPool>>,
+    host_operations: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) local_host_id_cache: Arc<Mutex<Option<String>>>,
     notifications: NotificationDispatcher,
     needs_you: Arc<Mutex<NeedsYouSnapshot>>,
-    refresh_notify: Arc<Notify>,
-    quitting: Arc<AtomicBool>,
+    pub(crate) refresh_notify: Arc<Notify>,
+    pub(crate) quitting: Arc<AtomicBool>,
     tray_hidden: Arc<AtomicBool>,
     pending_inbox_on_ready: Arc<AtomicBool>,
     last_navigated_url: Arc<Mutex<Option<String>>>,
@@ -78,6 +92,10 @@ impl AppState {
             config: shared_config,
             bridge,
             tray: TrayController::new(),
+            app_menu: AppMenuController::new(),
+            host_pool: Arc::new(Mutex::new(HostWindowPool::default())),
+            host_operations: Arc::default(),
+            local_host_id_cache: Arc::new(Mutex::new(None)),
             notifications: NotificationDispatcher::new(notifications_enabled),
             needs_you: Arc::new(Mutex::new(NeedsYouSnapshot::default())),
             refresh_notify: Arc::new(Notify::new()),
@@ -88,7 +106,18 @@ impl AppState {
         })
     }
 
-    fn keep_in_tray_on_close(&self) -> bool {
+    fn pool(&self) -> std::sync::MutexGuard<'_, HostWindowPool> {
+        self.host_pool.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(crate) fn local_host_id(&self) -> Option<String> {
+        self.local_host_id_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn keep_in_tray_on_close(&self) -> bool {
         if self.tray_hidden.load(Ordering::SeqCst) {
             return false;
         }
@@ -126,7 +155,7 @@ impl AppState {
         )
     }
 
-    fn current_needs_you(&self) -> NeedsYouSnapshot {
+    pub(crate) fn current_needs_you(&self) -> NeedsYouSnapshot {
         match self.needs_you.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -210,7 +239,7 @@ fn open_logs_dir(app: AppHandle, state: State<'_, AppState>) -> Result<String, S
 }
 
 #[tauri::command]
-fn focus_main_window(
+async fn focus_main_window(
     app: AppHandle,
     state: State<'_, AppState>,
     path: Option<String>,
@@ -222,7 +251,7 @@ fn focus_main_window(
         let target_url = format!("{}/{suffix}", base_url.trim_end_matches('/'));
         navigate_main_window(&app, &state, &target_url);
     }
-    show_and_focus_main(&app);
+    workspace_switcher::switch_to_host(&app, &state, hosts::LOCAL_HOST_ID).await?;
     Ok(())
 }
 
@@ -266,11 +295,14 @@ fn list_remote_hosts(state: State<'_, AppState>) -> Result<Vec<HostViewDto>, Str
 
 #[tauri::command]
 async fn set_remote_host_address(
+    app: AppHandle,
     state: State<'_, AppState>,
     host_id: String,
     base_url: String,
 ) -> Result<(), String> {
-    state.bridge.set_host_address(host_id, base_url).await
+    state.bridge.set_host_address(host_id, base_url).await?;
+    workspace_switcher::sync_hosts_ui(&app, &state);
+    Ok(())
 }
 
 #[tauri::command]
@@ -295,7 +327,8 @@ async fn remove_remote_host(
     state: State<'_, AppState>,
     host_id: String,
 ) -> Result<(), String> {
-    state.bridge.remove_host(host_id).await?;
+    workspace_switcher::delete_workspace_host(&app, &state, &hosts::paired_workspace_id(&host_id))
+        .await?;
     let _ = refresh_needs_you_once(&app, &state).await;
     Ok(())
 }
@@ -376,11 +409,78 @@ fn discard_remote_action(
 }
 
 // ============================================================================
+// 桌面端多 CCCC 主机查看与秒切 Commands（供本地 host-manager 弹窗安全调用）
+// ============================================================================
+
+#[tauri::command]
+fn list_workspace_hosts(state: State<'_, AppState>) -> Vec<WorkspaceHost> {
+    workspace_switcher::current_workspace_hosts(&state)
+}
+
+#[tauri::command]
+async fn switch_workspace_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+) -> Result<WorkspaceHost, String> {
+    workspace_switcher::switch_to_host(&app, &state, &host_id).await
+}
+
+#[tauri::command]
+async fn open_workspace_host_in_new_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+) -> Result<(), String> {
+    workspace_switcher::open_host_in_new_window(&app, &state, &host_id).await
+}
+
+#[tauri::command]
+async fn add_workspace_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: String,
+    label: Option<String>,
+    switch_immediately: Option<bool>,
+) -> Result<WorkspaceHost, String> {
+    workspace_switcher::add_workspace_host(
+        &app,
+        &state,
+        &input,
+        label,
+        switch_immediately.unwrap_or(true),
+    )
+    .await
+}
+
+#[tauri::command]
+fn rename_workspace_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+    label: String,
+) -> Result<(), String> {
+    workspace_switcher::rename_workspace_host(&app, &state, &host_id, &label)
+}
+
+#[tauri::command]
+async fn delete_workspace_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+) -> Result<(), String> {
+    workspace_switcher::delete_workspace_host(&app, &state, &host_id).await
+}
+
+// ============================================================================
 // 应用入口与生命周期协调
 // ============================================================================
 
 pub fn run() {
     let builder = tauri::Builder::default()
+        .register_uri_scheme_protocol(SHELL_PROTOCOL_SCHEME, |ctx, req| {
+            handle_protocol_request(ctx.webview_label(), req.uri())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -406,7 +506,17 @@ pub fn run() {
             submit_remote_action,
             list_remote_actions,
             discard_remote_action,
+            list_workspace_hosts,
+            switch_workspace_host,
+            open_workspace_host_in_new_window,
+            add_workspace_host,
+            rename_workspace_host,
+            delete_workspace_host,
         ])
+        .on_menu_event(|app_handle, event| {
+            let state = app_handle.state::<AppState>();
+            handle_app_or_tray_menu(app_handle, &state, event.id().as_ref());
+        })
         .setup(|app| {
             let config = ShellConfig::load();
             let wake_shortcut = config.persisted.wake_shortcut.clone();
@@ -418,10 +528,13 @@ pub fn run() {
 
             app.manage(state.clone());
 
-            // 创建主窗口（开发模式热连 devUrl，生产模式内嵌 web/dist 并于 daemon 就绪后切换）
+            // 创建本机主窗口（开发模式热连 devUrl，生产模式内嵌 web/dist 并于 daemon 就绪后切换）
             build_main_window(app.handle(), &state)?;
 
-            // 注册系统原生通知点击回调：拉起主窗口并跳转到「待你决定」汇总页
+            // 初始化原生 macOS 应用顶栏菜单（「主机」+ ⌘1~⌘9 秒切，单主机自动保持克制）
+            let initial_hosts = workspace_switcher::sync_hosts_ui(app.handle(), &state);
+
+            // 注册系统原生通知点击回调：拉起活跃窗口并跳转到「待你决定」汇总页
             let notify_app = app.handle().clone();
             let notify_state = state.clone();
             if let Err(err) = app.notification().on_action(move |_performed| {
@@ -435,19 +548,25 @@ pub fn run() {
             }
 
             // 初始化菜单栏托盘
-            let tray_state = state.clone();
+            let activate_state = state.clone();
             state.tray.setup(
                 app.handle(),
                 &initial_status,
+                initial_hosts,
                 notifications_enabled,
                 keep_in_tray_on_close,
-                move |handle, menu_id| {
-                    handle_tray_menu(handle, &tray_state, menu_id);
+                move |handle| {
+                    workspace_switcher::show_and_focus_active(handle, &activate_state);
                 },
             )?;
 
             // 注册全局唤醒快捷键（冲突时仅记录日志，不阻断启动）
-            if let Err(err) = shortcut::register_wake_shortcut(app.handle(), &wake_shortcut) {
+            let shortcut_state = state.clone();
+            if let Err(err) =
+                shortcut::register_wake_shortcut(app.handle(), &wake_shortcut, move |handle| {
+                    workspace_switcher::toggle_active_window(handle, &shortcut_state);
+                })
+            {
                 eprintln!("[4c-mac-tauri] {err}");
             }
 
@@ -468,7 +587,8 @@ pub fn run() {
     app.run(|app_handle, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
-            show_and_focus_main(app_handle);
+            let state = app_handle.state::<AppState>();
+            workspace_switcher::show_and_focus_active(app_handle, &state);
         }
         RunEvent::ExitRequested { .. } => {
             let state = app_handle.state::<AppState>();
@@ -516,30 +636,7 @@ fn build_main_window(app: &AppHandle, state: &AppState) -> tauri::Result<Webview
 
     let window = builder.build()?;
 
-    let close_state = state.clone();
-    let close_window = window.clone();
-    #[cfg(target_os = "macos")]
-    let last_fullscreen = Arc::new(AtomicBool::new(false));
-    window.on_window_event(move |event| match event {
-        WindowEvent::CloseRequested { api, .. }
-            if !close_state.quitting.load(Ordering::SeqCst)
-                && close_state.keep_in_tray_on_close() =>
-        {
-            // 允许用户通过菜单关闭「保留菜单栏」；仅开启常驻且托盘可见时隐藏到菜单栏
-            api.prevent_close();
-            let _ = close_window.hide();
-        }
-        #[cfg(target_os = "macos")]
-        WindowEvent::Resized(_) => {
-            if let Ok(is_fs) = close_window.is_fullscreen()
-                && last_fullscreen.swap(is_fs, Ordering::SeqCst) != is_fs
-            {
-                window_chrome::sync_fullscreen_attr(&close_window, is_fs);
-            }
-        }
-        _ => {}
-    });
-
+    workspace_switcher::bind_workspace_events(&window, state, true);
     Ok(window)
 }
 
@@ -567,9 +664,38 @@ fn is_allowed_in_app_url(url: &Url, active_base_url: Option<&str>) -> bool {
     false
 }
 
-fn handle_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
+fn handle_app_or_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
+    if let Some(target_host_id) = host_id_from_menu_id(menu_id) {
+        let app_handle = app.clone();
+        let app_state = state.clone();
+        let host_id = target_host_id.to_owned();
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) =
+                workspace_switcher::switch_to_host(&app_handle, &app_state, &host_id).await
+            {
+                eprintln!("[4c-mac-tauri] 切换主机失败: {err}");
+            }
+        });
+        return;
+    }
+
     match menu_id {
-        MENU_OPEN_MAIN => show_and_focus_main(app),
+        MENU_ADD_HOST => workspace_switcher::open_host_manager(app, true),
+        MENU_MANAGE_HOSTS => workspace_switcher::open_host_manager(app, false),
+        MENU_OPEN_ACTIVE_NEW_WINDOW => {
+            let app_handle = app.clone();
+            let app_state = state.clone();
+            let active_id = state.pool().active_host_id().to_owned();
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) =
+                    workspace_switcher::open_host_in_new_window(&app_handle, &app_state, &active_id)
+                        .await
+                {
+                    eprintln!("[4c-mac-tauri] 在新窗口打开主机失败: {err}");
+                }
+            });
+        }
+        MENU_OPEN_MAIN => workspace_switcher::show_and_focus_active(app, state),
         MENU_NEEDS_YOU => open_pending_inbox(app, state),
         MENU_TOGGLE_NOTIFICATIONS => {
             let (enabled, keep_in_tray) = state.toggle_notifications();
@@ -583,10 +709,10 @@ fn handle_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
             state.notifications.send_test(app);
         }
         MENU_HIDE_TRAY => {
-            // 用户主动关闭顶部菜单栏图标：确保主窗口可见，且下次关窗直接退出，避免后台失控。
+            // 用户主动关闭顶部菜单栏图标：确保活跃主窗口可见，且下次关窗直接退出，避免后台失控。
             state.tray_hidden.store(true, Ordering::SeqCst);
             state.tray.set_visible(false);
-            show_and_focus_main(app);
+            workspace_switcher::show_and_focus_active(app, state);
         }
         MENU_MODE_AUTO => spawn_mode_switch(app.clone(), state.clone(), DaemonMode::Auto),
         MENU_MODE_EXTERNAL => spawn_mode_switch(app.clone(), state.clone(), DaemonMode::External),
@@ -692,6 +818,7 @@ fn spawn_background_loops(app: AppHandle, state: AppState) {
                     let _ = refresh_needs_you_once(&poll_app, &poll_state).await;
                 }
                 _ = health_tick.tick() => {
+                    workspace_switcher::sync_custom_badges(&poll_app, &poll_state);
                     let status = poll_state.sidecar.refresh_health().await;
                     apply_daemon_status(&poll_app, &poll_state, &status);
                 }
@@ -748,19 +875,29 @@ fn spawn_background_loops(app: AppHandle, state: AppState) {
 
 async fn refresh_needs_you_once(app: &AppHandle, state: &AppState) -> NeedsYouSnapshot {
     let local_base = state.sidecar.active_base_url();
-    let snapshot = state.bridge.fetch_needs_you(local_base.as_deref()).await;
+    let (snapshot, local_host_id) = state.bridge.fetch_needs_you(local_base.as_deref()).await;
+    *state
+        .local_host_id_cache
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = local_host_id;
 
-    state.tray.update_needs_you(&snapshot);
+    let tray = state.tray.clone();
+    let summary = snapshot.clone();
+    let _ = app.run_on_main_thread(move || tray.update_needs_you(&summary));
     state.notifications.process_snapshot(app, &snapshot);
 
     if state.set_needs_you(snapshot.clone()) {
         let _ = app.emit(EVENT_NEEDS_YOU_UPDATED, &snapshot);
     }
+    workspace_switcher::sync_hosts_ui(app, state);
     snapshot
 }
 
 fn apply_daemon_status(app: &AppHandle, state: &AppState, status: &DaemonStatus) {
-    state.tray.update_daemon_status(status);
+    let tray = state.tray.clone();
+    let current = status.clone();
+    let _ = app.run_on_main_thread(move || tray.update_daemon_status(&current));
+    workspace_switcher::sync_hosts_ui(app, state);
     let _ = app.emit(EVENT_DAEMON_STATUS_CHANGED, status);
 
     // 开发模式下保留 Vite devUrl 热重载；生产模式在 daemon 就绪后平滑导航至 daemon Web UI
@@ -800,12 +937,15 @@ fn navigate_main_window(app: &AppHandle, state: &AppState, target_url: &str) {
     }
 }
 
-/// 拉起主窗口并切换到「待你决定」汇总页：
-/// - 主窗口已加载 Web UI：直接派发 `cccc:open-pending-inbox` 实现零刷新毫秒切换；
-/// - 尚未加载完成：记下待打开标记，并在首次导航至 Web UI 时携带 `?view=pending` 兜底打开。
+/// 拉起当前活跃窗口并切换到「待你决定」汇总页：
+/// - 目标窗口已加载 Web UI：直接派发 `cccc:open-pending-inbox` 实现零刷新毫秒切换；
+/// - 本机窗口尚未加载完成：记下待打开标记，并在首次导航至 Web UI 时携带 `?view=pending` 兜底打开。
 fn open_pending_inbox(app: &AppHandle, state: &AppState) {
-    show_and_focus_main(app);
-    let web_ui_loaded = cfg!(debug_assertions)
+    workspace_switcher::show_and_focus_active(app, state);
+    let active_label = state.pool().active_window_label();
+    let is_local_window = active_label == MAIN_WINDOW_LABEL;
+    let web_ui_loaded = !is_local_window
+        || cfg!(debug_assertions)
         || state
             .last_navigated_url
             .lock()
@@ -813,7 +953,10 @@ fn open_pending_inbox(app: &AppHandle, state: &AppState) {
             .is_some();
     if web_ui_loaded {
         state.pending_inbox_on_ready.store(false, Ordering::SeqCst);
-        if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        if let Some(window) = app
+            .get_webview_window(&active_label)
+            .or_else(|| app.get_webview_window(MAIN_WINDOW_LABEL))
+        {
             let _ =
                 window.eval("window.dispatchEvent(new CustomEvent('cccc:open-pending-inbox'));");
         }
@@ -834,14 +977,6 @@ fn append_pending_view_query(base_url: &str) -> String {
         parsed.query_pairs_mut().append_pair("view", "pending");
     }
     parsed.into()
-}
-
-fn show_and_focus_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
 }
 
 #[cfg(test)]

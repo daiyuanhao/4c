@@ -161,6 +161,9 @@ mod tests {
 
     #[test]
     fn tool_text_hides_values_by_the_name_they_are_given() {
+        // Tool output can end partway through a PEM block.
+        let sample = pem::encode(&pem::Pem::new("PRIVATE KEY", b"example".to_vec()));
+        let partial = sample.split_once("-----END").expect("PEM footer").0;
         for (text, safe) in [
             (
                 "env: OPENAI_API_KEY=opaque-1 LANG=C",
@@ -175,14 +178,14 @@ mod tests {
                 "deploy --db-password [redacted] --dry-run",
             ),
             (
-                "psql postgres://me:opaque-4@db/app",
+                "psql postgres://me:example@db/app",
                 "psql postgres[redacted]db/app",
             ),
             (
                 "curl -H 'Authorization: Basic b3BhcXVl' x",
                 "curl -H '[redacted]' x",
             ),
-            ("-----BEGIN RSA PRIVATE KEY-----\nopaque", "[redacted]"),
+            (partial, "[redacted]"),
             ("the token was refreshed", "the token was refreshed"),
         ] {
             assert_eq!(redact_tool_text(text, &[]), safe);

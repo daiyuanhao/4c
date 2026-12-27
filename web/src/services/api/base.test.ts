@@ -158,10 +158,10 @@ describe("authenticated URLs", () => {
     });
     vi.stubGlobal("sessionStorage", { getItem, setItem, removeItem });
 
-    setAuthToken("temporary-exchange-token");
+    setAuthToken("example-temporary-exchange-token");
     expect(setItem).not.toHaveBeenCalled();
     expect(removeItem).toHaveBeenCalledWith("cccc_dev_token");
-    expect(getAuthHeaders()).toEqual({ Authorization: "Bearer temporary-exchange-token" });
+    expect(getAuthHeaders()).toEqual({ Authorization: "Bearer example-temporary-exchange-token" });
 
     clearAuthToken();
     expect(getAuthHeaders()).toEqual({});

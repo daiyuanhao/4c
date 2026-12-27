@@ -180,13 +180,13 @@ cccc im start
 
 报告安全漏洞的方式见 [SECURITY.md](SECURITY.md)。
 
-## 0.4.87 更新内容
+## 0.5.0 更新内容
 
-- **顶部成员标签与 1 对 1 对话。** 点顶部成员标签直接进入 1 对 1 对话，点 `[>_]` 切换 TUI，外观菜单支持切换单页 / 双栏 / 四格终端布局。
-- **终端对话续接与额度自动切备用。** Claude 和 Antigravity 终端成员在重启后自动续接原对话；额度用完时自动切换备用配置并支持恢复后切回。
-- **多 Chet 与共享工作组升级。** 左侧栏支持多个独立 Chet，支持 `@工作组`、附件与顶部固定关联工作组；共享群组同一人的助手共用一个 `project` 目录并可管理自己名下的助手。
+- **Mac 桌面版**可从菜单栏或用 ⌘1–⌘9 切换主机。DMG 适用于运行 macOS 13 及以上版本的 Apple 芯片 Mac，使用临时签名，未经 Apple 公证。
+- **Web 与 Chet** 减少了首屏加载内容。Chet 可以回顾近期活动，忙碌中的智能体空闲后会继续处理排队消息。
+- **Codex 回复**修复了系统通知开启对话后，用户在同一轮发言却收不到回复的问题。
 
-请在各台电脑上运行 `cccc update` 或使用安装脚本升级，保留原有的 `CCCC_HOME`。平台要求和升级注意事项见 [0.4.87 发布说明](https://dweb-channel.github.io/4c/release/v0.4.87_release_notes)。
+运行 `cccc update` 升级命令行和网页端，保留原有的 `CCCC_HOME`。Mac 桌面版请单独下载 DMG。详见 [0.5.0 发布说明](https://dweb-channel.github.io/4c/release/v0.5.0_release_notes)。
 
 ## CLI 速查
 

@@ -11,7 +11,7 @@
 #     NOTARY_KEYCHAIN_PROFILE=cccc-notary
 #
 # 用法：
-#   ./scripts/notarize-dmg.sh /path/to/4C_0.4.87_aarch64.dmg
+#   ./scripts/notarize-dmg.sh /path/to/4C_0.5.0_aarch64.dmg
 
 set -euo pipefail
 

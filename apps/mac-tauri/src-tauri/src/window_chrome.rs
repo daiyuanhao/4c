@@ -144,3 +144,109 @@ pub(crate) fn sync_fullscreen_attr(window: &tauri::WebviewWindow, is_fullscreen:
         "document.documentElement && (document.documentElement.dataset.desktopFullscreen = '{val}');"
     ));
 }
+
+/// 自定义主机没有 ClientCore 收件箱，沿用 Web 自己的待处理数（包括无人值守时的过滤）。
+pub(crate) const CUSTOM_HOST_BADGE_SCRIPT: &str = r#"
+(() => {
+  const set = navigator.setAppBadge?.bind(navigator);
+  const clear = navigator.clearAppBadge?.bind(navigator);
+  Object.defineProperties(navigator, {
+    setAppBadge: { configurable: true, value: async count => {
+      if (Number.isSafeInteger(count) && count >= 0) window.__ccccAppBadge = count;
+      return set?.(count);
+    }},
+    clearAppBadge: { configurable: true, value: async () => {
+      window.__ccccAppBadge = 0;
+      return clear?.();
+    }},
+  });
+})();
+"#;
+
+/// 同步 macOS 窗口标题：单主机保持简洁 `"4C"`，多主机显示 `"4C — <主机名>"`。
+pub(crate) fn sync_window_title(window: &tauri::WebviewWindow, host_label: &str, multi_host: bool) {
+    let title = if multi_host {
+        format!("4C — {host_label}")
+    } else {
+        "4C".to_owned()
+    };
+    let _ = window.set_title(&title);
+}
+
+/// 多主机切换后在窗口顶部居中短暂浮现 1.2s 克制毛玻璃提示（`pointer-events: none`），
+/// 明确告知当前所处主机、防止误发消息，且绝不遮挡顶栏、侧边栏或输入框。
+pub(crate) fn show_host_switch_toast(window: &tauri::WebviewWindow, host_label: &str) {
+    let Ok(escaped_label) = serde_json::to_string(host_label) else {
+        return;
+    };
+    let script = format!(
+        r##"(() => {{
+  const ID = "cccc-host-switch-toast";
+  const label = {escaped_label};
+  let el = document.getElementById(ID);
+  if (!el) {{
+    el = document.createElement("div");
+    el.id = ID;
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    Object.assign(el.style, {{
+      position: "fixed",
+      top: "52px",
+      left: "50%",
+      transform: "translateX(-50%) translateY(-6px)",
+      zIndex: "2147483647",
+      pointerEvents: "none",
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "7px",
+      padding: "6px 14px",
+      borderRadius: "9999px",
+      fontSize: "12.5px",
+      fontWeight: "500",
+      letterSpacing: "-0.01em",
+      lineHeight: "1.2",
+      fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif",
+      backdropFilter: "blur(18px) saturate(160%)",
+      WebkitBackdropFilter: "blur(18px) saturate(160%)",
+      transition: "opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+      opacity: "0",
+      whiteSpace: "nowrap",
+      maxWidth: "min(360px, 80vw)",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+    }});
+    const dot = document.createElement("span");
+    Object.assign(dot.style, {{
+      width: "7px",
+      height: "7px",
+      borderRadius: "9999px",
+      background: "#10b981",
+      flexShrink: "0",
+    }});
+    const text = document.createElement("span");
+    text.dataset.hostToastText = "1";
+    el.appendChild(dot);
+    el.appendChild(text);
+    (document.body || document.documentElement)?.appendChild(el);
+  }}
+  const isDark = document.documentElement?.classList.contains("dark")
+    || window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  el.style.background = isDark ? "rgba(28, 28, 30, 0.86)" : "rgba(255, 255, 255, 0.90)";
+  el.style.color = isDark ? "rgba(244, 244, 245, 0.96)" : "rgba(24, 24, 27, 0.94)";
+  el.style.border = isDark ? "1px solid rgba(255, 255, 255, 0.14)" : "1px solid rgba(0, 0, 0, 0.08)";
+  el.style.boxShadow = isDark ? "0 8px 24px rgba(0, 0, 0, 0.42)" : "0 8px 24px rgba(0, 0, 0, 0.12)";
+  const textNode = el.querySelector("[data-host-toast-text]");
+  if (textNode) textNode.textContent = "已切换至 " + label;
+  clearTimeout(window.__ccccHostToastTimer);
+  requestAnimationFrame(() => {{
+    el.style.opacity = "1";
+    el.style.transform = "translateX(-50%) translateY(0)";
+  }});
+  window.__ccccHostToastTimer = setTimeout(() => {{
+    el.style.opacity = "0";
+    el.style.transform = "translateX(-50%) translateY(-4px)";
+  }}, 1200);
+}})();"##
+    );
+    let _ = window.eval(script);
+}

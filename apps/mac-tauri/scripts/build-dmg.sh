@@ -55,6 +55,11 @@ fi
 
 if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
   echo ">>> 已检测到 APPLE_SIGNING_IDENTITY，启用 macOS 代码签名与 Hardened Runtime。"
+else
+  # Apple Silicon requires a valid code signature even for a local-only build.
+  unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
+  export APPLE_SIGNING_IDENTITY="-"
+  echo ">>> 使用本机临时签名，不提交 Apple 公证。"
 fi
 
 echo ">>> 开始执行 cargo tauri build (app + dmg)..."

@@ -1,13 +1,18 @@
-//! macOS 菜单栏（Tray）：展示 `needs-you` 待处理计数、daemon 状态与高频快捷操作。
+//! macOS 菜单栏（Tray）：展示 `needs-you` 待处理计数、多主机快切、daemon 状态与高频快捷操作。
+//!
+//! 单主机零负担：只有本机 CCCC 时仅在菜单中放一个克制的「添加 CCCC 主机…」；
+//! 一旦存在 ≥ 2 台主机，自动平铺全部主机（当前打勾 + 待处理数），点击即秒切并拉起窗口。
 
 use std::sync::{Arc, Mutex};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Wry};
 
+use crate::app_menu::format_host_menu_label;
 use crate::client_bridge::NeedsYouSnapshot;
 use crate::config::DaemonMode;
+use crate::hosts::{MENU_ADD_HOST, MENU_MANAGE_HOSTS, WorkspaceHost, menu_id_for_host};
 use crate::sidecar::{ConnectionState, DaemonStatus};
 use crate::tray_icon::{detect_dark_menu_bar, render_tray_icon};
 
@@ -30,18 +35,17 @@ pub const MENU_QUIT: &str = "quit_app";
 
 struct TrayHandles {
     tray: TrayIcon<Wry>,
-    needs_you_item: MenuItem<Wry>,
-    daemon_status_item: MenuItem<Wry>,
-    restart_item: MenuItem<Wry>,
-    mode_auto_item: MenuItem<Wry>,
-    mode_external_item: MenuItem<Wry>,
-    mode_managed_item: MenuItem<Wry>,
-    notifications_item: MenuItem<Wry>,
-    keep_in_tray_item: MenuItem<Wry>,
+    app: AppHandle,
+    status: DaemonStatus,
+    needs_you: NeedsYouSnapshot,
+    hosts: Vec<WorkspaceHost>,
+    notifications_enabled: bool,
+    keep_in_tray_on_close: bool,
     last_icon_state: Option<(usize, bool)>,
+    last_menu_signature: String,
 }
 
-/// 菜单栏状态控制器，封装动态计数和状态文案刷新。
+/// 菜单栏状态控制器，封装动态计数、多主机切换与状态文案刷新。
 #[derive(Clone, Default)]
 pub struct TrayController {
     handles: Arc<Mutex<Option<TrayHandles>>>,
@@ -52,136 +56,35 @@ impl TrayController {
         Self::default()
     }
 
-    /// 初始化托盘图标与菜单，并绑定菜单动作回调。
-    pub fn setup<F>(
+    /// 菜单动作已由应用统一监听，Tauri 托盘再次注册会让同一事件执行两次。
+    pub fn setup<G>(
         &self,
         app: &AppHandle,
         initial_status: &DaemonStatus,
+        initial_hosts: Vec<WorkspaceHost>,
         notifications_enabled: bool,
         keep_in_tray_on_close: bool,
-        on_menu: F,
+        on_activate: G,
     ) -> tauri::Result<()>
     where
-        F: Fn(&AppHandle, &str) + Send + Sync + 'static,
+        G: Fn(&AppHandle) + Send + Sync + 'static,
     {
-        let open_main = MenuItem::with_id(
+        let needs_you = NeedsYouSnapshot::default();
+        let menu = build_tray_menu(
             app,
-            MENU_OPEN_MAIN,
-            "打开 4C 主窗口",
-            true,
-            Some("CommandOrControl+Shift+C"),
+            initial_status,
+            &needs_you,
+            &initial_hosts,
+            notifications_enabled,
+            keep_in_tray_on_close,
         )?;
-        let needs_you_item =
-            MenuItem::with_id(app, MENU_NEEDS_YOU, "待处理：暂无", true, None::<&str>)?;
-        let daemon_status_item = MenuItem::with_id(
-            app,
-            MENU_DAEMON_STATUS,
-            daemon_status_text(initial_status),
-            false,
-            None::<&str>,
-        )?;
-
-        let mode_auto_item = MenuItem::with_id(
-            app,
-            MENU_MODE_AUTO,
-            mode_label(DaemonMode::Auto, initial_status.mode),
-            true,
-            None::<&str>,
-        )?;
-        let mode_external_item = MenuItem::with_id(
-            app,
-            MENU_MODE_EXTERNAL,
-            mode_label(DaemonMode::External, initial_status.mode),
-            true,
-            None::<&str>,
-        )?;
-        let mode_managed_item = MenuItem::with_id(
-            app,
-            MENU_MODE_MANAGED,
-            mode_label(DaemonMode::ManagedSidecar, initial_status.mode),
-            true,
-            None::<&str>,
-        )?;
-        let mode_submenu = Submenu::with_items(
-            app,
-            "切换 Daemon 模式",
-            true,
-            &[&mode_auto_item, &mode_external_item, &mode_managed_item],
-        )?;
-
-        let notifications_item = MenuItem::with_id(
-            app,
-            MENU_TOGGLE_NOTIFICATIONS,
-            toggle_label("桌面通知", notifications_enabled),
-            true,
-            None::<&str>,
-        )?;
-        let keep_in_tray_item = MenuItem::with_id(
-            app,
-            MENU_TOGGLE_KEEP_IN_TRAY,
-            toggle_label("关闭窗口时保留菜单栏", keep_in_tray_on_close),
-            true,
-            None::<&str>,
-        )?;
-        let test_notification = MenuItem::with_id(
-            app,
-            MENU_TEST_NOTIFICATION,
-            "发送测试通知",
-            true,
-            None::<&str>,
-        )?;
-        let hide_tray = MenuItem::with_id(
-            app,
-            MENU_HIDE_TRAY,
-            "关闭菜单栏图标（不退出主窗口）",
-            true,
-            None::<&str>,
-        )?;
-        let notify_submenu = Submenu::with_items(
-            app,
-            "通知与菜单栏",
-            true,
-            &[
-                &notifications_item,
-                &keep_in_tray_item,
-                &test_notification,
-                &hide_tray,
-            ],
-        )?;
-
-        let restart_item = MenuItem::with_id(
-            app,
-            MENU_RESTART_DAEMON,
-            "重启内置 Sidecar",
-            initial_status.mode != DaemonMode::External,
-            None::<&str>,
-        )?;
-        let open_logs = MenuItem::with_id(app, MENU_OPEN_LOGS, "打开日志目录", true, None::<&str>)?;
-        let check_updates =
-            MenuItem::with_id(app, MENU_CHECK_UPDATES, "检查更新", true, None::<&str>)?;
-        let quit = MenuItem::with_id(app, MENU_QUIT, "退出 4C", true, Some("CommandOrControl+Q"))?;
-
-        let sep1 = PredefinedMenuItem::separator(app)?;
-        let sep2 = PredefinedMenuItem::separator(app)?;
-        let sep3 = PredefinedMenuItem::separator(app)?;
-
-        let menu = Menu::with_items(
-            app,
-            &[
-                &open_main,
-                &needs_you_item,
-                &daemon_status_item,
-                &sep1,
-                &notify_submenu,
-                &mode_submenu,
-                &restart_item,
-                &open_logs,
-                &sep2,
-                &check_updates,
-                &sep3,
-                &quit,
-            ],
-        )?;
+        let initial_signature = menu_signature(
+            initial_status,
+            &needs_you,
+            &initial_hosts,
+            notifications_enabled,
+            keep_in_tray_on_close,
+        );
 
         let initial_dark = detect_dark_menu_bar();
         let initial_icon = render_tray_icon(0, initial_dark);
@@ -190,23 +93,20 @@ impl TrayController {
             .tooltip("4C")
             .menu(&menu)
             .show_menu_on_left_click(true)
-            .on_menu_event(move |app_handle, event| {
-                on_menu(app_handle, event.id.as_ref());
-            })
-            .on_tray_icon_event(|tray, event| {
+            .on_tray_icon_event(move |tray, event| {
                 if let TrayIconEvent::DoubleClick {
                     button: MouseButton::Left,
                     ..
                 } = event
                 {
-                    focus_or_show_main(tray.app_handle());
+                    on_activate(tray.app_handle());
                 } else if let TrayIconEvent::Click {
                     button: MouseButton::Middle,
                     button_state: MouseButtonState::Up,
                     ..
                 } = event
                 {
-                    focus_or_show_main(tray.app_handle());
+                    on_activate(tray.app_handle());
                 }
             })
             .build(app)?;
@@ -214,30 +114,36 @@ impl TrayController {
         let mut guard = self.lock();
         *guard = Some(TrayHandles {
             tray,
-            needs_you_item,
-            daemon_status_item,
-            restart_item,
-            mode_auto_item,
-            mode_external_item,
-            mode_managed_item,
-            notifications_item,
-            keep_in_tray_item,
+            app: app.clone(),
+            status: initial_status.clone(),
+            needs_you,
+            hosts: initial_hosts,
+            notifications_enabled,
+            keep_in_tray_on_close,
             last_icon_state: Some((0, initial_dark)),
+            last_menu_signature: initial_signature,
         });
         Ok(())
     }
 
     pub fn update_preferences(&self, notifications_enabled: bool, keep_in_tray_on_close: bool) {
-        let guard = self.lock();
-        let Some(handles) = guard.as_ref() else {
+        let mut guard = self.lock();
+        let Some(handles) = guard.as_mut() else {
             return;
         };
-        let _ = handles
-            .notifications_item
-            .set_text(toggle_label("桌面通知", notifications_enabled));
-        let _ = handles
-            .keep_in_tray_item
-            .set_text(toggle_label("关闭窗口时保留菜单栏", keep_in_tray_on_close));
+        handles.notifications_enabled = notifications_enabled;
+        handles.keep_in_tray_on_close = keep_in_tray_on_close;
+        rebuild_menu_if_changed(handles);
+    }
+
+    /// 刷新托盘中的多主机平铺列表（仅在内容变化时重建菜单）。
+    pub fn update_hosts(&self, hosts: &[WorkspaceHost]) {
+        let mut guard = self.lock();
+        let Some(handles) = guard.as_mut() else {
+            return;
+        };
+        handles.hosts = hosts.to_vec();
+        rebuild_menu_if_changed(handles);
     }
 
     /// 隐藏或重新显示顶部菜单栏图标（允许用户主动关闭菜单栏常驻）。
@@ -282,32 +188,18 @@ impl TrayController {
         };
         let _ = handles.tray.set_tooltip(Some(tooltip));
 
-        let item_text = format_needs_you_summary(snapshot);
-        let _ = handles.needs_you_item.set_text(item_text);
+        handles.needs_you = snapshot.clone();
+        rebuild_menu_if_changed(handles);
     }
 
     /// 刷新菜单栏中的 daemon 连接状态与模式勾选状态。
     pub fn update_daemon_status(&self, status: &DaemonStatus) {
-        let guard = self.lock();
-        let Some(handles) = guard.as_ref() else {
+        let mut guard = self.lock();
+        let Some(handles) = guard.as_mut() else {
             return;
         };
-
-        let _ = handles
-            .daemon_status_item
-            .set_text(daemon_status_text(status));
-        let _ = handles
-            .restart_item
-            .set_enabled(status.mode != DaemonMode::External);
-        let _ = handles
-            .mode_auto_item
-            .set_text(mode_label(DaemonMode::Auto, status.mode));
-        let _ = handles
-            .mode_external_item
-            .set_text(mode_label(DaemonMode::External, status.mode));
-        let _ = handles
-            .mode_managed_item
-            .set_text(mode_label(DaemonMode::ManagedSidecar, status.mode));
+        handles.status = status.clone();
+        rebuild_menu_if_changed(handles);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<TrayHandles>> {
@@ -316,6 +208,224 @@ impl TrayController {
             Err(poisoned) => poisoned.into_inner(),
         }
     }
+}
+
+fn rebuild_menu_if_changed(handles: &mut TrayHandles) {
+    let next_sig = menu_signature(
+        &handles.status,
+        &handles.needs_you,
+        &handles.hosts,
+        handles.notifications_enabled,
+        handles.keep_in_tray_on_close,
+    );
+    if next_sig == handles.last_menu_signature {
+        return;
+    }
+    if let Ok(menu) = build_tray_menu(
+        &handles.app,
+        &handles.status,
+        &handles.needs_you,
+        &handles.hosts,
+        handles.notifications_enabled,
+        handles.keep_in_tray_on_close,
+    ) {
+        let _ = handles.tray.set_menu(Some(menu));
+        handles.last_menu_signature = next_sig;
+    }
+}
+
+fn build_tray_menu(
+    app: &AppHandle,
+    status: &DaemonStatus,
+    needs_you: &NeedsYouSnapshot,
+    hosts: &[WorkspaceHost],
+    notifications_enabled: bool,
+    keep_in_tray_on_close: bool,
+) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::new(app)?;
+
+    let open_main = MenuItem::with_id(
+        app,
+        MENU_OPEN_MAIN,
+        "打开 4C 主窗口",
+        true,
+        Some("CommandOrControl+Shift+C"),
+    )?;
+    let needs_you_item = MenuItem::with_id(
+        app,
+        MENU_NEEDS_YOU,
+        format_needs_you_summary(needs_you),
+        true,
+        None::<&str>,
+    )?;
+    let daemon_status_item = MenuItem::with_id(
+        app,
+        MENU_DAEMON_STATUS,
+        daemon_status_text(status),
+        false,
+        None::<&str>,
+    )?;
+
+    menu.append(&open_main)?;
+    menu.append(&needs_you_item)?;
+    menu.append(&daemon_status_item)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+
+    // 主机切换区：单主机仅提供克制的「添加 CCCC 主机…」；≥ 2 台直接平铺所有主机 + 「管理主机…」
+    let multi_host = hosts.len() > 1;
+    if multi_host {
+        for host in hosts {
+            let item = MenuItem::with_id(
+                app,
+                menu_id_for_host(&host.id),
+                format_host_menu_label(host, true),
+                true,
+                None::<&str>,
+            )?;
+            menu.append(&item)?;
+        }
+    }
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_ADD_HOST,
+        "添加 CCCC 主机…",
+        true,
+        None::<&str>,
+    )?)?;
+    if multi_host {
+        menu.append(&MenuItem::with_id(
+            app,
+            MENU_MANAGE_HOSTS,
+            "管理主机…",
+            true,
+            None::<&str>,
+        )?)?;
+    }
+
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+
+    let mode_auto_item = MenuItem::with_id(
+        app,
+        MENU_MODE_AUTO,
+        mode_label(DaemonMode::Auto, status.mode),
+        true,
+        None::<&str>,
+    )?;
+    let mode_external_item = MenuItem::with_id(
+        app,
+        MENU_MODE_EXTERNAL,
+        mode_label(DaemonMode::External, status.mode),
+        true,
+        None::<&str>,
+    )?;
+    let mode_managed_item = MenuItem::with_id(
+        app,
+        MENU_MODE_MANAGED,
+        mode_label(DaemonMode::ManagedSidecar, status.mode),
+        true,
+        None::<&str>,
+    )?;
+    let mode_submenu = Submenu::with_items(
+        app,
+        "切换 Daemon 模式",
+        true,
+        &[&mode_auto_item, &mode_external_item, &mode_managed_item],
+    )?;
+
+    let notifications_item = MenuItem::with_id(
+        app,
+        MENU_TOGGLE_NOTIFICATIONS,
+        toggle_label("桌面通知", notifications_enabled),
+        true,
+        None::<&str>,
+    )?;
+    let keep_in_tray_item = MenuItem::with_id(
+        app,
+        MENU_TOGGLE_KEEP_IN_TRAY,
+        toggle_label("关闭窗口时保留菜单栏", keep_in_tray_on_close),
+        true,
+        None::<&str>,
+    )?;
+    let test_notification = MenuItem::with_id(
+        app,
+        MENU_TEST_NOTIFICATION,
+        "发送测试通知",
+        true,
+        None::<&str>,
+    )?;
+    let hide_tray = MenuItem::with_id(
+        app,
+        MENU_HIDE_TRAY,
+        "关闭菜单栏图标（不退出主窗口）",
+        true,
+        None::<&str>,
+    )?;
+    let notify_submenu = Submenu::with_items(
+        app,
+        "通知与菜单栏",
+        true,
+        &[
+            &notifications_item,
+            &keep_in_tray_item,
+            &test_notification,
+            &hide_tray,
+        ],
+    )?;
+
+    let restart_item = MenuItem::with_id(
+        app,
+        MENU_RESTART_DAEMON,
+        "重启内置 Sidecar",
+        status.mode != DaemonMode::External,
+        None::<&str>,
+    )?;
+    let open_logs = MenuItem::with_id(app, MENU_OPEN_LOGS, "打开日志目录", true, None::<&str>)?;
+    let check_updates = MenuItem::with_id(app, MENU_CHECK_UPDATES, "检查更新", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, "退出 4C", true, Some("CommandOrControl+Q"))?;
+
+    menu.append(&notify_submenu)?;
+    menu.append(&mode_submenu)?;
+    menu.append(&restart_item)?;
+    menu.append(&open_logs)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&check_updates)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&quit)?;
+
+    Ok(menu)
+}
+
+fn menu_signature(
+    status: &DaemonStatus,
+    needs_you: &NeedsYouSnapshot,
+    hosts: &[WorkspaceHost],
+    notifications_enabled: bool,
+    keep_in_tray_on_close: bool,
+) -> String {
+    let hosts_part = hosts
+        .iter()
+        .map(|h| {
+            format!(
+                "{}:{}:{}:{}:{}",
+                h.id, h.label, h.active, h.online, h.urgent_count
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}|{}",
+        status.mode,
+        status.connection,
+        status.base_url,
+        needs_you.urgent_count,
+        needs_you.waiting_approval,
+        needs_you.waiting_reply,
+        needs_you.member_error,
+        needs_you.done_unread,
+        notifications_enabled,
+        keep_in_tray_on_close
+    ) + "|"
+        + &hosts_part
 }
 
 fn format_needs_you_summary(snapshot: &NeedsYouSnapshot) -> String {
@@ -377,12 +487,4 @@ fn mode_label(item_mode: DaemonMode, current_mode: DaemonMode) -> String {
         "   "
     };
     format!("{prefix}{}", item_mode.as_label())
-}
-
-fn focus_or_show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
 }

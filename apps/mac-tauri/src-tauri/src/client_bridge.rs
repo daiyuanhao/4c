@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -112,6 +112,7 @@ pub struct GroupSummary {
 #[derive(Clone)]
 pub struct DaemonBridgeClient {
     core: Arc<ClientCore>,
+    database_path: PathBuf,
     local_http: Client,
     local_stream_http: Client,
 }
@@ -142,6 +143,7 @@ impl DaemonBridgeClient {
 
         Ok(Self {
             core,
+            database_path: database_path.to_owned(),
             local_http,
             local_stream_http,
         })
@@ -194,10 +196,34 @@ impl DaemonBridgeClient {
     }
 
     pub fn list_hosts(&self) -> Result<Vec<HostViewDto>, String> {
-        self.core
-            .hosts()
-            .map(|hosts| hosts.into_iter().map(Into::into).collect())
-            .map_err(format_core_error)
+        let hosts = self.core.hosts().map_err(format_core_error)?;
+        if hosts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut lan = self.paired_lan_urls().unwrap_or_default();
+        Ok(hosts
+            .into_iter()
+            .map(|view| {
+                let mut dto = HostViewDto::from(view);
+                dto.lan_url = lan.remove(&dto.host_id);
+                dto
+            })
+            .collect())
+    }
+
+    // HostView 尚未暴露核心动态学习的 LAN 地址。只读这两列，不另存容易过期的地址。
+    // 若数据库忙或旧版本缺列，沿用 HostView 的直连地址。
+    fn paired_lan_urls(&self) -> rusqlite::Result<HashMap<String, String>> {
+        let db = rusqlite::Connection::open_with_flags(
+            &self.database_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        db.busy_timeout(Duration::ZERO)?;
+        let mut statement =
+            db.prepare("SELECT host_id, lan_url FROM hosts WHERE lan_url IS NOT NULL")?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
     }
 
     pub async fn set_host_address(&self, host_id: String, base_url: String) -> Result<(), String> {
@@ -309,7 +335,10 @@ impl DaemonBridgeClient {
     /// 拉取聚合后的 `needs-you` 快照：
     /// 1. 优先读取 `ClientCore` 本地 SQLite 缓存的已配对多 Host 收件箱（无阻塞）；
     /// 2. 如存在本机免配对回环 daemon 且其 `host_id` 未与已配对 Host 重复，则合并本机条目。
-    pub async fn fetch_needs_you(&self, local_base_url: Option<&str>) -> NeedsYouSnapshot {
+    pub async fn fetch_needs_you(
+        &self,
+        local_base_url: Option<&str>,
+    ) -> (NeedsYouSnapshot, Option<String>) {
         let mut items: Vec<NeedsYouItem> = Vec::new();
         let mut paired_host_ids: HashSet<String> = HashSet::new();
         let mut paired_host_count = 0usize;
@@ -368,9 +397,11 @@ impl DaemonBridgeClient {
         }
 
         let mut local_source = NeedsYouSource::Offline;
+        let mut local_host_id = None;
         if let Some(base_url) = local_base_url {
             let local_fetch = self.fetch_local_needs_you(base_url).await;
             local_source = local_fetch.source;
+            local_host_id = local_fetch.host_id.clone();
             if degraded_reason.is_none() {
                 degraded_reason = local_fetch.degraded_reason;
             }
@@ -418,19 +449,22 @@ impl DaemonBridgeClient {
             local_source
         };
 
-        NeedsYouSnapshot {
-            total_count,
-            urgent_count,
-            waiting_approval,
-            waiting_reply,
-            member_error,
-            done_unread,
-            paired_host_count,
-            online_host_count,
-            items,
-            source,
-            degraded_reason,
-        }
+        (
+            NeedsYouSnapshot {
+                total_count,
+                urgent_count,
+                waiting_approval,
+                waiting_reply,
+                member_error,
+                done_unread,
+                paired_host_count,
+                online_host_count,
+                items,
+                source,
+                degraded_reason,
+            },
+            local_host_id,
+        )
     }
 
     /// 拉取群组列表：合并本机免配对回环与 `ClientCore` 已配对远端 Host 群组。
@@ -484,7 +518,7 @@ impl DaemonBridgeClient {
         Ok(results)
     }
 
-    async fn fetch_local_host_id(&self, base_url: &str) -> Option<String> {
+    pub async fn fetch_local_host_id(&self, base_url: &str) -> Option<String> {
         let url = format!("{}/api/v1/host/identity", base_url.trim_end_matches('/'));
         let resp = self.local_http.get(&url).send().await.ok()?;
         if !resp.status().is_success() {

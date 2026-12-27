@@ -115,7 +115,7 @@ fn daemon_records_safe_failures_without_stopping() {
     assert_eq!(starts, 1);
     // The malformed registry deliberately contains a sentinel that must not
     // appear in diagnostics, even when its parse error is reported by tracing.
-    let secret = "private_fixture_token_must_not_be_logged";
+    let secret = "example-private_fixture_token_must_not_be_logged";
     fs::write(home.join("registry.json"), format!("{{{secret}")).expect("invalid fixture registry");
     wait_for(
         || contains_action(&log, "automation_group_discovery"),

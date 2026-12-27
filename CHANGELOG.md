@@ -6,6 +6,62 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.0]
+
+Changes since [4c v0.4.87](https://github.com/dweb-channel/4c/releases/tag/v0.4.87).
+
+### Added
+
+- Native macOS desktop app (`4C.app`) with overlay titlebar, Chet menu-bar tray
+  icon and live badge, clickable notifications, and multi-host 4C workspace
+  switching (`⌘1`–`⌘9`, menu bar, tray, and host manager).
+- iOS companion app fullscreen Web canvas with draggable floating pending pill,
+  system-camera `cccc://` deep-link QR pairing, multi-host `WKWebView` LRU
+  keep-alive pool, and two-stage swipe-right-to-approve / swipe-left-to-deny
+  gestures on approval items.
+- Automatic solar dark mode by region timezone (zero location permission) with
+  bidirectional manual light/dark/system/solar theme sync between iOS and Web.
+- Chet first-run guided onboarding, reply change receipts with undo, read-only
+  look-around reports, and scheduled idle-gated memory upkeep.
+- Brotli level-4 HTTP compression (with unbuffered SSE), `actor_summaries`
+  projection in `GET /api/v1/groups`, and lazy-loaded heavy Web panels/i18n
+  namespaces to reduce startup requests.
+- Event-driven wake and busy-queue delivery when members are busy, plus subtle
+  queued-delivery indicators in chat.
+- Generic external sender metadata (`source_platform`, `source_user_id`,
+  `source_user_name`, `source_message_id`) across `send`, `reply`, and
+  `send_files`, with capability advertisement in `ping.capabilities`.
+- Automatic LAN → Direct → Relay routing with DHCP self-healing in
+  `cccc-client-core` and pairing QR `lan_url` passthrough.
+- In-place Group data clear (`POST /groups/{id}/clear`) that preserves Group ID,
+  IM bridges, connections, and custom prompts.
+- Public privacy policy (`/privacy`) and support (`/support`) pages in docs.
+
+### Changed
+
+- Automation reminders without available targets now fall back to `@foreman`
+  (respecting a 15-minute grace window for expired one-shot rules), deleted
+  groups clean up their automations, and expired history can be bulk cleared.
+- Switched Antigravity quota probing to event-driven cooldown/backoff and
+  removed redundant manual status-bar refresh controls.
+- Moved CI, Shared workspace, and Release macOS runners to `macos-15` and fixed
+  unassigned-runner retry detection for `failure` conclusions and path-filtered
+  workflows.
+
+### Fixed
+
+- Codex now replies to a user input it read during a turn that began with
+  a system notice or a teammate message. Empty turns and duplicate replies
+  remain suppressed.
+- The member status ring stays centered at different font sizes.
+- Relay and voice TLS tests now generate their own temporary certificates.
+- Fixed iOS mobile file picker activation and `lanRoute` `FormData` upload
+  fallback, plus `GroupChatSheet` white screen on optimistic send.
+- Fixed coarse-pointer `min-height` stretching mobile reply quote buttons and
+  macOS `WKWebView` sidebar hit-test offset after deleting a Group.
+- Hardened pairing/access token length and expiry rules, and cleared
+  `waiting_on=user` flags automatically once the user replies to a task.
+
 ## [0.4.87]
 
 Changes since [4c v0.4.86](https://github.com/dweb-channel/4c/releases/tag/v0.4.86).

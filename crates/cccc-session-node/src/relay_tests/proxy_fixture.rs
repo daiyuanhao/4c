@@ -1,7 +1,7 @@
 //! Test-owned DNS, TLS offload and CONNECT forwarding; no public network is used.
 use futures_util::future::BoxFuture;
 use iroh::dns::{BoxIter, DnsError, DnsResolver, Resolver, TxtRecordData};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+use rustls::pki_types::PrivatePkcs8KeyDer;
 use std::{
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{
@@ -16,7 +16,6 @@ use tokio::{
 };
 
 pub const HOST: &str = "relay.proxy.invalid";
-const PEM: &[u8] = include_bytes!("proxy-test-only.pem");
 
 #[derive(Debug, Clone)]
 struct LocalDns;
@@ -45,11 +44,6 @@ impl Resolver for LocalDns {
 pub fn dns() -> DnsResolver {
     DnsResolver::custom(LocalDns)
 }
-pub fn ca() -> iroh_relay::tls::CaTlsConfig {
-    iroh_relay::tls::CaTlsConfig::custom_roots([
-        CertificateDer::from_pem_slice(PEM).expect("test CA")
-    ])
-}
 
 pub struct Server {
     pub address: SocketAddr,
@@ -62,7 +56,7 @@ impl Drop for Server {
     }
 }
 
-pub async fn tls(upstream: SocketAddr) -> Server {
+pub async fn tls(upstream: SocketAddr, identity: &rcgen::CertifiedKey<rcgen::KeyPair>) -> Server {
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
@@ -70,8 +64,8 @@ pub async fn tls(upstream: SocketAddr) -> Server {
     .expect("TLS versions")
     .with_no_client_auth()
     .with_single_cert(
-        vec![CertificateDer::from_pem_slice(PEM).expect("test cert")],
-        PrivateKeyDer::from_pem_slice(PEM).expect("public test key"),
+        vec![identity.cert.der().clone()],
+        PrivatePkcs8KeyDer::from(identity.signing_key.serialize_der()).into(),
     )
     .expect("test TLS config");
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));

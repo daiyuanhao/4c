@@ -89,7 +89,7 @@ impl Fixture {
             grant_id: "previous-grant".into(),
             owner,
             address: "127.0.0.1:12346".parse().expect("loopback"),
-            secret: "fixture-broker-secret".into(),
+            secret: "example-fixture-broker-secret".into(),
             connected: live,
             memberships: Vec::new(),
         }

@@ -4,6 +4,7 @@
 //! - 外部 daemon 探测只读读取 `<CCCC_HOME>/daemon/web_runtime.json` 与环境变量，不修改外部目录。
 //! - 内置托管 sidecar 默认使用独立应用目录与隔离端口段（18848..=18898），避免干扰生产 `~/.cccc` 的 8848 实例。
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,14 @@ impl DaemonMode {
     }
 }
 
+/// 用户手动添加的远端 CCCC 主机配置（仅持久化规范化地址，绝不存一次性登录 code 或令牌）。
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CustomHostEntry {
+    pub id: String,
+    pub label: String,
+    pub base_url: String,
+}
+
 /// 持久化在用户应用配置目录中的壳配置。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PersistedShellConfig {
@@ -56,6 +65,11 @@ pub struct PersistedShellConfig {
     pub notifications_enabled: bool,
     #[serde(default = "default_true")]
     pub keep_in_tray_on_close: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_hosts: Vec<CustomHostEntry>,
+    /// 为 `ClientCore` 已配对主机（以 `host_id` 为键）保存桌面侧自定义显示名称。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub host_label_overrides: BTreeMap<String, String>,
 }
 
 fn default_wake_shortcut() -> String {
@@ -75,6 +89,8 @@ impl Default for PersistedShellConfig {
             wake_shortcut: default_wake_shortcut(),
             notifications_enabled: true,
             keep_in_tray_on_close: true,
+            custom_hosts: Vec::new(),
+            host_label_overrides: BTreeMap::new(),
         }
     }
 }
@@ -94,7 +110,10 @@ impl ShellConfig {
     /// 从磁盘和环境变量加载配置；磁盘缺失或损坏时安全回退默认值。
     pub fn load() -> Self {
         let (app_support, logs_dir) = resolve_macos_app_dirs();
-        let config_path = app_support.join("shell-config.json");
+        let config_path = env::var_os("CCCC_TAURI_CONFIG")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| app_support.join("shell-config.json"));
 
         let mut persisted = fs::read_to_string(&config_path)
             .ok()
@@ -148,13 +167,29 @@ impl ShellConfig {
         }
     }
 
+    /// 仅在写入成功后提交主机列表的变更。
+    pub fn update_hosts(
+        &mut self,
+        edit: impl FnOnce(&mut PersistedShellConfig) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut next = self.persisted.clone();
+        edit(&mut next)?;
+        self.save_config(&next)?;
+        self.persisted = next;
+        Ok(())
+    }
+
     /// 将当前持久化字段写入应用配置目录。
     pub fn save(&self) -> Result<(), String> {
+        self.save_config(&self.persisted)
+    }
+
+    fn save_config(&self, config: &PersistedShellConfig) -> Result<(), String> {
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent).map_err(|err| format!("创建配置目录失败: {err}"))?;
         }
-        let body = serde_json::to_string_pretty(&self.persisted)
-            .map_err(|err| format!("序列化配置失败: {err}"))?;
+        let body =
+            serde_json::to_string_pretty(config).map_err(|err| format!("序列化配置失败: {err}"))?;
         fs::write(&self.config_path, body).map_err(|err| format!("写入配置失败: {err}"))
     }
 

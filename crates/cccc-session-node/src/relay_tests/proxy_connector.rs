@@ -12,7 +12,9 @@ pub(super) async fn run(case: &str) {
         .read_to_end(&mut input)
         .await
         .expect("fixture input");
-    let ticket: SessionNodeTicket = serde_json::from_slice(&input).expect("synthetic ticket");
+    let (ticket, cert): (SessionNodeTicket, Vec<u8>) =
+        serde_json::from_slice(&input).expect("synthetic ticket and test certificate");
+    let ca = || iroh_relay::tls::CaTlsConfig::custom_roots([cert.clone().into()]);
     let token = format!(
         "cccc-session-node:{}:{}",
         ticket.invite_id,
@@ -36,7 +38,7 @@ pub(super) async fn run(case: &str) {
     probes.captive_portal_check = false;
     let builder = builder
         .dns_resolver(wire::dns())
-        .ca_tls_config(wire::ca())
+        .ca_tls_config(ca())
         .net_report_config(probes.clone());
     let endpoint = if unsupported {
         builder
@@ -106,7 +108,7 @@ pub(super) async fn run(case: &str) {
         resumed.connect(
             || {
                 let (builder, destination) = configure()?;
-                Ok((builder.ca_tls_config(wire::ca()), destination))
+                Ok((builder.ca_tls_config(ca()), destination))
             },
             false,
         ),

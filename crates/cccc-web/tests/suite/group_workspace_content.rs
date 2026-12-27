@@ -79,13 +79,16 @@ async fn enforces_group_permissions_exhibit_and_connect_frame_on_every_request()
             "limited",
             vec!["g_unrelated".into()],
             false,
-            Some("workspace-limited-fixture"),
+            Some("example-workspace-limited-fixture"),
         )
         .expect("limited token");
     let url = content_url(&fixture, "src/lib.rs");
     let response = get(
         &app,
-        Request::get(&url).header(header::AUTHORIZATION, "Bearer workspace-limited-fixture"),
+        Request::get(&url).header(
+            header::AUTHORIZATION,
+            "Bearer example-workspace-limited-fixture",
+        ),
     )
     .await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);

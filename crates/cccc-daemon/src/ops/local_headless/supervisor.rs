@@ -1179,31 +1179,36 @@ fn submit_prepared_admitted(
     BatchSubmission::Deferred
 }
 
+/// The message a merged submission answers. Work queued while the member was busy
+/// goes in together, so the user's message can sit beside teammates' and notices.
+/// Only a turn bound to the user's message is answered automatically; a teammate
+/// is always answered through the message tools.
 fn select_primary_source_event_id(source_events: &[Event]) -> Option<String> {
     source_events
         .iter()
-        .rev()
-        .find(|ev| {
-            ev.kind == "chat.message"
-                && !ev.id.trim().is_empty()
-                && (ev.data.get("reply_required") == Some(&serde_json::Value::Bool(true))
-                    || ev
-                        .data
-                        .get("message_mode")
-                        .and_then(serde_json::Value::as_str)
-                        == Some("request_reply"))
-        })
-        .or_else(|| {
-            source_events
-                .iter()
-                .rev()
-                .find(|ev| ev.kind == "chat.message" && !ev.id.trim().is_empty())
-        })
-        .or_else(|| {
-            source_events
-                .iter()
-                .rev()
-                .find(|ev| !ev.id.trim().is_empty())
+        .filter(|ev| !ev.id.trim().is_empty())
+        // max_by_key keeps the last event on ties.
+        .max_by_key(|ev| {
+            let chat = ev.kind == "chat.message";
+            let mode = ev
+                .data
+                .get("message_mode")
+                .and_then(serde_json::Value::as_str);
+            let user = chat
+                && ev.by == "user"
+                && mode != Some("mail")
+                && ev
+                    .data
+                    .get("src_group_id")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(|id| id.trim().is_empty());
+            let requested = mode == Some("request_reply")
+                || ev
+                    .data
+                    .get("reply_required")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true);
+            (user, chat && requested, chat)
         })
         .map(|ev| ev.id.clone())
 }
@@ -1618,4 +1623,41 @@ fn headless_turn_uses_complete_envelope_and_control_semantics() {
         render_turn(&notify).expect("notify turn").1,
         "system_notify"
     );
+}
+
+#[cfg(test)]
+#[test]
+fn a_merged_submission_answers_the_user_message_in_it() {
+    let event = |id: &str, kind: &str, by: &str, mode: &str| {
+        let mut event = Event::new(kind, "g_demo");
+        event.id = id.into();
+        event.by = by.into();
+        event
+            .data
+            .insert("message_mode".into(), serde_json::json!(mode));
+        event
+    };
+    let user = event("user", "chat.message", "user", "send");
+    let peer = event("peer", "chat.message", "ios", "send");
+    let asking = event("asking", "chat.message", "design", "request_reply");
+    let notice = event("notice", "system.notify", "system", "");
+    let chosen = |events: &[&Event]| {
+        let events: Vec<Event> = events.iter().map(|event| (*event).clone()).collect();
+        select_primary_source_event_id(&events)
+    };
+    // The user's message was queued first and teammates' work joined it.
+    assert_eq!(
+        chosen(&[&user, &asking, &peer, &notice]).as_deref(),
+        Some("user")
+    );
+    // Without one, a teammate waiting for a reply comes first, as before.
+    assert_eq!(
+        chosen(&[&asking, &peer, &notice]).as_deref(),
+        Some("asking")
+    );
+    assert_eq!(chosen(&[&notice]).as_deref(), Some("notice"));
+    let mut remote = event("remote", "chat.message", "user", "request_reply");
+    remote.data.insert("src_group_id".into(), "another".into());
+    let newer = event("newer", "chat.message", "user", "send");
+    assert_eq!(chosen(&[&user, &newer, &remote]).as_deref(), Some("newer"));
 }

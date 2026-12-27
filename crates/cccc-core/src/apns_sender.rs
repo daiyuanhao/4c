@@ -14,7 +14,7 @@
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use base64::Engine;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cccc_contracts::needs_you::NeedsYouKind;
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
@@ -366,31 +366,16 @@ pub fn sign_apns_jwt(
     ))
 }
 
-fn decode_pkcs8_pem(pem: &str) -> io::Result<Vec<u8>> {
-    let mut in_block = false;
-    let mut b64 = String::new();
-    for line in pem.lines() {
-        let trimmed = line.trim();
-        if trimmed == "-----BEGIN PRIVATE KEY-----" {
-            in_block = true;
-            continue;
-        }
-        if trimmed == "-----END PRIVATE KEY-----" {
-            break;
-        }
-        if in_block && !trimmed.is_empty() {
-            b64.push_str(trimmed);
-        }
-    }
-    if b64.is_empty() {
+fn decode_pkcs8_pem(input: &str) -> io::Result<Vec<u8>> {
+    let block = pem::parse(input)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid APNs .p8 PEM"))?;
+    if block.tag() != "PRIVATE KEY" || block.contents().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "APNs .p8 PEM missing PRIVATE KEY body",
         ));
     }
-    STANDARD
-        .decode(&b64)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid base64 in APNs .p8 PEM"))
+    Ok(block.into_contents())
 }
 
 fn is_permanent_invalid_token(status: u16, reason: &str) -> bool {
@@ -441,10 +426,7 @@ mod tests {
         let verify_pair =
             EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref())
                 .expect("parse pair");
-        let p8_pem = format!(
-            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
-            STANDARD.encode(pkcs8.as_ref())
-        );
+        let p8_pem = pem::encode(&pem::Pem::new("PRIVATE KEY", pkcs8.as_ref().to_vec()));
         let p8_path = temp.path().join("AuthKey_TEST123456.p8");
         std::fs::write(&p8_path, &p8_pem).expect("write p8");
 
@@ -564,10 +546,7 @@ mod tests {
                 &SystemRandom::new(),
             )
             .expect("generate p256");
-            format!(
-                "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
-                STANDARD.encode(pkcs8.as_ref())
-            )
+            pem::encode(&pem::Pem::new("PRIVATE KEY", pkcs8.as_ref().to_vec()))
         };
         let p8_path = temp.path().join("AuthKey_HOT.p8");
         std::fs::write(&p8_path, make_p8()).expect("write p8 v1");

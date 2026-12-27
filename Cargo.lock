@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "cccc"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-client-core"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-host-stats"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "cccc-pair-contracts",
  "libc",
@@ -884,11 +884,11 @@ dependencies = [
 
 [[package]]
 name = "cccc-linux-memory"
-version = "0.4.87"
+version = "0.5.0"
 
 [[package]]
 name = "cccc-pair-client"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "cccc-pair-contracts",
  "cccc-pair-core",
@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-contracts"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -917,7 +917,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-core"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -937,6 +937,7 @@ dependencies = [
  "if-addrs",
  "ignore",
  "mime_guess",
+ "pem 3.0.6",
  "regex",
  "renamore",
  "reqwest 0.12.28",
@@ -961,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-daemon"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -978,6 +979,7 @@ dependencies = [
  "hmac",
  "mime_guess",
  "nix 0.28.0",
+ "pem 3.0.6",
  "percent-encoding",
  "regex",
  "reqwest 0.12.28",
@@ -1009,7 +1011,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-mcp"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1036,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-relay"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1054,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-runtime"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "cccc-pair-contracts",
  "cccc-windows-process",
@@ -1079,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-session-node"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1096,6 +1098,7 @@ dependencies = [
  "hyper-util",
  "iroh",
  "iroh-relay",
+ "rcgen",
  "rustls 0.23.46",
  "serde",
  "serde_json",
@@ -1129,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-web"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "aes",
  "anyhow",
@@ -1169,6 +1172,7 @@ dependencies = [
  "opus",
  "percent-encoding",
  "png",
+ "rcgen",
  "reqwest 0.12.28",
  "rust-embed",
  "rustls 0.23.46",
@@ -1196,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-system-proxy"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "core-foundation 0.10.1",
  "windows-sys 0.61.2",
@@ -1204,14 +1208,14 @@ dependencies = [
 
 [[package]]
 name = "cccc-windows-console"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "cccc-windows-process"
-version = "0.4.87"
+version = "0.5.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]

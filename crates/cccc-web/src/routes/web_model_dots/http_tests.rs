@@ -324,7 +324,7 @@ async fn claimed_dot_turn_survives_maintenance_without_replaying_input() {
         connector["dots"]["subscription"] = json!({"enabled":true,
             "subscription_id":"maintenance-subscription",
             "callback_url":"https://callback.invalid/maintenance",
-            "signing_secret":"synthetic-maintenance-key","expires_at_ms":null});
+            "signing_secret":"example-synthetic-maintenance-key","expires_at_ms":null});
         Ok(())
     })
     .expect("subscription without a callback worker");
@@ -565,7 +565,7 @@ async fn shared_mcp_authentication_is_required_for_discovery_and_event_catalogs(
         let mut request = fixture.mcp_request(method, json!({}), true);
         request.headers_mut().insert(
             header::AUTHORIZATION,
-            "Bearer invalid-synthetic-credential"
+            "Bearer example-invalid-synthetic-credential"
                 .parse()
                 .expect("header"),
         );
@@ -914,7 +914,7 @@ async fn paired_dot_claims_successive_turns_without_saved_credentials_or_event_p
         .expect("enable Dots");
     connectors::dots_update(&fixture.state.home, &fixture.connector_id, |connector| {
         connector["dots"]["subscription"] = json!({"subscription_id":"fixture-sub","enabled":true,
-            "callback_url":"https://callback.invalid/fixture","signing_secret":"synthetic-only-secret","expires_at_ms":null});
+            "callback_url":"https://callback.invalid/fixture","signing_secret":"example-synthetic-only-secret","expires_at_ms":null});
         Ok(())
     }).expect("subscription");
     // A fresh background run only receives the saved handler. Subscription
@@ -1282,7 +1282,7 @@ async fn status_and_connector_reads_keep_private_state_and_do_not_create_work() 
     connectors::dots_update(&fixture.state.home, &fixture.connector_id, |connector| {
         connector["dots"]["subscription"] = json!({"subscription_id":"fixture-sub","enabled":true,
             "callback_url":"https://private-callback.invalid/?secret=synthetic-private-url",
-            "signing_secret":"synthetic-signing-secret","expires_at_ms":null});
+            "signing_secret":"example-synthetic-signing-secret","expires_at_ms":null});
         Ok(())
     })
     .expect("private fixture");
@@ -1313,7 +1313,7 @@ async fn status_and_connector_reads_keep_private_state_and_do_not_create_work() 
             for private in [
                 "private-callback.invalid",
                 "synthetic-private-url",
-                "synthetic-signing-secret",
+                "example-synthetic-signing-secret",
                 fixture.secret.as_str(),
             ] {
                 assert!(

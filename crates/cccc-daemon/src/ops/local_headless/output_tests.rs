@@ -115,7 +115,7 @@ async fn managed_failure_keeps_ordinary_inherited_values_and_redacts_credentials
     const AUTH_PROXY: &str = "http://probe-user:probe-password@proxy.example.test:8080";
     const AUTH_AUTHORITY: &str = "probe-user:probe-password@bare.example.test:8080";
     const PUBLIC_PROXY: &str = "https://proxy.example.test:443";
-    const INHERITED_URI: &str = "redis://fixture:fixture-redis-password@cache.example.test/0";
+    const INHERITED_URI: &str = "redis://fixture:example@cache.example.test/0";
     const CONFIGURED_PATH: &str = "/private/first:/bin/cccc:/private/last";
     const LAUNCHED_PATH: &str = "/bin/cccc:/private/first:/private/last";
     let extra_credentials = [
@@ -656,6 +656,20 @@ async fn codex_structured_bridges_submitted_turn_and_never_bridges_unsolicited_t
                             json!({"method": "item/agentMessage/delta", "params": {"threadId": "th-bridge", "turnId": "turn-unsolicited", "itemId": "bg1", "delta": "Unsolicited background message."}}),
                             json!({"method": "turn/completed", "params": {"threadId": "th-bridge", "turn": {"id": "turn-unsolicited", "status": "completed"}}}),
                         ]
+                    } else if turn_counter == 3 {
+                        // Opened by a system notice; still running when a user message arrives.
+                        vec![
+                            json!({"method": "turn/started", "params": {"threadId": "th-bridge", "turn": {"id": "turn-3", "status": "inProgress"}}}),
+                            json!({"method": "item/started", "params": {"threadId": "th-bridge", "turnId": "turn-3", "item": {"id": "u3", "type": "userMessage", "clientId": req["params"]["clientUserMessageId"], "content": []}}}),
+                        ]
+                    } else if turn_counter == 4 {
+                        // The input joins turn-3: the acknowledged turn-4 never starts.
+                        vec![
+                            json!({"method": "item/started", "params": {"threadId": "th-bridge", "turnId": "turn-3", "item": {"id": "u4", "type": "userMessage", "clientId": req["params"]["clientUserMessageId"], "content": []}}}),
+                            json!({"method": "item/started", "params": {"threadId": "th-bridge", "turnId": "turn-3", "item": {"id": "f3", "type": "agentMessage", "phase": "final_answer"}}}),
+                            json!({"method": "item/agentMessage/delta", "params": {"threadId": "th-bridge", "turnId": "turn-3", "itemId": "f3", "delta": "已全部切换完成。"}}),
+                            json!({"method": "turn/completed", "params": {"threadId": "th-bridge", "turn": {"id": "turn-3", "status": "completed"}}}),
+                        ]
                     } else {
                         // Submitted turn 2: legacy unphased agentMessage falls back to direct_reply segmentation
                         vec![
@@ -834,6 +848,47 @@ async fn codex_structured_bridges_submitted_turn_and_never_bridges_unsolicited_t
         }),
         "commentary delta must be suppressed in Structured Codex mode"
     );
+
+    // A user message sent while a notice's turn runs is read by that turn, and gets its reply.
+    let mut notice = cccc_contracts::Event::new("system.notify", &group.group_id);
+    notice.by = "system".into();
+    let mut user_msg_3 = cccc_contracts::Event::new("chat.message", &group.group_id);
+    user_msg_3.by = "user".into();
+    user_msg_3.data.insert("text".into(), json!("switch them"));
+    user_msg_3.data.insert("to".into(), json!(["codex-1"]));
+    for (event, until) in [(&notice, "turn/started"), (&user_msg_3, "turn/completed")] {
+        cccc_core::ledger::append(&ledger_path, event).expect("append");
+        let input = format!("actor-delivery:{}", event.id);
+        session
+            .delivery_sources
+            .lock()
+            .expect("sources")
+            .bind(&input, event.id.clone());
+        managed
+            .start_turn(managed.generation(), &input, "input")
+            .await
+            .expect("submit");
+        loop {
+            let mut ev = timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .expect("recv timeout")
+                .expect("recv");
+            let done = ev.message["method"] == until;
+            bind_source(&session, &mut ev);
+            handle_message(&session, ev.message);
+            if done {
+                break;
+            }
+        }
+    }
+    let replies: Vec<_> = cccc_core::ledger::tail(&ledger_path, 20)
+        .expect("tail ledger")
+        .into_iter()
+        .filter(|ev| ev.kind == "chat.message" && ev.by == "codex-1")
+        .collect();
+    assert_eq!(replies.len(), 3, "{replies:?}");
+    assert_eq!(replies[2].data["text"], "已全部切换完成。");
+    assert_eq!(replies[2].data["reply_to"], user_msg_3.id.as_str());
 
     managed.stop(managed.generation()).await.expect("stop");
     server.await.expect("server");

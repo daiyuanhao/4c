@@ -33,6 +33,8 @@ pub(crate) use launch_secretary::{
 };
 mod launch_antigravity;
 mod managed_protocol;
+pub(super) use codex_events::INPUT_READ_METHOD;
+pub(super) use managed_protocol::submitted_input;
 use managed_protocol::{ManagedProtocol, RuntimeProtocol, dispatch};
 mod native_acp;
 pub(crate) use native_acp::{

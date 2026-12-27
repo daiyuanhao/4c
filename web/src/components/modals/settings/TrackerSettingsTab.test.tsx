@@ -154,7 +154,7 @@ it("交错修改时仅发送变更侧字段，保留另一侧外部更新且不�
       site: "https://acme.atlassian.net",
       email: "dev@acme.com",
       project: "ENG",
-      secretToken: "external-secret-token",
+      secretToken: "example-external-secret-token",
     },
   };
 

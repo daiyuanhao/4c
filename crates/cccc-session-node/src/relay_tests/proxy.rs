@@ -29,10 +29,14 @@ async fn environment_proxy_routes_real_relay_and_preserves_authentication() {
         )
         .parse()
         .expect("local address");
-        let tls = wire::tls(upstream).await;
+        // The two TLS servers share one ephemeral identity. Only its certificate
+        // goes to the connector process, alongside the synthetic ticket.
+        let identity = rcgen::generate_simple_self_signed(vec![wire::HOST.to_owned()])
+            .expect("test TLS identity");
+        let tls = wire::tls(upstream, &identity).await;
         let (proxy, requests) = wire::proxy(tls.address).await;
         let proxy_tls = if case == "https" {
-            Some(wire::tls(proxy.address).await)
+            Some(wire::tls(proxy.address, &identity).await)
         } else {
             None
         };
@@ -77,7 +81,8 @@ async fn environment_proxy_routes_real_relay_and_preserves_authentication() {
         }
         process::run(
             command,
-            &serde_json::to_vec(&fixture.ticket).expect("synthetic ticket"),
+            &serde_json::to_vec(&(&fixture.ticket, identity.cert.der().as_ref()))
+                .expect("synthetic ticket and test certificate"),
             &private,
         )
         .await;

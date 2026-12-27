@@ -208,7 +208,7 @@ fi
 ASC_KEY_PATH="$(cd "$(dirname "${ASC_KEY_PATH}")" && pwd)/$(basename "${ASC_KEY_PATH}")"
 assert_private_file_permissions "${ASC_KEY_PATH}" ".p8 私钥文件"
 
-if ! head -n 1 "${ASC_KEY_PATH}" | tr -d '\r' | grep -qx -- '-----BEGIN PRIVATE KEY-----'; then
+if ! /usr/bin/openssl pkcs8 -in "${ASC_KEY_PATH}" -inform PEM -nocrypt -out /dev/null 2>/dev/null; then
   echo "错误：.p8 私钥文件头格式不正确（未检测到 PKCS#8 PRIVATE KEY）。" >&2
   exit 2
 fi
