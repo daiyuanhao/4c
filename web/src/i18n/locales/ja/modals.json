@@ -748,7 +748,6 @@
   "codexVoiceDevicesUnavailable": "このブラウザーでは音声デバイスを一覧表示できません。",
   "codexVoiceOutputSelectionUnavailable": "このブラウザーはシステムのスピーカーを使用します。",
   "codexVoiceAnalystRuntimeHint": "対応する Runtime Profile を使うか、直接設定します。Chet の認証情報は Realtime Voice のログインとは独立しています。",
-  "codexVoiceAnalystSupportedRuntimesHint": "対応ランタイムは上の一覧をご確認ください。Claude Code・Codex および ACP / RPC 表記の選択肢は、端末を開かずバックグラウンドの管理セッションで動作します。",
   "codexVoiceAnalystCompatibleProfilesEmpty": "互換性のある Runtime Profile がありません。「設定 > このインスタンス > エージェントプロファイル」で作成するか、Custom を使ってください。",
   "codexVoiceAnalystProfileDetails": "起動の詳細を表示",
   "codexVoiceAnalystProfilesUnavailable": "Runtime Profile を読み込めませんでした。Custom 設定は使用できますが、Profile を選ぶ前に再読み込みしてください。",

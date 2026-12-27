@@ -127,10 +127,7 @@ export function StructuredRuntimeSettingsFields({
         </div>
       ) : (
         <>
-          <SettingsRow
-            label={tActors("runtime")}
-            help={t("codexVoiceAnalystSupportedRuntimesHint")}
-          >
+          <SettingsRow label={tActors("runtime")}>
             <div className="w-full min-w-0">
               <div className="flex items-center gap-1.5">
                 <SelectCombobox
