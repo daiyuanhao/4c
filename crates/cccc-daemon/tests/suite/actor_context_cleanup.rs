@@ -214,3 +214,37 @@ fn a_peer_can_claim_only_a_task_nobody_holds() {
         assert_eq!(error.code, "permission_denied", "{operation}");
     }
 }
+
+#[test]
+fn automatic_successor_keeps_the_task_but_not_the_removed_actors_conversation() {
+    let f = Fixture::new();
+    GroupStore::new(f.home.clone())
+        .expect("store")
+        .mutate(&f.group_id, |group| {
+            group.actors[0].enabled = true;
+            Ok(())
+        })
+        .expect("enable coordinator");
+    f.call(
+        "context_sync",
+        json!({"by":"user","ops":[
+            {"op":"task.create","title":"Keep the thread","assignee":"leaving","status":"active"}
+        ]}),
+    );
+    f.call("actor_remove", json!({"actor_id":"leaving","by":"user"}));
+    let row = || {
+        f.call(
+            "task_list",
+            json!({"by":"user","status":"active","limit":1,"include_index":true}),
+        )["task_index"][0]
+            .clone()
+    };
+    let inherited = row();
+    assert_eq!(inherited["assignee"], "coordinator");
+    assert_eq!(inherited["assignee_inherited"], true);
+    f.call("context_sync", json!({"by":"user","ops":[
+        {"op":"task.update","task_id":inherited["id"],"assignee":"staying","if_task_rev":inherited["rev"]}
+    ]}));
+    assert_eq!(row()["assignee"], "staying");
+    assert!(row().get("assignee_inherited").is_none());
+}

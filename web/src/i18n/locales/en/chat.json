@@ -1440,6 +1440,7 @@
     "title": "Active tasks",
     "show": "Show active tasks",
     "hide": "Hide active tasks",
+    "memberBusy": "Member busy",
     "waitingForYou": "Waiting for you",
     "openBoard": "Open task board",
     "filterPlaceholder": "Filter task ID or title…",

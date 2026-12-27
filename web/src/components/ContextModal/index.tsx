@@ -1601,7 +1601,12 @@ export function ContextModal({
               const title = String(selectedTask.title || "");
               handleModalClose();
               if (!useModalStore.getState().modals.context)
-                openTaskConversation(groupId, taskId, title);
+                openTaskConversation(
+                  groupId,
+                  taskId,
+                  title,
+                  selectedTask.assignee_inherited ? undefined : selectedTask.assignee,
+                );
             }
           : undefined
       }

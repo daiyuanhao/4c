@@ -929,6 +929,8 @@ export type Task = {
   status?: TaskStatus | null;
   archived_from?: string | null;
   assignee?: string | null;
+  assignee_inherited?: boolean;
+  claimed_by?: string | null;
   priority?: string | null;
   blocked_by?: string[];
   /** Read-only dependencies not yet completed, including missing task IDs. */

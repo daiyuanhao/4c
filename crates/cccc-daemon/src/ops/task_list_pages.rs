@@ -67,12 +67,14 @@ pub(super) fn pages(
 }
 
 pub(super) fn index(tasks: &[Map<String, Value>]) -> Value {
-    const FIELDS: [&str; 7] = [
+    const FIELDS: [&str; 9] = [
         "id",
         "rev",
         "title",
         "status",
         "assignee",
+        "assignee_inherited",
+        "claimed_by",
         "waiting_on",
         "parent_id",
     ];

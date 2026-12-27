@@ -9,6 +9,8 @@ export interface GroupTaskIndexEntry {
   title: string;
   status: string;
   assignee?: string;
+  assigneeInherited?: boolean;
+  claimedBy?: string;
   waitingOn?: string;
 }
 
@@ -59,6 +61,8 @@ function normalizeIndexEntries(
     title?: unknown;
     status?: unknown;
     assignee?: unknown;
+    assignee_inherited?: unknown;
+    claimed_by?: unknown;
     waiting_on?: unknown;
   }[],
 ): { entries: GroupTaskIndexEntry[]; byId: Map<string, GroupTaskIndexEntry> } {
@@ -76,6 +80,8 @@ function normalizeIndexEntries(
         .trim()
         .toLowerCase(),
       assignee: String(task.assignee || "").trim(),
+      ...(task.assignee_inherited === true && { assigneeInherited: true }),
+      claimedBy: String(task.claimed_by || "").trim(),
       waitingOn: String(task.waiting_on || "").trim(),
     };
     entries.push(entry);

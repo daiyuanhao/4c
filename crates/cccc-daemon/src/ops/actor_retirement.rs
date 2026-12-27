@@ -91,6 +91,9 @@ fn retire_actor_context(
                 for field in ["assignee", "handoff_to"] {
                     if task.get(field).and_then(Value::as_str) == Some(actor_id) {
                         let next = heir.as_ref().filter(|_| field == "assignee");
+                        if next.is_some() {
+                            operation.insert("assignee_inherited".into(), Value::Bool(true));
+                        }
                         operation.insert(field.into(), json!(next));
                     }
                 }

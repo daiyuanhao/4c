@@ -518,6 +518,8 @@ export function normalizeTask(value: unknown): Task | null {
     outcome,
     status: asString(record.status).trim() || undefined,
     assignee: asOptionalString(record.assignee),
+    ...(record.assignee_inherited === true && { assignee_inherited: true }),
+    claimed_by: asOptionalString(record.claimed_by),
     priority: asOptionalString(record.priority),
     parent_id: asOptionalString(record.parent_id),
     blocked_by: asStringArray(record.blocked_by),

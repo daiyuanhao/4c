@@ -544,8 +544,11 @@ both are available. For a message copied from another Group, the ID belongs to t
 The message lists the first four visible references. If any later visible task references
 have an ID, the message also lists the last of those.
 
-**A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
-only that task's messages. The filters make way for a bar that names
+**A task's conversation.** Select a task in the desktop side panel or choose **View conversation**
+in its details. The assignee's Agent tab opens with the task's messages, including replies
+from other members. If the assignee has no tab or leaves the Group, the same conversation
+appears in **Messages**. If the foreman automatically inherits the task after removal,
+the conversation stays in **Messages** until the task is reassigned. The filters make way for a bar that names
 the task, counts its messages and offers **Task details** and **Exit**; you can also press
 Escape outside a field, dialog or menu. The
 view holds messages that carry a reference to the task, messages whose text names its ID as a

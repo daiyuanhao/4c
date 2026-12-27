@@ -9616,6 +9616,8 @@ Result:
     title: string
     status: string
     assignee?: string | null
+    assignee_inherited?: boolean
+    claimed_by?: string | null
     waiting_on?: string | null
     parent_id?: string | null
   }>
@@ -9647,8 +9649,11 @@ Notes:
   referenced record fails with `task_not_found`. The response's `tasks_version`
   covers both records. Each task keeps its own revision for subsequent writes.
 - `include_index=true` adds an unfiltered, non-archived, lightweight task index.
-  It is intended for relationship selectors; it is not a substitute for exact
-  task detail.
+  Relationship selectors and the active task panel use this index. A
+  `claimed_by` value identifies the member holding the execution claim.
+  The panel checks the member’s live activity separately before indicating work.
+  `assignee_inherited` is a read-only flag set when a removed agent's tasks pass
+  automatically to the foreman. It clears when the assignee changes again.
 - `read_for="open_tasks"` lets the daemon replace each done or archived task
   with just its `status` after dependency resolution and sorting. The default
   MCP list counts these tasks but never displays them. Open tasks, row order

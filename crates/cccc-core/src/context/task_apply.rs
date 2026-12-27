@@ -95,6 +95,7 @@ pub(super) fn create(
         "blocked_by_refs",
         "ever_executed",
         "open_blocked_by",
+        "assignee_inherited",
         REQUEST_TITLE_SHA256,
     ]
     .into_iter()
@@ -273,6 +274,15 @@ pub(super) fn update(doc: &mut ContextDoc, op: &Map<String, Value>) -> io::Resul
     // foreman; assigning the task to the holder also keeps it.
     if op.contains_key("assignee") {
         let assignee = task_assignee(task);
+        // An automatic successor owns the task, not the removed actor's conversation.
+        // Resubmitting an unchanged editor form must preserve that distinction.
+        if assignee != previous_assignee {
+            if op.get("assignee_inherited") == Some(&Value::Bool(true)) {
+                task.insert("assignee_inherited".into(), Value::Bool(true));
+            } else {
+                task.remove("assignee_inherited");
+            }
+        }
         if assignee != previous_assignee
             && task.get("claimed_by").and_then(Value::as_str) != assignee.as_deref()
         {

@@ -232,3 +232,32 @@ fn legacy_listing_and_single_and_batch_id_lookups_preserve_their_shapes() {
         .collect::<Vec<_>>();
     assert_eq!(ids, ["T003", "T001"]);
 }
+
+#[test]
+fn task_index_identifies_the_execution_claim_without_loading_task_details() {
+    let (_temp, home, group_id) = seeded();
+    let claim = json!({"op":"task.claim","task_id":"T002"})
+        .as_object()
+        .expect("claim")
+        .clone();
+    ContextStore::new(home.clone())
+        .expect("contexts")
+        .sync(&group_id, &[claim], None, "peer", false)
+        .expect("claim");
+    let result = run(
+        &home,
+        &request(
+            &group_id,
+            json!({"status":"active","limit":1,"include_index":true}),
+        ),
+    )
+    .expect("index");
+    let entry = result["task_index"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|row| row["id"] == "T002")
+        .expect("claimed task");
+    assert_eq!(entry["claimed_by"], "peer");
+    assert!(entry.get("notes").is_none());
+}

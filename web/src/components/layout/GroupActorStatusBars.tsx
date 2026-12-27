@@ -4,9 +4,6 @@ import type { Actor } from "../../types";
 import { fetchActors } from "../../services/api/actors";
 import { getCachedGroupActors } from "../../stores/groupStoreCore";
 import { useGroupStore } from "../../stores/useGroupStore";
-import { useLiveWorkPhase } from "../../stores/useLiveWorkPhaseStore";
-import { useActorDisplayState } from "../../hooks/useActorDisplayState";
-import { useStartupInputWaiting } from "../../hooks/useStartupInputWaiting";
 import { classNames } from "../../utils/classNames";
 import {
   type ActorBarTone,
@@ -14,6 +11,7 @@ import {
   getActorBarTone,
   getBarActors,
   getGroupRuntimeKey,
+  useLiveActorStatus,
 } from "./groupActorStatusModel";
 import { limitRead, useGroupActivity, useGroupBarsBeat, useInView } from "./groupBarsRefresh";
 
@@ -169,10 +167,7 @@ function barSignature(actors: readonly Actor[]): string {
 
 /** The selected Group's members carry live signals, exactly as in the member dock. */
 function LiveActorBar({ groupId, actor }: { groupId: string; actor: Actor }) {
-  const { isRunning, workingState } = useActorDisplayState({ groupId, actor });
-  const liveWorkPhase = useLiveWorkPhase(groupId, actor.id);
-  const startupWaiting = useStartupInputWaiting(groupId, actor);
-  const tone = getActorBarTone(actor, { isRunning, workingState, liveWorkPhase, startupWaiting });
+  const { tone } = useLiveActorStatus(groupId, actor);
   return <ActorBar actor={actor} tone={tone} />;
 }
 

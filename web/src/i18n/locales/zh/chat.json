@@ -1440,6 +1440,7 @@
     "title": "活跃任务",
     "show": "打开活跃任务面板",
     "hide": "收起活跃任务面板",
+    "memberBusy": "成员忙碌",
     "waitingForYou": "等你处理",
     "openBoard": "打开任务看板",
     "filterPlaceholder": "筛选任务编号或标题…",

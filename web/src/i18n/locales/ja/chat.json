@@ -1440,6 +1440,7 @@
     "title": "進行中のタスク",
     "show": "進行中のタスクを表示",
     "hide": "進行中のタスクを閉じる",
+    "memberBusy": "担当者は作業中",
     "waitingForYou": "あなたの対応待ち",
     "openBoard": "タスクボードを開く",
     "filterPlaceholder": "タスクIDやタイトルで絞り込み…",

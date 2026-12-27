@@ -1,5 +1,7 @@
 import type { Actor, GroupMeta } from "../../types";
-import { resolveActorRunningState } from "../../hooks/useActorDisplayState";
+import { resolveActorRunningState, useActorDisplayState } from "../../hooks/useActorDisplayState";
+import { useStartupInputWaiting } from "../../hooks/useStartupInputWaiting";
+import { useLiveWorkPhase } from "../../stores/useLiveWorkPhaseStore";
 import { getRuntimeRingTone, type RuntimeRingTone } from "../../utils/runtimeRingTone";
 import { getActorDisplayWorkingState } from "../../utils/terminalWorkingState";
 
@@ -42,6 +44,20 @@ export function getActorBarTone(actor: Actor, live: LiveActorState | null): Acto
     state.startupWaiting,
   );
   return tone;
+}
+
+/** Use the same live evidence in the group bars and in the task panel. */
+export function useLiveActorStatus(groupId: string, actor: Actor) {
+  const { isRunning, workingState } = useActorDisplayState({ groupId, actor });
+  const liveWorkPhase = useLiveWorkPhase(groupId, actor.id);
+  const startupWaiting = useStartupInputWaiting(groupId, actor);
+  const tone = getActorBarTone(actor, { isRunning, workingState, liveWorkPhase, startupWaiting });
+  const working =
+    isRunning &&
+    tone === "active" &&
+    !actor.fallback_switching &&
+    (workingState === "working" || liveWorkPhase === "streaming");
+  return { tone, working };
 }
 
 /** Disabled members cannot run, so they get no bar. */

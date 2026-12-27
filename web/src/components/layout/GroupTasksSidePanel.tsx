@@ -19,6 +19,8 @@ import { memberDisplayNames } from "../../utils/memberDisplayNames";
 import { getTaskMessageRefs } from "../../utils/taskRefs";
 import { ClipboardIcon, SearchIcon, SettingsIcon } from "../Icons";
 import { SmoothDisclosure } from "../ui/SmoothDisclosure";
+import { GroupTaskActivity } from "./GroupTaskActivity";
+import { useTaskActivityLinks } from "./useTaskActivityLinks";
 import { GroupTaskQuickActions } from "./GroupTaskQuickActions";
 import { SidePanelButton, SidePanelHeader } from "./SidePanelHeader";
 
@@ -135,6 +137,7 @@ export function GroupTasksSidePanel({
     },
     [taskIndex.entries],
   );
+  const activityByTask = useTaskActivityLinks(groupId, activeTasks, actors);
   const normalizedQuery = query.trim().toLowerCase();
   const filteredTasks = useMemo(() => {
     if (!normalizedQuery) return activeTasks;
@@ -211,11 +214,15 @@ export function GroupTasksSidePanel({
             <div className="space-y-0.5" role="list" aria-label={t("tasksPanel.title")}>
               {filteredTasks.map((task) => {
                 const selected = openTaskId === task.id;
+                const conversationActor = task.assigneeInherited ? undefined : task.assignee;
+                const openConversation = () =>
+                  openTaskConversation(groupId, task.id, task.title, conversationActor);
                 const assignee =
                   task.assignee === "user"
                     ? t("messageAuthorYou")
                     : task.assignee && (names.get(task.assignee) || task.assignee);
                 const waiting = task.waitingOn === "user";
+                const activity = activityByTask.get(task.id);
                 return (
                   <div
                     key={task.id}
@@ -237,7 +244,7 @@ export function GroupTasksSidePanel({
                         } else if (selected) {
                           useTaskViewStore.getState().close();
                         } else {
-                          openTaskConversation(groupId, task.id, task.title);
+                          openConversation();
                         }
                       }}
                       className={classNames(
@@ -262,6 +269,9 @@ export function GroupTasksSidePanel({
                         {assignee || waiting ? (
                           <span className="mt-0.5 flex min-w-0 gap-2 font-normal leading-4 text-[var(--color-text-tertiary)]">
                             {assignee ? <span className="truncate">{assignee}</span> : null}
+                            {activity ? (
+                              <GroupTaskActivity groupId={groupId} activity={activity} />
+                            ) : null}
                             {waiting ? (
                               <span className="shrink-0 text-amber-700 dark:text-amber-300">
                                 {t("tasksPanel.waitingForYou")}
@@ -288,7 +298,7 @@ export function GroupTasksSidePanel({
                             onReply={
                               onReplyTask
                                 ? () => {
-                                    openTaskConversation(groupId, task.id, task.title);
+                                    openConversation();
                                     onReplyTask(task.assignee ?? "");
                                   }
                                 : undefined

@@ -7,7 +7,11 @@ import {
   createPendingReplyStore,
   PendingReplyStoreContext,
 } from "../../features/pendingReplies/store";
-import { useTaskViewStore } from "../../features/taskView/taskViewStore";
+import {
+  getDisplayedTaskView,
+  useEndTaskViewOnGroupChange,
+  useTaskViewStore,
+} from "../../features/taskView/taskViewStore";
 import { useGroupStore, useUIStore } from "../../stores";
 import type { LedgerEvent } from "../../types";
 import { GroupTasksSidePanel } from "./GroupTasksSidePanel";
@@ -18,6 +22,7 @@ const mockEntries = vi.hoisted(() => ({
     title: string;
     status: string;
     assignee?: string;
+    assigneeInherited?: boolean;
     waitingOn?: string;
   }>,
 }));
@@ -79,7 +84,13 @@ describe("GroupTasksSidePanel", () => {
     document.body.append(host);
     root = createRoot(host);
     useGroupStore.setState({ selectedGroupId: "g1", actors: [{ id: "dev" } as never] });
-    useUIStore.setState({ webReadOnly: false, isSmallScreen: false, notice: null });
+    useUIStore.setState({
+      webReadOnly: false,
+      isSmallScreen: false,
+      notice: null,
+      chatSessions: {},
+      activeTab: "chat",
+    });
     api.fetchTaskById.mockReset().mockResolvedValue({
       ok: true,
       result: {
@@ -131,6 +142,42 @@ describe("GroupTasksSidePanel", () => {
     await act(async () => t1.click());
     expect(useTaskViewStore.getState().view).toBeNull();
     expect(t1.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("keeps the task thread on the exact assignee tab and falls back to Messages for a removed actor", async () => {
+    mockEntries.current = [
+      { id: "T1", title: "Active", status: "active", assignee: "dev" },
+      { id: "T2", title: "Past work", status: "active", assignee: "retired" },
+      {
+        id: "T3",
+        title: "Transferred",
+        status: "active",
+        assignee: "dev",
+        assigneeInherited: true,
+      },
+    ];
+    // A display name that matches a former actor must not redirect the task.
+    useGroupStore.setState({ actors: [{ id: "dev", title: "retired" } as never] });
+    function Panel() {
+      useEndTaskViewOnGroupChange("g1");
+      return <GroupTasksSidePanel groupId="g1" onClose={vi.fn()} />;
+    }
+    await act(async () => root.render(<Panel />));
+    const open = async (id: string) =>
+      act(async () =>
+        host.querySelector<HTMLButtonElement>(`[data-tasks-panel-item="${id}"]`)!.click(),
+      );
+    await open("T1");
+    expect(useUIStore.getState().chatSessions.g1.activeMemberId).toBe("dev");
+    expect(getDisplayedTaskView("g1")?.taskId).toBe("T1");
+    await open("T2");
+    expect(useUIStore.getState().chatSessions.g1.activeMemberId).toBeNull();
+    expect(getDisplayedTaskView("g1")?.taskId).toBe("T2");
+    await open("T3");
+    expect(useUIStore.getState().chatSessions.g1.activeMemberId).toBeNull();
+    expect(getDisplayedTaskView("g1")?.taskId).toBe("T3");
+    await act(async () => useUIStore.getState().selectGroupMemberChat("g1", "dev"));
+    expect(useTaskViewStore.getState().view).toBeNull();
   });
 
   it("shows a local filter input when there are many active tasks", async () => {
@@ -189,6 +236,7 @@ describe("GroupTasksSidePanel", () => {
     await act(async () => reply.click());
     expect(useTaskViewStore.getState().view?.taskId).toBe("T1");
     expect(onReplyTask).toHaveBeenCalledWith("dev");
+    expect(useUIStore.getState().chatSessions.g1.activeMemberId).toBe("dev");
   });
 
   it("clears waiting_on when dropping a waiting-for-user task and restores it on undo", async () => {

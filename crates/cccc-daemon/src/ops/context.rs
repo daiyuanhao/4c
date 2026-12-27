@@ -422,6 +422,13 @@ pub(super) fn validate_task_holders(
     by: &str,
 ) -> Result<(), OpError> {
     let name = operation.get("op").and_then(Value::as_str).unwrap_or("");
+    if matches!(name, "task.create" | "task.update") && operation.contains_key("assignee_inherited")
+    {
+        return Err(OpError::new(
+            "invalid_args",
+            "assignee_inherited is read-only",
+        ));
+    }
     let stored = match name {
         "task.create" => {
             // The core trims the request id before matching; the replay check must
