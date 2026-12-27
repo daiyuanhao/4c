@@ -125,7 +125,10 @@ it("restores snapshots silently, ignores replayed deltas, and admits only fresh 
     await act(async () => root.render(<Probe />));
     await act(async () => connection!.connectStream("g"));
     const stream = sources.find((source) => source.url.includes("/headless/stream"))!;
+    await act(async () => stream.onopen!());
+    expect(useUIStore.getState().headlessReadyGroupId).toBe("");
     await act(async () => stream.emit("headless.snapshot", { events: frames }));
+    expect(useUIStore.getState().headlessReadyGroupId).toBe("g");
     expect(project()).toEqual({ text: "Old complete response.", entries: [] });
     for (const frame of frames) {
       await act(async () => {
@@ -157,6 +160,10 @@ it("restores snapshots silently, ignores replayed deltas, and admits only fresh 
       stream.emit("headless", { ...next, id: "wrong-group", group_id: "other" }),
     );
     expect(project().entries[0]!.receivedAt).toBe(receivedAt);
+    await act(async () => stream.onerror!());
+    expect(useUIStore.getState().headlessReadyGroupId).toBe("");
+    await act(async () => stream.emit("headless.snapshot", { events: frames }));
+    expect(useUIStore.getState().headlessReadyGroupId).toBe("");
   } finally {
     await act(async () => {
       connection!.cleanup();

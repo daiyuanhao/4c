@@ -8,6 +8,21 @@ function dataOf(event: LedgerEvent): MessageData {
   return event.data && typeof event.data === "object" ? (event.data as MessageData) : {};
 }
 
+/** The task panel needs stronger evidence than history search. A task reference
+ * or the task composer's own prefix names the subject. A mention alone does not. */
+export function explicitInputTask(event: LedgerEvent): string | undefined {
+  if (event.kind !== "chat.message" || isInboundCopy(event)) return;
+  const data = dataOf(event);
+  const ids = new Set(
+    getTaskMessageRefs(data.refs).map((ref) => String(ref.task_id).trim().toUpperCase()),
+  );
+  // Match the three taskViewPrefill forms even when the sender uses another locale.
+  const text = typeof data.text === "string" ? data.text.trimStart() : "";
+  const prefix = /^(?:(?:关于|Re)\s+(T\d+)\s*[:：]|(T\d+)\s+について\s*[:：])/i.exec(text);
+  if (prefix) ids.add((prefix[1] || prefix[2]).toUpperCase());
+  if (ids.size === 1) return ids.values().next().value;
+}
+
 function escapeForPattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

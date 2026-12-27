@@ -1037,6 +1037,9 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
   function closeHeadlessStream() {
     sseRegistryRef.current.close("headless");
     headlessEventSourceRef.current = null;
+    if (useUIStore.getState().headlessReadyGroupId) {
+      useUIStore.setState({ headlessReadyGroupId: "" });
+    }
   }
 
   function connectHeadlessStream(groupId: string, options?: { replay?: boolean }) {
@@ -1055,6 +1058,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     headlessEs.onopen = () => {
       if (!sseRegistryRef.current.isCurrent(headlessToken)) return;
       headlessReconnectDelayRef.current = 1000;
+      if (!replay) useUIStore.setState({ headlessReadyGroupId: groupId });
     };
     headlessEs.onerror = () => {
       if (!sseRegistryRef.current.isCurrent(headlessToken)) return;
@@ -1084,7 +1088,10 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       if (!sseRegistryRef.current.isCurrent(headlessToken)) return;
       try {
         const snapshot = JSON.parse(String((e as MessageEvent).data || "{}"));
-        if (Array.isArray(snapshot.events)) hydrateHeadlessSnapshot(groupId, snapshot.events);
+        if (Array.isArray(snapshot.events)) {
+          hydrateHeadlessSnapshot(groupId, snapshot.events);
+          useUIStore.setState({ headlessReadyGroupId: groupId });
+        }
       } catch {
         /* ignore malformed snapshots */
       }

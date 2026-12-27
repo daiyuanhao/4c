@@ -50,6 +50,24 @@ pub(super) fn handle_message(session: &Session, message: Value) {
     handle_announced_message(session, message);
 }
 
+// Keep the original message as the stream anchor. A later input changes the
+// current task only once the provider actually reads it, including on replay.
+fn turn_fields(generation: &str, turn_id: &str, active: Option<&ActiveTurn>) -> Map<String, Value> {
+    let mut data = Map::from_iter([
+        ("turn_id".into(), json!(turn_id)),
+        ("stream_id".into(), json!(format!("{generation}:{turn_id}"))),
+    ]);
+    if let Some(turn) = active.filter(|turn| turn.turn_id == turn_id) {
+        if let Some(source) = &turn.event_id {
+            data.insert("event_id".into(), json!(source));
+        }
+        if let Some(source) = turn.joined.last() {
+            data.insert("active_input_event_id".into(), json!(source));
+        }
+    }
+    data
+}
+
 // Reuse the existing headless journal and frontend projection. Store only the
 // normalized, selected event fields, never opaque protocol/configuration frames.
 fn project_structured_event(session: &Session, message: &Value) {
@@ -57,16 +75,16 @@ fn project_structured_event(session: &Session, message: &Value) {
         return;
     };
     let turn_id = event_turn_id(message).unwrap_or_default();
-    let stream_id = format!("{}:{turn_id}", session.managed.generation());
-    let mut data = Map::from_iter([
-        ("turn_id".into(), json!(turn_id)),
-        ("stream_id".into(), json!(stream_id)),
-    ]);
-    if let Ok(active) = session.active_turn.lock()
-        && let Some(source) = active.as_ref().and_then(|turn| turn.event_id.as_deref())
-    {
-        data.insert("event_id".into(), json!(source));
-    }
+    let mut data = turn_fields(
+        session.managed.generation(),
+        turn_id,
+        session
+            .active_turn
+            .lock()
+            .ok()
+            .as_deref()
+            .and_then(Option::as_ref),
+    );
     let kind = match event {
         ProtocolEvent::TurnStarted => "headless.turn.started",
         ProtocolEvent::MessageDelta { delta, .. } => {
@@ -83,7 +101,13 @@ fn project_structured_event(session: &Session, message: &Value) {
             if delta.is_empty() {
                 return;
             }
-            data.insert("stream_id".into(), json!(format!("{stream_id}:thinking")));
+            data.insert(
+                "stream_id".into(),
+                json!(format!(
+                    "{}:{turn_id}:thinking",
+                    session.managed.generation()
+                )),
+            );
             data.insert("phase".into(), json!("thinking"));
             data.insert("delta".into(), json!(delta));
             "headless.message.delta"
@@ -541,6 +565,11 @@ fn is_foreign_thread(session_thread_id: &str, message: &Value) -> bool {
 /// Remember a message the running turn read, so its reply can answer that message. The
 /// input that opened the turn has already given up its binding.
 fn note_joined_input(session: &Session, message: &Value) {
+    // An unscoped echo cannot prove which turn read the input. Preserve its binding
+    // for the matching receipt instead of attributing it to whichever turn is open.
+    if event_turn_id(message).is_none() {
+        return;
+    }
     let Some(source) = message["params"]["clientId"]
         .as_str()
         .and_then(|id| submitted_input(session.managed.generation(), id))
@@ -555,6 +584,11 @@ fn note_joined_input(session: &Session, message: &Value) {
         // but is not the final answer to the newly read message.
         turn.segments = Default::default();
         turn.joined.push(source);
+        if session.managed.projects_live_stream() {
+            let data = turn_fields(session.managed.generation(), &turn.turn_id, Some(turn));
+            drop(active);
+            emit(session, "headless.turn.progress", data);
+        }
     }
 }
 
@@ -650,6 +684,7 @@ fn complete_turn(session: &Session, message: &Value) {
         return;
     };
     let source = current.event_id.clone();
+    let mut data = turn_fields(session.managed.generation(), &turn_id, Some(current));
     let segments = current.segments.clone();
     let mut sources = current.joined.clone();
     sources.splice(0..0, source.clone());
@@ -666,16 +701,6 @@ fn complete_turn(session: &Session, message: &Value) {
     // marking a deliberate stop as an error would train every reader to
     // ignore the error state. It stays visible in history without claiming
     // breakage.
-    let mut data = Map::from_iter([
-        ("turn_id".into(), json!(turn_id)),
-        (
-            "stream_id".into(),
-            json!(format!("{}:{turn_id}", session.managed.generation())),
-        ),
-    ]);
-    if let Some(source) = source.as_deref() {
-        data.insert("event_id".into(), json!(source));
-    }
     if session.managed.projects_live_stream() {
         emit(session, "headless.message.completed", data.clone());
     }

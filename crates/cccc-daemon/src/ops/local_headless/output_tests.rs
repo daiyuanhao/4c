@@ -6,6 +6,67 @@ use crate::ops::codex_voice_analyst::AnalystSession;
 use cccc_core::{GroupStore, HomeLayout};
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
+#[tokio::test]
+async fn only_a_matched_input_read_changes_the_active_turn_source() {
+    let fixture = Fixture::new(true, "fixture-value");
+    let session = &fixture.session;
+    handle_message(
+        session,
+        json!({"method":"turn/started","params":{
+            "threadId":"abcdef01","turn":{"id":"current"},"event_id":"initial"
+        }}),
+    );
+    session
+        .delivery_sources
+        .lock()
+        .expect("bindings")
+        .bind("correction", "next".into());
+    let read = |turn: &str| {
+        handle_message(
+            session,
+            json!({"method":INPUT_READ_METHOD, "params":{
+                "threadId":"abcdef01","turnId":turn,
+                "clientId":format!("cccc-voice:{}:correction",session.managed.generation())
+            }}),
+        )
+    };
+    read("");
+    read("stale");
+    assert!(
+        !fixture
+            .events()
+            .iter()
+            .any(|e| e["type"] == "headless.turn.progress")
+    );
+    read("current");
+    read("current");
+    handle_message(
+        session,
+        json!({"method":"item/agentMessage/delta","params":{
+            "threadId":"abcdef01","turnId":"current","itemId":"message","delta":"updated"
+        }}),
+    );
+    let events = fixture.events();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e["type"] == "headless.turn.progress")
+            .count(),
+        1
+    );
+    let latest = events.last().expect("progress");
+    assert_eq!(latest["type"], "headless.message.delta");
+    assert_eq!(latest["data"]["event_id"], "initial");
+    assert_eq!(latest["data"]["active_input_event_id"], "next");
+    fixture.complete("current", "completed", Value::Null);
+    let end = fixture.events();
+    for kind in ["headless.message.completed", "headless.turn.completed"] {
+        let frame = end.iter().find(|e| e["type"] == kind).expect("end frame");
+        assert_eq!(frame["data"]["event_id"], "initial");
+        assert_eq!(frame["data"]["active_input_event_id"], "next");
+    }
+}
+
 struct Fixture {
     session: Session,
     _directory: crate::ops::local_headless::supervisor::control_fixture::ControlDirectory,

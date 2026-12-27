@@ -163,6 +163,8 @@ interface UIState {
   /** Large views over this page; never saved across page loads. */
   chatObscuringViews: number;
   sseStatus: "connected" | "connecting" | "disconnected";
+  /** Set only after the current Group's separate runtime subscription has caught up. */
+  headlessReadyGroupId: string;
   sseError: SSEErrorDetail | null;
   /** A request to show one pane in the terminal view, waiting for the work area to place it. */
   terminalReveal: TerminalReveal | null;
@@ -495,6 +497,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   workspaceFileViewerGroupId: "",
   chatObscuringViews: 0,
   sseStatus: "disconnected" as const,
+  headlessReadyGroupId: "",
   sseError: null as SSEErrorDetail | null,
   terminalReveal: null,
   terminalRevealNonce: 0,

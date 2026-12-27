@@ -7,6 +7,7 @@ import { isInboundCopy } from "../../utils/inboundCopy";
 import {
   belongsToTask,
   collectTaskConversation,
+  explicitInputTask,
   mentionsTask,
   replyTarget,
 } from "./taskConversationModel";
@@ -194,4 +195,19 @@ describe("which replies join a task's conversation", () => {
       expect([...view.memberIds].sort()).toEqual(ids(traced).sort());
     }
   });
+});
+
+it("requires one explicit work target even when the message belongs in a task history", () => {
+  for (const text of ["关于 T42：继续", "Re t42: continue", "T42 について：続行"]) {
+    expect(explicitInputTask(message("a", text))).toBe("T42");
+  }
+  expect(explicitInputTask(message("a", "see T42 in the log"))).toBeUndefined();
+  expect(explicitInputTask(message("a", "follow up", ref("T42")))).toBe("T42");
+  expect(explicitInputTask(message("a", "Re T43: update", ref("T42")))).toBeUndefined();
+  expect(
+    explicitInputTask(message("a", "", { refs: [...ref("T42").refs, ...ref("T43").refs] })),
+  ).toBeUndefined();
+  expect(
+    explicitInputTask(message("a", "", { ...ref("T42"), src_group_id: "other" })),
+  ).toBeUndefined();
 });

@@ -9676,7 +9676,16 @@ Notes:
 - `include_index=true` adds an unfiltered, non-archived, lightweight task index.
   Relationship selectors and the active task panel use this index. A
   `claimed_by` value identifies the member holding the execution claim.
-  The panel checks the member’s live activity separately before indicating work.
+  The task panel marks a task as working only when its assignee is working
+  and the current turn’s input identifies that task by a single `task_ref`
+  or task-composer prefix. A claim, a saved Agent focus or a task ID mentioned
+  in passing cannot establish this link. Without a unique match the panel
+  reports only member activity.
+  Managed turn events keep the original `event_id` for message rendering.
+  Reading a follow-up emits `headless.turn.progress` with the same `turn_id`
+  and an `active_input_event_id` naming the input just read. Later activity
+  on the same turn carries that ID for bounded replay. Waiting messages do
+  not change the current input.
   `assignee_inherited` is a read-only flag set when a removed agent's tasks pass
   automatically to the foreman. It clears when the assignee changes again.
 - `read_for="open_tasks"` lets the daemon replace each done or archived task
