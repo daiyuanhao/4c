@@ -53,7 +53,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan pairing QR codes shown on your CCCC host.</string>
+	<string>Scan pairing QR codes or take photos to attach in CCCC conversations.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Select photos and videos to send as attachments in CCCC conversations.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save images from CCCC conversations to your photo library.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock CCCC Companion before reviewing or approving host requests.</string>
 	<key>NSLocalNetworkUsageDescription</key>

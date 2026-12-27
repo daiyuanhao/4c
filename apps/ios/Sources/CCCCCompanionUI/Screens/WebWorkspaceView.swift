@@ -683,6 +683,78 @@ private struct CompanionWKWebView: UIViewRepresentable {
             return nil
         }
 
+        func webView(
+            _ webView: WKWebView,
+            requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+            initiatedByFrame frame: WKFrameInfo,
+            type: WKMediaCaptureType,
+            decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+        ) {
+            var comps = URLComponents()
+            comps.scheme = origin.protocol
+            comps.host = origin.host
+            if origin.port != 0 {
+                comps.port = origin.port
+            }
+            if let originURL = comps.url, parent.host.isSameOrigin(as: originURL) {
+                decisionHandler(.prompt)
+            } else {
+                decisionHandler(.deny)
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptAlertPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor () -> Void
+        ) {
+            guard let presenter = Self.topViewController(from: webView) else {
+                completionHandler()
+                return
+            }
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L10n.t("common.done"), style: .default) { _ in
+                completionHandler()
+            })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptConfirmPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (Bool) -> Void
+        ) {
+            guard let presenter = Self.topViewController(from: webView) else {
+                completionHandler(false)
+                return
+            }
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel) { _ in
+                completionHandler(false)
+            })
+            alert.addAction(UIAlertAction(title: L10n.t("common.done"), style: .default) { _ in
+                completionHandler(true)
+            })
+            presenter.present(alert, animated: true)
+        }
+
+        private static func topViewController(from view: UIView) -> UIViewController? {
+            var responder: UIResponder? = view
+            while let next = responder?.next {
+                if let vc = next as? UIViewController {
+                    var top = vc
+                    while let presented = top.presentedViewController {
+                        top = presented
+                    }
+                    return top
+                }
+                responder = next
+            }
+            return nil
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.loadErrorMessage = nil
             webView.evaluateJavaScript(

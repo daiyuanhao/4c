@@ -31,6 +31,8 @@ public struct GroupChatSheet: View {
         )
     }
 
+    private static let bottomAnchorID = "__group_chat_bottom_anchor__"
+
     private var threadKey: String {
         "\(group.hostId)::\(group.groupId)"
     }
@@ -182,7 +184,9 @@ public struct GroupChatSheet: View {
     private var messageTimeline: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: CompanionTheme.Spacing.sm) {
+                // 群聊最多展示 24 条最近消息；使用普通 VStack + 稳定底部锚点，
+                // 彻底避免 iOS 键盘弹起下发送消息（乐观 ID 替换为服务端 ID）时 LazyVStack 虚拟化回收导致的整屏白屏。
+                VStack(alignment: .leading, spacing: CompanionTheme.Spacing.sm) {
                     if messages.isEmpty && isLoading {
                         HStack {
                             Spacer()
@@ -195,6 +199,7 @@ public struct GroupChatSheet: View {
                             icon: "bubble.left.and.bubble.right",
                             title: L10n.t("chat.empty_messages")
                         )
+                        .frame(maxWidth: .infinity)
                         .padding(.top, CompanionTheme.Spacing.lg)
                     } else {
                         ForEach(messages) { msg in
@@ -202,10 +207,16 @@ public struct GroupChatSheet: View {
                                 .id(msg.id)
                         }
                     }
+
+                    Color.clear
+                        .frame(height: 1)
+                        .id(Self.bottomAnchorID)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, CompanionTheme.Spacing.md)
                 .padding(.vertical, CompanionTheme.Spacing.md)
             }
+            .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await store.loadGroupContextIfNeeded(
@@ -215,16 +226,31 @@ public struct GroupChatSheet: View {
                     force: true
                 )
             }
-            .onChange(of: messages.last?.id) { _, lastId in
-                guard let lastId else { return }
-                withAnimation(CompanionMotion.quick) {
-                    proxy.scrollTo(lastId, anchor: .bottom)
+            .onChange(of: messages.count) { _, _ in
+                scrollToBottom(using: proxy, animated: true)
+            }
+            .onChange(of: messages.last?.id) { _, _ in
+                scrollToBottom(using: proxy, animated: false)
+            }
+            .onChange(of: isComposerFocused) { _, focused in
+                guard focused else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    scrollToBottom(using: proxy, animated: true)
                 }
             }
-            .onAppear {
-                if let lastId = messages.last?.id {
-                    proxy.scrollTo(lastId, anchor: .bottom)
+        }
+    }
+
+    private func scrollToBottom(using proxy: ScrollViewProxy, animated: Bool) {
+        guard !messages.isEmpty else { return }
+        Task { @MainActor in
+            if animated {
+                withAnimation(CompanionMotion.quick) {
+                    proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
                 }
+            } else {
+                proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
             }
         }
     }
