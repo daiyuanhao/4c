@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import * as api from "../../../services/api";
 import { isRetiredRuntime, type ActorProfile } from "../../../types";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../../utils/actorProfiles";
-import { formatRuntimeCommand } from "../runtimeProfileControlsModel";
 import {
   buildActorSecretSaveChanges,
   emptyActorSecretChanges,
@@ -12,7 +11,7 @@ import {
 import {
   bindVoiceAnalystProfile,
   commandAfterRuntimeChange,
-  defaultAnalystRuntimeCommand,
+  voiceCommandOverride,
   type VoiceAnalystDraftSettings,
 } from "../../../features/codexVoice/codexVoiceAnalystSettingsModel";
 import {
@@ -20,6 +19,7 @@ import {
   type VoiceProfileCheckpoint,
 } from "../../../features/voice/saveVoiceRuntimeProfile";
 import { secretaryRuntimes, voiceRuntimeMode } from "../../../features/voice/voiceRuntimeOptions";
+import { useVoiceRuntimeDraft } from "../../../features/voice/useVoiceRuntimeDraft";
 
 export const defaultSecretaryPreferences: api.SecretaryPreferences = {
   recognition_backend: "browser_asr",
@@ -35,7 +35,7 @@ function draft(value: api.GlobalVoiceSecretarySettings): VoiceAnalystDraftSettin
   return {
     runtime,
     runtime_mode: voiceRuntimeMode(runtime) || value.runtime_mode || "default",
-    command: formatRuntimeCommand(value.command),
+    command: voiceCommandOverride(runtime, value.command),
     profile_id: value.profile_id || "",
     profile_scope: value.profile_scope === "user" ? "user" : "global",
     profile_owner: value.profile_owner || "",
@@ -47,7 +47,6 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
   const { t } = useTranslation("settings");
   const { t: tActors } = useTranslation("actors");
   const [state, setState] = useState<api.GlobalVoiceSecretaryState | null>(null);
-  const [settings, setSettings] = useState(emptyRuntime);
   const [loadedSettings, setLoadedSettings] = useState(emptyRuntime);
   const [preferences, setPreferences] = useState(defaultSecretaryPreferences);
   const [loadedPreferences, setLoadedPreferences] = useState(defaultSecretaryPreferences);
@@ -69,9 +68,16 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [backlogAction, setBacklogAction] = useState<"process" | "hold" | "">("");
-  // A switch (mode, Runtime, Profile, default command, backlog choice) saves itself once
-  // the draft is saveable; typed command and credential edits still use the Save button.
+  // Mode, Runtime, Profile and backlog switches save automatically. Command edits are manual.
   const [autoSaveRequested, setAutoSaveRequested] = useState(false);
+  const changed = () => {
+    setNotice("");
+    setError("");
+  };
+  const { settings, setSettings, commandFields } = useVoiceRuntimeDraft(emptyRuntime, () => {
+    setAutoSaveRequested(false);
+    changed();
+  });
   const sequence = useRef(0);
   const invalidateLoads = useCallback(() => {
     sequence.current++;
@@ -126,7 +132,7 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
       syncPreferences({ ...defaultSecretaryPreferences, ...next.settings.config });
       if (profileSaveRef.current) profileSaveRef.current.copied = false;
     },
-    [syncPreferences],
+    [setSettings, syncPreferences],
   );
   const load = useCallback(async () => {
     const seq = ++sequence.current;
@@ -186,10 +192,6 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
     !(runtimeChanged || backlogAction) ||
     (mode === "profile" && !selectedProfile) ||
     (needsBacklogChoice && !backlogAction);
-  const changed = () => {
-    setNotice("");
-    setError("");
-  };
   const changeMode = (value: "custom" | "profile") => {
     setAutoSaveRequested(true);
     setMode(value);
@@ -241,16 +243,6 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
       command: runtime ? commandAfterRuntimeChange(current) : "",
     }));
     changed();
-  };
-  const setCommand = (command: string) => {
-    setSettings((current) => ({ ...current, command }));
-    changed();
-  };
-  const defaultCommand = settings.runtime ? defaultAnalystRuntimeCommand(settings.runtime) : "";
-  const useDefaultCommand = !settings.command.trim();
-  const setUseDefaultCommand = (enabled: boolean) => {
-    setAutoSaveRequested(true);
-    setCommand(enabled ? "" : settings.command.trim() || defaultCommand);
   };
   const chooseBacklogAction = (action: "process" | "hold" | "") => {
     setAutoSaveRequested(true);
@@ -329,7 +321,11 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
     try {
       // Config is omitted deliberately: the server retains the latest independent preferences.
       const response = await api.saveGlobalVoiceSecretary(
-        { ...settings, runtime: settings.runtime || null },
+        {
+          ...settings,
+          runtime: settings.runtime || null,
+          command: voiceCommandOverride(settings.runtime, settings.command),
+        },
         {
           ...(configured && backlogAction ? { backlog_action: backlogAction } : {}),
           ...(mode === "custom"
@@ -441,10 +437,7 @@ export function useVoiceSecretarySettings(active: boolean, onRuntimeSaved?: () =
     selectProfile,
     acceptProfile,
     setRuntime,
-    setCommand,
-    defaultCommand,
-    useDefaultCommand,
-    setUseDefaultCommand,
+    ...commandFields,
     setEnvironmentChanges: (changes: ActorSecretChanges) => {
       setEnvironmentChanges(changes);
       changed();

@@ -18,11 +18,11 @@ import type { CodexVoiceSessionController } from "./useCodexVoiceSessionControll
 import {
   bindVoiceAnalystProfile,
   commandAfterRuntimeChange,
-  defaultAnalystRuntimeCommand,
   emptyVoiceAnalystSettings,
   managedAnalystRuntimes,
   normalizeVoiceAnalystSettings,
   voiceAnalystIdentityChanged,
+  voiceCommandOverride,
   type VoiceAnalystDraftSettings,
 } from "./codexVoiceAnalystSettingsModel";
 import {
@@ -32,6 +32,7 @@ import {
 import { saveVoiceAnalystSettingsWithConsent } from "./codexVoiceAnalystSettingsSave";
 import { codexVoiceSettingsErrorText } from "./codexVoiceControllerText";
 import { voiceRoleAcceptsProfileMode, voiceRuntimeMode } from "../voice/voiceRuntimeOptions";
+import { useVoiceRuntimeDraft } from "../voice/useVoiceRuntimeDraft";
 
 export function useCodexVoiceAnalystSettings(
   active: boolean,
@@ -41,7 +42,6 @@ export function useCodexVoiceAnalystSettings(
   const chetId = chet?.id;
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
-  const [settings, setSettings] = useState<VoiceAnalystDraftSettings>(emptyVoiceAnalystSettings);
   const [loadedSettings, setLoadedSettings] =
     useState<VoiceAnalystDraftSettings>(emptyVoiceAnalystSettings);
   const [mode, setMode] = useState<RuntimeConfigurationMode>("custom");
@@ -57,6 +57,10 @@ export function useCodexVoiceAnalystSettings(
   const [profileSaving, setProfileSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const { settings, setSettings, commandFields } = useVoiceRuntimeDraft(
+    emptyVoiceAnalystSettings,
+    () => setSaved(""),
+  );
   const profileSaveRef = useRef<VoiceProfileCheckpoint | null>(null);
   const dirty = useRef(false);
   const loadInFlight = useRef(false);
@@ -109,7 +113,7 @@ export function useCodexVoiceAnalystSettings(
         setLoading(false);
       }
     },
-    [active, chetId, settingsError, t],
+    [active, chetId, setSettings, settingsError, t],
   );
 
   useEffect(() => {
@@ -220,11 +224,15 @@ export function useCodexVoiceAnalystSettings(
 
   const save = async () => {
     if (saveDisabled) return;
+    const nextSettings = {
+      ...settings,
+      command: voiceCommandOverride(settings.runtime, settings.command),
+    };
     const identityCandidates = environmentSaveChanges.clear
       ? environmentKeys
       : [...Object.keys(environmentSaveChanges.setVars), ...environmentSaveChanges.unsetKeys];
     const changesAnalystIdentity = voiceAnalystIdentityChanged(
-      settings,
+      nextSettings,
       loadedSettings,
       mode,
       identityCandidates,
@@ -235,7 +243,7 @@ export function useCodexVoiceAnalystSettings(
     setSaved("");
     const outcome = await saveVoiceAnalystSettingsWithConsent({
       request: {
-        settings,
+        settings: nextSettings,
         environmentSet: mode === "custom" ? environmentSaveChanges.setVars : {},
         environmentUnset: mode === "custom" ? environmentSaveChanges.unsetKeys : [],
         environmentClear: mode === "custom" && environmentSaveChanges.clear,
@@ -274,10 +282,6 @@ export function useCodexVoiceAnalystSettings(
     setSaving(false);
   };
 
-  const setCommand = (command: string) => {
-    setSettings((current) => ({ ...current, command }));
-    setSaved("");
-  };
   const setRuntime = (runtime: string) => {
     if (!managedAnalystRuntimes.has(runtime)) return;
     const runtimeMode = voiceRuntimeMode(runtime);
@@ -291,14 +295,6 @@ export function useCodexVoiceAnalystSettings(
     }));
     setSaved("");
     setError("");
-  };
-  const defaultCommand = defaultAnalystRuntimeCommand(settings.runtime);
-  // An empty command is the persisted "use the runtime default" sentinel.
-  // Once the user opts out, keep the copied default as an explicit editable
-  // command instead of inferring the checkbox state from string equality.
-  const useDefaultCommand = !settings.command.trim();
-  const setUseDefaultCommand = (enabled: boolean) => {
-    setCommand(enabled ? "" : settings.command.trim() || defaultCommand);
   };
 
   const saveAsProfile = async () => {
@@ -390,11 +386,8 @@ export function useCodexVoiceAnalystSettings(
     changeMode,
     selectProfile,
     refreshEnvironment,
-    setCommand,
     setRuntime,
-    defaultCommand,
-    useDefaultCommand,
-    setUseDefaultCommand,
+    ...commandFields,
     setEnvironmentChanges,
     saveAsProfile,
     save,

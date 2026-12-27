@@ -91,9 +91,9 @@ async function renderSettings(sessionController = controller()) {
 }
 
 describe("CodexVoiceAnalystSettings", () => {
-  it("shows the Antigravity YOLO default without rewriting the saved command ", async () => {
+  it("keeps a shorter Antigravity override and saves the exact default as an empty command", async () => {
     let firstIter = true;
-    for (const { command } of [{ command: [] }, { command: ["agy"] }]) {
+    for (const command of [[], ["agy"], ["agy", "--dangerously-skip-permissions"]]) {
       if (!firstIter) {
         await teardownCase();
       }
@@ -106,11 +106,17 @@ describe("CodexVoiceAnalystSettings", () => {
         result: { analyst: null, restarted: false, started_new_session: false },
       });
       const { host, root } = await renderSettings();
-      const toggle = host.querySelector('input[type="checkbox"]');
+      const advanced = host.querySelector("details")!;
+      expect(advanced.open).toBe(false);
+      await act(async () => advanced.querySelector("summary")!.click());
+      const toggle = advanced.querySelector('input[type="checkbox"]');
       if (!(toggle instanceof HTMLInputElement)) throw new Error("default command toggle missing");
-      expect(toggle.checked).toBe(command.length === 0);
-      const input = host.querySelector('input[placeholder="agy --dangerously-skip-permissions"]');
-      if (command.length) {
+      const custom = command.length === 1;
+      expect(toggle.checked).toBe(!custom);
+      const input = advanced.querySelector(
+        'input[placeholder="agy --dangerously-skip-permissions"]',
+      );
+      if (custom) {
         expect(input).toBeInstanceOf(HTMLInputElement);
         expect((input as HTMLInputElement).value).toBe("agy");
       } else {
@@ -122,10 +128,7 @@ describe("CodexVoiceAnalystSettings", () => {
       await act(async () => toggle.click());
       await act(async () => buttonWithText(host, "codexVoiceAnalystSettingsSave").click());
       expect(api.updateSettings).toHaveBeenCalledWith({
-        settings: {
-          ...settings,
-          command: command.length ? "" : "agy --dangerously-skip-permissions",
-        },
+        settings: { ...settings, command: "" },
         environmentSet: {},
         environmentUnset: [],
         environmentClear: false,
@@ -133,6 +136,19 @@ describe("CodexVoiceAnalystSettings", () => {
       });
       await act(async () => root.unmount());
     }
+  });
+
+  it("keeps the required command outside Advanced when the runtime has no default", async () => {
+    api.fetchSettings.mockResolvedValue({
+      ok: true,
+      result: { settings: { ...customSettings, runtime: "custom" }, environment_keys: [] },
+    });
+    api.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+    const { host, root } = await renderSettings();
+    const input = host.querySelector('input[placeholder="/path/to/custom-agent --option"]')!;
+    expect(input.closest("details")).toBeNull();
+    expect(host.textContent).not.toContain("useRuntimeDefaultCommand");
+    await act(async () => root.unmount());
   });
 
   it("preserves unsaved drafts across tab changes (profiles loaded: ) until discarded", async () => {
@@ -199,6 +215,18 @@ describe("CodexVoiceAnalystSettings", () => {
     const toggle = host.querySelector('input[type="checkbox"]');
     if (!(toggle instanceof HTMLInputElement)) throw new Error("default command toggle not found");
     await act(async () => toggle.click());
+    const input = host.querySelector<HTMLInputElement>('input[placeholder="codex"]')!;
+    const command = "'/opt/test tools/codex' --model fixture --profile demo";
+    for (const value of ["", command]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(input.isConnected).toBe(true);
+    }
 
     expect(host.textContent).toContain("codexVoiceAnalystSettingsWorkActive");
     const save = buttonWithText(host, "codexVoiceAnalystSettingsApplyRestart");
@@ -208,7 +236,7 @@ describe("CodexVoiceAnalystSettings", () => {
     expect(confirm).toHaveBeenCalledOnce();
     expect(confirm).toHaveBeenCalledWith("codexVoiceAnalystSettingsDiscardConfirm");
     expect(api.updateSettings).toHaveBeenCalledWith({
-      settings: { ...customSettings, runtime_mode: "structured", command: "codex" },
+      settings: { ...customSettings, runtime_mode: "structured", command },
       environmentSet: {},
       environmentUnset: [],
       environmentClear: false,

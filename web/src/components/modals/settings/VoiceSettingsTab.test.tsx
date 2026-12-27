@@ -216,6 +216,32 @@ describe("global voice configuration", () => {
       .filter((item) => !item.offPage && item.component === "tabs");
     expect(controls.map((item) => item.label)).toContain("voiceSettings.secretary");
   });
+  it("lets the secretary edit a prefilled default without immediately auto-saving it", async () => {
+    const saved = {
+      ...state,
+      settings: { ...state.settings, runtime: "claude", command: ["claude"] },
+    };
+    mocks.fetch.mockResolvedValue({ ok: true, result: saved });
+    mocks.save.mockResolvedValue({ ok: true, result: saved });
+    await renderEditor();
+    const advanced = host.querySelector("details")!;
+    expect(advanced.open).toBe(false);
+    await act(async () => advanced.querySelector("summary")!.click());
+    const toggle = advanced.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(toggle.checked).toBe(true);
+    await act(async () => toggle.click());
+    expect(toggle.checked).toBe(false);
+    expect(advanced.querySelector<HTMLInputElement>('input[placeholder="claude"]')?.value).toBe(
+      "claude",
+    );
+    expect(mocks.save).not.toHaveBeenCalled();
+    await act(async () => button("common:save").click());
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ runtime: "claude", command: "" }),
+      expect.anything(),
+    );
+    expect(toggle.checked).toBe(true);
+  });
   it("keeps unsaved runtime edits until discard is confirmed", async () => {
     closeEditor.mockClear();
     await renderEditor();

@@ -749,7 +749,6 @@
   "codexVoiceOutputSelectionUnavailable": "当前浏览器使用系统默认扬声器。",
   "codexVoiceAnalystRuntimeHint": "使用受支持的 Runtime Profile，也可直接配置；Chet 的凭据与 Realtime Voice 登录彼此独立。",
   "codexVoiceAnalystSupportedRuntimesHint": "以上为可选运行时。Claude Code、Codex 及标注 ACP / RPC 的选项走后台受控会话，不开原生终端。",
-  "codexVoiceAnalystCommandHint": "启动命令语法与对应的工作组智能体一致；managed session、YOLO、MCP、工作目录和 attach 参数由 CCCC 管理。",
   "codexVoiceAnalystCompatibleProfilesEmpty": "没有可用的兼容 Runtime Profile。请在“设置 > 整个实例 > 智能体配置库”中创建，或使用“自定义”。",
   "codexVoiceAnalystProfileDetails": "查看启动详情",
   "codexVoiceAnalystProfilesUnavailable": "无法读取 Runtime Profile。自定义设置仍可使用；选择 Profile 前请重新加载。",
@@ -1084,9 +1083,9 @@
       "gone": "这个 Chet 已经被删除。"
     },
     "hermes": {
-      "hermes_mcp_entry_conflict": "所选的 Hermes 配置里已有名为 cccc 的 MCP 条目，和 Chet 要用的冲突，所以没能启动。不用删它，改用一份不含该条目的 Hermes Profile；没有的话，在主机终端运行 hermes profile create cccc-chet --no-alias（可沿用登录和模型，不要加 --clone）。\n然后在编辑里选「自定义」，Runtime 选 Hermes Agent，取消「使用 runtime 默认命令」，命令填 hermes --profile cccc-chet --tui；用已有的 Profile 时，把 cccc-chet 换成它的名字。",
-      "hermes_profile_unavailable": "Chet 指定的 Hermes Profile 不存在或配置有误。请在主机终端运行 hermes profile list 查看，或在编辑里改用别的 Profile。",
-      "hermes_cli_missing": "运行 CCCC 的主机上找不到 Hermes 命令。请先安装 Hermes，或在编辑里填写它的完整路径。",
+      "hermes_mcp_entry_conflict": "当前 Hermes 配置中已有名为 cccc 的 MCP 条目，Chet 无法启动。保留该条目，改用不含它的 Hermes Profile。若需新建，请在主机终端运行 hermes profile create cccc-chet --no-alias，可沿用登录和模型，请勿加 --clone。\n在「编辑」中选「自定义」，将运行时设为 Hermes Agent。展开「高级设置」，取消勾选「使用 runtime 默认命令」，在「自定义命令」中输入 hermes --profile cccc-chet --tui。使用已有 Profile 时，将 cccc-chet 换成它的名字。",
+      "hermes_profile_unavailable": "Chet 指定的 Hermes Profile 不存在或配置有误。请在主机终端运行 hermes profile list 查看可用配置，再到「编辑」→「自定义」→「高级设置」中修改命令里的 --profile 参数。",
+      "hermes_cli_missing": "运行 CCCC 的主机上找不到 Hermes 命令。请安装 Hermes，或在「编辑」→「自定义」→「高级设置」中取消勾选「使用 runtime 默认命令」，在「自定义命令」中填写完整路径。",
       "hermes_setup_required": "Hermes 尚未完成初始配置，Chet 暂时无法启动。请先在运行 CCCC 的主机终端里完成 Hermes 的初始配置，然后再重试。",
       "hermes_gateway_unavailable": "Hermes Gateway 没有就绪，Chet 连不上 Hermes。请在主机终端确认 Hermes 能正常打开后重试。",
       "hermes_start_failed": "Hermes 没能启动。请在主机终端运行一次 Hermes，确认它能正常打开后重试。"

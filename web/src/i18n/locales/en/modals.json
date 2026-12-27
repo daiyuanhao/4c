@@ -749,7 +749,6 @@
   "codexVoiceOutputSelectionUnavailable": "This browser uses the system speaker.",
   "codexVoiceAnalystRuntimeHint": "Use a supported Runtime Profile or configure one directly. Chet's credentials are independent from the Realtime Voice login.",
   "codexVoiceAnalystSupportedRuntimesHint": "Supported runtimes are listed above. Claude Code, Codex, and ACP / RPC options run in a managed background session without a terminal.",
-  "codexVoiceAnalystCommandHint": "Uses the same launch-command syntax as the matching Group agent. CCCC owns the managed session, YOLO policy, MCP, workspace, and attach flags.",
   "codexVoiceAnalystCompatibleProfilesEmpty": "No compatible Runtime Profiles are available. Create one in Settings > This instance > Agent Profiles or use Custom.",
   "codexVoiceAnalystProfileDetails": "View launch details",
   "codexVoiceAnalystProfilesUnavailable": "Runtime Profiles could not be loaded. Custom settings remain available; reload before selecting a profile.",
@@ -1084,9 +1083,9 @@
       "gone": "This Chet has been deleted."
     },
     "hermes": {
-      "hermes_mcp_entry_conflict": "The selected Hermes configuration already has an MCP entry named cccc, which conflicts with Chet's, so Hermes didn't start. You don't need to delete it; use a Hermes Profile without it. If you have none, run hermes profile create cccc-chet --no-alias in a terminal on the host (it can reuse your sign-in and model; don't add --clone).\nThen, in Edit, choose Custom, select Hermes Agent as the Runtime, clear \"Use runtime default command\" and enter hermes --profile cccc-chet --tui. For a Profile you already have, replace cccc-chet with its name.",
-      "hermes_profile_unavailable": "The Hermes Profile Chet uses doesn't exist or has a configuration error. Run hermes profile list in a terminal on the host to check, or pick another Profile in Edit.",
-      "hermes_cli_missing": "The host running CCCC can't find the Hermes command. Install Hermes, or enter its full path in Edit.",
+      "hermes_mcp_entry_conflict": "The selected Hermes configuration already has an MCP entry named cccc, so Chet could not start. Keep the entry and use a Hermes Profile without it. To create one, run hermes profile create cccc-chet --no-alias on the host. You can reuse your sign-in and model. Leave out --clone.\nIn Edit, choose Custom and select Hermes Agent as the Runtime. Expand Advanced, clear “Use runtime default command” and enter hermes --profile cccc-chet --tui under Custom command. For an existing Profile, replace cccc-chet with its name.",
+      "hermes_profile_unavailable": "The Hermes Profile Chet uses is missing or misconfigured. Run hermes profile list on the host, then update --profile in the command under Edit → Custom → Advanced.",
+      "hermes_cli_missing": "The host running CCCC can’t find Hermes. Install Hermes, or open Edit → Custom → Advanced, clear “Use runtime default command” and enter the full path under Custom command.",
       "hermes_setup_required": "Hermes needs initial setup before Chet can start. Finish Hermes setup in a terminal on the host machine, then try again.",
       "hermes_gateway_unavailable": "The Hermes Gateway isn't ready, so Chet can't reach Hermes. Check in a terminal on the host that Hermes opens normally, then try again.",
       "hermes_start_failed": "Hermes didn't start. Run Hermes once in a terminal on the host to check that it opens normally, then try again."

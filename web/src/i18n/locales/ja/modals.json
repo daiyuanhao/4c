@@ -749,7 +749,6 @@
   "codexVoiceOutputSelectionUnavailable": "このブラウザーはシステムのスピーカーを使用します。",
   "codexVoiceAnalystRuntimeHint": "対応する Runtime Profile を使うか、直接設定します。Chet の認証情報は Realtime Voice のログインとは独立しています。",
   "codexVoiceAnalystSupportedRuntimesHint": "対応ランタイムは上の一覧をご確認ください。Claude Code・Codex および ACP / RPC 表記の選択肢は、端末を開かずバックグラウンドの管理セッションで動作します。",
-  "codexVoiceAnalystCommandHint": "対応するグループエージェントと同じ起動コマンド構文を使います。managed session、YOLO、MCP、ワークスペース、attach 引数は CCCC が管理します。",
   "codexVoiceAnalystCompatibleProfilesEmpty": "互換性のある Runtime Profile がありません。「設定 > このインスタンス > エージェントプロファイル」で作成するか、Custom を使ってください。",
   "codexVoiceAnalystProfileDetails": "起動の詳細を表示",
   "codexVoiceAnalystProfilesUnavailable": "Runtime Profile を読み込めませんでした。Custom 設定は使用できますが、Profile を選ぶ前に再読み込みしてください。",
@@ -1084,9 +1083,9 @@
       "gone": "この Chet は削除されています。"
     },
     "hermes": {
-      "hermes_mcp_entry_conflict": "選択した Hermes の設定に cccc という MCP エントリがすでにあり、Chet が使うものと競合したため起動できませんでした。削除は不要です。このエントリを含まない Hermes プロファイルを使ってください。なければホストのターミナルで hermes profile create cccc-chet --no-alias を実行します（ログインとモデルを引き継げます。--clone は付けないでください）。\nそのうえで編集で「カスタム」を選び、Runtime に Hermes Agent を選んで「ランタイム既定コマンドを使う」をオフにし、コマンドに hermes --profile cccc-chet --tui と入力します。既存のプロファイルを使う場合は、cccc-chet をその名前に置き換えてください。",
-      "hermes_profile_unavailable": "Chet が使う Hermes プロファイルが存在しないか、設定に誤りがあります。ホストのターミナルで hermes profile list を実行して確認するか、編集で別のプロファイルを選んでください。",
-      "hermes_cli_missing": "CCCC を動かしているホストで Hermes コマンドが見つかりません。Hermes をインストールするか、編集でそのフルパスを入力してください。",
+      "hermes_mcp_entry_conflict": "選択した Hermes の設定に cccc という MCP エントリがすでにあるため、Chet を起動できませんでした。エントリは削除せず、これを含まない Hermes プロファイルを使ってください。新規作成する場合はホストのターミナルで hermes profile create cccc-chet --no-alias を実行します。ログインとモデルは引き継げます。--clone は付けないでください。\n「編集」で「カスタム」を選び、ランタイムを Hermes Agent にします。「詳細設定」を開き、「ランタイム既定コマンドを使う」をオフにして、「カスタムコマンド」に hermes --profile cccc-chet --tui と入力します。既存のプロファイルを使う場合は、cccc-chet をその名前に置き換えてください。",
+      "hermes_profile_unavailable": "Chet が使う Hermes プロファイルが存在しないか、設定に誤りがあります。ホストのターミナルで hermes profile list を実行し、「編集」→「カスタム」→「詳細設定」でコマンドの --profile を変更してください。",
+      "hermes_cli_missing": "CCCC を実行中のホストで Hermes が見つかりません。Hermes をインストールするか、「編集」→「カスタム」→「詳細設定」で「ランタイム既定コマンドを使う」をオフにし、「カスタムコマンド」にフルパスを入力してください。",
       "hermes_setup_required": "Chet を起動する前に Hermes の初期設定が必要です。ホストマシンのターミナルで Hermes の初期設定を完了してから、もう一度お試しください。",
       "hermes_gateway_unavailable": "Hermes Gateway の準備ができていないため、Chet が Hermes に接続できません。ホストのターミナルで Hermes が正常に開くことを確認してから、もう一度お試しください。",
       "hermes_start_failed": "Hermes を起動できませんでした。ホストのターミナルで一度 Hermes を実行し、正常に開くことを確認してから、もう一度お試しください。"

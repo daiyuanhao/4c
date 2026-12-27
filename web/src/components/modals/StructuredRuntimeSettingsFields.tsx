@@ -51,14 +51,12 @@ export function StructuredRuntimeSettingsFields({
   form,
   role,
   runtimeHint,
-  commandHint,
   allowUnconfigured = false,
   availableRuntimes = structuredVoiceRuntimes,
 }: {
   form: StructuredRuntimeForm;
   role: StructuredVoiceRole;
   runtimeHint: string;
-  commandHint: string;
   allowUnconfigured?: boolean;
   availableRuntimes?: readonly string[];
 }) {
@@ -91,6 +89,18 @@ export function StructuredRuntimeSettingsFields({
     notDetectedGroup: tActors("runtimeSwitch.notDetected"),
     retiredOptionLabel: tActors("runtimeDetection.retiredOption"),
   });
+  const commandRequired = form.settings.runtime === "custom" || !form.defaultCommand.trim();
+  const commandControl = form.settings.runtime && (
+    <RuntimeCommandControl
+      runtime={form.settings.runtime}
+      command={form.settings.command}
+      defaultCommand={form.defaultCommand}
+      useDefaultCommand={form.useDefaultCommand}
+      disabled={form.editingDisabled}
+      onCommandChange={form.setCommand}
+      onUseDefaultCommandChange={commandRequired ? undefined : form.setUseDefaultCommand}
+    />
+  );
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
       <SettingsRow label={tActors("creationMode")}>
@@ -170,28 +180,16 @@ export function StructuredRuntimeSettingsFields({
               )}
             </div>
           </SettingsRow>
-          {form.settings.runtime && (
-            <div className="py-3.5">
-              <RuntimeCommandControl
-                runtime={form.settings.runtime}
-                command={form.settings.command}
-                defaultCommand={form.defaultCommand}
-                useDefaultCommand={form.useDefaultCommand}
-                disabled={form.editingDisabled}
-                description={commandHint}
-                onCommandChange={form.setCommand}
-                onUseDefaultCommandChange={form.setUseDefaultCommand}
-              />
-            </div>
-          )}
+          {commandRequired && commandControl && <div className="py-3.5">{commandControl}</div>}
         </>
       )}
       {form.mode === "custom" && (
-        <details className="py-3.5">
-          <summary className="cursor-pointer select-none text-sm font-semibold">
+        <details className="open:pb-3.5">
+          <summary className="cursor-pointer py-3.5 select-none text-sm font-semibold">
             {tActors("sectionAdvanced")}
           </summary>
-          <div className="mt-4">
+          {!commandRequired && <div className="mb-4">{commandControl}</div>}
+          <div>
             <p className="mb-2 text-xs text-[var(--color-text-secondary)]">
               {tActors("secretsSection")}
             </p>

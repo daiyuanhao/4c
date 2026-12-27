@@ -269,7 +269,6 @@ export function RuntimeCommandControl({
   defaultCommand,
   useDefaultCommand,
   disabled,
-  description,
   onCommandChange,
   onUseDefaultCommandChange,
 }: {
@@ -278,14 +277,12 @@ export function RuntimeCommandControl({
   defaultCommand: string;
   useDefaultCommand: boolean;
   disabled?: boolean;
-  description?: string;
   onCommandChange: (command: string) => void;
-  onUseDefaultCommandChange: (value: boolean) => void;
+  onUseDefaultCommandChange?: (value: boolean) => void;
 }) {
   const { t } = useTranslation("actors");
-  const supportsDefaultCommand = runtime !== "custom" && !isWebModelRuntime(runtime);
-  const showCommandEditor = runtime === "custom" || !supportsDefaultCommand || !useDefaultCommand;
   if (isWebModelRuntime(runtime)) return null;
+  const supportsDefaultCommand = runtime !== "custom" && !!onUseDefaultCommandChange;
 
   return (
     <div className="space-y-3">
@@ -307,11 +304,11 @@ export function RuntimeCommandControl({
         </p>
       ) : null}
 
-      {showCommandEditor ? (
-        <div>
-          <label className="mb-2 block text-xs font-medium text-[var(--color-text-muted)]">
-            {runtime === "custom" ? t("command") : t("customCommandOverride")}
-          </label>
+      {!supportsDefaultCommand || !useDefaultCommand ? (
+        <label className="block">
+          <span className="mb-2 block text-xs font-medium text-[var(--color-text-muted)]">
+            {supportsDefaultCommand ? t("customCommandOverride") : t("command")}
+          </span>
           <Input
             className="font-mono"
             value={command}
@@ -320,11 +317,7 @@ export function RuntimeCommandControl({
             disabled={disabled}
             spellCheck={false}
           />
-        </div>
-      ) : null}
-
-      {description ? (
-        <p className="text-[10px] leading-4 text-[var(--color-text-muted)]">{description}</p>
+        </label>
       ) : null}
     </div>
   );

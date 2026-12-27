@@ -48,7 +48,6 @@ export function CodexVoiceAnalystSettingsFields({
         form={form}
         role="chet"
         runtimeHint={t("codexVoiceAnalystRuntimeHint")}
-        commandHint={t("codexVoiceAnalystCommandHint")}
       />
 
       <div className="min-w-0 border-t border-[var(--glass-border-subtle)] pt-4 text-xs leading-5 break-words">
@@ -95,7 +94,8 @@ export function CodexVoiceAnalystSettingsFields({
             {form.hasChanges ? (
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
+                className="px-1 sm:px-2"
                 disabled={form.editingDisabled}
                 onClick={form.discard}
               >

@@ -70,7 +70,6 @@ export function SecretaryRuntimeEditor({
           allowUnconfigured
           availableRuntimes={secretaryRuntimes}
           runtimeHint={t("voiceSettings.runtimeHint")}
-          commandHint={t("voiceSettings.commandHint")}
         />
         {effectiveRuntime === "claude" && (
           <SettingsNotice tone="info" className="text-xs text-[var(--color-text-secondary)]">
@@ -126,49 +125,48 @@ export function SecretaryRuntimeEditor({
             )}
           </fieldset>
         )}
-        <div className="space-y-3 pt-1">
-          <div className="min-w-0 text-xs leading-5 break-words">
-            {form.error ? (
-              <p role="alert" className="text-rose-600 dark:text-rose-300" data-status-tone="error">
-                {form.error}
-              </p>
-            ) : form.notice ? (
-              <p
-                role="status"
-                className="text-emerald-700 dark:text-emerald-300"
-                data-status-tone="ok"
-              >
-                {form.notice}
-              </p>
-            ) : (
-              <p className="text-[var(--color-text-muted)]">{t("voiceSettings.applyHint")}</p>
-            )}
-          </div>
-          <SettingsSaveBar
-            label={t("common:save")}
-            busy={form.saving}
-            onSave={() => void form.save()}
-            disabled={form.saveDisabled || !form.runtimeChanged}
-            actions={
-              <>
-                {hasRuntimeDraft && (
-                  <Button
-                    variant="secondary"
-                    disabled={form.editingDisabled}
-                    onClick={form.discard}
-                  >
-                    {t("voiceSettings.discardRuntime")}
-                  </Button>
-                )}
-                <VoiceRuntimeProfileActions
-                  form={form}
-                  name="Voice Secretary"
-                  onEditingChange={setProfileEditing}
-                />
-              </>
-            }
-          />
+        <div className="min-w-0 pt-1 text-xs leading-5 break-words">
+          {form.error ? (
+            <p role="alert" className="text-rose-600 dark:text-rose-300" data-status-tone="error">
+              {form.error}
+            </p>
+          ) : form.notice ? (
+            <p
+              role="status"
+              className="text-emerald-700 dark:text-emerald-300"
+              data-status-tone="ok"
+            >
+              {form.notice}
+            </p>
+          ) : (
+            <p className="text-[var(--color-text-muted)]">{t("voiceSettings.applyHint")}</p>
+          )}
         </div>
+        <SettingsSaveBar
+          label={t("common:save")}
+          busy={form.saving}
+          onSave={() => void form.save()}
+          disabled={form.saveDisabled || !form.runtimeChanged}
+          actions={
+            <>
+              {hasRuntimeDraft && (
+                <Button
+                  variant="ghost"
+                  className="px-2"
+                  disabled={form.editingDisabled}
+                  onClick={form.discard}
+                >
+                  {t("modals:codexVoiceDiscardChanges")}
+                </Button>
+              )}
+              <VoiceRuntimeProfileActions
+                form={form}
+                name="Voice Secretary"
+                onEditingChange={setProfileEditing}
+              />
+            </>
+          }
+        />
       </div>
     </ModalFrame>
   );

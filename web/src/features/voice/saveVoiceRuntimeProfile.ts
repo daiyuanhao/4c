@@ -4,7 +4,10 @@ import {
   type copyVoiceAnalystPrivateEnvToProfile,
 } from "../../services/api";
 import type { ActorProfile } from "../../types";
-import type { VoiceAnalystDraftSettings } from "../codexVoice/codexVoiceAnalystSettingsModel";
+import {
+  voiceCommandOverride,
+  type VoiceAnalystDraftSettings,
+} from "../codexVoice/codexVoiceAnalystSettingsModel";
 import type { buildActorSecretSaveChanges } from "../../components/modals/actorSecretManagerModel";
 import { voiceRuntimeMode } from "./voiceRuntimeOptions";
 
@@ -27,7 +30,7 @@ export async function saveVoiceRuntimeProfile(
       name: name.trim(),
       runtime: settings.runtime,
       ...(runtimeMode ? { runtime_mode: runtimeMode } : {}),
-      command: settings.command.trim(),
+      command: voiceCommandOverride(settings.runtime, settings.command),
       submit: "enter",
       env: {},
     },

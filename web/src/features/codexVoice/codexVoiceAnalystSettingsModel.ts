@@ -52,23 +52,16 @@ export const analystIdentityEnvironmentKeys = new Set([
 ]);
 
 export function defaultAnalystRuntimeCommand(runtime: string): string {
-  if (runtime === "antigravity") return "agy --dangerously-skip-permissions";
-  if (runtime === "copilot") return "copilot --allow-all";
-  if (runtime === "devin") return "devin --permission-mode dangerous";
-  // Retired: kept so saved settings show the command they used.
-  if (runtime === "cursor") return "cursor-agent --yolo --approve-mcps";
-  if (runtime === "claude") return "claude";
-  if (runtime === "grok") return "grok";
-  if (runtime === "opencode") return "opencode";
-  if (runtime === "kilo") return "kilo";
-  if (runtime === "pi") return "pi";
-  if (runtime === "kimi") return defaultCommandForRuntime(runtime);
-  if (runtime === "auggie") return "auggie";
-  if (runtime === "kiro") return "kiro-cli chat --trust-all-tools";
-  if (runtime === "hermes") return "hermes --tui --yolo";
-  if (runtime === "droid") return "droid --auto high";
-  if (runtime === "qoder" || runtime === "vibe") return defaultCommandForRuntime(runtime, "acp");
-  return "codex";
+  // These managed sessions start from the bare executable, unlike a Group member's TUI.
+  if (["codex", "claude", "grok", "opencode"].includes(runtime)) return runtime;
+  if (!managedAnalystRuntimes.has(runtime) && runtime !== "cursor") return "";
+  return defaultCommandForRuntime(runtime, voiceRuntimeMode(runtime));
+}
+
+// Only compare complete commands at the persistence boundary. A copied default is editable.
+export function voiceCommandOverride(runtime: string, command: unknown): string {
+  const value = formatRuntimeCommand(command);
+  return value === defaultAnalystRuntimeCommand(runtime) ? "" : value;
 }
 
 /**
@@ -92,7 +85,7 @@ export function normalizeVoiceAnalystSettings(
   return {
     runtime,
     ...(runtimeMode ? { runtime_mode: runtimeMode } : {}),
-    command: formatRuntimeCommand(settings?.command),
+    command: voiceCommandOverride(runtime, settings?.command),
     profile_id: String(settings?.profile_id || "").trim(),
     profile_scope: settings?.profile_scope === "user" ? "user" : "global",
     profile_owner: String(settings?.profile_owner || "").trim(),
