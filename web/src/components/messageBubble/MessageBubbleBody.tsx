@@ -128,7 +128,7 @@ export function MessageBubbleBody({
             data-cross-group-body-toggle
             aria-expanded={bodyExpanded}
             onClick={() => setBodyExpanded((prev) => !prev)}
-            className="mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-text-secondary)]"
+            className="mt-1.5 inline-flex !min-h-7 !min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-text-secondary)]"
           >
             <span>{bodyExpanded ? t("crossGroupCollapse") : t("crossGroupExpand")}</span>
             {bodyExpanded ? (

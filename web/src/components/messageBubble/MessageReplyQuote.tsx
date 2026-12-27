@@ -17,7 +17,7 @@ export function MessageReplyQuote({
 }) {
   const { t } = useTranslation("chat");
   const quoteClass =
-    "mb-2 flex w-fit max-w-full min-w-0 items-start rounded-r-md border-l-2 border-[var(--glass-border)] bg-[var(--glass-tab-bg)]/55 py-1 pl-2.5 pr-2.5 text-left text-xs text-[var(--color-text-tertiary)]";
+    "mb-2 flex w-fit max-w-full min-w-0 items-center rounded-r-md border-l-2 border-[var(--glass-border)] bg-[var(--glass-tab-bg)]/55 py-1 pl-2.5 pr-2.5 text-left text-xs text-[var(--color-text-tertiary)]";
   const content = (clamped: boolean) => (
     <span
       data-message-quote-text
@@ -41,7 +41,8 @@ export function MessageReplyQuote({
       type="button"
       className={classNames(
         quoteClass,
-        "transition-colors hover:border-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2",
+        // 压制手机端全局 pointer:coarse 44px 最小高度规则，避免单行引用被撑出大片灰色空白，同时用透明伪元素保留触控热区。
+        "relative !min-h-0 !min-w-0 after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] transition-colors hover:border-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2",
       )}
       title={t("jumpToRepliedMessage")}
       data-message-quote
