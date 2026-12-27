@@ -1,7 +1,4 @@
-//! Lists the models the installed Codex CLI offers, through a short-lived
-//! `codex app-server` on stdio (`initialize`, then paged `model/list`). The
-//! listing comes from the same program and Codex home a launch would use, so a
-//! newly released model appears without a CCCC update.
+//! Read-only model and login queries through a short-lived Codex app-server on stdio.
 use crate::{OwnedProcessTree, command_output::OwnedChild};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -45,6 +42,34 @@ pub struct CodexModelListing {
 
 /// Run `program app-server` in `cwd` and list its visible models.
 pub async fn list_codex_models(program: &Path, cwd: &Path) -> io::Result<CodexModelListing> {
+    tokio::time::timeout(LISTING_TIMEOUT, async {
+        let mut session = start_session(program, cwd)?;
+        session.initialize("cccc-model-list").await?;
+        session.list().await
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Codex model listing timed out"))?
+}
+
+/// Read the current ChatGPT login without refreshing credentials or opening a thread.
+pub async fn codex_login_email(program: &Path, cwd: &Path) -> io::Result<Option<String>> {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        let mut session = start_session(program, cwd)?;
+        session.initialize("cccc-usage").await?;
+        let result = session
+            .request("account/read", json!({"refreshToken":false}))
+            .await?;
+        let account = &result["account"];
+        Ok(match account["type"].as_str() {
+            Some("chatgpt") => account["email"].as_str().map(str::to_owned),
+            _ => None,
+        })
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Codex account check timed out"))?
+}
+
+fn start_session(program: &Path, cwd: &Path) -> io::Result<Session> {
     let mut command = crate::background_command(program);
     command
         .arg("app-server")
@@ -68,34 +93,33 @@ pub async fn list_codex_models(program: &Path, cwd: &Path) -> io::Result<CodexMo
             .take()
             .ok_or_else(|| io::Error::other("Missing Codex app-server output"))?,
     )?;
-    let mut session = Session {
+    Ok(Session {
         input,
         output: BufReader::new(output),
         next_id: 1,
-    };
-    let listing = tokio::time::timeout(LISTING_TIMEOUT, session.list())
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Codex model listing timed out"))?;
-    // Dropping `owned` terminates the app-server and anything it started.
-    drop(session);
-    drop(owned);
-    listing
+        _owned: owned,
+    })
 }
 
 struct Session {
     input: tokio::process::ChildStdin,
     output: BufReader<tokio::process::ChildStdout>,
     next_id: u64,
+    // Dropping the session also reaps the app-server on timeout or cancellation.
+    _owned: OwnedChild,
 }
 
 impl Session {
-    async fn list(&mut self) -> io::Result<CodexModelListing> {
+    async fn initialize(&mut self, client: &str) -> io::Result<()> {
         self.request(
             "initialize",
-            json!({"clientInfo":{"name":"cccc-model-list","title":"CCCC","version":env!("CARGO_PKG_VERSION")}}),
+            json!({"clientInfo":{"name":client,"title":"CCCC","version":env!("CARGO_PKG_VERSION")}}),
         )
         .await?;
-        self.write(&json!({"method":"initialized"})).await?;
+        self.write(&json!({"method":"initialized"})).await
+    }
+
+    async fn list(&mut self) -> io::Result<CodexModelListing> {
         let mut models = Vec::new();
         let mut seen = HashSet::new();
         let mut complete = true;
@@ -159,7 +183,7 @@ impl Session {
                 continue;
             };
             if message.get("id") != Some(&json!(id)) {
-                // Notifications and server requests are not part of a listing.
+                // Ignore notifications and requests from the server.
                 continue;
             }
             if message.get("error").is_some_and(|error| !error.is_null()) {

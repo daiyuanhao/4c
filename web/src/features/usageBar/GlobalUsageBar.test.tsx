@@ -6,9 +6,11 @@ import { GlobalUsageBar } from "./GlobalUsageBar";
 import { resetGlobalUsageLimitsForTests } from "./useGlobalUsageLimits";
 
 const fetchGlobalUsageLimitsMock = vi.fn();
+const fetchUsageAccountMock = vi.fn();
 
 vi.mock("../../services/api/usageLimits", () => ({
   fetchGlobalUsageLimits: (...args: unknown[]) => fetchGlobalUsageLimitsMock(...args),
+  fetchUsageAccount: (...args: unknown[]) => fetchUsageAccountMock(...args),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -35,6 +37,7 @@ describe("GlobalUsageBar", () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     resetGlobalUsageLimitsForTests();
     fetchGlobalUsageLimitsMock.mockReset();
+    fetchUsageAccountMock.mockReset().mockResolvedValue({ ok: true, result: null });
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -48,6 +51,7 @@ describe("GlobalUsageBar", () => {
 
   it("渲染 Claude / Antigravity / Codex 最高有效窗口额度并支持手动刷新", async () => {
     const future = new Date(Date.now() + 3_600_000).toISOString();
+    const reportedAt = new Date().toISOString();
     fetchGlobalUsageLimitsMock.mockResolvedValueOnce({
       ok: true,
       result: {
@@ -59,7 +63,7 @@ describe("GlobalUsageBar", () => {
             refreshable: false,
             usage: {
               source: "claude_statusline",
-              updated_at: new Date().toISOString(),
+              updated_at: reportedAt,
               windows: [
                 {
                   id: "five_hour",
@@ -134,12 +138,21 @@ describe("GlobalUsageBar", () => {
     expect(claudePill?.textContent).toContain("79%");
     expect(agyPill?.textContent).toContain("56%");
     expect(bar?.querySelector('[data-usage-provider="codex"]')?.textContent).toContain("0%");
+    expect(fetchUsageAccountMock).not.toHaveBeenCalled();
 
     // Claude 为被动读取：弹窗内展示 passive 标识，不渲染刷新按钮。
+    const email = "account+long-subscription-label@example.test";
+    fetchUsageAccountMock.mockResolvedValueOnce({
+      ok: true,
+      result: { account_email: email, reported_at: reportedAt },
+    });
     await act(async () => {
       claudePill.click();
     });
     const claudeDetails = document.querySelector('[data-usage-provider-details="claude"]');
+    expect(fetchUsageAccountMock).toHaveBeenCalledWith("claude", expect.anything());
+    expect(claudeDetails?.querySelector("[data-usage-account]")?.textContent).toBe(email);
+    expect(bar?.textContent).not.toContain(email);
     expect(claudeDetails?.querySelector("[data-usage-provider-passive]")?.textContent).toBe(
       "usageBar.passive",
     );
@@ -193,6 +206,30 @@ describe("GlobalUsageBar", () => {
     await flushMicrotasks();
     expect(fetchGlobalUsageLimitsMock).toHaveBeenCalledWith(true, expect.any(Object));
     expect(bar?.querySelector("[data-global-usage-refresh]")).toBeNull();
+  });
+
+  it("额度已更新时丢弃迟到的账号，保留来源和套餐", async () => {
+    const usage = {
+      source: "codex_app_server",
+      plan: "Plus",
+      updated_at: "2026-12-10T09:00:00Z",
+      windows: [{ id: "five_hour", label_key: "five_hour", used_percent: 20 }],
+    };
+    fetchGlobalUsageLimitsMock.mockResolvedValue({
+      ok: true,
+      result: { providers: [{ runtime: "codex", usage }] },
+    });
+    fetchUsageAccountMock.mockResolvedValue({
+      ok: true,
+      result: { account_email: "other@example.test", reported_at: "2026-12-10T08:00:00Z" },
+    });
+    await act(async () => root.render(<GlobalUsageBar enabled variant="sidebar" />));
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-usage-provider="codex"]')!.click(),
+    );
+    const footer = document.querySelector("[data-usage-freshness]");
+    expect(footer?.textContent).toContain("codex_app_server · Plus");
+    expect(footer?.textContent).not.toContain("other@example.test");
   });
 
   it("未授权或关闭时不渲染且不发请求", async () => {

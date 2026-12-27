@@ -10,6 +10,8 @@ use crate::AppState;
 use crate::api::{ApiError, ApiResult, call, object, success};
 use crate::auth::Principal;
 
+mod usage_account;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/ping", get(ping))
@@ -116,6 +118,7 @@ async fn host_status(State(state): State<AppState>) -> Result<impl IntoResponse,
 struct UsageLimitsQuery {
     #[serde(default)]
     refresh: bool,
+    account: Option<String>,
 }
 
 fn find_latest_account_for_runtime(
@@ -140,8 +143,18 @@ fn find_latest_account_for_runtime(
 
 async fn usage_limits(
     State(state): State<AppState>,
+    principal: Option<Extension<Principal>>,
     Query(query): Query<UsageLimitsQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
+    // The ordinary usage feed also drives background polling. Only the open
+    // administrator popover asks for a login, and never starts a quota refresh.
+    if let Some(runtime) = query.account.as_deref() {
+        if !principal.is_some_and(|value| value.is_admin) {
+            return Err(ApiError::forbidden("administrator access required"));
+        }
+        let account = usage_account::lookup(&state.home, runtime).await;
+        return Ok(([(header::CACHE_CONTROL, "no-store")], success(account)));
+    }
     let home = state.home.clone();
     let force_refresh = query.refresh;
     let payload = tokio::task::spawn_blocking(move || {

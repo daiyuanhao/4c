@@ -1,9 +1,12 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertIcon, RefreshIcon } from "../../components/Icons";
 import { ClaudeLogo } from "../../components/runtimeLogos/ClaudeLogo";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { ActorUsageSummary } from "../../components/usage/ActorUsageSummary";
 import { useMinuteClock } from "../../hooks/useMinuteClock";
+import { fetchUsageAccount } from "../../services/api/usageLimits";
+import type { ActorUsageLimits } from "../../types";
 import { primaryUsageReading } from "../../utils/actorUsageLimits";
 import { classNames } from "../../utils/classNames";
 import { getRuntimeLogoSrc } from "../../utils/runtimeLogos";
@@ -110,7 +113,8 @@ function ProviderUsagePill({
       <PopoverContent
         align="start"
         side="top"
-        className="w-[min(18rem,calc(100vw-1rem))] space-y-2 p-3 text-xs leading-5"
+        collisionPadding={8}
+        className="w-[min(21rem,calc(100vw-1rem))] space-y-2 p-3 text-xs leading-5"
         data-usage-provider-details={provider.runtime}
       >
         <div className="flex items-center justify-between gap-2">
@@ -141,10 +145,40 @@ function ProviderUsagePill({
         {provider.error ? (
           <p className="text-[11px] text-amber-600 dark:text-amber-300">{provider.error}</p>
         ) : null}
-        <ActorUsageSummary usage={provider.usage} />
+        {provider.usage && !provider.error && !refreshing ? (
+          <UsageDetails
+            key={provider.usage.updated_at}
+            runtime={provider.runtime}
+            usage={provider.usage}
+          />
+        ) : (
+          <ActorUsageSummary usage={provider.usage} />
+        )}
       </PopoverContent>
     </Popover>
   );
+}
+
+// PopoverContent mounts its children only while open. A new report or a close
+// discards the previous login, even if its request finishes later.
+function UsageDetails({ runtime, usage }: { runtime: string; usage: ActorUsageLimits }) {
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]);
+    void fetchUsageAccount(runtime, signal)
+      .then((response) => {
+        if (signal.aborted || !response.ok || response.result?.reported_at !== usage.updated_at)
+          return;
+        const value = response.result.account_email;
+        if (typeof value === "string" && value.trim()) setEmail(value.trim());
+      })
+      .catch(() => {
+        // The usage and source are still useful when the local login is unavailable.
+      });
+    return () => controller.abort();
+  }, [runtime, usage.updated_at]);
+  return <ActorUsageSummary usage={usage} accountEmail={email} />;
 }
 
 function ProviderLogo({ runtime, size }: { runtime: string; size: number }) {

@@ -820,6 +820,7 @@
     }
   },
   "usageBar": {
+    "signedInAs": "Signed in as {{email}}",
     "used": "Used",
     "refresh": "Refresh usage",
     "passive": "Passive",

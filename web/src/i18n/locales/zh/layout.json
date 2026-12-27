@@ -820,6 +820,7 @@
     }
   },
   "usageBar": {
+    "signedInAs": "当前登录账号为 {{email}}",
     "used": "已用",
     "refresh": "刷新额度",
     "passive": "被动读取",

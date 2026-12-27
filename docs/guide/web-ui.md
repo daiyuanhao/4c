@@ -63,6 +63,13 @@ the page is visible; on a phone, only while the sidebar drawer is open. Choose t
 **More appearance settings** → **Status bar**. A collapsed sidebar hides them, and exhibit
 mode and guests never see them.
 
+Administrators can open a usage percentage in the desktop status bar or mobile
+sidebar to see the full email address currently signed in to Claude Code,
+Antigravity CLI or Codex on the host. The lookup runs only when viewing the
+details. If the host cannot confirm a login for the default configuration, the
+footer keeps the report source. A detected change of account requires a new
+usage report before the new email appears. Agent cards never show this email.
+
 The composer uses one send control with an adjacent mode arrow. The primary action
 shows the selected mode; its tooltip includes the active send shortcut, and its menu
 also lets each browser choose between `Ctrl+Enter` / `Cmd+Enter` (default) and `Enter`

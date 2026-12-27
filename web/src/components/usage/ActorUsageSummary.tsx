@@ -20,10 +20,13 @@ type Variant = "full" | "compact";
  */
 export function ActorUsageSummary({
   usage,
+  accountEmail,
   variant = "full",
   className,
 }: {
   usage: ActorUsageLimits | null | undefined;
+  /** Provided only by the global usage popover, never by an agent record. */
+  accountEmail?: string | null;
   variant?: Variant;
   className?: string;
 }) {
@@ -81,7 +84,18 @@ export function ActorUsageSummary({
           <ClockIcon size={11} aria-hidden="true" className="shrink-0 opacity-80" />
           {updated}
         </span>
-        {variant === "full" && meta ? (
+        {variant === "full" && accountEmail ? (
+          <span
+            data-usage-account
+            className="ml-auto min-w-0 max-w-full text-right text-[0.6875rem] leading-4 text-[var(--color-text-secondary)] select-text [overflow-wrap:anywhere]"
+            title={t("layout:usageBar.signedInAs", { email: accountEmail })}
+          >
+            <bdi dir="ltr">{accountEmail}</bdi>
+            {usage.plan && (
+              <span className="text-[var(--color-text-tertiary)]"> · {usage.plan}</span>
+            )}
+          </span>
+        ) : variant === "full" && meta ? (
           <span className="min-w-0 truncate text-[0.6875rem] leading-4 text-[var(--color-text-tertiary)]">
             {meta}
           </span>

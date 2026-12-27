@@ -820,6 +820,7 @@
     }
   },
   "usageBar": {
+    "signedInAs": "ログイン中のアカウントは {{email}} です",
     "used": "使用",
     "refresh": "使用量を更新",
     "passive": "受動取得",
