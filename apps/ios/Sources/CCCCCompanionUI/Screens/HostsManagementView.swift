@@ -14,6 +14,7 @@ public struct HostsManagementView: View {
     @Bindable var store: CompanionStore
     @Bindable var biometric: BiometricAuthService
     @Bindable var pushManager: WakePushManager
+    @Bindable var appearance: AppearanceCoordinator
     let updateChecker: AppUpdateChecker?
     let onOpenPairing: () -> Void
 
@@ -28,12 +29,14 @@ public struct HostsManagementView: View {
         store: CompanionStore,
         biometric: BiometricAuthService,
         pushManager: WakePushManager,
+        appearance: AppearanceCoordinator = AppearanceCoordinator(),
         updateChecker: AppUpdateChecker? = nil,
         onOpenPairing: @escaping () -> Void
     ) {
         self.store = store
         self.biometric = biometric
         self.pushManager = pushManager
+        self.appearance = appearance
         self.updateChecker = updateChecker
         self.onOpenPairing = onOpenPairing
     }
@@ -111,6 +114,23 @@ public struct HostsManagementView: View {
                         }
                     } label: {
                         Label(L10n.t("language.title"), systemImage: "globe")
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(selection: $appearance.mode) {
+                            ForEach(CompanionAppearanceMode.allCases) { option in
+                                Text(option.displayName).tag(option)
+                            }
+                        } label: {
+                            Label(L10n.t("appearance.title"), systemImage: appearance.mode.systemImage)
+                        }
+
+                        if appearance.mode == .solarAuto {
+                            Text(appearance.solarSummaryLine(language: store.language))
+                                .font(.caption)
+                                .foregroundStyle(CompanionTheme.inkSecondary)
+                                .padding(.leading, 32)
+                        }
                     }
 
                     Toggle(isOn: $biometric.isLockEnabled) {

@@ -28,6 +28,7 @@ public struct WebWorkspaceTarget: Equatable, Sendable {
 public struct WebWorkspaceView: View {
     @Bindable var store: CompanionStore
     @Binding var target: WebWorkspaceTarget?
+    @Bindable var appearance: AppearanceCoordinator
     let onOpenInbox: () -> Void
     let onOpenHosts: () -> Void
     let onOpenPairing: () -> Void
@@ -52,6 +53,7 @@ public struct WebWorkspaceView: View {
     public init(
         store: CompanionStore,
         target: Binding<WebWorkspaceTarget?>,
+        appearance: AppearanceCoordinator = AppearanceCoordinator(),
         onOpenInbox: @escaping () -> Void = {},
         onOpenHosts: @escaping () -> Void,
         onOpenPairing: @escaping () -> Void,
@@ -59,6 +61,7 @@ public struct WebWorkspaceView: View {
     ) {
         self.store = store
         self._target = target
+        self.appearance = appearance
         self.onOpenInbox = onOpenInbox
         self.onOpenHosts = onOpenHosts
         self.onOpenPairing = onOpenPairing
@@ -94,6 +97,8 @@ public struct WebWorkspaceView: View {
                     CompanionWKWebView(
                         host: host,
                         target: target,
+                        overrideStyle: appearance.uiUserInterfaceStyle,
+                        hostColorScheme: appearance.webHostColorScheme,
                         command: $navigationCommand,
                         canGoBack: $canGoBack,
                         isLoading: $isLoading,
@@ -244,6 +249,22 @@ public struct WebWorkspaceView: View {
                 } label: {
                     Label(host.displayName, systemImage: "server.rack")
                 }
+            }
+
+            Menu {
+                ForEach(CompanionAppearanceMode.allCases) { option in
+                    Button {
+                        appearance.mode = option
+                    } label: {
+                        if appearance.mode == option {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Label(option.displayName, systemImage: option.systemImage)
+                        }
+                    }
+                }
+            } label: {
+                Label(L10n.t("appearance.title"), systemImage: appearance.mode.systemImage)
             }
 
             Divider()
@@ -435,6 +456,8 @@ private enum WebNavigationCommand: Equatable {
 private struct CompanionWKWebView: UIViewRepresentable {
     let host: HostRecord
     let target: WebWorkspaceTarget?
+    let overrideStyle: UIUserInterfaceStyle
+    let hostColorScheme: String?
     @Binding var command: WebNavigationCommand?
     @Binding var canGoBack: Bool
     @Binding var isLoading: Bool
@@ -447,6 +470,23 @@ private struct CompanionWKWebView: UIViewRepresentable {
         Coordinator(parent: self)
     }
 
+    private static func themeSyncJavaScript(scheme: String?) -> String {
+        let jsLiteral: String
+        switch scheme {
+        case "dark": jsLiteral = "\"dark\""
+        case "light": jsLiteral = "\"light\""
+        default: jsLiteral = "null"
+        }
+        return """
+        (function(s){
+          window.__ccccHostColorScheme = s;
+          try {
+            window.dispatchEvent(new CustomEvent('cccc:host-theme-change', { detail: { scheme: s } }));
+          } catch (e) {}
+        })(\(jsLiteral));
+        """
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -454,16 +494,26 @@ private struct CompanionWKWebView: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
 
+        // 首帧脚本加载前即注入宿主主题信号，杜绝按地区深色模式下先闪白再切黑
+        let initialThemeScript = WKUserScript(
+            source: Self.themeSyncJavaScript(scheme: hostColorScheme),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        config.userContentController.addUserScript(initialThemeScript)
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
+        webView.overrideUserInterfaceStyle = overrideStyle
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .automatic
 
         context.coordinator.attach(to: webView)
+        context.coordinator.recordAppliedHostColorScheme(hostColorScheme)
         if let target {
             context.coordinator.loadIfNeeded(target: target, in: webView)
         } else if let defaultURL = host.webWorkspaceURL() {
@@ -477,6 +527,10 @@ private struct CompanionWKWebView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
+        if webView.overrideUserInterfaceStyle != overrideStyle {
+            webView.overrideUserInterfaceStyle = overrideStyle
+        }
+        context.coordinator.syncHostColorSchemeIfNeeded(hostColorScheme, in: webView)
         if let target {
             context.coordinator.loadIfNeeded(target: target, in: webView)
         }
@@ -494,10 +548,31 @@ private struct CompanionWKWebView: UIViewRepresentable {
         var parent: CompanionWKWebView
         private var lastLoadedNonce: UUID?
         private var lastHandledCommand: WebNavigationCommand?
+        private var lastAppliedHostColorScheme: String?? = nil
         private var observations: [NSKeyValueObservation] = []
 
         init(parent: CompanionWKWebView) {
             self.parent = parent
+        }
+
+        func recordAppliedHostColorScheme(_ scheme: String?) {
+            lastAppliedHostColorScheme = .some(scheme)
+        }
+
+        func syncHostColorSchemeIfNeeded(_ scheme: String?, in webView: WKWebView) {
+            if case .some(let previous) = lastAppliedHostColorScheme, previous == scheme {
+                return
+            }
+            lastAppliedHostColorScheme = .some(scheme)
+            webView.configuration.userContentController.removeAllUserScripts()
+            webView.configuration.userContentController.addUserScript(
+                WKUserScript(
+                    source: CompanionWKWebView.themeSyncJavaScript(scheme: scheme),
+                    injectionTime: .atDocumentStart,
+                    forMainFrameOnly: true
+                )
+            )
+            webView.evaluateJavaScript(CompanionWKWebView.themeSyncJavaScript(scheme: scheme), completionHandler: nil)
         }
 
         func attach(to webView: WKWebView) {
@@ -610,6 +685,10 @@ private struct CompanionWKWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.loadErrorMessage = nil
+            webView.evaluateJavaScript(
+                CompanionWKWebView.themeSyncJavaScript(scheme: parent.hostColorScheme),
+                completionHandler: nil
+            )
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {

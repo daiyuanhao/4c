@@ -986,6 +986,100 @@ struct CoreEngineTests {
             ) == nil
         )
     }
+
+    @Test("SolarAppearanceCalculator resolves sunrise/sunset across global regions, seasons, day/night boundaries, and fallback timezones")
+    func solarAppearanceCalculatorGlobalRegionsAndBoundaries() throws {
+        func makeLocalDate(year: Int, month: Int, day: Int, hour: Int, minute: Int, tz: TimeZone) throws -> Date {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = tz
+            return try #require(
+                cal.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
+            )
+        }
+
+        func localHourMinute(_ date: Date, tz: TimeZone) -> (Int, Int) {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = tz
+            let c = cal.dateComponents([.hour, .minute], from: date)
+            return (c.hour ?? -1, c.minute ?? -1)
+        }
+
+        // 1. 上海冬季（12 月 27 日：日出 ~06:51、日落 ~17:02）与夏季（6 月 21 日：日出 ~04:50、日落 ~19:01）
+        let shanghai = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        let shWinterNoon = try makeLocalDate(year: 2026, month: 12, day: 27, hour: 12, minute: 0, tz: shanghai)
+        let shWinter = SolarAppearanceCalculator.schedule(for: shWinterNoon, timeZone: shanghai)
+        #expect(!shWinter.location.isEstimatedFallback)
+        #expect(shWinter.location.localizedRegionName(for: .zhHans) == "上海")
+        #expect(!shWinter.isDark)
+        let shWinterRise = try #require(shWinter.sunrise)
+        let shWinterSet = try #require(shWinter.sunset)
+        let (shWRH, shWRM) = localHourMinute(shWinterRise, tz: shanghai)
+        let (shWSH, shWSM) = localHourMinute(shWinterSet, tz: shanghai)
+        // 上海 12 月 27 日天文日出约 06:51、日落约 16:59（误差控制在 ±5 分钟内）
+        let shRiseMinutes = shWRH * 60 + shWRM
+        let shSetMinutes = shWSH * 60 + shWSM
+        #expect((406...418).contains(shRiseMinutes))
+        #expect((1014...1025).contains(shSetMinutes))
+        #expect(shWinter.nextTransitionDate == shWinterSet)
+
+        // 日出前 10 分钟应为深色，nextTransitionDate 指向当日日出
+        let shBeforeRise = shWinterRise.addingTimeInterval(-600)
+        let shPreRiseSchedule = SolarAppearanceCalculator.schedule(for: shBeforeRise, timeZone: shanghai)
+        #expect(shPreRiseSchedule.isDark)
+        #expect(shPreRiseSchedule.nextTransitionDate == shWinterRise)
+
+        // 日落后 10 分钟应为深色，nextTransitionDate 指向次日日出（约 12-15 小时后）
+        let shAfterSet = shWinterSet.addingTimeInterval(600)
+        let shPostSetSchedule = SolarAppearanceCalculator.schedule(for: shAfterSet, timeZone: shanghai)
+        #expect(shPostSetSchedule.isDark)
+        let nextDayRise = try #require(shPostSetSchedule.nextTransitionDate)
+        let hoursUntilNextRise = nextDayRise.timeIntervalSince(shAfterSet) / 3600.0
+        #expect((12.0...15.0).contains(hoursUntilNextRise))
+
+        // 上海夏季（白昼显著变长，18:30 仍为浅色）
+        let shSummerEve = try makeLocalDate(year: 2026, month: 6, day: 21, hour: 18, minute: 30, tz: shanghai)
+        let shSummer = SolarAppearanceCalculator.schedule(for: shSummerEve, timeZone: shanghai)
+        #expect(!shSummer.isDark)
+        let (shSRH, _) = localHourMinute(try #require(shSummer.sunrise), tz: shanghai)
+        let (shSSH, _) = localHourMinute(try #require(shSummer.sunset), tz: shanghai)
+        #expect(shSRH == 4)
+        #expect(shSSH == 19)
+
+        // 2. 纽约冬季（UTC-5：12 月 27 日 17:30 已日落为深色，12:00 为浅色）
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let nyEve = try makeLocalDate(year: 2026, month: 12, day: 27, hour: 17, minute: 30, tz: newYork)
+        let nySchedule = SolarAppearanceCalculator.schedule(for: nyEve, timeZone: newYork)
+        #expect(nySchedule.isDark)
+        #expect(nySchedule.location.localizedRegionName(for: .en) == "New York")
+        let (nyWSH, _) = localHourMinute(try #require(nySchedule.sunset), tz: newYork)
+        #expect(nyWSH == 16)
+
+        // 3. 伦敦夏季（BST UTC+1：6 月 21 日 20:30 仍是白天浅色）
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        let lonSummerEve = try makeLocalDate(year: 2026, month: 6, day: 21, hour: 20, minute: 30, tz: london)
+        let lonSummer = SolarAppearanceCalculator.schedule(for: lonSummerEve, timeZone: london)
+        #expect(!lonSummer.isDark)
+        let (lonSSH, _) = localHourMinute(try #require(lonSummer.sunset), tz: london)
+        #expect(lonSSH == 21)
+
+        // 4. 未知时区兜底（GMT+3 固定偏移，按经度估算也能算出合理昼夜）
+        let fixedPlus3 = try #require(TimeZone(secondsFromGMT: 3 * 3600))
+        let fixedNoon = try makeLocalDate(year: 2026, month: 3, day: 21, hour: 12, minute: 0, tz: fixedPlus3)
+        let fixedMidnight = try makeLocalDate(year: 2026, month: 3, day: 21, hour: 1, minute: 0, tz: fixedPlus3)
+        let fallbackNoon = SolarAppearanceCalculator.schedule(for: fixedNoon, timeZone: fixedPlus3)
+        let fallbackNight = SolarAppearanceCalculator.schedule(for: fixedMidnight, timeZone: fixedPlus3)
+        #expect(fallbackNoon.location.isEstimatedFallback)
+        #expect(abs(fallbackNoon.location.longitude - 45.0) < 0.01)
+        #expect(!fallbackNoon.isDark)
+        #expect(fallbackNight.isDark)
+
+        // 5. CompanionAppearanceMode 解析规则与偏好持久化
+        #expect(SolarAppearanceCalculator.resolvedScheme(mode: .system, at: shWinterNoon, timeZone: shanghai) == nil)
+        #expect(SolarAppearanceCalculator.resolvedScheme(mode: .light, at: shAfterSet, timeZone: shanghai) == .light)
+        #expect(SolarAppearanceCalculator.resolvedScheme(mode: .dark, at: shWinterNoon, timeZone: shanghai) == .dark)
+        #expect(SolarAppearanceCalculator.resolvedScheme(mode: .solarAuto, at: shWinterNoon, timeZone: shanghai) == .light)
+        #expect(SolarAppearanceCalculator.resolvedScheme(mode: .solarAuto, at: shAfterSet, timeZone: shanghai) == .dark)
+    }
 }
 
 private actor StubRustCoreBackend: RustCoreBackend {

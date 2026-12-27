@@ -164,9 +164,17 @@ public enum L10n {
         "common.now": "Now",
         "common.unavailable": "Unavailable",
 
-        // Language
+        // Language & Appearance
         "language.title": "Language",
         "language.system": "Follow System",
+        "appearance.title": "Appearance",
+        "appearance.solar_auto": "Sunrise to Sunset",
+        "appearance.system": "Follow System",
+        "appearance.light": "Light",
+        "appearance.dark": "Dark",
+        "appearance.solar_schedule_hint": "%@ · Sunrise %@ / Sunset %@",
+        "appearance.solar_polar_day": "%@ · Midnight sun",
+        "appearance.solar_polar_night": "%@ · Polar night",
 
         // Relative time
         "time.minutes_short": "%dm",
@@ -453,9 +461,17 @@ public enum L10n {
         "common.now": "刚刚",
         "common.unavailable": "不可用",
 
-        // Language
+        // Language & Appearance
         "language.title": "语言",
         "language.system": "跟随系统",
+        "appearance.title": "外观",
+        "appearance.solar_auto": "按地区日出日落",
+        "appearance.system": "跟随系统",
+        "appearance.light": "浅色",
+        "appearance.dark": "深色",
+        "appearance.solar_schedule_hint": "%@ · 日出 %@ / 日落 %@",
+        "appearance.solar_polar_day": "%@ · 极昼",
+        "appearance.solar_polar_night": "%@ · 极夜",
 
         // Relative time
         "time.minutes_short": "%d分钟",
@@ -742,9 +758,17 @@ public enum L10n {
         "common.now": "たった今",
         "common.unavailable": "利用不可",
 
-        // Language
+        // Language & Appearance
         "language.title": "言語",
         "language.system": "システムに従う",
+        "appearance.title": "外観",
+        "appearance.solar_auto": "地域の日の出・日の入",
+        "appearance.system": "システムに従う",
+        "appearance.light": "ライト",
+        "appearance.dark": "ダーク",
+        "appearance.solar_schedule_hint": "%@ · 日の出 %@ / 日の入 %@",
+        "appearance.solar_polar_day": "%@ · 白夜",
+        "appearance.solar_polar_night": "%@ · 極夜",
 
         // Relative time
         "time.minutes_short": "%d分",

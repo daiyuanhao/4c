@@ -9,6 +9,7 @@ public struct CompanionRootView: View {
     @Bindable var store: CompanionStore
     @Bindable var pushManager: WakePushManager
     @State private var biometric = BiometricAuthService()
+    @State private var appearance = AppearanceCoordinator()
     @State private var liveActivity = LiveActivityCoordinator()
     @State private var networkPath = NetworkPathCoordinator()
     @State private var updateChecker = AppUpdateChecker()
@@ -48,6 +49,7 @@ public struct CompanionRootView: View {
                 WebWorkspaceView(
                     store: store,
                     target: $webTarget,
+                    appearance: appearance,
                     onOpenInbox: {
                         isShowingInbox = true
                     },
@@ -95,6 +97,7 @@ public struct CompanionRootView: View {
         }
         .animation(CompanionMotion.smooth, value: store.banner?.id)
         .animation(CompanionMotion.smooth, value: biometric.isUnlocked)
+        .preferredColorScheme(appearance.resolvedColorScheme)
         .environment(\.locale, store.resolvedLocale)
         .sheet(isPresented: $isShowingInbox) {
             NavigationStack {
@@ -148,6 +151,7 @@ public struct CompanionRootView: View {
                     }
                 }
             }
+            .preferredColorScheme(appearance.resolvedColorScheme)
             .environment(\.locale, store.resolvedLocale)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -165,12 +169,14 @@ public struct CompanionRootView: View {
                     }
                 }
             )
+            .preferredColorScheme(appearance.resolvedColorScheme)
             .environment(\.locale, store.resolvedLocale)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $selectedGroupChat) { group in
             GroupChatSheet(group: group, store: store)
+                .preferredColorScheme(appearance.resolvedColorScheme)
                 .environment(\.locale, store.resolvedLocale)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -180,16 +186,19 @@ public struct CompanionRootView: View {
                 store: store,
                 biometric: biometric,
                 pushManager: pushManager,
+                appearance: appearance,
                 updateChecker: updateChecker,
                 onOpenPairing: {
                     pairingSession = PairingSheetSession(initialPayload: nil)
                 }
             )
+            .preferredColorScheme(appearance.resolvedColorScheme)
             .environment(\.locale, store.resolvedLocale)
             .presentationDetents([.large])
         }
         .sheet(item: $pairingSession) { session in
             PairingView(store: store, initialRawPayload: session.initialPayload)
+                .preferredColorScheme(appearance.resolvedColorScheme)
                 .environment(\.locale, store.resolvedLocale)
                 .presentationDetents([.large])
         }
@@ -224,6 +233,7 @@ public struct CompanionRootView: View {
             Task { await openNotificationTarget(target) }
         }
         .task {
+            appearance.start()
             let manager = pushManager
             let companionStore = store
             let coordinator = liveActivity
@@ -258,6 +268,7 @@ public struct CompanionRootView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .active:
+                appearance.refreshForForeground()
                 guard hasBootstrappedSession else { return }
                 let companionStore = store
                 networkPath.start { [weak companionStore] in
@@ -270,6 +281,7 @@ public struct CompanionRootView: View {
                     await updateChecker.checkIfNeeded()
                 }
             case .background:
+                appearance.stop()
                 networkPath.stop()
                 biometric.lockIfNeeded()
                 let companionStore = store
