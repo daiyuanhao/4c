@@ -1,6 +1,6 @@
 use super::{AnalystEvent, Value, json};
 use crate::ops::codex_voice_analyst::{ProtocolEvent, ToolActivity};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use tokio::sync::{broadcast, oneshot};
 
@@ -27,6 +27,7 @@ pub(super) struct Turn {
     pub cancelling: bool,
     pub admission: Option<oneshot::Sender<io::Result<String>>>,
     echo: UserEcho,
+    pub(super) steers: VecDeque<(String, String)>,
     final_text: String,
     failure: Option<&'static str>,
     message: u64,
@@ -49,6 +50,7 @@ impl Turn {
             cancelling: false,
             admission: Some(admission),
             echo: UserEcho::Literal,
+            steers: VecDeque::new(),
             final_text: String::new(),
             failure: None,
             message: 0,
@@ -104,6 +106,21 @@ impl Turn {
                 .as_ref()
                 .is_some_and(oneshot::Sender::is_closed);
             let live = !self.cancelling && !expired;
+            if live
+                && self.admitted
+                && user
+                && typ == "message_start"
+                && self
+                    .steers
+                    .front()
+                    .is_some_and(|(_, expected)| expected == &text)
+                && let Some((input, expected)) = self.steers.pop_front()
+            {
+                self.text = expected;
+                let _ = sender.send(super::super::managed_protocol::priority_read(
+                    generation, session, &self.id, &input,
+                ));
+            }
             let valid = match std::mem::take(&mut self.echo) {
                 UserEcho::FirstSlash
                     if live && typ == "message_start" && !text.is_empty() && text != self.text =>

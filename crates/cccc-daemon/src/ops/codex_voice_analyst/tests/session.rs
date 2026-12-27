@@ -249,6 +249,10 @@ async fn one_delegation_maps_to_one_turn_and_supports_steer_interrupt_and_tui() 
         .await
         .expect("steer");
     session
+        .priority_input(&first.turn_id, "actor-delivery:urgent", "change direction")
+        .await
+        .expect("group steer");
+    session
         .interrupt("generation-a", &first.turn_id)
         .await
         .expect("interrupt");

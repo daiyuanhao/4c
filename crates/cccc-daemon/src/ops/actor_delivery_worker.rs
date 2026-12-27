@@ -100,6 +100,7 @@ pub(super) fn process_batch(
         cancelled,
         &mut HashSet::new(),
         &mut WakeBudget::default(),
+        None,
     )
 }
 
@@ -114,6 +115,7 @@ pub(super) fn process_batch_tracked(
     cancelled: &AtomicBool,
     attempted: &mut HashSet<String>,
     wakes: &mut WakeBudget,
+    steer: Option<&super::local_headless::TurnTarget>,
 ) -> BatchOutcome {
     let Some(job) = jobs.first().cloned() else {
         return BatchOutcome::Retry;
@@ -298,7 +300,7 @@ pub(super) fn process_batch_tracked(
             }
             _ => false,
         };
-    if transport == "managed_session" && attempted.is_empty() {
+    if transport == "managed_session" && attempted.is_empty() && steer.is_none() {
         let jobs = if single {
             &mut jobs[..1]
         } else {
@@ -336,6 +338,7 @@ pub(super) fn process_batch_tracked(
             attempted,
             wakes,
             target.as_ref(),
+            steer,
         );
         if single && jobs.len() > 1 && matches!(result, BatchOutcome::Delivered) {
             attempted.remove(&jobs.remove(0).event.id);
@@ -1075,6 +1078,7 @@ fn process_managed_batch(
     attempted: &mut HashSet<String>,
     wakes: &mut WakeBudget,
     target: Option<&crate::session_owner::OwnedTarget>,
+    steer: Option<&super::local_headless::TurnTarget>,
 ) -> BatchOutcome {
     let running = match target.map_or_else(
         || push_owner_running(&group.group_id, &actor.id),
@@ -1133,7 +1137,7 @@ fn process_managed_batch(
     let events = jobs.iter().map(|job| job.event.clone()).collect::<Vec<_>>();
     let started = AtomicBool::new(false);
     let outcome = crate::ops::local_headless::submit_batch_marked(
-        home, group, actor, &events, cancelled, &started, target,
+        home, group, actor, &events, cancelled, &started, target, steer,
     );
     if started.load(Ordering::Acquire) {
         attempted.extend(jobs.iter().map(|job| job.event.id.clone()));
@@ -1486,7 +1490,8 @@ mod tests {
                     &mut String::new(),
                     &AtomicBool::new(false),
                     &mut attempted,
-                    &mut wakes
+                    &mut wakes,
+                    None,
                 ),
                 BatchOutcome::Retry
             );
@@ -1821,7 +1826,8 @@ mod tests {
                 &mut String::new(),
                 &AtomicBool::new(false),
                 &mut attempted,
-                &mut wakes
+                &mut wakes,
+                None,
             ),
             BatchOutcome::Delivered
         );
@@ -1979,6 +1985,7 @@ mod tests {
                 &AtomicBool::new(false),
                 &mut HashSet::new(),
                 &mut WakeBudget::default(),
+                None,
             ),
             BatchOutcome::Delivered
         );

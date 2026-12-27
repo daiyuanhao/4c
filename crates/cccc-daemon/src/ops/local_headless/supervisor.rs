@@ -860,12 +860,14 @@ pub fn submit_batch(
         cancelled,
         &AtomicBool::new(false),
         None,
+        None,
     )
 }
 
 /// As [`submit_batch`], setting `started` right before input is handed to the
 /// managed session or written to its terminal. Input may have arrived even
 /// when the submission then reports `Deferred`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn submit_batch_marked(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -874,6 +876,7 @@ pub(crate) fn submit_batch_marked(
     cancelled: &AtomicBool,
     started: &AtomicBool,
     target: Option<&crate::session_owner::OwnedTarget>,
+    steer: Option<&super::TurnTarget>,
 ) -> BatchSubmission {
     #[cfg(not(unix))]
     let _ = target;
@@ -896,6 +899,7 @@ pub(crate) fn submit_batch_marked(
             cancelled,
             started,
             target,
+            steer,
         ) {
             Ok(result) => {
                 let reached_input = result
@@ -928,8 +932,88 @@ pub(crate) fn submit_batch_marked(
         return BatchSubmission::Deferred;
     }
     item.admit_batch(source_events, || {
-        submit_admitted(home, group, actor, source_events, cancelled, started, &item)
+        let Some(delivery) = super::super::actor_delivery_render::render_batch_with_mail_context(
+            home,
+            group,
+            &actor.id,
+            source_events,
+        ) else {
+            return BatchSubmission::Deferred;
+        };
+        submit_prepared_admitted(
+            home,
+            group,
+            actor,
+            source_events,
+            &delivery,
+            cancelled,
+            started,
+            &item,
+            steer,
+        )
     })
+}
+
+impl Session {
+    fn steer_target(&self) -> Option<super::TurnTarget> {
+        if !self.managed.supports_priority_input()
+            || !self.managed.owns_conversation()
+            || !self.managed.permissions().is_empty()
+            || !self.running()
+        {
+            return None;
+        }
+        Some(super::TurnTarget {
+            generation: self.managed.generation().to_owned(),
+            turn_id: self.active_turn.lock().ok()?.as_ref()?.turn_id.clone(),
+        })
+    }
+
+    fn submit_steer(
+        &self,
+        target: &super::TurnTarget,
+        events: &[Event],
+        text: &str,
+        cancelled: &AtomicBool,
+        started: &AtomicBool,
+    ) -> BatchSubmission {
+        let [event] = events else {
+            return BatchSubmission::Busy;
+        };
+        if event.by != "user"
+            || self.steer_target().as_ref() != Some(target)
+            || cancelled.load(Ordering::Acquire)
+        {
+            return BatchSubmission::Busy;
+        }
+        let input = format!("actor-delivery:{}", event.id);
+        let Ok(mut bindings) = self.delivery_sources.lock() else {
+            return BatchSubmission::Deferred;
+        };
+        bindings.bind(&input, event.id.clone());
+        drop(bindings);
+        started.store(true, Ordering::Release);
+        let result =
+            super::block_on_managed(self.managed.priority_input(&target.turn_id, &input, text));
+        match result {
+            // Only an input-read event may move reply attribution to this message.
+            Ok(()) => BatchSubmission::Accepted(Some(DeliveryEvidence::ChannelAccepted)),
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Unsupported
+                ) =>
+            {
+                if let Ok(mut sources) = self.delivery_sources.lock() {
+                    sources.take(&input);
+                }
+                started.store(false, Ordering::Release);
+                BatchSubmission::Busy
+            }
+            // Unknown after a write: never retry as a new turn.
+            Err(_) => BatchSubmission::Unconfirmed,
+        }
+    }
 }
 
 /// True when this managed Actor's Runtime reports no work, so an early Mail
@@ -946,35 +1030,6 @@ pub fn ready_for_mail_notice(group_id: &str, actor_id: &str) -> bool {
         .is_some_and(|item| item.running() && item.ready_for_mail_notice())
 }
 
-fn submit_admitted(
-    home: &HomeLayout,
-    group: &GroupDoc,
-    actor: &Actor,
-    source_events: &[Event],
-    cancelled: &AtomicBool,
-    started: &AtomicBool,
-    item: &Session,
-) -> BatchSubmission {
-    let Some(delivery) = super::super::actor_delivery_render::render_batch_with_mail_context(
-        home,
-        group,
-        &actor.id,
-        source_events,
-    ) else {
-        return BatchSubmission::Deferred;
-    };
-    submit_prepared_admitted(
-        home,
-        group,
-        actor,
-        source_events,
-        &delivery,
-        cancelled,
-        started,
-        item,
-    )
-}
-
 /// The controller renders authorized input. The existing session alone admits
 /// it, consumes its startup prompt and owns the actual provider operation.
 #[allow(clippy::too_many_arguments)]
@@ -987,6 +1042,7 @@ pub(crate) fn submit_prepared(
     delivery: &str,
     cancelled: &AtomicBool,
     started: &AtomicBool,
+    steer: Option<&super::TurnTarget>,
 ) -> BatchSubmission {
     let Some(item) = lookup(&(group.group_id.clone(), actor.id.clone())) else {
         return BatchSubmission::Deferred;
@@ -1008,6 +1064,7 @@ pub(crate) fn submit_prepared(
             cancelled,
             started,
             &item,
+            steer,
         )
     })
 }
@@ -1022,7 +1079,11 @@ fn submit_prepared_admitted(
     cancelled: &AtomicBool,
     started: &AtomicBool,
     item: &Session,
+    steer: Option<&super::TurnTarget>,
 ) -> BatchSubmission {
+    if let Some(target) = steer {
+        return item.submit_steer(target, source_events, delivery, cancelled, started);
+    }
     if item.managed.runtime() == ActorRuntime::Deepseek
         && super::super::deepseek_runtime::manual_restart_required(home, group, actor)
     {
@@ -1418,6 +1479,7 @@ pub(crate) fn structured_state(group: &str, actor: &str) -> Option<serde_json::V
         "permissions": item.managed.permissions(),
         "running": item.running(),
         "working": working,
+        "steer_target": item.steer_target(),
     }))
 }
 

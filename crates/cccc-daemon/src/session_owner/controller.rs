@@ -1621,6 +1621,7 @@ pub(super) fn submit(
     started: &std::sync::atomic::AtomicBool,
     target: Option<&OwnedTarget>,
     expected_pty: Option<&cccc_runtime::SessionStatus>,
+    steer: Option<&crate::ops::local_headless::TurnTarget>,
 ) -> io::Result<serde_json::Value> {
     let controller = for_home(home)?;
     let (client, snapshot) = match target {
@@ -1721,6 +1722,7 @@ pub(super) fn submit(
                     ));
                 }
                 let mutation = Mutation::Submit {
+                    steer: steer.cloned(),
                     source,
                     group: Box::new(group.clone()),
                     actor: Box::new(actor.clone()),

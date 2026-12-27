@@ -67,6 +67,11 @@ for line in sys.stdin:
         emit({'type':'message_start','message':{'role':'user','content':[{'type':'text','text':'not-the-owned-prompt' if text=='foreign' else text}]}})
         response(r,{'disposition':'started'})
         if text not in ('hold','hold-late','foreign'):final(text=='failed');active=None
+    elif typ=='steer':
+        assert active=='hold'
+        response(r,{'disposition':'queued'})
+        for kind in ('message_start','message_end'):
+            emit({'type':kind,'message':{'role':'user','content':r['message']}})
     elif typ=='extension_ui_response':
         if r.get('cancelled'):
             if r['id']=='late-before-ack':

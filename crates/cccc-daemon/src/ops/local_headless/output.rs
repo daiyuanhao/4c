@@ -551,6 +551,9 @@ fn note_joined_input(session: &Session, message: &Value) {
     if let Ok(mut active) = session.active_turn.lock()
         && let Some(turn) = active.as_mut()
     {
+        // Commentary before a correction is still visible in the activity feed,
+        // but is not the final answer to the newly read message.
+        turn.segments = Default::default();
         turn.joined.push(source);
     }
 }

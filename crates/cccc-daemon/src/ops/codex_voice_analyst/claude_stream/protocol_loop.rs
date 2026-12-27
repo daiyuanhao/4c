@@ -20,6 +20,7 @@ const WRITE_FAILED: &str = "Claude Code stopped reading its input";
 
 /// An input Claude has and has not begun to answer.
 struct Submitted {
+    expected_turn: Option<String>,
     turn_id: String,
     uuid: String,
     delegation_id: String,
@@ -156,10 +157,14 @@ impl Session {
                 .await
             }
             Command::Prompt {
+                expected_turn,
                 delegation_id,
                 text,
                 response,
-            } => self.prompt(delegation_id, &text, response).await,
+            } => {
+                self.prompt(expected_turn.as_deref(), delegation_id, &text, response)
+                    .await
+            }
             Command::Cancel {
                 delegation_id,
                 turn_id,
@@ -179,6 +184,7 @@ impl Session {
 
     async fn prompt(
         &mut self,
+        expected_turn: Option<&str>,
         delegation_id: String,
         text: &str,
         response: Reply<String>,
@@ -187,7 +193,14 @@ impl Session {
             .pending
             .values()
             .any(|pending| matches!(pending, Pending::Interrupt(_)));
-        if self.turn.is_some() || self.submitted.is_some() || interrupting {
+        // A second user frame is allowed only for a deliberate steer of this exact
+        // turn. Keep a single pending UUID so later replies retain their source.
+        if self.turn.as_ref().map(|turn| turn.id.as_str()) != expected_turn
+            || self.submitted.is_some()
+            || interrupting
+            || self.turn.as_ref().is_some_and(|turn| turn.cancelling)
+            || (expected_turn.is_some() && !self.interactions.is_empty())
+        {
             let _ = response.send(Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "Claude Code is still working on another turn",
@@ -195,6 +208,7 @@ impl Session {
             return Ok(());
         }
         let submitted = Submitted {
+            expected_turn: expected_turn.map(str::to_owned),
             turn_id: format!("claude-{}", uuid::Uuid::new_v4().simple()),
             uuid: uuid::Uuid::new_v4().to_string(),
             delegation_id,
@@ -376,6 +390,23 @@ impl Session {
         let Some(input) = self.submitted.take_if(|input| answers(record, &input.uuid)) else {
             return;
         };
+        if let Some(turn) = self.turn.as_mut()
+            && input.expected_turn.as_ref() == Some(&turn.id)
+        {
+            // Claude read the correction between two steps of the same turn.
+            // A synthetic completion here would post unfinished commentary.
+            turn.input = Some(input.uuid);
+            let _ = self
+                .feed
+                .events
+                .send(super::super::managed_protocol::priority_read(
+                    &self.feed.generation,
+                    &self.feed.thread,
+                    &turn.id,
+                    &input.delegation_id,
+                ));
+            return;
+        }
         self.begin(input);
     }
 

@@ -525,6 +525,15 @@ impl StatusSnapshot<'_> {
                     && let Some(reason) = self.waiting_reason(event, &actor_id, delivery)
                 {
                     status["waiting_reason"] = json!(reason);
+                    if reason == super::runtime_delivery::ACTOR_BUSY_CODE
+                        && let Some(mode) = super::actor_delivery::priority_mode(
+                            &self.group.group_id,
+                            &actor_id,
+                            &event.id,
+                        )
+                    {
+                        status["delivery_priority"] = json!(mode);
+                    }
                 }
                 (actor_id, status)
             })

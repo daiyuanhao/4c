@@ -17,6 +17,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 enum Pending {
     Request {
+        steer_input: Option<String>,
         command: String,
         response: oneshot::Sender<io::Result<Value>>,
     },
@@ -63,6 +64,12 @@ pub(super) async fn run(
         tokio::select! {
             command = commands.recv() => match command {
                 Some(Command::Request(request)) => {
+                    if let Some((id, _)) = request.steer.as_ref()
+                        && (!dialogs.is_empty() || !active.as_ref().is_some_and(|turn| &turn.id == id && !turn.cancelling && turn.admitted && turn.steers.len() < 32))
+                    {
+                        let _ = request.response.send(Err(io::Error::new(io::ErrorKind::WouldBlock, "Pi turn changed or needs an answer")));
+                        continue;
+                    }
                     if pending.len() >= 64 {
                         let _ = request.response.send(Err(io::Error::new(
                             io::ErrorKind::WouldBlock,
@@ -78,9 +85,14 @@ pub(super) async fn run(
                         let _ = request.response.send(Err(closed_error()));
                         break 'protocol "Pi RPC command write failed";
                     }
+                    let steer_input = request.steer.map(|(_,input)| input);
+                    if let (Some(input), Some(turn)) = (&steer_input, active.as_mut()) {
+                        turn.steers.push_back((input.clone(),request.params["message"].as_str().unwrap_or_default().to_owned()));
+                    }
                     pending.insert(
                         id,
                         Pending::Request {
+                            steer_input,
                             command: request.command,
                             response: request.response,
                         },
@@ -265,7 +277,7 @@ pub(super) async fn run(
                     };
                     let success = record["success"] == true;
                     match request {
-                        Pending::Request { command, response } => {
+                        Pending::Request { command, response, steer_input } => {
                             if record["command"] != command {
                                 let _ = response.send(Err(io::Error::new(
                                     io::ErrorKind::InvalidData,
@@ -282,6 +294,11 @@ pub(super) async fn run(
                             }
                             let result = if success {
                                 Ok(record["data"].clone())
+                            } else if let Some(input) = steer_input
+                                && let Some(turn) = active.as_mut()
+                                && let Some(index) = turn.steers.iter().position(|(id,_)| id == &input) {
+                                turn.steers.remove(index);
+                                Err(io::Error::new(io::ErrorKind::WouldBlock, "Pi declined the steer"))
                             } else {
                                 Err(io::Error::other(format!("Pi RPC {command} was rejected")))
                             };

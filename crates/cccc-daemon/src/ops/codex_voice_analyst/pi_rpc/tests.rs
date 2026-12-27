@@ -611,3 +611,38 @@ async fn pi_idle_abort_ack_does_not_release_an_unsettled_prompt_preflight() {
     assert_eq!(wire.matches("\"prompt\"").count(), 1);
     f.stop().await;
 }
+
+#[tokio::test]
+async fn priority_pi_steer_must_match_the_current_turn() {
+    let f = Fixture::new();
+    let id = f
+        .client
+        .start_prompt("fixture-session", "p1", "hold")
+        .await
+        .expect("admit");
+    let mut events = f.client.events.subscribe();
+    let steer = |id: &str| {
+        let id = id.to_owned();
+        let client = &f.client;
+        async move {
+            client
+                .request_for_turn(
+                    "steer",
+                    json!({"message":"correction"}),
+                    Duration::from_secs(3),
+                    Some((&id, "correction-id")),
+                )
+                .await
+        }
+    };
+    assert_eq!(
+        steer("stale").await.expect_err("stale").kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(steer(&id).await.expect("ack")["disposition"], "queued");
+    assert_eq!(
+        event(&mut events, "cccc/inputRead").await["params"]["clientId"],
+        "cccc-voice:generation:correction-id"
+    );
+    f.stop().await;
+}

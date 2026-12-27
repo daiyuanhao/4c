@@ -694,6 +694,17 @@
   "noMoreMessages": "No more messages",
   "loadingHistory": "Loading…",
   "deliveryFailedFor": "Delivery failed for {{names}}",
+  "priorityDelivery": {
+    "prioritize": "Prioritize",
+    "insert": "Send now",
+    "hint": "Join this turn if supported, otherwise send first next turn.",
+    "requesting": "Requesting…",
+    "steer": "Waiting to join",
+    "next": "Prioritized · next turn",
+    "changed": "Queue status changed",
+    "unconfirmed": "Request unconfirmed. Check delivery.",
+    "forActor": "Send now to {{name}}"
+  },
   "deliveryQueuedBusy": "Queued · sends after this turn",
   "deliveryQueuedBusyFor": "Queued ({{names}}) · sends after this turn",
   "chetRequestNotSent": "This request was not sent to Chet and did not run. Send it again if you still need it.",

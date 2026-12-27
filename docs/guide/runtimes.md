@@ -231,6 +231,19 @@ concrete recipient, `runtime.delivery` records
 Concurrent claimants treat `claimed` as in progress. On daemon restart, a claim
 without an outcome is settled to `ambiguous` and is not retried automatically.
 
+For your own Group messages waiting on a busy member, use **Send now** to
+offer that one message to the current Codex or Claude Code structured session
+or Pi RPC turn. The member may pick it up between steps. A confirmed refusal
+or a turn change leaves the message first in line for the next turn. Other
+busy members offer **Prioritize** to move the message ahead of ordinary
+waiting messages. Neither action stops the current task. OpenCode V2 already
+selects its own delivery mode when it accepts an input.
+
+The choice applies to one recipient and keeps the original message ID.
+Refreshing the page keeps the choice while the delivery worker is running.
+A daemon restart restores pending work in ledger order. Mail, accepted
+messages, and uncertain handoffs are ineligible.
+
 Current-generation Send work with no accepted/ambiguous evidence can be
 recovered in ledger order after agent or Group activation. Mail is never promoted
 by recovery: it remains in the Inbox until `cccc_inbox_read`, apart from the

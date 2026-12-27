@@ -42,6 +42,7 @@ enum Command {
         response: Reply<()>,
     },
     Prompt {
+        expected_turn: Option<String>,
         delegation_id: String,
         text: String,
         response: Reply<String>,
@@ -156,11 +157,21 @@ impl ClaudeStreamClient {
     /// Answers once the input is written. Claude queues it, so the turn that
     /// answers it is announced on its own.
     pub(super) async fn start_prompt(&self, delegation_id: &str, text: &str) -> io::Result<String> {
+        self.submit_prompt(delegation_id, text, None).await
+    }
+
+    pub(super) async fn submit_prompt(
+        &self,
+        delegation_id: &str,
+        text: &str,
+        expected_turn: Option<&str>,
+    ) -> io::Result<String> {
         let turn = self
             .call(
                 REQUEST_TIMEOUT,
                 "Claude Code's input could not be confirmed; it was not sent again",
                 |response| Command::Prompt {
+                    expected_turn: expected_turn.map(str::to_owned),
                     delegation_id: delegation_id.into(),
                     text: text.into(),
                     response,

@@ -243,6 +243,7 @@ impl Backend {
                 actor,
                 events,
                 text,
+                steer,
             } => {
                 use sha2::{Digest, Sha256};
                 if source.actor.group_id != group.group_id
@@ -250,6 +251,12 @@ impl Backend {
                     || source.actor.actor_created_at != actor.created_at
                     || events.is_empty()
                     || events.len() > 64
+                    || steer.as_ref().is_some_and(|target| {
+                        events.len() != 1
+                            || events[0].by != "user"
+                            || source.actor.generation.as_ref() != Some(&target.generation)
+                            || target.turn_id.is_empty()
+                    })
                     || source.event_ids
                         != events
                             .iter()
@@ -700,6 +707,7 @@ impl Backend {
                 actor,
                 events,
                 text,
+                steer,
             } => {
                 let terminal_changed = || {
                     Ok(json!({
@@ -722,7 +730,15 @@ impl Backend {
                 }) = &verified_owner
                 {
                     let result = local_headless::submit_prepared(
-                        home, &group, &actor, generation, &events, &text, &cancelled, &started,
+                        home,
+                        &group,
+                        &actor,
+                        generation,
+                        &events,
+                        &text,
+                        &cancelled,
+                        &started,
+                        steer.as_ref(),
                     );
                     Ok(result.owner_result(started.load(Ordering::Acquire)))
                 } else {
@@ -1529,6 +1545,7 @@ mod tests {
         };
         let replacement_output = temp.path().join("new");
         let submission = |actor_ref: ActorRef, event: Event, text: &str| Mutation::Submit {
+            steer: None,
             source: OperationSource {
                 actor: actor_ref,
                 event_ids: vec![event.id.clone()],

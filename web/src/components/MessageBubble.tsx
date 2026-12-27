@@ -890,6 +890,8 @@ export const MessageBubble = memo(
       <>
         <SharedRevokedMark groupId={groupId} event={ev} />
         <MessageFooter
+          priorityGroupId={isUserMessage && !isOptimistic && !inboundCopy ? groupId : undefined}
+          actorById={actorById}
           readOnly={readOnly}
           obligationSummary={obligationSummary}
           visibleReadStatusEntries={visibleReadStatusEntries}

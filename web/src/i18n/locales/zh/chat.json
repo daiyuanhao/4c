@@ -694,6 +694,17 @@
   "noMoreMessages": "没有更多消息了",
   "loadingHistory": "正在加载…",
   "deliveryFailedFor": "投递失败：{{names}}",
+  "priorityDelivery": {
+    "prioritize": "优先发送",
+    "insert": "立即插入",
+    "hint": "尝试在当前轮送达，不支持时优先在下一轮发送。",
+    "requesting": "正在请求…",
+    "steer": "等待插入",
+    "next": "已优先 · 下一轮送达",
+    "changed": "排队状态已变化",
+    "unconfirmed": "操作未确认，请查看送达状态",
+    "forActor": "优先发送给 {{name}}"
+  },
   "deliveryQueuedBusy": "排队中 · 本轮结束后送达",
   "deliveryQueuedBusyFor": "排队中（{{names}}）· 本轮结束后送达",
   "chetRequestNotSent": "这次请求没有发给 Chet，也没有执行。如仍需要，可以重发。",

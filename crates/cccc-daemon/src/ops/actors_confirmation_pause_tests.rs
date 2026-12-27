@@ -51,6 +51,7 @@ fn a_confirmation_the_user_is_answering_spends_no_automatic_start() {
                 &AtomicBool::new(false),
                 &mut std::collections::HashSet::new(),
                 &mut wakes,
+                None,
             ),
             actor_delivery_worker::BatchOutcome::Retry
         );

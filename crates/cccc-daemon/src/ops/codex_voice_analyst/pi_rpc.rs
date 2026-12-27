@@ -23,6 +23,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(40);
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 struct Request {
+    steer: Option<(String, String)>,
     command: String,
     params: Value,
     response: oneshot::Sender<io::Result<Value>>,
@@ -136,9 +137,20 @@ impl PiRpcClient {
         params: Value,
         timeout: Duration,
     ) -> io::Result<Value> {
+        self.request_for_turn(command, params, timeout, None).await
+    }
+
+    pub(super) async fn request_for_turn(
+        &self,
+        command: &str,
+        params: Value,
+        timeout: Duration,
+        steer: Option<(&str, &str)>,
+    ) -> io::Result<Value> {
         let (response, receiver) = oneshot::channel();
         self.commands
             .send(Command::Request(Request {
+                steer: steer.map(|(turn, input)| (turn.to_owned(), input.to_owned())),
                 command: command.into(),
                 params,
                 response,

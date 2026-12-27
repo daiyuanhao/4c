@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { ChatMessageData, LedgerEvent } from "../../types";
+import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 import { classNames } from "../../utils/classNames";
 import { CHET_WAIT_EXPIRED_REASON, deliveryReasonText } from "../../utils/deliveryReasonText";
@@ -11,6 +11,7 @@ import {
   GroupDeliveryRecovery,
   WebModelDeliveryRecovery,
 } from "../webModel/WebModelDeliveryRecovery";
+import { QueuedDelivery } from "./QueuedDelivery";
 import { SharedDeliveryStatus, type SharedDeliverySummary } from "./SharedDeliveryStatus";
 
 // 柔和圆角状态标签，具体底色与细边由主题样式控制。
@@ -22,6 +23,8 @@ const OBLIGATION_TONE = { replied: "ok", open: "neutral", closed: "muted" } as c
 const NAMED_TEXT_CLASS = "min-w-0 whitespace-normal break-words";
 
 export function MessageFooter({
+  priorityGroupId,
+  actorById,
   readOnly,
   obligationSummary,
   visibleReadStatusEntries,
@@ -35,6 +38,8 @@ export function MessageFooter({
   onShowRecipients,
   event,
 }: {
+  priorityGroupId?: string;
+  actorById?: ReadonlyMap<string, Actor>;
   readOnly?: boolean;
   obligationSummary: { replied: number; cancelled: number; total: number } | null;
   visibleReadStatusEntries: readonly (readonly [string, boolean])[];
@@ -338,14 +343,18 @@ export function MessageFooter({
               {queuedBusyLabel}
             </span>
           ) : (
-            <button
-              type="button"
-              className="touch-target-sm min-w-0 max-w-full truncate text-left text-[11px] leading-4 text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-secondary)]"
-              data-delivery-queued-busy
-              onClick={onShowRecipients}
-            >
-              {queuedBusyLabel}
-            </button>
+            queuedBusy.map(([id, status]) => (
+              <QueuedDelivery
+                key={JSON.stringify([event.id, id])}
+                groupId={priorityGroupId}
+                eventId={event.id}
+                actorId={id}
+                actor={actorById?.get(id)}
+                name={obligationEntries.length > 1 ? displayNameMap.get(id) || id : undefined}
+                priority={status.delivery_priority}
+                onShowRecipients={onShowRecipients}
+              />
+            ))
           )
         ) : null}
         {undelivered.length > 0 ? (

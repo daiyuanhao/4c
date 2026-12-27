@@ -1596,6 +1596,25 @@ fn message_deliver(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .iter()
         .map(|actor| actor.id.clone())
         .collect::<Vec<_>>();
+    if request.args.get("prioritize").and_then(Value::as_bool) == Some(true) {
+        if by != "user"
+            || source.by != "user"
+            || source.data.get("message_mode") == Some(&json!("mail"))
+            || force_ambiguous
+        {
+            return Err(OpError::new(
+                "permission_denied",
+                "only an outgoing user message can be prioritized",
+            ));
+        }
+        let [actor] = requested.as_slice() else {
+            return Err(OpError::new(
+                "invalid_actor_ids",
+                "choose exactly one recipient",
+            ));
+        };
+        return actor_delivery::prioritize(home, &group, actor, &source);
+    }
     let delivery_claims = requested
         .iter()
         .map(|actor| {

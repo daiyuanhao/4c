@@ -354,6 +354,7 @@ export type ObligationStatus = {
   delivery_reason_code?: string;
   delivery_evidence?: DeliveryEvidence | string;
   waiting_reason?: DeliveryWaitingReason | string;
+  delivery_priority?: "steer" | "next";
 };
 
 // Mail read receipt payload

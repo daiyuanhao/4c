@@ -946,6 +946,14 @@ export async function deliverMessage(
   );
 }
 
+/** Promote the original pending delivery for exactly one recipient. Never resend the message. */
+export function prioritizeMessage(groupId: string, sourceEventId: string, actorId: string) {
+  return apiJson<{ priority: "steer" | "next" }>(
+    `/api/v1/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(sourceEventId)}/deliver`,
+    { method: "POST", body: JSON.stringify({ actor_ids: [actorId], prioritize: true }) },
+  );
+}
+
 export async function cancelReplyRequest(groupId: string, sourceEventId: string) {
   return apiJson(
     `/api/v1/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(sourceEventId)}/reply-request/cancel`,

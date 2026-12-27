@@ -865,6 +865,47 @@ mod structured_admission {
     }
 
     #[test]
+    fn priority_moves_only_the_chosen_busy_message_and_never_interrupts_acp() {
+        let fixture = Fixture::new();
+        let group = &fixture.group.group_id;
+        let generation = local_headless::registered_generation(group, "worker")
+            .expect("owner")
+            .0;
+        let running = fixture.send("KEEP_OPEN END_AFTER_CANCEL");
+        fixture.wait(|| fixture.outcome(&running).as_deref() == Some("accepted"));
+        let first = fixture.send("FIRST_QUEUED");
+        let promoted = fixture.send("PROMOTE_THIS");
+        fixture.wait(|| fixture.outcome(&promoted).as_deref() == Some("failed"));
+        let promote =
+            |event: &Event| {
+                fixture.request("message_deliver",json!({
+            "source_event_id":event.id,"actor_ids":["worker"],"by":"user","prioritize":true
+        }))
+            };
+        assert!(!promote(&running).ok);
+        for _ in 0..2 {
+            let response = promote(&promoted);
+            assert!(response.ok, "priority refused: {:?}", response.error);
+        }
+        assert!(
+            local_headless::cancel_turn(group, "worker", &generation)
+                .expect("original still active")
+        );
+        fixture.wait(|| fixture.outcome(&first).as_deref() == Some("accepted"));
+        fixture.wait(|| fixture.outcome(&promoted).as_deref() == Some("accepted"));
+        let prompts: Vec<_> = fixture
+            .requests()
+            .into_iter()
+            .filter(|request| request["method"] == "session/prompt")
+            .map(|request| request["params"]["prompt"].to_string())
+            .collect();
+        assert_eq!(prompts.len(), 3);
+        assert!(prompts[1].contains("PROMOTE_THIS") && !prompts[1].contains("FIRST_QUEUED"));
+        assert!(prompts[2].contains("FIRST_QUEUED"));
+        assert!(!promote(&promoted).ok);
+    }
+
+    #[test]
     fn prepared_managed_input_stays_bound_to_its_validated_generation() {
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -893,6 +934,7 @@ mod structured_admission {
                 "GENERATION_BOUND_INPUT",
                 &cancelled,
                 &started,
+                None,
             )
         };
         assert!(matches!(

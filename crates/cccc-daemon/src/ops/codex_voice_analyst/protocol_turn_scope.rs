@@ -9,6 +9,7 @@ pub(super) struct PendingResponse {
     /// Thread the correlated `turn/start` targeted; sub-agent threads announce
     /// their own turns and must not count as competing with it.
     pub(super) thread_id: Option<String>,
+    pub(super) priority_input: bool,
 }
 
 impl PendingResponse {
@@ -27,6 +28,8 @@ impl PendingResponse {
             response,
             turn_delegation_id,
             thread_id,
+            priority_input: params["expectedTurnId"].is_string()
+                && params["clientUserMessageId"].is_string(),
         }
     }
 }

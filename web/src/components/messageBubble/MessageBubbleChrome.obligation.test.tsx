@@ -190,10 +190,24 @@ describe("queued busy delivery", () => {
     const queuedHost = renderHost({ peer1: { state: "", waitingReason: "actor_busy" } });
     const note = queuedHost.querySelector<HTMLElement>("[data-delivery-queued-busy]");
     expect(note?.textContent).toBe("Queued · sends after this turn");
+    expect(
+      queuedHost
+        .querySelector("[data-delivery-prioritize]")
+        ?.getAttribute("data-delivery-prioritize"),
+    ).toBe("peer1");
+    for (const options of [{ readOnly: true }, { mode: "mail" }]) {
+      expect(
+        renderHost(
+          { peer1: { state: "failed", waitingReason: "actor_busy" } },
+          options,
+        ).querySelector("[data-delivery-prioritize]"),
+      ).toBeNull();
+    }
     expect(queuedHost.querySelector('[data-status-tone="error"]')).toBeNull();
 
     const acceptedHost = renderHost({ peer1: { state: "accepted" } });
     expect(acceptedHost.querySelector("[data-delivery-queued-busy]")).toBeNull();
+    expect(acceptedHost.querySelector("[data-delivery-prioritize]")).toBeNull();
   });
 
   it("names the queued recipient when a multi-recipient message is partially queued", () => {
@@ -201,6 +215,10 @@ describe("queued busy delivery", () => {
       peer1: { state: "accepted" },
       peer2: { state: "", waitingReason: "actor_busy" },
     });
+    expect(host.querySelectorAll("[data-delivery-prioritize]")).toHaveLength(1);
+    expect(
+      host.querySelector("[data-delivery-prioritize]")?.getAttribute("data-delivery-prioritize"),
+    ).toBe("peer2");
     expect(host.querySelector("[data-delivery-queued-busy]")?.textContent).toBe(
       "Queued (Builder) · sends after this turn",
     );

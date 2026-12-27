@@ -124,6 +124,12 @@ pub(super) async fn fake_app_server() -> (
                     }
                     "turn/steer" => {
                         assert_eq!(request["params"]["expectedTurnId"], "turn-1");
+                        if request["params"]["input"][0]["text"] == "change direction" {
+                            assert_eq!(
+                                request["params"]["clientUserMessageId"],
+                                "cccc-voice:generation-a:actor-delivery:urgent"
+                            );
+                        }
                         send_result(&mut socket, id, json!({"turnId":"turn-1"})).await;
                     }
                     "turn/interrupt" => {

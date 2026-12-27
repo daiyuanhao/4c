@@ -13,6 +13,8 @@ use crate::ops::runtime_delivery::{DeliveryOutcome, DeliveryReason, DeliveryReco
 mod drain;
 mod gaps;
 mod lifecycle;
+mod priority;
+pub(super) use priority::{prioritize, priority_mode};
 mod terminal;
 #[cfg(test)]
 pub(crate) use drain::drain_group;
@@ -141,6 +143,7 @@ impl CompletedDelivery {
 /// `DeliveryWorker` 的退避睡眠，避免 4 秒退避空等，且通过递增序号彻底杜绝丢信号竞态。
 pub(super) struct WakeSignal {
     seq: Mutex<u64>,
+    priority: Mutex<priority::Requests>,
     cv: Condvar,
 }
 
@@ -155,6 +158,7 @@ impl WakeSignal {
     pub(super) fn new() -> Self {
         Self {
             seq: Mutex::new(0),
+            priority: Mutex::default(),
             cv: Condvar::new(),
         }
     }
@@ -1785,6 +1789,23 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
             let mut terminal_reason = None;
             // 在本轮提交尝试前拍下唤醒序号，避免提交碰壁与回合结束竞态丢唤醒。
             last_wake_seq = thread_wake.snapshot();
+            // Only split an unattempted batch. An uncertain handoff must keep its exact identity.
+            let selected = if attempted.is_empty() {
+                thread_wake
+                    .priority
+                    .lock()
+                    .ok()
+                    .and_then(|p| p.select(&mut batch))
+            } else {
+                None
+            };
+            let tail = if selected.is_some() {
+                batch.split_off(1)
+            } else {
+                Vec::new()
+            };
+            let steer = selected.as_ref().and_then(|request| request.steer.as_ref());
+            let mut refused = false;
             for attempt in 0..3 {
                 match actor_delivery_worker::process_batch_tracked(
                     &mut batch,
@@ -1792,6 +1813,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                     &thread_cancelled,
                     &mut attempted,
                     &mut wakes,
+                    steer,
                 ) {
                     actor_delivery_worker::BatchOutcome::Delivered => {
                         delivered = true;
@@ -1802,6 +1824,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                         break;
                     }
                     actor_delivery_worker::BatchOutcome::RetryBusy => {
+                        refused = true;
                         // 对方明确处于忙碌回合，立刻退出快重试循环并挂起等待 idle 唤醒。
                         break;
                     }
@@ -1837,6 +1860,16 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
             } else {
                 deferred_failures = 0;
                 wakes = Default::default();
+            }
+            if let Some(request) = selected {
+                let waiting = deferred.iter().any(|job| job.event.id == request.id);
+                if let Ok(mut priorities) = thread_wake.priority.lock() {
+                    priorities.settle(&request.id, waiting, refused);
+                }
+                deferred.extend(tail);
+                if !waiting && !deferred.is_empty() {
+                    thread_wake.notify();
+                }
             }
             attempted.retain(|id| deferred.iter().any(|job: &DeliveryJob| &job.event.id == id));
         }

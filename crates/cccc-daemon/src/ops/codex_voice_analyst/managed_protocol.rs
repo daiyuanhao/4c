@@ -22,6 +22,22 @@ fn client_input_id(generation: &str, input: &str) -> String {
     format!("cccc-voice:{generation}:{input}")
 }
 
+/// Normalize a provider's actual read, separately from the transport accepting a write.
+pub(super) fn priority_read(
+    generation: &str,
+    thread: &str,
+    turn: &str,
+    input: &str,
+) -> AnalystEvent {
+    AnalystEvent {
+        generation: generation.to_owned(),
+        requested_delegation_id: None,
+        message: json!({"method":INPUT_READ_METHOD, "params":{
+            "clientId":client_input_id(generation,input), "threadId":thread, "turnId":turn
+        }}),
+    }
+}
+
 /// The input a `clientId` names, if this generation submitted it.
 pub(crate) fn submitted_input<'a>(generation: &str, client_id: &'a str) -> Option<&'a str> {
     client_id
@@ -65,6 +81,53 @@ macro_rules! dispatch {
     };
 }
 pub(super) use dispatch;
+
+impl AnalystSession {
+    /// Group chat can correlate an extra Claude input independently of voice.
+    pub(crate) fn supports_priority_input(&self) -> bool {
+        matches!(
+            self.protocol,
+            ManagedProtocol::Codex(_) | ManagedProtocol::ClaudeStream(_) | ManagedProtocol::Pi(_)
+        )
+    }
+
+    pub(crate) async fn priority_input(
+        &self,
+        turn: &str,
+        input: &str,
+        text: &str,
+    ) -> io::Result<()> {
+        match &self.protocol {
+            ManagedProtocol::Codex(client) => client
+                .request(
+                    "turn/steer",
+                    json!({
+                        "threadId":self.thread_id,
+                        "expectedTurnId":turn,
+                        "clientUserMessageId":client_input_id(&self.generation, input),
+                        "input":[{"type":"text","text":text}]
+                    }),
+                    REQUEST_TIMEOUT,
+                )
+                .await
+                .map(drop),
+            ManagedProtocol::ClaudeStream(client) => client
+                .submit_prompt(input, text, Some(turn))
+                .await
+                .map(drop),
+            ManagedProtocol::Pi(client) => client
+                .request_for_turn(
+                    "steer",
+                    json!({"message":text}),
+                    REQUEST_TIMEOUT,
+                    Some((turn, input)),
+                )
+                .await
+                .map(drop),
+            _ => unsupported(NO_STEERING),
+        }
+    }
+}
 
 /// Requests about permissions and unstarted input reach only a session that
 /// owns its conversation; elsewhere the provider's terminal answers them.

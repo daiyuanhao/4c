@@ -439,9 +439,10 @@ pub(crate) fn submit(
     cancelled: &std::sync::atomic::AtomicBool,
     started: &std::sync::atomic::AtomicBool,
     target: Option<&OwnedTarget>,
+    steer: Option<&crate::ops::local_headless::TurnTarget>,
 ) -> io::Result<serde_json::Value> {
     super::controller::submit(
-        home, group, actor, events, text, cancelled, started, target, None,
+        home, group, actor, events, text, cancelled, started, target, None, steer,
     )
 }
 
@@ -468,6 +469,7 @@ pub(crate) fn submit_pty(
         started,
         target,
         Some(expected_pty),
+        None,
     )
 }
 

@@ -222,6 +222,7 @@ done"#.into()];
             "GENERATION_BOUND_INPUT",
             &cancelled,
             &started,
+            None,
         )
     };
     let path = temp.path().join("submitted.jsonl");

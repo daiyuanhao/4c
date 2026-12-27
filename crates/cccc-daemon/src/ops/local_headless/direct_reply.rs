@@ -351,8 +351,20 @@ fn is_special_non_direct_user_event(group: &GroupDoc, ev: &Event) -> bool {
 }
 
 fn event_addresses_user_or_replies_to(ev: &Event, source_id: &str) -> bool {
-    if !source_id.is_empty() && ev.data.get("reply_to").and_then(Value::as_str) == Some(source_id) {
-        return true;
+    if let Some(parent) = ev.data.get("reply_to").and_then(Value::as_str) {
+        if !source_id.is_empty() && parent == source_id {
+            return true;
+        }
+        // An earlier bridge can have replied to a later, prioritized message.
+        // It does not settle the older message that has only now reached its turn.
+        if ev
+            .data
+            .get("client_id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.starts_with("acp-bridge:"))
+        {
+            return false;
+        }
     }
     let Some(to) = ev.data.get("to").and_then(Value::as_array) else {
         // Broadcast / unspecified `to` reaches user in group chat.
@@ -732,6 +744,39 @@ mod tests {
         )];
         let target = target(&group, &events, "u1");
         assert_eq!(target, Some((vec!["user".into()], Some("u1".into()))));
+    }
+
+    #[test]
+    fn priority_reply_does_not_suppress_the_other_queued_answer() {
+        let group = empty_group();
+        let first = chat_to(
+            "first",
+            "user",
+            &["@foreman"],
+            "2026-12-24T10:00:00Z",
+            "first",
+        );
+        let next = chat_to(
+            "next",
+            "user",
+            &["@foreman"],
+            "2026-12-24T10:00:01Z",
+            "priority",
+        );
+        let mut reply = chat_to(
+            "reply",
+            "antigravity-1",
+            &["user"],
+            "2026-12-24T10:00:02Z",
+            "answer",
+        );
+        reply.data.insert("reply_to".into(), json!("next"));
+        reply
+            .data
+            .insert("client_id".into(), json!("acp-bridge:test:2"));
+        let events = [first, next, reply];
+        assert!(target(&group, &events, "first").is_some());
+        assert!(target(&group, &events, "next").is_none());
     }
 
     #[test]

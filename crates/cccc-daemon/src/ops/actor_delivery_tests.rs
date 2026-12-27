@@ -1002,6 +1002,7 @@ fn a_read_only_shared_replica_delivers_like_a_paused_group() {
             &AtomicBool::new(false),
             &mut attempted,
             &mut actor_delivery_worker::WakeBudget::default(),
+            None,
         ),
         actor_delivery_worker::BatchOutcome::Retry
     );

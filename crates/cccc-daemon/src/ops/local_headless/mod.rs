@@ -53,6 +53,13 @@ use std::sync::atomic::AtomicBool;
 #[cfg(test)]
 pub use supervisor::submit_batch;
 pub(crate) use supervisor::submit_batch_marked;
+
+/// A priority message must never steer a different turn, including after an owner restart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub(crate) struct TurnTarget {
+    pub generation: String,
+    pub turn_id: String,
+}
 pub use supervisor::{
     detach_after_viewer_exit, ensure_viewer, kill_all_requests, ready_for_mail_notice, running,
     start, status, stop, stop_all, stop_group, supports,

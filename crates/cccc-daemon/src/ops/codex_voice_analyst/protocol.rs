@@ -334,9 +334,14 @@ async fn protocol_loop<S>(
                     let Some(id) = message.get("id").and_then(Value::as_u64) else { continue };
                     let Some(pending_response) = pending.remove(&id) else { continue };
                     let result = if let Some(error) = message.get("error") {
-                        Err(io::Error::other(format!(
-                            "Codex app-server request failed: {error}"
-                        )))
+                        if pending_response.priority_input {
+                            // Only a correlated RPC rejection can go back to the queue.
+                            Err(io::Error::new(io::ErrorKind::WouldBlock, "Codex declined the steer"))
+                        } else {
+                            Err(io::Error::other(format!(
+                                "Codex app-server request failed: {error}"
+                            )))
+                        }
                     } else {
                         Ok(message.get("result").cloned().unwrap_or(Value::Null))
                     };

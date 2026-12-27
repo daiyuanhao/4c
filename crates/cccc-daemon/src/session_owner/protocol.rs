@@ -133,6 +133,8 @@ pub(super) enum Mutation {
         actor: Box<Actor>,
         events: Vec<Event>,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steer: Option<crate::ops::local_headless::TurnTarget>,
     },
     Permission {
         actor: ActorRef,

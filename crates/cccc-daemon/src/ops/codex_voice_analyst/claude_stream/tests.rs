@@ -311,6 +311,50 @@ async fn a_used_up_quota_reaches_the_fallback_with_its_code() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn priority_joins_only_the_named_claude_turn_and_preserves_response_identity() {
+    let mut f = Fixture::new(&[]).await;
+    let active = f
+        .client
+        .start_prompt("original", "hold")
+        .await
+        .expect("admit");
+    while f.next().await.message["method"] != "turn/started" {}
+    for target in [None, Some("stale")] {
+        assert_eq!(
+            f.client
+                .submit_prompt("other", "do not write", target)
+                .await
+                .expect_err("held")
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+    f.client
+        .submit_prompt("urgent", "correction", Some(&active))
+        .await
+        .expect("steer");
+    loop {
+        let event = f.next().await;
+        assert_ne!(
+            event.message["method"], "turn/completed",
+            "must not publish partial text"
+        );
+        if event.message["method"] == "cccc/inputRead" {
+            assert_eq!(event.message["params"]["turnId"], active);
+            assert_eq!(
+                event.message["params"]["clientId"],
+                "cccc-voice:generation:urgent"
+            );
+            break;
+        }
+    }
+    let followup = f.turn().await;
+    assert_eq!(followup.status, "completed");
+    assert_eq!(followup.text, "hello there");
+    f.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_member_without_the_group_tools_stops_with_a_reason() {
     let mut f = Fixture::new(&[("tools", "failed")]).await;
     f.client

@@ -694,6 +694,17 @@
   "noMoreMessages": "これ以上メッセージはありません",
   "loadingHistory": "読み込み中…",
   "deliveryFailedFor": "配信失敗: {{names}}",
+  "priorityDelivery": {
+    "prioritize": "優先送信",
+    "insert": "今すぐ送信",
+    "hint": "対応している場合は現在のターンに追加し、それ以外は次のターンで優先送信します。",
+    "requesting": "リクエスト中…",
+    "steer": "挿入待ち",
+    "next": "次のターンで優先送信",
+    "changed": "待機状態が変わりました",
+    "unconfirmed": "操作を確認できません。配信状態をご確認ください。",
+    "forActor": "{{name}} に優先送信"
+  },
   "deliveryQueuedBusy": "待機中 · このターン終了後に送信",
   "deliveryQueuedBusyFor": "待機中（{{names}}）· このターン終了後に送信",
   "chetRequestNotSent": "このリクエストは Chet に送られず、実行もされていません。必要なら、もう一度送ってください。",
