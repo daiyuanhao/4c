@@ -161,10 +161,10 @@ describe("appearance choices inside their real hosts", () => {
           },
           {
             name: "theme",
-            options: ["themeLight", "themeDark", "themeSystem"],
+            options: ["themeLight", "themeDark", "themeSystem", "themeSolar"],
             initial: theme === "dark" ? "themeDark" : "themeLight",
-            pick: "themeSystem",
-            value: "system",
+            pick: "themeSolar",
+            value: "solar",
             change: onTheme,
           },
         ] as const;
@@ -189,6 +189,10 @@ describe("appearance choices inside their real hosts", () => {
           expect(outerOpen(host), choice.name).toBe(true);
           expect(onClose, choice.name).not.toHaveBeenCalled();
         }
+        // 选中 solar 后在下方展示今日当地日出/日落小字提示
+        expect(
+          document.querySelector("[data-appearance-preferences] [data-solar-theme-schedule]"),
+        ).not.toBeNull();
 
         const layoutGroup = document.querySelector<HTMLElement>(
           '[data-appearance-preferences] [data-appearance-choice="terminalLayout"]',

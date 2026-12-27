@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TextScale, Theme } from "../../types";
 import { normalizeLanguageCode } from "../../i18n/languages";
+import { formatSolarTime, getTodaySolarTimes } from "../../utils/solarTheme";
 import { getTextScaleLabel, TEXT_SCALE_OPTIONS } from "../../utils/textScale";
 import { SegmentedChoice, type SegmentedOption } from "../ui/segmented-choice";
 import {
@@ -81,6 +82,17 @@ export function AppearancePreferences({
   // starts folded.
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
+  const solarSchedule = (() => {
+    if (theme !== "solar") return "";
+    const times = getTodaySolarTimes();
+    if (times.sunriseMs !== null && times.sunsetMs !== null) {
+      return t("themeSolarSchedule", {
+        sunrise: formatSolarTime(times.sunriseMs),
+        sunset: formatSolarTime(times.sunsetMs),
+      });
+    }
+    return t("themeSolarFallback");
+  })();
   return (
     <fieldset className="min-w-0" data-appearance-preferences>
       <legend className="sr-only">{t("appearanceSection")}</legend>
@@ -93,8 +105,17 @@ export function AppearancePreferences({
           { value: "light", label: t("themeLight") },
           { value: "dark", label: t("themeDark") },
           { value: "system", label: t("themeSystem") },
+          { value: "solar", label: t("themeSolar") },
         ]}
       />
+      {solarSchedule ? (
+        <p
+          data-solar-theme-schedule
+          className="-mt-1 px-2 pb-1.5 text-[11px] leading-4 tabular-nums text-[var(--color-text-tertiary)]"
+        >
+          {solarSchedule}
+        </p>
+      ) : null}
       <AppearanceChoice
         name="language"
         label={t("common:language")}

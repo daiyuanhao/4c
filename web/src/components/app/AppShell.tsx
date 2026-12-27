@@ -28,6 +28,7 @@ import type {
   GroupMeta,
   GroupRuntimeStatus,
   TextScale,
+  Theme,
 } from "../../types";
 import {
   getSidebarWidthCssValue,
@@ -70,7 +71,7 @@ type AppShellProps = {
   selectedGroupRuntimeStatus: GroupRuntimeStatus | null;
   selectedGroupActorsHydrating: boolean;
   selectedGroupActorStatusProvisional: boolean;
-  theme: "light" | "dark" | "system";
+  theme: Theme;
   textScale: TextScale;
   sseStatus: "connected" | "connecting" | "disconnected";
   groupLabelById: Record<string, string>;
@@ -83,7 +84,7 @@ type AppShellProps = {
   eventContainerRef: React.MutableRefObject<HTMLDivElement | null>;
   contentRef: React.MutableRefObject<HTMLDivElement | null>;
   chatAtBottomRef: React.MutableRefObject<boolean>;
-  onThemeChange: (theme: "light" | "dark" | "system") => void;
+  onThemeChange: (theme: Theme) => void;
   onTextScaleChange: (scale: TextScale) => void;
   onSelectGroup: (groupId: string) => void;
   onWarmGroup: (groupId: string) => void;

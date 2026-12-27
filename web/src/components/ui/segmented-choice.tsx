@@ -83,7 +83,8 @@ export function SegmentedChoice<Value extends string | number>({
               }
             }}
             className={classNames(
-              "min-w-0 rounded-lg px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:opacity-50",
+              "min-w-0 rounded-lg text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:opacity-50",
+              fill && options.length >= 4 ? "px-1.5" : "px-3",
               // Filled choices stay on one row; wrapping choices allow long localized labels
               // to break onto a second line instead of clipping on narrow screens.
               fill

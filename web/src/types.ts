@@ -1,7 +1,7 @@
 // Shared type definitions for CCCC Web UI
 
 // Theme types
-export type Theme = "light" | "dark" | "system";
+export type Theme = "light" | "dark" | "system" | "solar";
 export type TextScale = 70 | 90 | 100 | 125;
 
 export type GroupRuntimeStatus = {
