@@ -65,7 +65,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Dictate quick replies to agents.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Convert your voice into quick replies on device.</string>
+	<string>Turn your voice into text replies. Audio may be sent to Apple for recognition.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

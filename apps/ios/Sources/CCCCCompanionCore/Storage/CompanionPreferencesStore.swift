@@ -3,7 +3,8 @@ import Foundation
 /// 本地非敏感 UI 偏好与草稿持久化存储（隔离于 Keychain 凭据）：
 /// - 按条目/按群未发送草稿（`reply_drafts.json`）；
 /// - 按群上次选中的收件人（`chat_recipients.json`）；
-/// - 用户自定义主机别名（`host_aliases.json`，合并 Rust 核心主机快照时优先保留）。
+/// - 用户自定义主机别名（`host_aliases.json`，合并 Rust 核心主机快照时优先保留）；
+/// - 各主机工作台最近一次的归档分组（`archived_groups.json`）。
 public struct CompanionPreferencesStore: Sendable {
     private let baseDirectoryURL: URL?
 
@@ -25,6 +26,10 @@ public struct CompanionPreferencesStore: Sendable {
 
     private var hostAliasesFileURL: URL {
         resolvedDirectory.appendingPathComponent("host_aliases.json")
+    }
+
+    private var archivedGroupsFileURL: URL {
+        resolvedDirectory.appendingPathComponent("archived_groups.json")
     }
 
     public func loadDrafts() -> [String: String] {
@@ -51,14 +56,22 @@ public struct CompanionPreferencesStore: Sendable {
         saveDictionary(aliases, to: hostAliasesFileURL)
     }
 
-    private func loadDictionary(from url: URL) -> [String: String] {
+    public func loadArchivedGroups() -> [String: Set<String>] {
+        loadDictionary(from: archivedGroupsFileURL)
+    }
+
+    public func saveArchivedGroups(_ groups: [String: Set<String>]) {
+        saveDictionary(groups, to: archivedGroupsFileURL)
+    }
+
+    private func loadDictionary<Value: Decodable>(from url: URL) -> [String: Value] {
         guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([String: String].self, from: data)
+              let decoded = try? JSONDecoder().decode([String: Value].self, from: data)
         else { return [:] }
         return decoded
     }
 
-    private func saveDictionary(_ value: [String: String], to url: URL) {
+    private func saveDictionary<Value: Encodable>(_ value: [String: Value], to url: URL) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),

@@ -2,4 +2,4 @@
 "NSFaceIDUsageDescription" = "在查看或审批主机请求前解锁 CCCC 伴侣端。";
 "NSLocalNetworkUsageDescription" = "在局域网内直连已配对的 CCCC 主机。";
 "NSMicrophoneUsageDescription" = "通过语音快速回复成员。";
-"NSSpeechRecognitionUsageDescription" = "在设备本地将语音转为文字回复。";
+"NSSpeechRecognitionUsageDescription" = "将语音转为文字回复，语音可能会发送给 Apple 识别。";

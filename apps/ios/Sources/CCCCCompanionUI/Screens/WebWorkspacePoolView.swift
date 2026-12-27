@@ -38,6 +38,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
 
     let activeHost: HostRecord
     let validHostIds: Set<String>
+    let isInboxPresented: Bool
     let target: WebWorkspaceTarget?
     let overrideStyle: UIUserInterfaceStyle
     let hostColorScheme: String?
@@ -48,6 +49,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     @Binding var progress: Double
     @Binding var currentURL: URL?
     @Binding var loadErrorMessage: String?
+    let onArchivedGroupsChange: ([String], String) -> Void
     let onWebThemeModeChange: (CompanionAppearanceMode) -> Void
     let onExternalURL: (URL) -> Void
 
@@ -89,7 +91,6 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.parent = self
         context.coordinator.applyState(from: self)
     }
 
@@ -120,7 +121,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             }
         }
 
-        var parent: CompanionWebWorkspacePoolView
+        private var parent: CompanionWebWorkspacePoolView
         private weak var containerView: UIView?
         private var poolPolicy = WebWorkspacePoolPolicy(maxCapacity: CompanionWebWorkspacePoolView.maxCachedHosts)
         private var instances: [String: HostedWebInstance] = [:]
@@ -148,6 +149,15 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         }
 
         func applyState(from view: CompanionWebWorkspacePoolView) {
+            // 同一页面写入 localStorage 不触发 storage 事件，打开收件箱或切走时读取最新偏好。
+            let openingInbox = view.isInboxPresented && !parent.isInboxPresented
+            parent = view
+            if let currentActiveHostId,
+               openingInbox || currentActiveHostId != view.activeHost.hostId,
+               let previous = instances[currentActiveHostId] {
+                syncArchivedGroups(from: previous)
+            }
+
             // 1. 清理已移除或吊销的主机实例
             let prunedIds = poolPolicy.prune(validHostIds: view.validHostIds)
             for hostId in prunedIds {
@@ -404,6 +414,22 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             instances.values.first { $0.webView === webView }
         }
 
+        private func syncArchivedGroups(from instance: HostedWebInstance) {
+            let webView = instance.webView
+            guard let url = webView.url, instance.host.isSameOrigin(as: url) else { return }
+            // 与 Web groupStoreCore.ts 共用归档列表。键被移除代表全部恢复，读取失败则保留上次快照。
+            webView.evaluateJavaScript(
+                "JSON.parse(localStorage.getItem('cccc-archived-group-ids') ?? '[]')",
+                in: nil,
+                in: .defaultClient
+            ) { [weak self, weak instance] result in
+                guard let self, let instance, self.instances[instance.hostId] === instance,
+                      let url = instance.webView.url, instance.host.isSameOrigin(as: url),
+                      case .success(let ids as [String]) = result else { return }
+                self.parent.onArchivedGroupsChange(ids, instance.hostId)
+            }
+        }
+
         // MARK: - WKScriptMessageHandler
 
         func userContentController(
@@ -555,6 +581,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if let matched = instance(for: webView) {
                 matched.lastErrorMessage = nil
+                syncArchivedGroups(from: matched)
                 if matched.hostId == currentActiveHostId {
                     parent.loadErrorMessage = nil
                 }

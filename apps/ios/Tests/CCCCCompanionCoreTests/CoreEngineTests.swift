@@ -203,6 +203,58 @@ struct CoreEngineTests {
         #expect(sorted.map(\.kind) == [.waitingApproval, .waitingReply, .memberError])
     }
 
+    @Test("Archived groups stay out of inbox navigation per host without suppressing pending items")
+    @MainActor
+    func inboxGroupArchives() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hostStore = HostStore(directoryURL: directory)
+        let hosts = ["studio", "laptop"].map { id in
+            HostRecord(
+                hostId: id, displayName: id, baseURL: URL(string: "https://\(id).example")!,
+                hostPublicKey: "", deviceId: id, deviceName: "iPhone", scopes: [.read]
+            )
+        }
+        try await hostStore.saveHosts(hosts)
+        let adapter = StubMultiHostAdapter(groups: [
+            GroupNeedsYouCounts(groupId: "g1", title: "Active", unreadCount: 0, runningCount: 2, needsYouCount: 3),
+            GroupNeedsYouCounts(groupId: "g2", title: "Idle", unreadCount: 0, runningCount: 0, needsYouCount: 0),
+        ])
+        func makeStore() -> CompanionStore {
+            CompanionStore(
+                adapter: CompositeClientAdapter(liveAdapter: adapter),
+                hostStore: hostStore,
+                identityStore: DeviceIdentityStore(secretStore: InMemorySecretStore()),
+                offlineQueue: OfflineActionQueue(directoryURL: directory),
+                snapshotDirectoryURL: directory,
+                seedDemoIfEmpty: false
+            )
+        }
+        let store = makeStore()
+        await store.bootstrap()
+        store.selectedGroupKey = "studio::g1"
+        store.updateArchivedGroups(["g1", " g1 "], forHostId: "studio")
+        #expect(store.selectedGroupKey == nil)
+        #expect(store.workingGroups.map(\.id) == ["laptop::g1"])
+        #expect(store.idleChatGroups.count == 2)
+        #expect(store.needsYouRows.count == 6)
+        #expect(store.resolveRow(hostId: "studio", groupId: "g1", itemId: nil)?.groupTitle == "Active")
+
+        store.selectedHostId = "studio"
+        store.searchQuery = "Active"
+        #expect(store.chatGroups.isEmpty)
+        store.updateArchivedGroups(["g1", "g2"], forHostId: "studio")
+        #expect(store.filteredGroups.isEmpty)
+        #expect(store.totalNeedsYouCount == 6)
+
+        let reloaded = makeStore()
+        await reloaded.bootstrap()
+        #expect(reloaded.chatGroups.map(\.id) == ["laptop::g1", "laptop::g2"])
+        reloaded.updateArchivedGroups([], forHostId: "studio")
+        #expect(reloaded.chatGroups.count == 4)
+        #expect(CompanionPreferencesStore(directoryURL: directory).loadArchivedGroups().isEmpty)
+    }
+
     @Test("NeedsYouItem parses #22 waiting_approval and nested question action_payload")
     func parsesIssue22ActionPayloads() {
         let approval = NeedsYouItem(
@@ -1319,6 +1371,8 @@ private actor StubRustCoreBackend: RustCoreBackend {
 }
 
 private struct StubMultiHostAdapter: ClientCoreAdapter {
+    var groups: [GroupNeedsYouCounts] = []
+
     func fetchNeedsYou(host: HostRecord) async throws -> NeedsYouSummary {
         if host.hostId == "host_revoked" {
             throw ClientCoreError.unauthorizedRevoked
@@ -1353,7 +1407,7 @@ private struct StubMultiHostAdapter: ClientCoreAdapter {
                     summary: "Approve release"
                 ),
             ],
-            groups: []
+            groups: groups
         )
     }
 

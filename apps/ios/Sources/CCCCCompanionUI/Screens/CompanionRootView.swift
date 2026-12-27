@@ -55,6 +55,7 @@ public struct CompanionRootView: View {
                     target: $webTarget,
                     appearance: appearance,
                     switchNoticeText: hostSwitchNotice,
+                    isInboxPresented: isShowingInbox,
                     onSwitchHost: { host in
                         switchWebHost(to: host, explicitURL: nil)
                     },

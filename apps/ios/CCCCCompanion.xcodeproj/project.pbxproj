@@ -19,6 +19,9 @@
 		AA0000090000000000000001 /* CCCCCompanionUI in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000050000000000000001 /* CCCCCompanionUI */; };
 		AA0000100000000000000001 /* CCCCCompanionNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CC0000020000000000000001 /* CCCCCompanionNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AA0000110000000000000001 /* CCCCCompanionWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CC0000030000000000000001 /* CCCCCompanionWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA0000130000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* PrivacyInfo.xcprivacy */; };
+		AA0000140000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* PrivacyInfo.xcprivacy */; };
+		AA0000150000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +74,7 @@
 		CC0000010000000000000001 /* CCCCCompanion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CCCCCompanion.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CC0000020000000000000001 /* CCCCCompanionNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CCCCCompanionNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		CC0000030000000000000001 /* CCCCCompanionWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CCCCCompanionWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000160000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -122,6 +126,7 @@
 				BB0000030000000000000001 /* Info.plist */,
 				BB0000040000000000000001 /* CCCCCompanion.entitlements */,
 				BB0000120000000000000001 /* InfoPlist.strings */,
+				BB0000160000000000000001 /* PrivacyInfo.xcprivacy */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -197,6 +202,7 @@
 			buildPhases = (
 				660000020000000000000001 /* Sources */,
 				330000020000000000000001 /* Frameworks */,
+				770000020000000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -216,6 +222,7 @@
 			buildPhases = (
 				660000030000000000000001 /* Sources */,
 				330000030000000000000001 /* Frameworks */,
+				770000030000000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -272,6 +279,23 @@
 			files = (
 				AA0000020000000000000001 /* Assets.xcassets in Resources */,
 				AA0000120000000000000001 /* InfoPlist.strings in Resources */,
+				AA0000130000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		770000020000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000140000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		770000030000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000150000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -340,7 +364,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 0.1.0;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 10;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -359,7 +383,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 0.1.0;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 10;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_COMPILATION_MODE = wholemodule;

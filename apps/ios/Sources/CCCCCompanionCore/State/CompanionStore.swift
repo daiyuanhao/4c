@@ -80,6 +80,7 @@ public final class CompanionStore {
     public var selectedHostId: String? = nil
     public var selectedGroupKey: String? = nil
     public var searchQuery: String = ""
+    private var archivedGroupIdsByHost: [String: Set<String>] = [:]
 
     // 按需懒加载的群聊上下文缓存（仅在打开详情展开时填充）
     public private(set) var threadMessagesByKey: [String: [ThreadMessage]] = [:]
@@ -189,6 +190,7 @@ public final class CompanionStore {
             try? await hostStore.saveHosts(storedHosts)
         }
         hosts = storedHosts
+        archivedGroupIdsByHost = preferencesStore.loadArchivedGroups()
         await reloadPendingOfflineActions()
         hasBootstrapped = true
     }
@@ -433,34 +435,33 @@ public final class CompanionStore {
         }
     }
 
+    /// 归档是工作台本机偏好。仅隐藏分组入口，保留待办、通知和详情跳转。
+    public func updateArchivedGroups(_ groupIds: [String], forHostId hostId: String) {
+        guard hosts.contains(where: { $0.hostId == hostId && $0.supportsWebWorkspace }) else { return }
+        let ids = Set(groupIds.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        guard ids != archivedGroupIdsByHost[hostId, default: []] else { return }
+        archivedGroupIdsByHost[hostId] = ids.isEmpty ? nil : ids
+        preferencesStore.saveArchivedGroups(archivedGroupIdsByHost)
+        if let selectedGroupKey, ids.contains(where: { "\(hostId)::\($0)" == selectedGroupKey }) {
+            self.selectedGroupKey = nil
+        }
+    }
+
     public var filteredGroups: [GroupSummary] {
         allGroups.filter { group in
-            if let selectedHostId, group.hostId != selectedHostId {
-                return false
-            }
-            return true
+            if let selectedHostId, group.hostId != selectedHostId { return false }
+            return archivedGroupIdsByHost[group.hostId]?.contains(group.groupId) != true
         }
     }
 
     public var workingGroups: [GroupSummary] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return allGroups.filter { group in
-            guard group.runningCount > 0 else { return false }
-            if let selectedHostId, group.hostId != selectedHostId { return false }
-            if let selectedGroupKey, group.id != selectedGroupKey { return false }
-            if !query.isEmpty {
-                return group.title.localizedCaseInsensitiveContains(query)
-                    || group.hostName.localizedCaseInsensitiveContains(query)
-            }
-            return true
-        }
+        chatGroups.filter { $0.runningCount > 0 }
     }
 
     /// 供「暂无待处理」空态或轻量群聊入口展示当前筛选下的全部可用工作组。
     public var chatGroups: [GroupSummary] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return allGroups.filter { group in
-            if let selectedHostId, group.hostId != selectedHostId { return false }
+        return filteredGroups.filter { group in
             if let selectedGroupKey, group.id != selectedGroupKey { return false }
             if !query.isEmpty {
                 return group.title.localizedCaseInsensitiveContains(query)
@@ -1185,6 +1186,9 @@ public final class CompanionStore {
         }
         if hostAliasesById.removeValue(forKey: host.hostId) != nil {
             preferencesStore.saveHostAliases(hostAliasesById)
+        }
+        if archivedGroupIdsByHost.removeValue(forKey: host.hostId) != nil {
+            preferencesStore.saveArchivedGroups(archivedGroupIdsByHost)
         }
         if selectedHostId == host.hostId {
             selectedHostId = nil

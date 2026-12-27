@@ -32,6 +32,7 @@ public struct WebWorkspaceView: View {
     @Binding var target: WebWorkspaceTarget?
     @Bindable var appearance: AppearanceCoordinator
     let switchNoticeText: String?
+    let isInboxPresented: Bool
     let onSwitchHost: (HostRecord) -> Void
     let onOpenInbox: () -> Void
     let onOpenHosts: () -> Void
@@ -59,6 +60,7 @@ public struct WebWorkspaceView: View {
         target: Binding<WebWorkspaceTarget?>,
         appearance: AppearanceCoordinator = AppearanceCoordinator(),
         switchNoticeText: String? = nil,
+        isInboxPresented: Bool = false,
         onSwitchHost: @escaping (HostRecord) -> Void = { _ in },
         onOpenInbox: @escaping () -> Void = {},
         onOpenHosts: @escaping () -> Void,
@@ -70,6 +72,7 @@ public struct WebWorkspaceView: View {
         self._target = target
         self.appearance = appearance
         self.switchNoticeText = switchNoticeText
+        self.isInboxPresented = isInboxPresented
         self.onSwitchHost = onSwitchHost
         self.onOpenInbox = onOpenInbox
         self.onOpenHosts = onOpenHosts
@@ -108,6 +111,7 @@ public struct WebWorkspaceView: View {
                     CompanionWebWorkspacePoolView(
                         activeHost: host,
                         validHostIds: Set(webCapableHosts.map(\.hostId)),
+                        isInboxPresented: isInboxPresented,
                         target: target,
                         overrideStyle: appearance.uiUserInterfaceStyle,
                         hostColorScheme: appearance.webHostColorScheme,
@@ -118,6 +122,7 @@ public struct WebWorkspaceView: View {
                         progress: $progress,
                         currentURL: $activeURL,
                         loadErrorMessage: $loadErrorMessage,
+                        onArchivedGroupsChange: store.updateArchivedGroups,
                         onWebThemeModeChange: { nextMode in
                             if appearance.mode != nextMode {
                                 appearance.mode = nextMode

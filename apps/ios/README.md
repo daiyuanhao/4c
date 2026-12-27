@@ -13,7 +13,8 @@ Strict companion boundary: no daemon, no local agent runtime, and no transcript 
     - **`PreviewClientAdapter`** + **`CompositeClientAdapter`** for multi-host isolation and offline preview.
 - **`CCCCCompanionUI`** (Swift Package target):
   - Cross-host `Needs You` inbox (`Needs you` / `Working` / `Settled`), host/group filters, search, virtualized `LazyVStack`.
-  - One-tap Approve/Deny, quick choice chips, text + on-device Speech dictation quick reply, and collapsed on-demand group context loading.
+  - Group shortcuts and filters follow each host’s archive list in the embedded web workspace on this iPhone. Restoring a group brings it back the next time the inbox opens. Pending actions and notifications remain available for archived groups.
+  - One-tap Approve/Deny, quick choice chips, typed or dictated replies, and on-demand group context. Dictation may send audio to Apple for speech recognition.
   - AVFoundation QR pairing scanner (auto-reads reachable `base_url` from QR with optional override), host & scope management with isolated single-host revocation, Face ID/Touch ID lock (`LocalAuthentication`), APNs wake-only + interactive notifications (`NEEDS_YOU_APPROVAL` / `NEEDS_YOU_REPLY`) + badge count sync, WidgetKit & ActivityKit Live Activity views.
 - **`CCCCCompanion.xcodeproj`**:
   - `CCCCCompanion` (iOS App)
