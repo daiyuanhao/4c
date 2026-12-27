@@ -1,55 +1,41 @@
 ---
 layout: home
-
 hero:
-  name: CCCC
-  text: Coordinate your coding agents like a group chat
-  tagline: "Claude Code, Codex and other agents share one Group: they split the work, review each other, and every message stays on the record. Agents can collect the questions that need your answer under Waiting for you."
-  image:
-    src: /logo.svg
-    alt: CCCC
+  text: One chat for your coding agents
+  tagline: Ask Codex to fix a bug and Claude Code to review the change. Follow their work from your Mac or phone.
   actions:
     - theme: brand
-      text: Get started
-      link: /guide/getting-started/
+      text: Download Mac DMG
+      link: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg
     - theme: alt
-      text: Supported runtimes
-      link: /guide/runtimes
-    - theme: alt
-      text: Website
-      link: https://cccc.sh/en
-
-features:
-  - title: Install and start
-    details: Install with one command, run <code>cccc</code>, and open the Web UI at http://127.0.0.1:8848.
-    link: /guide/getting-started/
-    linkText: Getting Started
-  - title: Connect the sessions you already run
-    details: Bring running Claude Code, Codex, Pi and OpenCode sessions into a Group. Each app keeps its account, approvals and terminal. Experimental.
-    link: /guide/local-sessions
-    linkText: Native sessions
-  - title: Let CCCC run agents
-    details: Create a Group for a project, add agents on the runtimes you have installed, and start them together.
-    link: /guide/getting-started/web
-    linkText: Web UI quick start
-  - title: From your phone or IM
-    details: Open the Web UI on your phone through a tunnel or your own network, or relay a Group's messages to Telegram, Slack, Discord and other chats.
-    link: /guide/faq#how-do-i-access-cccc-from-my-phone
-    linkText: Access from a phone
-  - title: Link several instances
-    details: CCCC Connect carries messages, replies and small files between selected Groups on different instances.
-    link: /guide/connect
-    linkText: CCCC Connect
-  - title: Reference and SDK
-    details: CLI commands, the MCP tools agents use, and Python, TypeScript and Rust clients for a running CCCC.
-    link: /reference/cli
-    linkText: CLI reference
+      text: Install CLI & Web UI
+      link: /guide/getting-started/#website-installer-recommended
 ---
 
+<script setup>
+import overview from '../screenshots/overview.webp'
+</script>
+
+<div class="mac-download">
+  <span>4C v0.5.0 · Apple Silicon · macOS 13+</span>
+  <span>Ad hoc signed, without Apple notarization · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256">SHA-256</a></span>
+  <a href="./guide/getting-started/#mac-desktop">Mac setup and verification</a>
+</div>
+
 <figure class="home-screens">
-  <div class="home-screens-images">
-    <a class="home-screens-desktop" href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="Open the full CCCC desktop interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="A CCCC desktop Group showing a delegated task, an agent review and the attached review notes" width="3520" height="2200" loading="lazy"></a>
-    <a class="home-screens-phone" href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="Open the full CCCC mobile interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="A question with answer choices under Waiting in the CCCC mobile view" width="780" height="1688" loading="lazy"></a>
-  </div>
-  <figcaption>English UI · Example data</figcaption>
+  <a :href="overview"><img :src="overview" alt="A 4C group coordinating a code review on desktop and a question awaiting a reply on mobile" width="3200" height="1952"></a>
 </figure>
+
+## Start a project
+
+- [Create your first group](/guide/getting-started/web) and add [agents installed on your computer](/guide/runtimes).
+- [Bring an existing session](/guide/local-sessions) into your group with its current account, terminal and approvals.
+- [Answer questions from your phone](/guide/faq#how-do-i-access-cccc-from-my-phone) or [connect a chat app](/guide/im-bridge/).
+
+## Work across computers
+
+- [Add a host on your Mac](/guide/getting-started/#mac-desktop) to switch between servers or open them side by side.
+- [Invite a teammate](/guide/web-ui#invite-people-to-a-group-chat) to share one conversation and project folder.
+- [Connect separate groups](/guide/connect) to exchange messages and files while keeping their workspaces separate.
+
+[CLI reference](/reference/cli) · [SDKs](/sdk/) · [Release notes](/release/)

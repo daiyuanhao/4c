@@ -4,12 +4,11 @@ Use the Web interface to create a working Group, start Agents and follow their w
 
 ## 1. Open CCCC
 
-Run `cccc`, then open [http://127.0.0.1:8848/](http://127.0.0.1:8848/).
-This starts the daemon and Web interface. Keep the terminal running.
+Open [4C.app on your Mac](./#mac-desktop), or run `cccc` and open [http://127.0.0.1:8848/](http://127.0.0.1:8848/) in your browser. When using the CLI, keep the terminal running.
 
 ## 2. Create a Group
 
-Click **+ New** in the sidebar. Choose a project directory on the machine running
+Click **Create Your First Group** or **+** in the sidebar. Choose a project directory on the machine running
 CCCC, give the Group a name, and create it. **Browse** lets you select a directory
 without typing its full path. Group administration requires administrator access.
 

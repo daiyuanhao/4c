@@ -1,140 +1,113 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/dweb-channel/4c/main/assets/readme/hero.svg" width="100%" alt="CCCC は各グループのローカル台帳と明確な配信状態を使い、エージェントと接続先グループの協調を支えます" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/header-ja-dark.webp">
+  <img src="assets/readme/header-ja-light.webp" alt="4C：作業はエージェント、決めるのはあなた" width="100%">
+</picture>
 
-# CCCC
+[English](README.md) · [简体中文](README.zh-CN.md) · **日本語**
 
-### コーディングエージェントをグループチャットのように指揮する
+# 4C
 
-**机でタスクを出し、スマートフォンで次のステップを承認する。すべてのメッセージに記録が残ります。**
+**複数のコーディングエージェントと、ひとつのチャットで共同作業。**
 
-CCCC は、Claude Code、Codex とほか 20 以上のエージェントを、ひとつの永続的なチームとして動かします。自分で動かしているセッションをつなぐこともできます。履歴は永続的に保存され、タスクには担当者が付き、配信・既読・返信の状態がはっきり分かります。
+Codex に修正を、Claude Code にレビューを依頼できます。質問にはスマートフォンから回答でき、会話やタスク、決定事項は自分のホストに残ります。
 
-インストールはコマンドひとつ。Rust ツールチェーン、データベースサーバー、メッセージブローカー、Docker は不要です。
+**[Mac 版をダウンロード · v0.5.0][dmg]** · [SHA-256][sum]<br>
+Apple シリコン · macOS 13 以降 · Apple 公証なし
 
-[![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](Cargo.toml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-232425)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-online-232425)](https://dweb-channel.github.io/4c/)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/m8wuB7VSJ)
-
-[English](README.md) | [中文](README.zh-CN.md) | **日本語**
-
-[クイックスタート](#クイックスタート) · [ドキュメント](#ドキュメント) · [コミュニティ](#コミュニティ)
+[CLI と Web UI](#cli-と-web-ui) · [全リリース][all] · [ガイド][docs]
 
 </div>
-
----
-
-<div align="center">
-
-<a href="screenshots/overview.webp?raw=1" title="画像を原寸で表示"><img src="screenshots/overview.webp" alt="デスクトップとスマートフォンの CCCC Web UI" width="100%"></a>
-
-</div>
-
-## 何が手に入るか
-
-- **自分のサブスクリプションで。** CCCC はトークンを転売しません。あなたがすでにログインしているエージェントを、あなたのマシンで動かします。
-- **すべてのエージェントがひとつのグループに。** Claude Code、Codex、Grok Build、Kimi、Pi、Web モデルなどが並んで働きます。フォアマンが取りまとめ、ピアが作業します。
-- **雰囲気ではなく、受領確認。** メッセージは Send、Send + Reply、Mail のいずれかで送り、配信・既読・返信はそれぞれ別の事実として記録します。誰がどのタスクを持ち、届いたかどうかがいつでも分かります。
-- **再起動しても残る履歴。** 各グループは、メッセージとイベントを追記専用の台帳に記録し、タスクと共有コンテキストも保存します。daemon を落としても、マシンを再起動しても、グループは残ります。
-- **自分のセッションも、CCCC のエージェントも。** 自分で動かしている Codex、Claude Code、Pi、OpenCode のセッションをつなぐことも、CCCC にエージェントの起動・停止・再起動を任せることもできます。どちらの種類も、同じグループで一緒に作業できます。
-- **どこからでも承認。** Web UI、ターミナル、CLI、MCP、IM ブリッジ（Telegram、Slack、Discord、Feishu、DingTalk、WeCom、Weixin）は、ひとつの daemon を共有します。あなたの回答が必要な依頼は **あなたの回答待ち** のキューに入り、スマートフォンから答えられます。
-- **マシンやチームをまたいで。** CCCC Connect は異なるインスタンスのグループをつなぎます。状態はそれぞれのインスタンスが持ちます。
-- **ローカルファースト。** ランタイムの状態は、リポジトリの外の `CCCC_HOME`（既定は `~/.cccc/`）に置かれます。daemon はひとつ、データベースもブローカーもありません。
 
 ## クイックスタート
 
-### インストール
+### Mac デスクトップ版
 
-| プラットフォーム | コマンド |
-|---|---|
-| macOS / Linux | `curl -fsSL https://dweb-channel.github.io/4c/install.sh \| sh` |
-| Windows（CMD または PowerShell） | 下のコマンド |
-| Docker | [`docker/`](docker/) で `docker compose up -d` |
-| ソースから | [インストールとアップグレード](#installation-and-upgrades)をご覧ください |
+[DMG][dmg] を開き、**4C.app** を「アプリケーション」にドラッグして起動します。アドホック署名のみで Apple の公証を受けていないため、macOS が起動をブロックする場合があります。下記の CLI と Web UI も利用できます。
 
-Windows では CMD または PowerShell で実行します：
+既定では、まずこの Mac で実行中の 4C を探します。通常のポートは `8848` です。見つからなければ、別のデータフォルダーを使う内蔵サーバーが起動します。ブラウザと同じグループを開くには、先に普段のサーバーを起動してください。
+
+メニューバーの「主机 → 添加 CCCC 主机…」（`⌘⇧N`）からホストを追加できます。`⌘1` でこの Mac に戻り、`⌘2`～`⌘9` で別のホストに切り替えます。「管理主机… → 新窗口」で複数のウィンドウを並べられます。[Mac 版ガイド][mac-guide]
+
+<details>
+<summary>Mac 版のチェックサムを確認する</summary>
+
+[チェックサムファイル][sum] と DMG を同じフォルダーに保存し、そのフォルダーで次のコマンドを実行します。`OK` と表示されたら DMG を開きます。
+
+```sh
+shasum -a 256 -c 4C_0.5.0_aarch64.dmg.sha256
+```
+
+</details>
+
+### CLI と Web UI
+
+**macOS**（Apple シリコン、macOS 11 以降）または **Linux**（x86-64、glibc 2.28 以降）
+
+```sh
+curl -fsSL https://dweb-channel.github.io/4c/install.sh | sh
+```
+
+**Windows**（x86-64、CMD または PowerShell）
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Invoke-RestMethod 'https://dweb-channel.github.io/4c/install.ps1' | Invoke-Expression"
 ```
 
-Linux x86-64（glibc 2.28 以降）、Apple Silicon の macOS 11 以降、Windows x86-64 で動きます。
+インストール後、新しいターミナルで 4C を起動します。
 
-### 起動
-
-```bash
+```sh
 cccc
 ```
 
-これで daemon と Web UI が起動します。**http://127.0.0.1:8848** を開いてください。ローカルで使う場合、パスワードは不要です。対話的なターミナルではステータスパネルも開きます（`/` でコマンド、`/quit` でこの起動で開始したものを停止）。サーバーやスクリプトでは `cccc --headless` を使ってください。`cccc doctor` は、インストールと、検出したエージェント CLI を確認します。
+ターミナルを開いたまま、[ローカルの Web UI](http://127.0.0.1:8848/) にアクセスします。`cccc doctor` で認識されたエージェントを確認できます。サーバーでは `cccc --headless` で起動できます。
 
-### 最初のグループを 1 分で
+## 最初のタスクを依頼する
 
-Web UI では：**新規** → プロジェクトディレクトリを選ぶ → **グループの作成** → **エージェントを追加**（最初のエージェントがフォアマンになります）→ **グループを起動** → メッセージを入力して **送信**。
+1. 4C を実行するマシンに使いたいエージェントをインストールし、ログインします。1 つだけでも、Codex と Claude Code の組み合わせでも始められます。
+2. サイドバーで「最初の作業グループを作成」または **＋** を選び、プロジェクトのフォルダーを指定します。「エージェントを追加」で最初に追加したメンバーが取りまとめ役です。次にレビュー担当を追加します。
+3. 起動コマンドと権限を確認して「グループを起動」を選びます。一部のランタイムでは既定で承認の確認を省略します。
+4. 入力欄の上で `@foreman` を選び、次のような依頼を送ります。
 
-コマンドラインでは：
+> 失敗したテストを再現してください。1 人が最小限の修正を行い、別のメンバーが差分をレビューしてください。テストコマンドと結果を報告し、公開 API を変更する場合は先に相談してください。
 
-```bash
-cd /path/to/your/repo
-cccc attach .                                # このフォルダーのグループを作成
-cccc actor add lead --runtime claude         # 最初のエージェントがフォアマンになる
-cccc actor add implementer --runtime codex   # ピア
+各グループの質問は「あなたの回答待ち」に集まります。個別に依頼する場合はメンバー名を選びます。有効な全員に依頼するときは `@all` を使います。
+
+<details>
+<summary>CLI でグループを作成する</summary>
+
+プロジェクトフォルダーで別のターミナルを開きます。既定ではすぐに送信します。返信を追跡するには宛先を個別に指定して `--mode request-reply` を、後で読んでもらうには `--mode mail` を使います。
+
+```sh
+cccc attach .
+cccc actor add lead --runtime codex
+cccc actor add reviewer --runtime claude
 cccc group start
-cccc tracked-send "Please take the first concrete task and reply with validation evidence." \
-  --to implementer --title "First concrete task" \
-  --outcome "The change and validation evidence are reported"
+cccc send "失敗するテストを特定し、修正後に reviewer にレビューを依頼してください。" --to "@foreman"
 ```
 
-先に、使いたいエージェント CLI をインストールしてログインしておいてください（`claude auth login`、`codex login` など）。Claude Code と Codex は、CCCC が起動するときに CCCC の MCP ツールを自動で受け取ります。
+</details>
 
-### エージェントの参加方法を選ぶ
+## 複数のマシンで作業する
 
-| | 自分で動かしているセッション | CCCC が動かすエージェント |
-|---|---|---|
-| 誰が起動するか | あなた（Codex、Claude Code、Pi、OpenCode V2 で） | CCCC（選んだランタイムで） |
-| 誰が管理するか | アプリがプロセス、会話、アカウント、モデル、承認、ターミナルを持ち続けます | CCCC が起動、停止、再起動します。大半のランタイムは Web UI にターミナルを表示します |
-| 承認プロンプト | アプリ自身のプロンプトがそのまま使われます | 多くのランタイムは承認プロンプトを省略して起動します |
-| 設定方法 | `/setup` または `cccc sessions enable` のあと、**エージェントを追加 → 既存のセッションを追加** | Web UI の **新規** と **エージェントを追加**、または `cccc attach` と `cccc actor add` |
+| やりたいこと | 操作 |
+| --- | --- |
+| 別のマシンの 4C を Mac で開く | Mac 版にホストを追加します。グループはホストごとに管理されます。 |
+| 共同で同じプロジェクトを編集する | 「グループに招待 → 共有を開始」を選び、相手に招待キーを個別に送ります。相手はサイドバーの「グループチャットに参加」でキーを貼り付けます。既存のグループがあれば先に **＋** を押します。 |
+| 別々のグループでメッセージやファイルを交換する | [4C Connect][connect] で「別のグループと接続」を選びます。メンバーと作業フォルダーはそれぞれ独立しています。 |
+| 起動済みのエージェントをグループに加える | このマシンまたはペアリング済みのマシンから[既存のセッションを追加][sessions]します。 |
 
-どちらの種類も、同じグループで一緒に作業できます。手順は[自分で動かしているセッションをつなぐ](#connect-the-sessions-you-already-run)または[CCCC でエージェントを動かす](#let-cccc-run-agents)をご覧ください。
+新しいメンバーは共有開始後のメッセージを読めます。各メンバーのエージェントは、その人のマシンで同じ共有フォルダーを使います。初回はコミット済みのファイルを共有します。その後、共有フォルダーで保存・削除した内容が他のメンバーにも反映されます。オーナーの元のプロジェクトは別に保たれます。[共有の範囲][shared]
 
-## <a name="connect-the-sessions-you-already-run"></a>自分で動かしているセッションをつなぐ
+## エージェントとセッション
 
-自分で起動した Codex、Claude Code、Pi、OpenCode V2 のセッションは、ローカルの daemon を通じてグループに参加し、互いに連絡できます。CCCC は履歴を取り込まず、プロバイダーの API キーも必要ありません。（実験的です。Linux と WSL で検証済みですが、macOS とネイティブ Windows の受け入れテストはまだです。Antigravity のセッションは、まだこの方法では接続できません。）
+**4C から起動する。** 「エージェントを追加」でインストール済みのランタイムを選びます。自分のアカウントを使い、4C が起動と停止を管理し、対応する CLI の MCP を設定します。初回にプロジェクトの信頼確認が必要な場合は、そのエージェントのターミナルを開きます。[ランタイムの設定][runtimes]
 
-大まかな流れ：アプリごとに一度だけ有効にし（ステータスパネルで `/setup`、または `cccc sessions enable --runtime codex`）、アプリ側で読み込み直し、`cccc sessions list` で確認して、Web UI からグループに追加します。セッションの中から頼むこともできます：
+**起動済みのセッションを接続する。** Codex、Claude Code、Pi、OpenCode V2 に対応しています。連携を有効にしてセッションを再読み込みし、グループに追加します。アカウントや承認、ターミナルの管理は元のアプリが行います。グループに届くのは 4C で送った内容だけです。この機能は実験段階です。[手順と制限][sessions]
 
-> CCCC を使い、/path/to/project の Codex セッションに現在のタスクについて連絡してください。Send + Reply で送り、CCCC の Send で返信するよう依頼してください。複数該当する場合は、どのセッションか私に確認してください。
-
-グループに届くのは、セッションが CCCC を通じて送った内容だけで、通常のターミナル出力は届きません。ツールの承認はアプリ側に残ります。必要な環境、アプリごとの手順、別マシンのペアリング、復旧、制限は[ネイティブセッションのガイド](https://dweb-channel.github.io/4c/guide/local-sessions)をご覧ください。
-
-## <a name="let-cccc-run-agents"></a>CCCC でエージェントを動かす
-
-CCCC は、下のランタイムでエージェントを起動し、MCP ツールを渡して、24 時間見守ります。初回起動時に知っておくことは 2 つです：
-
-- **初回の確認には、あなたが答えます。** Claude がワークスペースの信頼や、`--dangerously-skip-permissions` の免責事項への同意を求めることがあります。このとき、エージェントには **ターミナルでの確認を待っています** と表示されます。Web UI でそのエージェントのターミナルを開いて答えてください。CCCC が代わりに答えることはありません。
-- **承認。** 多くのランタイムは、`claude --dangerously-skip-permissions` のように承認プロンプトを省略して起動します。機密性の高い作業を任せる前に、各エージェントの設定でコマンドを確認し、[自律実行の既定値](https://dweb-channel.github.io/4c/guide/runtimes#autonomy-defaults)にも目を通してください。
-
-エージェントが起動しない場合は、そのエージェントを開いてエラーを読み、CLI がインストール済みでログインしているかを確かめて、`cccc doctor` を実行してください。[FAQ](https://dweb-channel.github.io/4c/guide/faq) も参照してください。
-
-## 主な概念
-
-| 用語 | 意味 |
-|---|---|
-| グループ | 専用の台帳、タスク、コンテキストを持つ共有の会話。複数のプロジェクトフォルダーにまたがることもできます |
-| エージェント | エージェントランタイムで動く、またはそれに接続されたグループのメンバー。CLI では `cccc actor`、API では `actor_id` などのフィールド名のままです |
-| フォアマンとピア | 最初のエージェントがフォアマンで、全体を取りまとめます。ほかはピアです。`@foreman`、`@peers`、`@all` で宛先に指定します |
-| Send（送信）、Send + Reply（送信 + 返信）、Mail（メール） | Send はすぐに届けます。Send + Reply は返信も追跡します。Mail は作業を中断させずに、エージェントの受信箱で待ちます。1 件のメッセージの宛先は、あなたかエージェントのどちらか一方です |
-| あなたの回答待ち | あなたの回答が必要な、エージェントからの依頼。ひとつのキューにまとまります |
-| `CCCC_HOME` | ランタイムの状態を置く場所。既定は `~/.cccc/` |
-| 既存のセッションを追加、CCCC Connect | **既存のセッションを追加** は、このマシンまたはペアリング済みのマシンで動いているセッションをグループのメンバーにします。CCCC Connect はインスタンス間でグループをつなぎます |
-
-後でよい連絡には Mail、相手にすぐ知らせたいときは Send、回答が必要なときは Send + Reply を使います。担当者、期待する結果、証拠が必要な委任作業には `tracked-send` を使います。
-
-## 対応ランタイム
-
-エージェントごとに別のランタイムを使えます：
+<details>
+<summary>対応ランタイムと ID</summary>
 
 | CCCC での動かし方 | ランタイム（`--runtime` の ID） |
 |---|---|
@@ -145,50 +118,30 @@ CCCC は、下のランタイムでエージェントを起動し、MCP ツー�
 | Web モデル | ChatGPT Web（`web_model`）、ChatGPT Dots（`chatgpt_dots`）、Grok Bot Web Model（`grok_web_model`） |
 | 任意のコマンド | `custom` |
 
-これらのランタイムの MCP は CCCC が自動で設定します。例外は 2 つです。Web モデルはリモート MCP コネクターを使い、`custom` は手動で設定します。`cccc runtime list` で、この環境で使えるランタイムを確認できます（`--all` で `custom` も表示）。設定の詳細は[対応ランタイムのガイド](https://dweb-channel.github.io/4c/guide/runtimes)をご覧ください。
+`cccc runtime list` で使用できるランタイムを確認できます。DeepSeek Harness は初回起動前に `cccc setup --runtime deepseek` を実行します。動作モード、依存関係、MCP 設定は[ガイド][runtimes]を参照してください。
 
-## どこからでも CCCC を使う
+</details>
 
-**リモートアクセス。** ローカルで直接使う場合、アクセストークンは不要です。Web UI をほかのマシンに公開する前に、**設定 → このインスタンス → Web アクセス** で **管理者アクセストークン** を作成し、方法を選んでください：LAN へのバインド（`cccc --host 0.0.0.0 --port 8848`）、自分の HTTPS トンネルやリバースプロキシ、または **管理されたリモートアクセス**（Linux と macOS。`cccc login` と `cccc reach on` — バージョンを固定した `cloudflared` を `CCCC_HOME` にインストールし、リポジトリも台帳もアップロードしません）。詳細は [Web UI ガイド](https://dweb-channel.github.io/4c/guide/web-ui#security)をご覧ください。
+## 外出先で作業する
 
-**IM ブリッジ。** Telegram、Slack、Discord、Mattermost、Feishu/Lark、DingTalk、WeCom、Weixin（ボットとの 1 対 1 のチャットのみ）に対応しています：
-
-```bash
-cccc im set telegram --token-env TELEGRAM_BOT_TOKEN
-cccc im start
-```
-
-チャットでは、通常のテキストか `/send @foreman <message>` を送ります。`/status` でグループの状態を確認でき、`/pause` と `/resume` でそのチャットの購読を一時停止・再開できます。[IM ブリッジのガイド](https://dweb-channel.github.io/4c/guide/im-bridge/)を参照してください。
-
-**CCCC Connect** は、CCCC インスタンス間でグループをつなぎます — 同じアカウント、別のメンバーの招待、アカウント不要の直接接続のいずれかです。接続でやり取りできるのは、選んだグループ間のメッセージ、返信、小さなファイルです。ターミナルやワークスペースへのアクセスは含まれず、状態はそれぞれのインスタンスが持ちます。[CCCC Connect のガイド](https://dweb-channel.github.io/4c/guide/connect)を参照してください。
-
-**Chet** は、CCCC インスタンス全体で 1 つのグローバルアシスタントで、どのグループのメンバー一覧にも含まれません。文字で話しかけることも、ライブ音声通話を始めることもできます（実験的。Codex Voice または Grok Voice）。メンバーは `@chet` で連絡します。[Chet](https://dweb-channel.github.io/4c/guide/web-ui#chet-global-assistant-experimental) を参照してください。
-
-## 「ちょっと待って、何を売ろうとしているの？」
-
-何も売っていません。CCCC は Apache-2.0 のオープンソースで、あなたのマシンで動き、あなたがすでに払っているエージェントのサブスクリプションを使います。台帳、タスク、履歴は、あなたのディスクの `CCCC_HOME` にあります。あなたの作業を人質に取る CCCC のクラウドはありません。気に入らない決定があれば、ソースはここにあるので、フォークしてください。
+- **スマートフォン**では信頼できるネットワークか HTTPS トンネルから [Web UI][web] に接続します。リモートアクセスを許可する前に管理者アクセストークンを設定してください。
+- **チャット連携**では Telegram、Slack、Discord、Mattermost、Feishu/Lark、DingTalk、WeCom、Weixin を利用できます。[ブリッジ設定][im]
+- **Chet** にはグループをまたいだ進捗確認を頼めます。音声通話にも対応しています。[Chet ガイド][chet]
 
 ## セキュリティ
 
-- **Web UI は強い権限を持ちます**：ローカル以外に公開する前に管理者アクセストークンを作成し、公開アクセスには HTTPS を使ってください。
-- **daemon の IPC は、アプリケーション認証のない、信頼されたローカルインターフェースです**（Unix ソケットまたはループバック TCP）。外部に公開したり、信頼できないユーザーとランタイムのホームディレクトリを共有したりしないでください。
-- **ネイティブセッションはこの OS ユーザーを信頼します**：有効にしたセッションは、互いから、またこのインスタンスの管理者から作業を受け取れます。送信元の ID は認証情報ではありません。
-- **CCCC が管理するエージェントは、承認プロンプトを省略して動くことがよくあります**：機密性の高い作業を任せる前に、コマンドを確認してください。
-- **IM の認証情報** は、環境変数の参照でも直接の値でも設定できます。参照を使うことをおすすめします。
-- **接続の範囲は明示的です**：ほかのインスタンスのワークスペースを開くには、そのインスタンスの管理者アクセストークンが必要です。
-- **Capability allowlist** は任意の MCP ツールを制御します。エージェントのプロセスのサンドボックスではありません。
+CLI 版のデータは `CCCC_HOME`（既定は `~/.cccc/`）に保存されます。Web 管理者はホスト上のエージェントを操作できます。デーモンの IPC は外部に公開せず、認証情報はリポジトリの外に保管してください。送信した内容はモデル提供元や連携サービスに渡ることがあります。機密情報を扱う前に[承認の既定値][autonomy]を確認してください。[脆弱性の報告](SECURITY.md)
 
-脆弱性の報告方法は [SECURITY.md](SECURITY.md) をご覧ください。
+## アップデート
 
-## 0.5.0 の主な変更
+`cccc update --check` で確認し、`cccc update` で CLI と Web UI を更新します。既存の `CCCC_HOME` は保持してください。Mac 版は新しい DMG を別途ダウンロードします。[更新ガイド][upgrade]
 
-- **Mac デスクトップ版**では、メニューバーまたは ⌘1–⌘9 で接続先を切り替えられます。DMG は macOS 13 以降の Apple シリコン搭載 Mac 向けで、アドホック署名を使用し、Apple の公証は受けていません。
-- **Web と Chet** の初回読み込みを軽量化しました。Chet で最近の活動を確認でき、処理中のエージェントは空き次第、待機中のメッセージを処理します。
-- **Codex の返信**で、システム通知から始まったターンにユーザーが送ったメッセージにも返信が届くようになりました。
+## リファレンス
 
-`CCCC_HOME` を保持し、`cccc update` で CLI と Web を更新してください。Mac デスクトップ版は DMG を別途ダウンロードしてください。[0.5.0 リリースノート](https://dweb-channel.github.io/4c/release/v0.5.0_release_notes)
+[Web UI][web] · [CLI][cli-ref] · [MCP コマンド][mcp] · [アーキテクチャ][arch] · [FAQ][faq] · [リリースノート][notes]
 
-## CLI 早見表
+<details>
+<summary>CLI 早見表</summary>
 
 ```bash
 cccc                         # daemon + Web UI とステータスパネル（cccc --headless はパネルなし）
@@ -218,105 +171,49 @@ cccc setup --runtime <id>    # ランタイムの MCP 設定を明示的に準�
 cccc im start                # ほかに stop、status
 ```
 
-すべてのコマンドの説明は `cccc --help` で確認できます。[CLI リファレンス](https://dweb-channel.github.io/4c/reference/cli)も参照してください。
+</details>
 
-## 連携する開発者向け
+<details>
+<summary>ソースからのビルド、Docker、SDK</summary>
 
-**MCP ツール**：エージェントには、常にコンパクトなコアが見えています。`cccc_bootstrap`、`cccc_help`、機能の検索と利用、Inbox、メッセージ、ファイル、`cccc_context_get`、`cccc_coordination`、`cccc_task`、`cccc_agent_state`、`cccc_connect` です。`cccc_tracked_send`、`cccc_group`、`cccc_actor`、`cccc_repo`、`cccc_terminal`、`cccc_automation` などのほかの組み込みツールは、`cccc_capability_use` から使えます。ネイティブセッションには、ほかのセッションの一覧表示、メッセージ送信、グループ化を行う `cccc_session` もあります。
+Rust 1.91 と Node.js 24（npm を含む）が必要です。アーカイブの作成には Python 3.11 以降も用意します。[Mac 版のビルド手順][mac-guide]
 
-**SDK**：[Python、TypeScript、Rust のクライアント](https://github.com/ChesterRa/cccc-sdk)は、実行中の `cccc` に接続します。daemon は含まれていません。
-
-```bash
-pip install -U cccc-sdk
-npm install cccc-sdk
-cargo add cccc-sdk
-```
-
-**アーキテクチャ。** daemon は単一ライターです。エージェントのライフサイクル、配信、協調に関わる変更を受け持ち、台帳は追記専用です。Web UI、ターミナル画面、CLI、MCP、IM ブリッジは、その状態へのポートです。
-
-```mermaid
-graph TB
-    M["CCCC が動かすエージェント<br/>Claude Code · Codex · Grok Build · ... · custom"]
-    N["自分で動かしているセッション<br/>Codex · Claude Code · Pi · OpenCode"]
-    W["Web モデル<br/>ChatGPT Web · Grok Bot"]
-    D["ChatGPT Dots"]
-    Daemon["CCCC daemon · 単一ライター<br/>台帳 · タスク · コンテキスト · エージェントのライフサイクル"]
-    Ports["Web UI · ターミナル画面 · CLI · MCP"]
-    IM["IM ブリッジ"]
-    Remote["接続済みの CCCC グループ"]
-
-    M <-->|ターミナル / ランタイムのプロトコル<br/>MCP| Daemon
-    N <-->|MCP + ネイティブの hooks、<br/>プラグインまたは拡張機能| Daemon
-    W <-->|ブラウザー配信または Webhook<br/>リモート MCP| Daemon
-    D <-->|MCP Events<br/>リモート MCP| Daemon
-    Daemon <--> Ports
-    Ports <-->|Web がホストする連携| IM
-    Daemon <-->|CCCC Connect / Direct<br/>承認済みの接続| Remote
-```
-
-設計の詳細は[アーキテクチャ](https://dweb-channel.github.io/4c/reference/architecture)をご覧ください。
-
-## CCCC が向いている場面
-
-CCCC が向いているのは、複数のエージェントが 1 つのコードベースを共有する場合、Claude + Codex + Kimi のようにランタイムを混在させる場合、スマートフォンや IM から見守る長時間稼働のグループ、マシンやチームをまたぐグループです。補助のエージェント 1 つだけでも使えますが、価値の大半は参加者が複数いるときに生まれます。また、DAG ワークフローのオーケストレーターではありません。ネイティブのエージェントチーム、並列タスクランナー、IM アシスタントゲートウェイを置き換えるのではなく、補完します。[FAQ の比較](https://dweb-channel.github.io/4c/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools)と[位置づけ](https://dweb-channel.github.io/4c/reference/positioning)をご覧ください。
-
-## <a name="installation-and-upgrades"></a>インストールとアップグレード
-
-**Web サイトのインストーラー**：GitHub Releases から、チェックサムを検証した実行ファイルをダウンロードします。対象は最新の安定版か、`CCCC_VERSION` で指定したリリースです。このインストーラーが管理していない `cccc` コマンドは上書きしません（そのコマンドをアンインストールするか、`CCCC_INSTALL_DIR` を設定してください）。既定のディレクトリに入れる場合は、新しいコマンドをユーザーの PATH の先頭に置きます。`cccc doctor` を実行すると、PATH で選ばれる `cccc` が表示されます。
-
-**アップグレード**：`cccc update` を実行します。`cccc update --check` は、何も変更せずに最新のリリースを表示します。CCCC は PyPI では配布されなくなりました。pip で入れたものには新しいリリースが届かないため、入れたときのツールで削除してから Web サイトのインストーラーを使ってください。完全なチェックリストは[運用ランブック](https://dweb-channel.github.io/4c/guide/operations)をご覧ください。
-
-**ソースから**：Rust 1.91 以降、npm 付きの Node.js 24、Python 3.11 以降（アーカイブ作成の補助にのみ使用）が必要です：
-
-```bash
-git clone https://github.com/dweb-channel/4c
+```sh
+git clone https://github.com/dweb-channel/4c.git
 cd 4c
 ./scripts/build_package.sh
 ./target/release/cccc --version
 ```
 
-**Docker**：[`docker/`](docker/) で `docker compose up -d` を実行します。localhost の外に公開する前に、管理者アクセストークンを作成してください。イメージには Claude Code、Codex CLI、Factory CLI が入っています。
+Docker では [docker/](docker/) で `docker compose up -d` を実行します。[Python、TypeScript、Rust の SDK][sdk] は起動済みのインスタンスに接続します。[連携ガイド][integration]
 
-**旧バージョン**：Intel Mac 向けの最後のリリースは CCCC v0.4.37 です。tmux を中心にした 0.3.x 系は [cccc-tmux](https://github.com/ChesterRa/cccc-tmux) にアーカイブされています。`cccc python`、`cccc rust`、`ccccd` エイリアスは廃止されました。`cccc daemon …` を使ってください。
+</details>
 
-## ドキュメント
+---
 
-| セクション | 内容 |
-|---|---|
-| [はじめに](https://dweb-channel.github.io/4c/guide/getting-started/) | インストール、起動、最初のグループの作成 |
-| [ネイティブセッション](https://dweb-channel.github.io/4c/guide/local-sessions) | 自分の Codex、Claude Code、Pi、OpenCode V2 のセッションをつなぐ |
-| [Web UI ガイド](https://dweb-channel.github.io/4c/guide/web-ui) | Web UI、Chet、通知、リモートアクセス |
-| [対応ランタイム](https://dweb-channel.github.io/4c/guide/runtimes) | 各ランタイムの設定、既定値、動作 |
-| [ユースケース](https://dweb-channel.github.io/4c/guide/use-cases)と[ベストプラクティス](https://dweb-channel.github.io/4c/guide/best-practices) | 実践的なシナリオとパターン |
-| [CCCC Connect](https://dweb-channel.github.io/4c/guide/connect) | アカウント経由の接続と直接接続、配信、権限 |
-| [音声秘書（Voice Secretary）](https://dweb-channel.github.io/4c/guide/voice-secretary) | 音声入力、文書、ライブ音声 |
-| [IM ブリッジの設定](https://dweb-channel.github.io/4c/guide/im-bridge/) | Telegram、Slack、Discord、Mattermost、Feishu、DingTalk、WeCom、Weixin |
-| [Capability Allowlist](https://dweb-channel.github.io/4c/guide/capability-allowlist) | MCP 機能の管理 |
-| [FAQ](https://dweb-channel.github.io/4c/guide/faq) と[運用ランブック](https://dweb-channel.github.io/4c/guide/operations) | よくある質問、復旧、トラブルシューティング、アップグレード |
-| [CLI リファレンス](https://dweb-channel.github.io/4c/reference/cli) | すべてのコマンドのリファレンス |
-| [リリースノート](https://dweb-channel.github.io/4c/release/) | 各リリースの変更点 |
-| [アーキテクチャ](https://dweb-channel.github.io/4c/reference/architecture)と[機能](https://dweb-channel.github.io/4c/reference/features) | 設計上の判断と機能の詳細 |
-| [CCCS 標準](docs/standards/CCCS_V1.md)と [Daemon IPC 標準](docs/standards/CCCC_DAEMON_IPC_V1.md) | プロトコル仕様 |
+[不具合報告][issues] · [開発に参加](CONTRIBUTING.md) · [Discord][discord] · [Telegram][telegram] · [Apache 2.0](LICENSE)
 
-## コミュニティ
-
-ワークフローの共有や質問、ほかの CCCC ユーザーとの交流にご利用ください：
-
-- **Discord**：[CCCC の Discord に参加](https://discord.gg/m8wuB7VSJ)
-- **Telegram**：[t.me/ccccpair](https://t.me/ccccpair)
-- **バグ報告・機能提案**：[GitHub Issues](https://github.com/dweb-channel/4c/issues)
-
-## コントリビューション
-
-コントリビューションを歓迎します。次の点をお願いします：
-
-1. 新しい Issue を作る前に、既存の [Issues](https://github.com/dweb-channel/4c/issues) を確認してください
-2. バグ報告には、`cccc --version`、OS、実行したコマンドそのもの、再現手順を含めてください
-3. 機能の提案では、課題、提案する動作、運用への影響を説明してください
-4. ランタイムの状態は `CCCC_HOME` に置き、リポジトリには決してコミットしないでください
-
-開発環境の準備、品質ゲート、プルリクエストの流れは [CONTRIBUTING.md](CONTRIBUTING.md) をご覧ください。
-
-## ライセンス
-
-[Apache-2.0](LICENSE)
+[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg
+[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256
+[all]: https://github.com/dweb-channel/4c/releases/latest
+[docs]: https://dweb-channel.github.io/4c/
+[mac-guide]: https://github.com/dweb-channel/4c/tree/main/apps/mac-tauri
+[sessions]: https://dweb-channel.github.io/4c/guide/local-sessions
+[shared]: https://dweb-channel.github.io/4c/guide/web-ui#invite-people-to-a-group-chat
+[connect]: https://dweb-channel.github.io/4c/guide/connect
+[runtimes]: https://dweb-channel.github.io/4c/guide/runtimes
+[web]: https://dweb-channel.github.io/4c/guide/web-ui
+[im]: https://dweb-channel.github.io/4c/guide/im-bridge/
+[chet]: https://dweb-channel.github.io/4c/guide/web-ui#chet-global-assistant-experimental
+[autonomy]: https://dweb-channel.github.io/4c/guide/runtimes#autonomy-defaults
+[upgrade]: https://dweb-channel.github.io/4c/guide/operations
+[cli-ref]: https://dweb-channel.github.io/4c/reference/cli
+[mcp]: https://dweb-channel.github.io/4c/reference/cli#mcp-commands
+[arch]: https://dweb-channel.github.io/4c/reference/architecture
+[faq]: https://dweb-channel.github.io/4c/guide/faq
+[notes]: https://dweb-channel.github.io/4c/release/v0.5.0_release_notes
+[sdk]: https://github.com/ChesterRa/cccc-sdk
+[integration]: https://dweb-channel.github.io/4c/sdk/
+[issues]: https://github.com/dweb-channel/4c/issues
+[discord]: https://discord.gg/m8wuB7VSJ
+[telegram]: https://t.me/ccccpair

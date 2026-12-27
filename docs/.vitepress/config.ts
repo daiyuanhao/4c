@@ -65,8 +65,8 @@ const analyticsHead: HeadConfig[] = GOATCOUNTER_CODE
   : []
 
 export default defineConfig({
-  title: 'CCCC',
-  description: 'Multi-Agent Collaboration Kernel',
+  title: '4C',
+  description: 'Run coding agents in one project chat and follow their work from your desktop or phone.',
 
   // GitHub Pages base path
   base: '/4c/',
@@ -102,7 +102,7 @@ export default defineConfig({
       { text: 'Standards', link: '/standards/' },
       { text: 'SDK', link: '/sdk/' },
       { text: 'Release', link: '/release/' },
-      { text: 'Website', link: 'https://cccc.sh/en' }
+      { text: 'Downloads', link: 'https://github.com/dweb-channel/4c/releases/latest' }
     ],
 
     sidebar: {

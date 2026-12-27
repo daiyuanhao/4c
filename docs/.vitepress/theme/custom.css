@@ -46,8 +46,24 @@
   );
 }
 
-.VPHomeHero .name {
-  letter-spacing: 0;
+.VPHome .VPHomeHero {
+  padding-bottom: 16px;
+  text-align: center;
+}
+
+.VPHome .VPHomeHero .text,
+.VPHome .VPHomeHero .tagline {
+  margin-inline: auto;
+  max-width: 18em;
+  text-wrap: balance;
+}
+
+.VPHome .VPHomeHero .tagline {
+  max-width: 32em;
+}
+
+.VPHome .VPHomeHero .actions {
+  justify-content: center;
 }
 
 .VPHomeHero .VPButton.brand {
@@ -66,22 +82,18 @@
   border-color: rgba(255, 255, 255, 0.12);
 }
 
+.mac-download {
+  display: grid;
+  justify-items: center;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: center;
+  text-wrap: balance;
+}
+
 .home-screens {
-  margin: 48px 0 0;
-}
-
-.home-screens-images {
-  display: flex;
-  align-items: flex-start;
-  gap: 2%;
-}
-
-.home-screens-desktop {
-  flex: 0 0 78%;
-}
-
-.home-screens-phone {
-  flex: 0 0 20%;
+  margin: 36px auto 0;
 }
 
 .home-screens img {
@@ -92,32 +104,6 @@
   border-radius: 8px;
 }
 
-.home-screens figcaption {
-  margin-top: 12px;
-  color: var(--vp-c-text-2);
-  font-size: 14px;
-  text-align: center;
-}
-
-@media (max-width: 639px) {
-  .home-screens-images {
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-  }
-
-  .home-screens-desktop {
-    flex: none;
-    width: 100%;
-  }
-
-  .home-screens-phone {
-    flex: none;
-    width: 64%;
-  }
-}
-
-.dark .VPNavBarTitle .logo,
-.dark .VPHomeHero .image-src {
+.dark .VPNavBarTitle .logo {
   filter: invert(1);
 }

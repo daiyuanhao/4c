@@ -1,10 +1,21 @@
 # Getting Started
 
-Get CCCC running in 10 minutes.
+On an Apple Silicon Mac you can use the desktop app. On macOS, Linux and Windows you can also [install the CLI and Web UI](#website-installer-recommended).
+
+## Mac desktop
+
+[Download 4C v0.5.0 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. This build is ad hoc signed and has no Apple notarization. If macOS blocks it, you can use the [CLI and Web UI](#website-installer-recommended).
+
+1. Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256) next to the DMG. Run the following command in that folder and check for `OK` before opening the disk image.
+
+   ```sh
+   shasum -a 256 -c 4C_0.5.0_aarch64.dmg.sha256
+   ```
+
+2. Drag **4C.app** to **Applications** and open it. The app first looks for a local 4C server, usually on port `8848`. If it finds none, it starts a bundled server with a separate data folder. To keep using your browser's groups, start your usual server before opening the app.
+3. [Create your first group](./web#_2-create-a-group) or add another server from **主机 → 添加 CCCC 主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts. Choose **管理主机… → 新窗口** to view two hosts side by side.
 
 ## Choose Your Approach
-
-CCCC offers three ways to get started:
 
 <div class="vp-card-container">
 
@@ -41,7 +52,7 @@ CCCC offers three ways to get started:
 
 ## Prerequisites
 
-The website installer does not require Python or a Rust toolchain, and CCCC needs
+The CLI and Web UI installer does not require Python or a Rust toolchain, and CCCC needs
 no database server, message broker or Docker. You need
 Linux x86-64 with glibc 2.28+, Apple Silicon macOS 11+, or Windows x86-64; CCCC
 v0.4.37 is the final archived release for Intel Macs. You also need at least one
@@ -149,8 +160,8 @@ Source packaging requires Rust 1.91+, Node.js 24 with npm, and Python 3.11+
 only for the archive helper. Python is not included in the built product.
 
 ```bash
-git clone https://github.com/dweb-channel/4c
-cd cccc
+git clone https://github.com/dweb-channel/4c.git
+cd 4c
 ./scripts/build_package.sh
 ./target/release/cccc --version
 ./target/release/cccc
