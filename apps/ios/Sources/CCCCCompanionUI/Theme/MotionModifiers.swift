@@ -86,3 +86,10 @@ public enum CompactRelativeTime {
         return L10n.f("time.days_short", seconds / 86_400, language: language)
     }
 }
+
+extension View {
+    /// 宽屏下限制内容宽度，避免按钮和文字被拉得过长。
+    func companionReadableWidth() -> some View {
+        frame(maxWidth: 720).frame(maxWidth: .infinity)
+    }
+}

@@ -13,6 +13,12 @@ public struct NeedsYouInboxView: View {
     @Bindable var store: CompanionStore
     let updateChecker: AppUpdateChecker?
     let activeWebHostId: String?
+    /// 分栏时右侧正在显示的条目 / 工作组 ID；窄屏不高亮。
+    let isSplit: Bool
+    let selectedRowId: String?
+    let selectedGroupId: String?
+    /// 右侧没有原生详情时，在行内直接给出允许 / 拒绝。
+    let showsInlineApproval: Bool
     let onSwitchWebHost: ((HostRecord) -> Void)?
     let onSelectRow: (InboxRowModel) -> Void
     let onSelectGroup: (GroupSummary) -> Void
@@ -29,6 +35,10 @@ public struct NeedsYouInboxView: View {
         store: CompanionStore,
         updateChecker: AppUpdateChecker? = nil,
         activeWebHostId: String? = nil,
+        isSplit: Bool = false,
+        selectedRowId: String? = nil,
+        selectedGroupId: String? = nil,
+        showsInlineApproval: Bool = false,
         onSwitchWebHost: ((HostRecord) -> Void)? = nil,
         onSelectRow: @escaping (InboxRowModel) -> Void,
         onSelectGroup: @escaping (GroupSummary) -> Void = { _ in },
@@ -38,6 +48,10 @@ public struct NeedsYouInboxView: View {
         self.store = store
         self.updateChecker = updateChecker
         self.activeWebHostId = activeWebHostId
+        self.isSplit = isSplit
+        self.selectedRowId = selectedRowId
+        self.selectedGroupId = selectedGroupId
+        self.showsInlineApproval = showsInlineApproval
         self.onSwitchWebHost = onSwitchWebHost
         self.onSelectRow = onSelectRow
         self.onSelectGroup = onSelectGroup
@@ -309,6 +323,9 @@ public struct NeedsYouInboxView: View {
                         isStaleRequester: store.staleRequesterItemIds.contains(row.id),
                         isDismissing: store.dismissingItemIds.contains(row.id),
                         showBottomDivider: row.id != lastRowId,
+                        isSelected: isSplit && row.id == selectedRowId,
+                        showsChevron: !isSplit,
+                        showsInlineApproval: showsInlineApproval,
                         openSwipeRowId: $openSwipeRowId,
                         onTap: {
                             openSwipeRowId = nil
@@ -484,6 +501,8 @@ public struct NeedsYouInboxView: View {
                                 isSettled: true,
                                 showHostName: showHostNameInRows,
                                 showBottomDivider: row.id != lastSettledId,
+                                isSelected: isSplit && row.id == selectedRowId,
+                                showsChevron: !isSplit,
                                 onTap: {
                                     CompanionHaptics.lightImpact()
                                     onSelectRow(row)
@@ -541,12 +560,15 @@ public struct NeedsYouInboxView: View {
                             .foregroundStyle(CompanionTheme.inkTertiary)
                     }
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(CompanionTheme.inkTertiary.opacity(0.55))
+                    if !isSplit {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(CompanionTheme.inkTertiary.opacity(0.55))
+                    }
                 }
                 .padding(.horizontal, CompanionTheme.Spacing.md)
                 .padding(.vertical, 11)
+                .background(isSplit && group.id == selectedGroupId ? CompanionTheme.subtleFill : .clear)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     CompanionHaptics.lightImpact()
@@ -624,12 +646,15 @@ public struct NeedsYouInboxView: View {
                                 .foregroundStyle(CompanionTheme.inkTertiary)
                         }
 
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(CompanionTheme.inkTertiary.opacity(0.55))
+                        if !isSplit {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(CompanionTheme.inkTertiary.opacity(0.55))
+                        }
                     }
                     .padding(.horizontal, CompanionTheme.Spacing.md)
                     .padding(.vertical, 12)
+                    .background(isSplit && group.id == selectedGroupId ? CompanionTheme.subtleFill : .clear)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         CompanionHaptics.lightImpact()

@@ -15,6 +15,9 @@ public struct NeedsYouRowCard: View {
     let isStaleRequester: Bool
     let isDismissing: Bool
     let showBottomDivider: Bool
+    let isSelected: Bool
+    let showsChevron: Bool
+    let showsInlineApproval: Bool
     let openSwipeRowId: Binding<String?>
     let previewSwipeOffset: CGFloat?
     let onTap: () -> Void
@@ -36,6 +39,9 @@ public struct NeedsYouRowCard: View {
         isStaleRequester: Bool = false,
         isDismissing: Bool = false,
         showBottomDivider: Bool = false,
+        isSelected: Bool = false,
+        showsChevron: Bool = true,
+        showsInlineApproval: Bool = false,
         openSwipeRowId: Binding<String?> = .constant(nil),
         previewSwipeOffset: CGFloat? = nil,
         onTap: @escaping () -> Void,
@@ -50,6 +56,9 @@ public struct NeedsYouRowCard: View {
         self.isStaleRequester = isStaleRequester
         self.isDismissing = isDismissing
         self.showBottomDivider = showBottomDivider
+        self.isSelected = isSelected
+        self.showsChevron = showsChevron
+        self.showsInlineApproval = showsInlineApproval
         self.openSwipeRowId = openSwipeRowId
         self.previewSwipeOffset = previewSwipeOffset
         self.onTap = onTap
@@ -76,6 +85,7 @@ public struct NeedsYouRowCard: View {
 
     private var showsQuickChoices: Bool {
         guard !isSettled && !row.item.isResolved else { return false }
+        if row.item.kind == .waitingApproval { return showsInlineApproval && !isStaleRequester }
         return row.item.kind == .waitingReply && !row.item.quickOptions.isEmpty
     }
 
@@ -126,7 +136,8 @@ public struct NeedsYouRowCard: View {
     public var body: some View {
         let _ = locale
         rowForeground
-            .background(CompanionTheme.groupedSurface)
+            .background(isSelected ? CompanionTheme.subtleFill : CompanionTheme.groupedSurface)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .offset(x: effectiveOffset)
             .simultaneousGesture(approvalSwipeGesture)
             .background {
@@ -238,7 +249,7 @@ public struct NeedsYouRowCard: View {
 
                     Spacer(minLength: 4)
 
-                    if !showsInlineActions {
+                    if showsChevron && !showsInlineActions {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(CompanionTheme.inkTertiary.opacity(0.55))

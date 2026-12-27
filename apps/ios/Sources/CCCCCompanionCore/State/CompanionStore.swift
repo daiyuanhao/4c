@@ -510,6 +510,11 @@ public final class CompanionStore {
         allRows(for: .needsYou).count
     }
 
+    /// 条目是否仍在等用户处理（不受筛选与搜索影响）。
+    public func isAwaitingUser(itemId: String) -> Bool {
+        allRows(for: .needsYou).contains { $0.id == itemId }
+    }
+
     /// 统计指定主机当前待处理数量，用于多主机工作台切换入口角标展示。
     public func needsYouCount(forHostId hostId: String) -> Int {
         allRows(for: .needsYou).filter { $0.item.hostId == hostId }.count

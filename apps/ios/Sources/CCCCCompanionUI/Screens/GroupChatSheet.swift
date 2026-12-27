@@ -11,6 +11,8 @@ import UIKit
 public struct GroupChatSheet: View {
     let group: GroupSummary
     @Bindable var store: CompanionStore
+    /// 非空时嵌在分栏右侧，由调用方负责收起。
+    let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     @State private var messageText: String
@@ -21,9 +23,10 @@ public struct GroupChatSheet: View {
     @State private var dictation = SpeechDictationService()
     @FocusState private var isComposerFocused: Bool
 
-    public init(group: GroupSummary, store: CompanionStore) {
+    public init(group: GroupSummary, store: CompanionStore, onClose: (() -> Void)? = nil) {
         self.group = group
         self.store = store
+        self.onClose = onClose
         let draftKey = CompanionStore.groupChatDraftKey(hostId: group.hostId, groupId: group.groupId)
         self._messageText = State(initialValue: store.draft(for: draftKey))
         self._selectedRecipient = State(
@@ -96,10 +99,12 @@ public struct GroupChatSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("common.close")) {
-                        dictation.stop()
-                        dismiss()
+                if onClose == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.t("common.close")) {
+                            dictation.stop()
+                            dismiss()
+                        }
                     }
                 }
                 ToolbarItem(placement: .principal) {

@@ -8,6 +8,8 @@ public struct ActionDetailSheet: View {
     let row: InboxRowModel
     @Bindable var store: CompanionStore
     let onOpenGroupChat: ((GroupSummary) -> Void)?
+    /// 非空时嵌在分栏右侧，由调用方负责收起。
+    let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     @State private var replyText: String = ""
@@ -21,11 +23,13 @@ public struct ActionDetailSheet: View {
     public init(
         row: InboxRowModel,
         store: CompanionStore,
-        onOpenGroupChat: ((GroupSummary) -> Void)? = nil
+        onOpenGroupChat: ((GroupSummary) -> Void)? = nil,
+        onClose: (() -> Void)? = nil
     ) {
         self.row = row
         self.store = store
         self.onOpenGroupChat = onOpenGroupChat
+        self.onClose = onClose
         self._replyText = State(initialValue: store.draft(for: row.id))
     }
 
@@ -76,6 +80,7 @@ public struct ActionDetailSheet: View {
                             lazyContextDisclosure
                         }
                         .padding(CompanionTheme.Spacing.md)
+                        .companionReadableWidth()
                     }
 
                     Divider().overlay(CompanionTheme.hairline)
@@ -97,10 +102,12 @@ public struct ActionDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("common.close")) {
-                        dictation.stop()
-                        dismiss()
+                if onClose == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.t("common.close")) {
+                            dictation.stop()
+                            dismiss()
+                        }
                     }
                 }
                 if canDismissRequest || onOpenGroupChat != nil {
@@ -253,7 +260,7 @@ public struct ActionDetailSheet: View {
                     Task {
                         defer { isSubmitting = false }
                         let accepted = await store.approve(item: row.item, note: normalizedReplyOrNil)
-                        if accepted { dismiss() }
+                        if accepted { finish() }
                     }
                 } label: {
                     Label(L10n.t("action.approve"), systemImage: "checkmark")
@@ -277,7 +284,7 @@ public struct ActionDetailSheet: View {
                     Task {
                         defer { isSubmitting = false }
                         let accepted = await store.deny(item: row.item, reason: normalizedReplyOrNil)
-                        if accepted { dismiss() }
+                        if accepted { finish() }
                     }
                 } label: {
                     Text(L10n.t("action.deny"))
@@ -343,7 +350,7 @@ public struct ActionDetailSheet: View {
                                 option: option,
                                 note: normalizedReplyOrNil
                             )
-                            if accepted { dismiss() }
+                            if accepted { finish() }
                         }
                     } label: {
                         HStack(alignment: .top, spacing: 10) {
@@ -411,7 +418,7 @@ public struct ActionDetailSheet: View {
                 Task {
                     defer { isSubmitting = false }
                     await store.markRead(item: row.item)
-                    dismiss()
+                    finish()
                 }
             } label: {
                 Label(L10n.t("action.mark_read"), systemImage: "checkmark")
@@ -588,7 +595,7 @@ public struct ActionDetailSheet: View {
                         defer { isSubmitting = false }
                         let accepted = await store.reply(to: row.item, text: text)
                         if accepted {
-                            dismiss()
+                            finish()
                         }
                     }
                 } label: {
@@ -620,7 +627,16 @@ public struct ActionDetailSheet: View {
             .padding(.horizontal, CompanionTheme.Spacing.md)
             .padding(.vertical, 10)
         }
+        .companionReadableWidth()
         .background(CompanionTheme.canvas)
+    }
+
+    private func finish() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
     }
 
     private func performDismissRequest() {
@@ -630,7 +646,7 @@ public struct ActionDetailSheet: View {
         Task {
             let dismissed = await store.dismissReplyRequest(item: row.item)
             if dismissed {
-                dismiss()
+                finish()
             }
         }
     }

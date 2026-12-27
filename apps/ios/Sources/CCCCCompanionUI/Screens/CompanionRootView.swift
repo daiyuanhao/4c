@@ -27,10 +27,17 @@ public struct CompanionRootView: View {
     @State private var isShowingInbox = false
     @State private var selectedRow: InboxRowModel?
     @State private var selectedGroupChat: GroupSummary?
+    /// 原生待处理页在宽屏下把详情放在右侧，不再弹窗。
+    /// 用 State 保存：Sheet 收起的回调来得晚，需读到当时的布局，否则展开时会清掉正在看的条目。
+    @State private var showsDetailInPane = false
+    /// 宽屏且已加载 Web 工作台：左侧常驻待处理，右侧是工作台。
+    @State private var isInboxDocked = false
+    @State private var containerWidth: CGFloat = 0
     @State private var isShowingHosts = false
     @State private var pairingSession: PairingSheetSession?
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     public init(store: CompanionStore, pushManager: WakePushManager) {
         self.store = store
@@ -41,6 +48,17 @@ public struct CompanionRootView: View {
         store.hosts.contains(where: \.supportsWebWorkspace)
     }
 
+    private var isWide: Bool {
+        horizontalSizeClass == .regular
+    }
+
+    private func sheetItem<Item>(_ source: Binding<Item?>) -> Binding<Item?> {
+        Binding(
+            get: { showsDetailInPane ? nil : source.wrappedValue },
+            set: { if !showsDetailInPane { source.wrappedValue = $0 } }
+        )
+    }
+
     private var isPresentingSheet: Bool {
         isShowingInbox || selectedRow != nil || selectedGroupChat != nil || isShowingHosts || pairingSession != nil
     }
@@ -49,35 +67,56 @@ public struct CompanionRootView: View {
         let _ = store.language
         ZStack(alignment: .bottom) {
             if hasWebCapableHost {
-                WebWorkspaceView(
-                    store: store,
-                    activeHostId: $activeWebHostId,
-                    target: $webTarget,
-                    appearance: appearance,
-                    switchNoticeText: hostSwitchNotice,
-                    isInboxPresented: isShowingInbox,
-                    onSwitchHost: { host in
-                        switchWebHost(to: host, explicitURL: nil)
-                    },
-                    onOpenInbox: {
-                        isShowingInbox = true
-                    },
-                    onOpenHosts: {
-                        isShowingHosts = true
-                    },
-                    onOpenPairing: {
-                        pairingSession = PairingSheetSession(initialPayload: nil)
-                    },
-                    onOpenNativeFallbackChat: { group in
-                        selectedGroupChat = group
+                HStack(spacing: 0) {
+                    if isWide {
+                        dockedInbox
+                            .frame(width: InboxSidebar.width(in: containerWidth))
+                        InboxSidebar.divider
                     }
-                )
+
+                    WebWorkspaceView(
+                        store: store,
+                        activeHostId: $activeWebHostId,
+                        target: $webTarget,
+                        appearance: appearance,
+                        switchNoticeText: hostSwitchNotice,
+                        isInboxPresented: isShowingInbox || isWide,
+                        isInboxDocked: isWide,
+                        onSwitchHost: { host in
+                            switchWebHost(to: host, explicitURL: nil)
+                        },
+                        onOpenInbox: {
+                            isShowingInbox = true
+                        },
+                        onOpenHosts: {
+                            isShowingHosts = true
+                        },
+                        onOpenPairing: {
+                            pairingSession = PairingSheetSession(initialPayload: nil)
+                        },
+                        onOpenNativeFallbackChat: { group in
+                            selectedGroupChat = group
+                        }
+                    )
+                }
+                .background(CompanionTheme.groupedCanvas.ignoresSafeArea())
             } else {
-                NavigationStack {
+                InboxSplitView(
+                    store: store,
+                    isWide: isWide,
+                    selectedRow: $selectedRow,
+                    selectedGroup: $selectedGroupChat,
+                    onOpenGroupChat: { row, group in
+                        openGroupConversation(group: group, eventId: row.item.sourceEventId)
+                    }
+                ) {
                     NeedsYouInboxView(
                         store: store,
                         updateChecker: updateChecker,
                         activeWebHostId: activeWebHostId,
+                        isSplit: isWide,
+                        selectedRowId: selectedGroupChat == nil ? selectedRow?.id : nil,
+                        selectedGroupId: selectedGroupChat?.id,
                         onSwitchWebHost: { host in
                             isShowingInbox = false
                             Task { @MainActor in
@@ -86,7 +125,7 @@ public struct CompanionRootView: View {
                             }
                         },
                         onSelectRow: { row in
-                            selectedRow = row
+                            showDetail(row)
                         },
                         onSelectGroup: { group in
                             openGroupConversation(group: group, eventId: nil)
@@ -181,7 +220,7 @@ public struct CompanionRootView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $selectedRow) { row in
+        .sheet(item: sheetItem($selectedRow)) { row in
             ActionDetailSheet(
                 row: row,
                 store: store,
@@ -199,7 +238,7 @@ public struct CompanionRootView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $selectedGroupChat) { group in
+        .sheet(item: sheetItem($selectedGroupChat)) { group in
             GroupChatSheet(group: group, store: store)
                 .preferredColorScheme(appearance.resolvedColorScheme)
                 .environment(\.locale, store.resolvedLocale)
@@ -227,6 +266,20 @@ public struct CompanionRootView: View {
                 .environment(\.locale, store.resolvedLocale)
                 .presentationDetents([.large])
         }
+        .onChange(of: isWide && !hasWebCapableHost, initial: true) { _, inPane in
+            showsDetailInPane = inPane
+        }
+        .onChange(of: isWide && hasWebCapableHost, initial: true) { _, docked in
+            isInboxDocked = docked
+            if docked { isShowingInbox = false }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+        .onChange(of: hasWebCapableHost) { _, _ in
+            // 切到 Web 工作台后右侧详情不再存在，避免它突然变成弹窗
+            guard isWide else { return }
+            selectedRow = nil
+            selectedGroupChat = nil
+        }
         .onOpenURL { url in
             guard let link = CompanionDeepLink.parse(url) else { return }
             switch link {
@@ -248,7 +301,7 @@ public struct CompanionRootView: View {
                 isShowingHosts = false
                 pairingSession = nil
                 selectedRow = nil
-                if hasWebCapableHost {
+                if hasWebCapableHost && !isInboxDocked {
                     isShowingInbox = true
                 }
             }
@@ -319,6 +372,49 @@ public struct CompanionRootView: View {
         }
     }
 
+    /// 右侧是工作台时的左栏：点条目在右侧打开对应对话，审批直接在行内完成。
+    private var dockedInbox: some View {
+        NavigationStack {
+            NeedsYouInboxView(
+                store: store,
+                updateChecker: updateChecker,
+                activeWebHostId: activeWebHostId,
+                isSplit: true,
+                showsInlineApproval: true,
+                onSwitchWebHost: { host in
+                    switchWebHost(to: host, explicitURL: nil)
+                },
+                onSelectRow: { row in
+                    showDetail(row)
+                },
+                onSelectGroup: { group in
+                    openGroupConversation(group: group, eventId: nil)
+                },
+                onOpenHosts: {
+                    isShowingHosts = true
+                },
+                onOpenPairing: {
+                    pairingSession = PairingSheetSession(initialPayload: nil)
+                }
+            )
+        }
+    }
+
+    private func showDetail(_ row: InboxRowModel) {
+        if isInboxDocked,
+           let host = store.hosts.first(where: { $0.hostId == row.item.hostId }),
+           let url = host.webWorkspaceURL(groupId: row.item.groupId, eventId: row.item.sourceEventId)
+        {
+            switchWebHost(to: host, explicitURL: url)
+            if row.item.kind == .doneUnread && !row.item.isResolved {
+                Task { await store.markRead(item: row.item) }
+            }
+            return
+        }
+        if showsDetailInPane { selectedGroupChat = nil }
+        selectedRow = row
+    }
+
     private func openGroupConversation(group: GroupSummary, eventId: String?) {
         if let host = store.hosts.first(where: { $0.hostId == group.hostId }),
            let url = host.webWorkspaceURL(groupId: group.groupId, eventId: eventId)
@@ -326,6 +422,7 @@ public struct CompanionRootView: View {
             switchWebHost(to: host, explicitURL: url)
             return
         }
+        if showsDetailInPane { selectedRow = nil }
         selectedGroupChat = group
     }
 
@@ -357,12 +454,12 @@ public struct CompanionRootView: View {
 
     private func openNotificationTarget(_ target: NotificationRouteTarget) async {
         if let row = store.resolveRow(hostId: target.hostId, groupId: target.groupId, itemId: target.itemId) {
-            selectedRow = row
+            showDetail(row)
             return
         }
         await store.refreshAll()
         if let row = store.resolveRow(hostId: target.hostId, groupId: target.groupId, itemId: target.itemId) {
-            selectedRow = row
+            showDetail(row)
         }
     }
 }
