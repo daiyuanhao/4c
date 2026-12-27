@@ -99,12 +99,18 @@ public struct WebWorkspaceView: View {
                         target: target,
                         overrideStyle: appearance.uiUserInterfaceStyle,
                         hostColorScheme: appearance.webHostColorScheme,
+                        hostThemeMode: appearance.webHostThemeMode,
                         command: $navigationCommand,
                         canGoBack: $canGoBack,
                         isLoading: $isLoading,
                         progress: $progress,
                         currentURL: $activeURL,
                         loadErrorMessage: $loadErrorMessage,
+                        onWebThemeModeChange: { nextMode in
+                            if appearance.mode != nextMode {
+                                appearance.mode = nextMode
+                            }
+                        },
                         onExternalURL: { url in
                             openURL(url)
                         }
@@ -453,37 +459,65 @@ private enum WebNavigationCommand: Equatable {
 }
 
 #if os(iOS)
+/// 弱引用脚本消息转发器，避免 `WKUserContentController` 强持有 `Coordinator` 导致 `WKWebView` 内存泄漏。
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var target: (any WKScriptMessageHandler)?
+
+    init(target: any WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
 private struct CompanionWKWebView: UIViewRepresentable {
+    static let themeMessageHandlerName = "ccccTheme"
+
     let host: HostRecord
     let target: WebWorkspaceTarget?
     let overrideStyle: UIUserInterfaceStyle
     let hostColorScheme: String?
+    let hostThemeMode: String
     @Binding var command: WebNavigationCommand?
     @Binding var canGoBack: Bool
     @Binding var isLoading: Bool
     @Binding var progress: Double
     @Binding var currentURL: URL?
     @Binding var loadErrorMessage: String?
+    let onWebThemeModeChange: (CompanionAppearanceMode) -> Void
     let onExternalURL: (URL) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
 
-    private static func themeSyncJavaScript(scheme: String?) -> String {
-        let jsLiteral: String
+    private static func themeSyncJavaScript(scheme: String?, mode: String) -> String {
+        let schemeLiteral: String
         switch scheme {
-        case "dark": jsLiteral = "\"dark\""
-        case "light": jsLiteral = "\"light\""
-        default: jsLiteral = "null"
+        case "dark": schemeLiteral = "\"dark\""
+        case "light": schemeLiteral = "\"light\""
+        default: schemeLiteral = "null"
+        }
+        let modeLiteral: String
+        switch mode {
+        case "light": modeLiteral = "\"light\""
+        case "dark": modeLiteral = "\"dark\""
+        case "system": modeLiteral = "\"system\""
+        default: modeLiteral = "\"solar\""
         }
         return """
-        (function(s){
+        (function(s, m){
           window.__ccccHostColorScheme = s;
+          window.__ccccHostThemeMode = m;
           try {
-            window.dispatchEvent(new CustomEvent('cccc:host-theme-change', { detail: { scheme: s } }));
+            window.dispatchEvent(new CustomEvent('cccc:host-theme-change', { detail: { scheme: s, mode: m } }));
           } catch (e) {}
-        })(\(jsLiteral));
+        })(\(schemeLiteral), \(modeLiteral));
         """
     }
 
@@ -496,11 +530,15 @@ private struct CompanionWKWebView: UIViewRepresentable {
 
         // 首帧脚本加载前即注入宿主主题信号，杜绝按地区深色模式下先闪白再切黑
         let initialThemeScript = WKUserScript(
-            source: Self.themeSyncJavaScript(scheme: hostColorScheme),
+            source: Self.themeSyncJavaScript(scheme: hostColorScheme, mode: hostThemeMode),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         )
         config.userContentController.addUserScript(initialThemeScript)
+        config.userContentController.add(
+            WeakScriptMessageHandler(target: context.coordinator),
+            name: Self.themeMessageHandlerName
+        )
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -513,7 +551,7 @@ private struct CompanionWKWebView: UIViewRepresentable {
         webView.scrollView.contentInsetAdjustmentBehavior = .automatic
 
         context.coordinator.attach(to: webView)
-        context.coordinator.recordAppliedHostColorScheme(hostColorScheme)
+        context.coordinator.recordAppliedHostTheme(scheme: hostColorScheme, mode: hostThemeMode)
         if let target {
             context.coordinator.loadIfNeeded(target: target, in: webView)
         } else if let defaultURL = host.webWorkspaceURL() {
@@ -530,7 +568,7 @@ private struct CompanionWKWebView: UIViewRepresentable {
         if webView.overrideUserInterfaceStyle != overrideStyle {
             webView.overrideUserInterfaceStyle = overrideStyle
         }
-        context.coordinator.syncHostColorSchemeIfNeeded(hostColorScheme, in: webView)
+        context.coordinator.syncHostThemeIfNeeded(scheme: hostColorScheme, mode: hostThemeMode, in: webView)
         if let target {
             context.coordinator.loadIfNeeded(target: target, in: webView)
         }
@@ -544,35 +582,67 @@ private struct CompanionWKWebView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        private struct AppliedThemeState: Equatable {
+            let scheme: String?
+            let mode: String
+        }
+
         var parent: CompanionWKWebView
         private var lastLoadedNonce: UUID?
         private var lastHandledCommand: WebNavigationCommand?
-        private var lastAppliedHostColorScheme: String?? = nil
+        private var lastAppliedHostTheme: AppliedThemeState?
         private var observations: [NSKeyValueObservation] = []
 
         init(parent: CompanionWKWebView) {
             self.parent = parent
         }
 
-        func recordAppliedHostColorScheme(_ scheme: String?) {
-            lastAppliedHostColorScheme = .some(scheme)
+        func recordAppliedHostTheme(scheme: String?, mode: String) {
+            lastAppliedHostTheme = AppliedThemeState(scheme: scheme, mode: mode)
         }
 
-        func syncHostColorSchemeIfNeeded(_ scheme: String?, in webView: WKWebView) {
-            if case .some(let previous) = lastAppliedHostColorScheme, previous == scheme {
+        func syncHostThemeIfNeeded(scheme: String?, mode: String, in webView: WKWebView) {
+            let next = AppliedThemeState(scheme: scheme, mode: mode)
+            if lastAppliedHostTheme == next {
                 return
             }
-            lastAppliedHostColorScheme = .some(scheme)
+            lastAppliedHostTheme = next
+            let script = CompanionWKWebView.themeSyncJavaScript(scheme: scheme, mode: mode)
             webView.configuration.userContentController.removeAllUserScripts()
             webView.configuration.userContentController.addUserScript(
                 WKUserScript(
-                    source: CompanionWKWebView.themeSyncJavaScript(scheme: scheme),
+                    source: script,
                     injectionTime: .atDocumentStart,
                     forMainFrameOnly: true
                 )
             )
-            webView.evaluateJavaScript(CompanionWKWebView.themeSyncJavaScript(scheme: scheme), completionHandler: nil)
+            webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == CompanionWKWebView.themeMessageHandlerName,
+                  message.frameInfo.isMainFrame
+            else {
+                return
+            }
+            let rawMode: String?
+            if let dict = message.body as? [String: Any] {
+                rawMode = dict["mode"] as? String
+            } else if let str = message.body as? String {
+                rawMode = str
+            } else {
+                rawMode = nil
+            }
+            guard let rawMode,
+                  let nextMode = CompanionAppearanceMode(webThemeMode: rawMode)
+            else {
+                return
+            }
+            parent.onWebThemeModeChange(nextMode)
         }
 
         func attach(to webView: WKWebView) {
@@ -602,6 +672,9 @@ private struct CompanionWKWebView: UIViewRepresentable {
 
         func detach(from webView: WKWebView) {
             observations.removeAll()
+            webView.configuration.userContentController.removeScriptMessageHandler(
+                forName: CompanionWKWebView.themeMessageHandlerName
+            )
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
         }
@@ -758,7 +831,10 @@ private struct CompanionWKWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.loadErrorMessage = nil
             webView.evaluateJavaScript(
-                CompanionWKWebView.themeSyncJavaScript(scheme: parent.hostColorScheme),
+                CompanionWKWebView.themeSyncJavaScript(
+                    scheme: parent.hostColorScheme,
+                    mode: parent.hostThemeMode
+                ),
                 completionHandler: nil
             )
         }

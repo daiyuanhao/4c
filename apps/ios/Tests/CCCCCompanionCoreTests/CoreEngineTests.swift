@@ -1073,12 +1073,23 @@ struct CoreEngineTests {
         #expect(!fallbackNoon.isDark)
         #expect(fallbackNight.isDark)
 
-        // 5. CompanionAppearanceMode 解析规则与偏好持久化
+        // 5. CompanionAppearanceMode 解析规则与 Web 双向主题模式映射
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .system, at: shWinterNoon, timeZone: shanghai) == nil)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .light, at: shAfterSet, timeZone: shanghai) == .light)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .dark, at: shWinterNoon, timeZone: shanghai) == .dark)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .solarAuto, at: shWinterNoon, timeZone: shanghai) == .light)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .solarAuto, at: shAfterSet, timeZone: shanghai) == .dark)
+
+        #expect(CompanionAppearanceMode.solarAuto.webThemeMode == "solar")
+        #expect(CompanionAppearanceMode.system.webThemeMode == "system")
+        #expect(CompanionAppearanceMode.light.webThemeMode == "light")
+        #expect(CompanionAppearanceMode.dark.webThemeMode == "dark")
+        #expect(CompanionAppearanceMode(webThemeMode: "solar") == .solarAuto)
+        #expect(CompanionAppearanceMode(webThemeMode: "solar_auto") == .solarAuto)
+        #expect(CompanionAppearanceMode(webThemeMode: "SYSTEM") == .system)
+        #expect(CompanionAppearanceMode(webThemeMode: " light ") == .light)
+        #expect(CompanionAppearanceMode(webThemeMode: "dark") == .dark)
+        #expect(CompanionAppearanceMode(webThemeMode: "invalid") == nil)
     }
 }
 

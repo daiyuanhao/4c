@@ -9,11 +9,21 @@
           document.documentElement.classList.add(host);
           return;
         }
+        const hostMode = window.__ccccHostThemeMode;
         let stored = null;
-        try {
-          stored = localStorage.getItem("cccc-theme");
-        } catch {
-          // Storage can be unavailable in hardened or private browser contexts.
+        if (
+          hostMode === "light" ||
+          hostMode === "dark" ||
+          hostMode === "system" ||
+          hostMode === "solar"
+        ) {
+          stored = hostMode;
+        } else {
+          try {
+            stored = localStorage.getItem("cccc-theme");
+          } catch {
+            // Storage can be unavailable in hardened or private browser contexts.
+          }
         }
         if (stored === "light" || stored === "dark") {
           document.documentElement.classList.add(stored);

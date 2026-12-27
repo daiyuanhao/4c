@@ -6,24 +6,27 @@ import {
   getAutomaticTheme,
   getDefaultTheme,
   getHostColorScheme,
+  getHostThemeMode,
+  isValidThemeMode,
+  notifyHostThemeChange,
   resolveEffectiveTheme,
   subscribeToAutomaticTheme,
   subscribeToHostColorScheme,
+  subscribeToHostThemeMode,
   syncThemeColorMeta,
   type ResolvedTheme,
 } from "../utils/theme";
 
 const THEME_STORAGE_KEY = "cccc-theme";
 
-function isStoredTheme(value: string | null): value is Theme {
-  return value === "light" || value === "dark" || value === "system" || value === "solar";
-}
-
 function getInitialTheme(): Theme {
   if (typeof window === "undefined") return "system";
+  // 若宿主壳（如 iOS App）已注入持久化外观模式，以宿主为准，避免菜单选中态与画面脱节。
+  const hostMode = getHostThemeMode();
+  if (hostMode) return hostMode;
   try {
     const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    if (isStoredTheme(stored)) return stored;
+    if (isValidThemeMode(stored)) return stored;
   } catch {
     // 隐私模式或受限环境可能禁用 storage，直接走默认策略。
   }
@@ -72,6 +75,16 @@ export function useTheme() {
   );
   const solarTheme = useSyncExternalStore(subscribeSolar, getSolarTheme, () => "dark" as const);
 
+  // 宿主主动变更模式时同步 React 状态与 localStorage，不回发 postMessage 避免死循环。
+  useEffect(
+    () =>
+      subscribeToHostThemeMode((nextMode) => {
+        persistTheme(nextMode);
+        setThemeState(nextMode);
+      }),
+    [],
+  );
+
   // Compute resolvedTheme with useMemo to avoid extra state writes in effects.
   const resolvedTheme = useMemo<ResolvedTheme>(
     () =>
@@ -90,17 +103,19 @@ export function useTheme() {
 
   const setTheme = useCallback(
     (newTheme: Theme) => {
+      notifyHostThemeChange(newTheme);
       persistTheme(newTheme);
+      const nextHostScheme = newTheme === "light" || newTheme === "dark" ? newTheme : null;
       applyResolvedTheme(
         resolveEffectiveTheme(newTheme, {
-          hostScheme,
+          hostScheme: nextHostScheme,
           systemScheme: automaticTheme,
           solarScheme: newTheme === "solar" ? getSolarTheme() : solarTheme,
         }),
       );
       setThemeState(newTheme);
     },
-    [automaticTheme, hostScheme, solarTheme],
+    [automaticTheme, solarTheme],
   );
 
   const toggleTheme = useCallback(() => {
@@ -113,17 +128,19 @@ export function useTheme() {
             : current === "system"
               ? "solar"
               : "light";
+      notifyHostThemeChange(nextTheme);
       persistTheme(nextTheme);
+      const nextHostScheme = nextTheme === "light" || nextTheme === "dark" ? nextTheme : null;
       applyResolvedTheme(
         resolveEffectiveTheme(nextTheme, {
-          hostScheme,
+          hostScheme: nextHostScheme,
           systemScheme: automaticTheme,
           solarScheme: nextTheme === "solar" ? getSolarTheme() : solarTheme,
         }),
       );
       return nextTheme;
     });
-  }, [automaticTheme, hostScheme, solarTheme]);
+  }, [automaticTheme, solarTheme]);
 
   return { theme, resolvedTheme, setTheme, toggleTheme, isDark: resolvedTheme === "dark" };
 }

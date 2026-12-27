@@ -48,7 +48,7 @@ public final class AppearanceCoordinator {
         }
     }
 
-    /// 供 `WKWebView` 宿主主题桥接使用的字符串值（`"dark"` | `"light"` | `nil`）。
+    /// 供 `WKWebView` 宿主主题桥接使用的解析色值（`"dark"` | `"light"` | `nil`）。
     public var webHostColorScheme: String? {
         switch mode {
         case .solarAuto:
@@ -60,6 +60,11 @@ public final class AppearanceCoordinator {
         case .dark:
             return SolarColorScheme.dark.rawValue
         }
+    }
+
+    /// 供 `WKWebView` 宿主主题桥接使用的模式名（`"light" | "dark" | "system" | "solar"`）。
+    public var webHostThemeMode: String {
+        mode.webThemeMode
     }
 
     #if os(iOS)

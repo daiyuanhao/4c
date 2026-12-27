@@ -113,6 +113,8 @@ describe("host WKWebView override & mobile solar default", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     localStorage.removeItem("cccc-theme");
     delete window.__ccccHostColorScheme;
+    delete window.__ccccHostThemeMode;
+    delete window.webkit;
     document.documentElement.classList.remove("light", "dark");
     host = document.createElement("div");
     document.body.append(host);
@@ -125,6 +127,8 @@ describe("host WKWebView override & mobile solar default", () => {
     window.matchMedia = originalMatchMedia;
     localStorage.removeItem("cccc-theme");
     delete window.__ccccHostColorScheme;
+    delete window.__ccccHostThemeMode;
+    delete window.webkit;
     document.documentElement.classList.remove("light", "dark");
     vi.restoreAllMocks();
   });
@@ -142,8 +146,11 @@ describe("host WKWebView override & mobile solar default", () => {
     })) as unknown as typeof window.matchMedia;
   }
 
+  let latestSetTheme: ((next: "light" | "dark" | "system" | "solar") => void) | null = null;
+
   function Probe() {
-    const { theme, resolvedTheme } = useTheme();
+    const { theme, resolvedTheme, setTheme } = useTheme();
+    latestSetTheme = setTheme;
     return createElement("div", {
       "data-theme-probe": "",
       "data-mode": theme,
@@ -165,7 +172,7 @@ describe("host WKWebView override & mobile solar default", () => {
     expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-mode")).toBe("system");
   });
 
-  it("prioritizes iOS WKWebView host color scheme and reacts to cccc:host-theme-change", () => {
+  it("supports legacy host events with scheme only and releases override when scheme is null", () => {
     stubMatchMedia(() => false);
     localStorage.setItem("cccc-theme", "light");
     window.__ccccHostColorScheme = "dark";
@@ -175,7 +182,7 @@ describe("host WKWebView override & mobile solar default", () => {
     expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-resolved")).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
 
-    // 宿主切回浅色
+    // 宿主切回浅色（仅传 scheme，无 mode，兼容旧版事件）
     act(() => {
       window.dispatchEvent(
         new CustomEvent(HOST_THEME_CHANGE_EVENT, { detail: { scheme: "light" } }),
@@ -185,10 +192,59 @@ describe("host WKWebView override & mobile solar default", () => {
     expect(document.documentElement.classList.contains("light")).toBe(true);
 
     // 宿主释放覆盖（null）后恢复按用户主题解析
-    localStorage.setItem("cccc-theme", "dark");
     act(() => {
       window.dispatchEvent(new CustomEvent(HOST_THEME_CHANGE_EVENT, { detail: { scheme: null } }));
     });
     expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-resolved")).toBe("light");
+  });
+
+  it("lets the user manually override dark/light inside iOS WKWebView and posts mode back to native", () => {
+    stubMatchMedia(() => false);
+    const postMessage = vi.fn();
+    window.webkit = { messageHandlers: { ccccTheme: { postMessage } } };
+    window.__ccccHostColorScheme = "dark";
+    window.__ccccHostThemeMode = "solar";
+
+    act(() => root.render(createElement(Probe)));
+    // 初始化以宿主模式为准，避免菜单选中态与 iOS 持久化状态脱节
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-mode")).toBe("solar");
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-resolved")).toBe("dark");
+
+    // 用户手动点「浅色」：立即生效，同步更新宿主全局变量并通知原生侧，不被 dark 覆盖锁死
+    act(() => latestSetTheme?.("light"));
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-mode")).toBe("light");
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-resolved")).toBe("light");
+    expect(document.documentElement.classList.contains("light")).toBe(true);
+    expect(window.__ccccHostColorScheme).toBe("light");
+    expect(window.__ccccHostThemeMode).toBe("light");
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ mode: "light" });
+
+    // 用户切回「跟随系统」：释放 __ccccHostColorScheme 覆盖，避免旧版 iOS 锁死
+    act(() => latestSetTheme?.("system"));
+    expect(window.__ccccHostColorScheme).toBeNull();
+    expect(window.__ccccHostThemeMode).toBe("system");
+    expect(postMessage).toHaveBeenLastCalledWith({ mode: "system" });
+  });
+
+  it("syncs React theme mode from host cccc:host-theme-change without echoing postMessage back", () => {
+    stubMatchMedia(() => false);
+    const postMessage = vi.fn();
+    window.webkit = { messageHandlers: { ccccTheme: { postMessage } } };
+    localStorage.setItem("cccc-theme", "light");
+
+    act(() => root.render(createElement(Probe)));
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-mode")).toBe("light");
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(HOST_THEME_CHANGE_EVENT, { detail: { scheme: "dark", mode: "dark" } }),
+      );
+    });
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-mode")).toBe("dark");
+    expect(host.querySelector("[data-theme-probe]")?.getAttribute("data-resolved")).toBe("dark");
+    expect(localStorage.getItem("cccc-theme")).toBe("dark");
+    // 宿主驱动的同步绝不反向回发 postMessage
+    expect(postMessage).not.toHaveBeenCalled();
   });
 });
