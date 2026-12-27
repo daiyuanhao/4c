@@ -1114,6 +1114,38 @@ struct CoreEngineTests {
         #expect(policy.evictInactive(keeping: "h4") == ["h1"])
         #expect(policy.accessOrder == ["h4"])
     }
+
+    @Test("ApprovalSwipeStateMachine enforces horizontal axis gating, two-stage thresholds, rubber-banding, and cancel-back")
+    func approvalSwipeStateMachineThresholdsAndGating() {
+        // 1. 方向门控：微小抖动保持 undecided；纵向优先不劫持 ScrollView；明确水平才锁定
+        #expect(ApprovalSwipeStateMachine.resolveAxisLock(translationWidth: 5, translationHeight: 4) == .undecided)
+        #expect(ApprovalSwipeStateMachine.resolveAxisLock(translationWidth: 16, translationHeight: 28) == .vertical)
+        #expect(ApprovalSwipeStateMachine.resolveAxisLock(translationWidth: 14, translationHeight: 12) == .vertical)
+        #expect(ApprovalSwipeStateMachine.resolveAxisLock(translationWidth: 24, translationHeight: 8) == .horizontal)
+        #expect(ApprovalSwipeStateMachine.resolveAxisLock(translationWidth: -30, translationHeight: 10) == .horizontal)
+
+        // 2. 阻尼位移：阈值内 1:1，超提交阈值后施加阻尼且不超过 maxOffset
+        #expect(ApprovalSwipeStateMachine.dampedOffset(baseOffset: 0, translationX: 60) == 60)
+        let dampedRight = ApprovalSwipeStateMachine.dampedOffset(baseOffset: 0, translationX: 220)
+        #expect(dampedRight > ApprovalSwipeStateMachine.commitThreshold)
+        #expect(dampedRight <= ApprovalSwipeStateMachine.maxOffset)
+        let dampedLeft = ApprovalSwipeStateMachine.dampedOffset(baseOffset: 0, translationX: -400)
+        #expect(dampedLeft == -ApprovalSwipeStateMachine.maxOffset)
+
+        // 3. 两段阈值结算：轻滑回弹 / 停靠露出按钮 / 越阈值提交（左右对称）
+        #expect(ApprovalSwipeStateMachine.resolveEnd(offset: 32) == .collapsed)
+        #expect(ApprovalSwipeStateMachine.resolveEnd(offset: -32) == .collapsed)
+        #expect(ApprovalSwipeStateMachine.resolveEnd(offset: 64) == .revealed(.approve, restingOffset: ApprovalSwipeStateMachine.revealWidth))
+        #expect(ApprovalSwipeStateMachine.resolveEnd(offset: -72) == .revealed(.deny, restingOffset: -ApprovalSwipeStateMachine.revealWidth))
+        #expect(ApprovalSwipeStateMachine.resolveEnd(offset: 120) == .committed(.approve))
+        #expect(ApprovalSwipeStateMachine.resolveEnd(offset: -125) == .committed(.deny))
+
+        // 4. 越阈值后反悔拖回阈值内：取消激活态，松手降级为停靠或收起，绝不误触发
+        #expect(ApprovalSwipeStateMachine.activeCommitAction(for: 125) == .approve)
+        #expect(ApprovalSwipeStateMachine.activeCommitAction(for: 90) == nil)
+        #expect(ApprovalSwipeStateMachine.activeCommitAction(for: -125) == .deny)
+        #expect(ApprovalSwipeStateMachine.activeCommitAction(for: -90) == nil)
+    }
 }
 
 private actor StubRustCoreBackend: RustCoreBackend {

@@ -5,7 +5,8 @@ import SwiftUI
 /// 去卡片化、无彩色大胶囊，仅保留三层核心信息：
 /// 1. 左侧 6px 语义状态点 + 清晰高对比摘要（最多 2 行）；
 /// 2. 单行克制元信息（单 Host 自动省略 Host 名，无 toolName 噪音）；
-/// 3. 按需出现的最直接操作（审批 / 快选）；普通待回复整行可点，右侧极轻箭头引导。
+/// 3. 审批行去掉行内允许/拒绝按钮，改为丝滑「右滑允许（绿）/ 左滑拒绝（红）」两段阈值手势快办，
+///    轻滑停靠可点按钮或反悔，越阈值清脆触觉反馈松手直接提交；点整行仍进详情页保留完整操作。
 public struct NeedsYouRowCard: View {
     @Environment(\.locale) private var locale
     let row: InboxRowModel
@@ -14,11 +15,19 @@ public struct NeedsYouRowCard: View {
     let isStaleRequester: Bool
     let isDismissing: Bool
     let showBottomDivider: Bool
+    let openSwipeRowId: Binding<String?>
+    let previewSwipeOffset: CGFloat?
     let onTap: () -> Void
     let onApprove: () -> Void
     let onDeny: () -> Void
     let onSelectOption: (QuickOption) -> Void
     let onDismiss: (() -> Void)?
+
+    @State private var swipeOffset: CGFloat = 0
+    @State private var dragStartOffset: CGFloat = 0
+    @State private var axisLock: ApprovalSwipeAxisLock = .undecided
+    @State private var lastArmedAction: ApprovalSwipeAction?
+    @State private var isDraggingHorizontally: Bool = false
 
     public init(
         row: InboxRowModel,
@@ -27,6 +36,8 @@ public struct NeedsYouRowCard: View {
         isStaleRequester: Bool = false,
         isDismissing: Bool = false,
         showBottomDivider: Bool = false,
+        openSwipeRowId: Binding<String?> = .constant(nil),
+        previewSwipeOffset: CGFloat? = nil,
         onTap: @escaping () -> Void,
         onApprove: @escaping () -> Void,
         onDeny: @escaping () -> Void,
@@ -39,11 +50,20 @@ public struct NeedsYouRowCard: View {
         self.isStaleRequester = isStaleRequester
         self.isDismissing = isDismissing
         self.showBottomDivider = showBottomDivider
+        self.openSwipeRowId = openSwipeRowId
+        self.previewSwipeOffset = previewSwipeOffset
         self.onTap = onTap
         self.onApprove = onApprove
         self.onDeny = onDeny
         self.onSelectOption = onSelectOption
         self.onDismiss = onDismiss
+    }
+
+    private var canSwipeApprove: Bool {
+        !isSettled
+            && !row.item.isResolved
+            && !isStaleRequester
+            && row.item.kind == .waitingApproval
     }
 
     private var canDismissRequest: Bool {
@@ -54,12 +74,28 @@ public struct NeedsYouRowCard: View {
             && onDismiss != nil
     }
 
+    private var showsQuickChoices: Bool {
+        guard !isSettled && !row.item.isResolved else { return false }
+        return row.item.kind == .waitingReply && !row.item.quickOptions.isEmpty
+    }
+
     private var showsInlineActions: Bool {
         guard !isSettled && !row.item.isResolved else { return false }
         if isStaleRequester && canDismissRequest {
             return true
         }
-        return QuickChoiceStrip.hasInlineActions(for: row.item)
+        return showsQuickChoices
+    }
+
+    private var effectiveOffset: CGFloat {
+        if let previewSwipeOffset, canSwipeApprove {
+            return previewSwipeOffset
+        }
+        return canSwipeApprove ? swipeOffset : 0
+    }
+
+    private var armedAction: ApprovalSwipeAction? {
+        ApprovalSwipeStateMachine.activeCommitAction(for: Double(effectiveOffset))
     }
 
     private var statusDotColor: Color {
@@ -89,6 +125,76 @@ public struct NeedsYouRowCard: View {
 
     public var body: some View {
         let _ = locale
+        rowForeground
+            .background(CompanionTheme.groupedSurface)
+            .offset(x: effectiveOffset)
+            .simultaneousGesture(approvalSwipeGesture)
+            .background {
+                if canSwipeApprove && abs(effectiveOffset) > 0.5 {
+                    swipeActionBackdrop
+                }
+            }
+            .clipped()
+            .onChange(of: openSwipeRowId.wrappedValue) { _, newOpenId in
+                if newOpenId != row.id && swipeOffset != 0 {
+                    withAnimation(CompanionMotion.snappy) {
+                        swipeOffset = 0
+                    }
+                }
+            }
+            .accessibilityAction(named: L10n.t("action.approve")) {
+                if canSwipeApprove {
+                    onApprove()
+                }
+            }
+            .accessibilityAction(named: L10n.t("action.deny")) {
+                if canSwipeApprove {
+                    onDeny()
+                }
+            }
+    }
+
+    // MARK: - Swipe Action Backdrop
+
+    @ViewBuilder
+    private var swipeActionBackdrop: some View {
+        let isApproving = effectiveOffset > 0
+        let isArmed = armedAction != nil
+        let revealedWidth = max(CGFloat(ApprovalSwipeStateMachine.revealWidth), abs(effectiveOffset))
+        let fillColor = isApproving ? CompanionTheme.settledEmerald : CompanionTheme.errorCrimson
+        let iconName = isApproving
+            ? (isArmed ? "checkmark.circle.fill" : "checkmark")
+            : (isArmed ? "xmark.circle.fill" : "xmark")
+        let labelText = L10n.t(isApproving ? "action.approve" : "action.deny")
+
+        ZStack(alignment: isApproving ? .leading : .trailing) {
+            fillColor
+
+            Button {
+                commitAction(isApproving ? .approve : .deny)
+            } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: iconName)
+                        .font(.system(size: isArmed ? 18 : 15, weight: .semibold))
+                        .scaleEffect(isArmed ? 1.12 : 1.0)
+                    Text(labelText)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .frame(width: min(revealedWidth, 118))
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .animation(CompanionMotion.quick, value: isArmed)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Foreground Row Content
+
+    private var rowForeground: some View {
         HStack(alignment: .top, spacing: 12) {
             Circle()
                 .fill(statusDotColor)
@@ -140,18 +246,18 @@ public struct NeedsYouRowCard: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .onTapGesture(perform: onTap)
+                .onTapGesture(perform: handleRowTap)
 
                 if isStaleRequester && canDismissRequest {
                     staleRequesterStrip
                         .padding(.top, 4)
-                } else if showsInlineActions {
+                } else if showsQuickChoices {
                     QuickChoiceStrip(
                         item: row.item,
                         onApprove: onApprove,
                         onDeny: onDeny,
                         onSelectOption: onSelectOption,
-                        onOpenReply: onTap
+                        onOpenReply: handleRowTap
                     )
                     .padding(.top, 4)
                 }
@@ -163,11 +269,11 @@ public struct NeedsYouRowCard: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if !showsInlineActions {
-                onTap()
+                handleRowTap()
             }
         }
         .overlay(alignment: .bottom) {
-            if showBottomDivider {
+            if showBottomDivider && abs(effectiveOffset) < 0.5 {
                 Rectangle()
                     .fill(CompanionTheme.hairline)
                     .frame(height: 0.5)
@@ -175,11 +281,113 @@ public struct NeedsYouRowCard: View {
             }
         }
         .contextMenu {
+            if canSwipeApprove {
+                Button(action: onApprove) {
+                    Label(L10n.t("action.approve"), systemImage: "checkmark.circle")
+                }
+                Button(role: .destructive, action: onDeny) {
+                    Label(L10n.t("action.deny"), systemImage: "xmark.circle")
+                }
+            }
             if canDismissRequest, let onDismiss {
                 Button(role: .destructive, action: onDismiss) {
                     Label(L10n.t("action.dismiss_request"), systemImage: "xmark.circle")
                 }
             }
+        }
+    }
+
+    // MARK: - Gesture & Actions
+
+    private var approvalSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+            .onChanged { value in
+                guard canSwipeApprove else { return }
+                if axisLock == .undecided {
+                    let resolved = ApprovalSwipeStateMachine.resolveAxisLock(
+                        translationWidth: Double(value.translation.width),
+                        translationHeight: Double(value.translation.height)
+                    )
+                    axisLock = resolved
+                    if resolved == .horizontal {
+                        isDraggingHorizontally = true
+                        dragStartOffset = swipeOffset
+                        if openSwipeRowId.wrappedValue != row.id {
+                            openSwipeRowId.wrappedValue = row.id
+                        }
+                    }
+                }
+                guard axisLock == .horizontal else { return }
+
+                let nextOffset = ApprovalSwipeStateMachine.dampedOffset(
+                    baseOffset: Double(dragStartOffset),
+                    translationX: Double(value.translation.width)
+                )
+                swipeOffset = CGFloat(nextOffset)
+
+                let nextArmed = ApprovalSwipeStateMachine.activeCommitAction(for: nextOffset)
+                if nextArmed != lastArmedAction {
+                    if nextArmed != nil {
+                        CompanionHaptics.mediumImpact()
+                    }
+                    lastArmedAction = nextArmed
+                }
+            }
+            .onEnded { _ in
+                defer {
+                    axisLock = .undecided
+                    isDraggingHorizontally = false
+                    lastArmedAction = nil
+                }
+                guard canSwipeApprove, isDraggingHorizontally else { return }
+
+                switch ApprovalSwipeStateMachine.resolveEnd(offset: Double(swipeOffset)) {
+                case .collapsed:
+                    withAnimation(CompanionMotion.snappy) {
+                        swipeOffset = 0
+                    }
+                    if openSwipeRowId.wrappedValue == row.id {
+                        openSwipeRowId.wrappedValue = nil
+                    }
+                case .revealed(_, let restingOffset):
+                    withAnimation(CompanionMotion.snappy) {
+                        swipeOffset = CGFloat(restingOffset)
+                    }
+                    openSwipeRowId.wrappedValue = row.id
+                case .committed(let action):
+                    commitAction(action)
+                }
+            }
+    }
+
+    private func handleRowTap() {
+        if swipeOffset != 0 {
+            withAnimation(CompanionMotion.snappy) {
+                swipeOffset = 0
+            }
+            if openSwipeRowId.wrappedValue == row.id {
+                openSwipeRowId.wrappedValue = nil
+            }
+            return
+        }
+        if openSwipeRowId.wrappedValue != nil {
+            openSwipeRowId.wrappedValue = nil
+        }
+        onTap()
+    }
+
+    private func commitAction(_ action: ApprovalSwipeAction) {
+        withAnimation(CompanionMotion.snappy) {
+            swipeOffset = 0
+        }
+        if openSwipeRowId.wrappedValue == row.id {
+            openSwipeRowId.wrappedValue = nil
+        }
+        switch action {
+        case .approve:
+            onApprove()
+        case .deny:
+            onDeny()
         }
     }
 

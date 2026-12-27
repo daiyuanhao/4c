@@ -42,6 +42,13 @@ public enum CompanionHaptics {
         generator.impactOccurred()
         #endif
     }
+
+    public static func mediumImpact() {
+        #if os(iOS)
+        let generator = UIImpactFeedbackGenerator(style: .medium)
+        generator.impactOccurred()
+        #endif
+    }
 }
 
 /// 轻盈的按压缩放按钮样式，提供即时的手指触感反馈。

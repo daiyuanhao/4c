@@ -23,6 +23,7 @@ public struct NeedsYouInboxView: View {
     @State private var showWorking = false
     @State private var showIdleGroups = false
     @State private var showSettled = false
+    @State private var openSwipeRowId: String?
 
     public init(
         store: CompanionStore,
@@ -308,7 +309,9 @@ public struct NeedsYouInboxView: View {
                         isStaleRequester: store.staleRequesterItemIds.contains(row.id),
                         isDismissing: store.dismissingItemIds.contains(row.id),
                         showBottomDivider: row.id != lastRowId,
+                        openSwipeRowId: $openSwipeRowId,
                         onTap: {
+                            openSwipeRowId = nil
                             CompanionHaptics.lightImpact()
                             onSelectRow(row)
                         },
