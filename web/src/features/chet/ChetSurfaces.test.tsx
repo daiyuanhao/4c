@@ -781,3 +781,79 @@ it("offers a new session only for a session that refuses to resume while nothing
     vi.unstubAllGlobals();
   }
 });
+
+it("uses the original user and result IDs, preserves the excerpt and jumps to a grouped answer", () => {
+  const onReply = vi.fn(),
+    onRelay = vi.fn();
+  const original = request({
+    id: "src",
+    resultId: "response",
+    shownResultIds: ["other", "response"],
+    outcome: {
+      generation: "g",
+      turn_id: "t",
+      status: "completed",
+      text: "assistant answer",
+      error: "",
+    },
+  });
+  const response = request({
+    id: "follow-up",
+    text: "why?",
+    reply: { id: "other", role: "assistant", text: "assistant answer" },
+  });
+  timeline([original, response], { onReply, onRelay });
+  const click = (selector: string, label: string) => {
+    const btn = [
+      ...host.querySelectorAll<HTMLButtonElement>(
+        selector + " [data-message-actions-inline] button",
+      ),
+    ].find((b) => b.textContent === label);
+    expect(btn).toBeTruthy();
+    act(() => btn!.click());
+  };
+  click('[data-chet-input-id="src"]', "reply");
+  expect(onReply).toHaveBeenCalledWith({ id: "src", role: "user", text: "a question" });
+  click("[data-chet-answer]", "reply");
+  expect(onReply).toHaveBeenLastCalledWith({
+    id: "response",
+    role: "assistant",
+    text: "assistant answer",
+  });
+  click('[data-chet-input-id="follow-up"]', "relay");
+  expect(onRelay).toHaveBeenCalledWith({ id: "follow-up", by: "modals:chet.you", text: "why?" });
+  const quote = host.querySelector<HTMLButtonElement>("[data-message-quote]")!;
+  expect(quote.textContent).toContain("assistant answer");
+  act(() => quote.click());
+  expect(document.activeElement).toBe(host.querySelector("[data-chet-answer]"));
+  timeline(
+    [
+      {
+        ...original,
+        state: "working",
+        outcome: null,
+        resultId: undefined,
+        shownResultIds: undefined,
+      },
+    ],
+    { onReply },
+  );
+  expect(host.querySelector("[data-chet-answer] [data-message-actions-inline]")).toBeNull();
+});
+
+it("canceling a Chet reply never submits the form and Escape leaves the draft intact", () => {
+  const onCancelReply = vi.fn();
+  const props = composer("still here", {
+    reply: { id: "r", role: "assistant", text: "prior reply" },
+    onCancelReply,
+  });
+  const cancel = host.querySelector<HTMLButtonElement>('button[aria-label="cancelReply"]')!;
+  expect(cancel.type).toBe("button");
+  act(() => cancel.click());
+  key({ key: "Escape", isComposing: true });
+  expect(onCancelReply).toHaveBeenCalledTimes(1);
+  key({ key: "Escape" });
+  expect(onCancelReply).toHaveBeenCalledTimes(2);
+  expect(props.onSend).not.toHaveBeenCalled();
+  expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("still here");
+});

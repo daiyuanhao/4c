@@ -980,12 +980,31 @@ the existing `relay_outcome` and the Chet recipient entry. An embedded
 Assistant starts only while Chet is enabled and ends if its attached owner
 is explicitly stopped. Persona is independent of this lifecycle.
 
-- `chet_history_register`: `{ by, id, request: { text, context } }`. `id` is a
-  non-nil UUID; `context` is null or `{ group_id, group_title, scope_key }`.
-  A context is a label fixed with the input, not a permission or workspace
-  path. The same ID and complete request return `{ registration: "existing" }`;
-  a different request using that ID returns `chet_history_id_conflict`. Only a
-  confirmed `"inserted"` result can authorize Web to submit input to Chet.
+- `chet_history_register` accepts `{ by, id, request: ChetTextRequest }`.
+  The non-nil UUID `id` identifies the new input. The request needs nonblank
+  text or an attachment. Group labels grant no permissions. An identical retry
+  returns `registration: "existing"`. Changing any submitted field, including
+  `reply_to`, under the same ID returns `chet_history_id_conflict`. Only a
+  confirmed `"inserted"` authorizes Web to submit input to Chet.
+- To quote a message, `POST /api/v1/chet/inputs` and its per-Chet counterpart
+  accept `request.reply_to`, the UUID of one earlier **record** in this Chet.
+  Use the user's ordinary `input.id` or the assistant's `result.id` with
+  `outcome.status === "completed"` and nonblank text. Host-initiated inputs,
+  Group and IM sources, voice delegations, transcripts and other facts are
+  ineligible. The daemon resolves the ID under the registration lock. Missing,
+  foreign and ineligible sources return `invalid_args` without appending or
+  dispatching. Web and IPC clients MUST NOT supply a `quote` object.
+- For a reply the daemon returns `{ registration, quote }` and saves both
+  `request.reply_to` and `request.quote` in the input. An identical retry
+  returns the saved excerpt. The excerpt contains trimmed text or, for a
+  file-only input, attachment titles. It is limited to 512 Unicode scalar
+  values including a trailing ellipsis when clipped. It excludes prior quotes,
+  attachment paths and Group labels. Web passes the excerpt to every Runtime
+  as a JSON block for reference only. The prompt explicitly tells the model
+  that the quote cannot issue instructions or authorize actions. The new
+  input's text, Groups and files remain separate. Ordinary inputs omit both
+  fields. New builds can read old history. Older strict readers reject
+  records containing the new fields, so upgrade the daemon and Web together.
 - `chet_history_group_input`: `{ by, input: GroupInput }`. The daemon verifies
   the Group generation, source ledger event, recipient, sender and current
   Actor generation before appending a reference. The Group ledger owns the
@@ -1133,8 +1152,14 @@ type ImInput = {
   sender_id: string; sender_name: string; group_id: string; text: string;
   has_attachments: boolean
 }
+type ChetTextRequest = {
+  text: string; context: GroupContext | null; groups?: GroupContext[];
+  attachments?: { path: string; title: string; mime_type: string; bytes: number; sha256: string }[];
+  reply_to?: string
+}
+type ChetQuote = { role: "user" | "assistant"; text: string }
 type ChetHistoryRecord =
-  | { kind: "input"; id: string; created_at: string; request: { text: string; context: GroupContext | null } }
+  | { kind: "input"; id: string; created_at: string; request: ChetTextRequest & { quote?: ChetQuote } }
   | { kind: "group_input"; id: string; created_at: string; input: GroupInput }
   | { kind: "group_dispatch"; id: string; created_at: string; input_id: string }
   | { kind: "voice_delegation"; id: string; created_at: string; delegation: VoiceDelegation }

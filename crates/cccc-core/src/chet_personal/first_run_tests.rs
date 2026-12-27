@@ -17,9 +17,7 @@ fn now(home: &HomeLayout, live: bool) -> FirstRun {
 fn ask(home: &HomeLayout, id: Uuid) {
     let request = TextRequest {
         text: "hello".into(),
-        context: None,
-        groups: vec![],
-        attachments: vec![],
+        ..Default::default()
     };
     Store::for_home(home)
         .register_input(id, request)

@@ -253,7 +253,7 @@ async fn submit(State(state): State<AppState>, Json(mut input): Json<SubmitInput
 }
 
 /// Register a checked input and hand it to Chet. It answers once the input is registered.
-pub(crate) async fn admit(state: AppState, input: SubmitInput) -> ApiResult {
+pub(crate) async fn admit(state: AppState, mut input: SubmitInput) -> ApiResult {
     let epoch = state.codex_voice.chet_epoch();
     if !chet_lifecycle::manually_stopped(&state.home).map_err(ChetAdmissionGate::api_error)? {
         // Both owners must be reconciled before a new Analyst can be launched.
@@ -285,7 +285,20 @@ pub(crate) async fn admit(state: AppState, input: SubmitInput) -> ApiResult {
         drop(registration_gate);
         let dispatch = match &registered {
             Ok(response) => match response.0["result"]["registration"].as_str() {
-                Some("inserted") => true,
+                Some("inserted") => {
+                    if input.request.reply_to.is_some() {
+                        // Only the daemon that registered this input can resolve
+                        // the source. Never dispatch a reply without its context.
+                        let Ok(quote) =
+                            serde_json::from_value(response.0["result"]["quote"].clone())
+                        else {
+                            let _ = send.send(Err(unknown_registration()));
+                            return;
+                        };
+                        input.request.quote = Some(quote);
+                    }
+                    true
+                }
                 Some("existing") => false,
                 _ => {
                     let _ = send.send(Err(unknown_registration()));

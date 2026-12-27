@@ -15,6 +15,8 @@ export function chetConversationStub(overrides: Partial<ChetConversation> = {}):
     status: null,
     appliedStatusSeq: 0,
     draft: "",
+    reply: null,
+    setReply: vi.fn(),
     groupTokens: [],
     setGroupTokens: vi.fn(),
     linkedGroups: {

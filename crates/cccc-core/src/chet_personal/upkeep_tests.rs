@@ -46,9 +46,7 @@ fn an_upkeep_starts_once_and_only_after_something_new_and_a_quiet_moment() {
     let talk = || {
         let request = TextRequest {
             text: "I moved to Kyoto".into(),
-            context: None,
-            groups: vec![],
-            attachments: vec![],
+            ..Default::default()
         };
         Store::for_home(&home)
             .register_input(Uuid::new_v4(), request)

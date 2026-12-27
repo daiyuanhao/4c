@@ -1,5 +1,4 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -16,7 +15,11 @@ import type { ChetLiveTurn, ChetTextRequest } from "../../services/api/chet";
 import type { ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { classNames } from "../../utils/classNames";
-import { copyTextToClipboard } from "../../utils/copy";
+import { MessageReplyQuote } from "../../components/messageBubble/MessageReplyQuote";
+import { MessageRowFooter } from "../../components/messageBubble/MessageRowActions";
+import type { RelayTextSource } from "../../components/modals/RelayMessageModal";
+import { useCopyFeedback } from "../../hooks/useCopyFeedback";
+import type { ChetReply } from "./chetDraft";
 import { formatFullTime, formatMessageTimestamp } from "../../utils/time";
 import { ChetGroupMessageText } from "./ChetGroupMessageText";
 import { ChetHead } from "./ChetHead";
@@ -31,6 +34,8 @@ import type { ChetSaveError } from "./useChetPersonal";
 
 /** What a request entry can do; each acts on that request alone. */
 export type ChetRequestActions = {
+  onReply?: (target: ChetReply) => void;
+  onRelay?: (source: RelayTextSource) => void;
   problems: ReadonlyMap<string, ChetSendProblem>;
   storageAvailable: boolean;
   /** Another unknown send exists, so a new one must wait. */
@@ -106,39 +111,73 @@ function ChetAvatarTile({ working = false }: { working?: boolean }) {
   );
 }
 
-function CopyTextButton({ text }: { text: string }) {
-  const { t } = useTranslation("common");
-  const [copied, setCopied] = useState(false);
-  if (!text.trim()) return null;
+function ChetMessageFooter({
+  id,
+  role,
+  text,
+  attachmentTitles,
+  actions,
+  ready,
+}: {
+  id: string;
+  role: ChetReply["role"];
+  text: string;
+  attachmentTitles?: string;
+  actions: ChetRequestActions;
+  ready: boolean;
+}) {
+  const { t } = useTranslation("chat");
+  const chet = useChetName();
+  const copy = useCopyFeedback();
+  const body = text.trim() ? text : "";
+  const reference = body.trim() || attachmentTitles;
+  if (!reference) return null;
+  const { onRelay, onReply } = actions;
   return (
-    <button
-      type="button"
-      aria-label={copied ? t("copied", { defaultValue: "Copied" }) : t("copy")}
-      title={copied ? t("copied", { defaultValue: "Copied" }) : t("copy")}
-      onClick={async () => {
-        if (await copyTextToClipboard(text)) {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1600);
-        }
+    <MessageRowFooter
+      status={null}
+      actions={{
+        eventId: id,
+        event: { by: role },
+        copyableMessageText: body,
+        onCopyMessageText: () =>
+          void copy(body, {
+            successMessage: t("textCopied"),
+            errorMessage: t("common:copyFailed"),
+          }),
+        canReply: ready && !!onReply,
+        onReply: () => {
+          // Match the host's 512-character preview without splitting a surrogate pair.
+          const max = 512;
+          const chars = Array.from(reference.slice(0, max * 2 + 1));
+          onReply?.({
+            id,
+            role,
+            text: chars.length > max ? chars.slice(0, max - 1).join("") + "…" : reference,
+          });
+        },
+        onRelay:
+          ready && onRelay && body
+            ? () => onRelay({ id, by: role === "user" ? t("modals:chet.you") : chet, text: body })
+            : undefined,
       }}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-text-tertiary)] opacity-0 transition-opacity hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-70"
-    >
-      {copied ? (
-        <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
-      ) : (
-        <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
-      )}
-    </button>
+    />
   );
 }
 
 /** 1:1 对齐工作组 MessageBubble 右侧用户胶囊气泡：外置紧凑元数据行 + 圆润胶囊正文。 */
 export function UserBlock({
+  id,
+  quote,
+  footer,
   meta,
   text,
   note,
   children,
 }: {
+  id?: string;
+  quote?: ReactNode;
+  footer?: ReactNode;
   meta: ReactNode;
   text: string;
   note?: string;
@@ -149,11 +188,15 @@ export function UserBlock({
       className="message-row lcd-row group"
       data-lcd-row
       data-lcd-user="true"
+      data-message-row={id}
+      data-chet-input-id={id}
+      tabIndex={id ? -1 : undefined}
       data-chet-side="to-chet"
     >
       <div className="lcd-row-head">{meta}</div>
       <div className="lcd-row-body">
         <div className="lcd-row-content">
+          {quote}
           {text ? (
             <div className="whitespace-pre-wrap break-words text-[0.875rem] leading-[1.65] text-[var(--color-text-primary)]">
               {text}
@@ -164,6 +207,7 @@ export function UserBlock({
             <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">{note}</p>
           ) : null}
         </div>
+        {footer}
       </div>
     </div>
   );
@@ -175,12 +219,12 @@ export function UserBlock({
  */
 export function ChetBlock({
   meta,
-  copyText,
+  footer,
   resultIds,
   children,
 }: {
   meta: ReactNode;
-  copyText?: string;
+  footer?: ReactNode;
   resultIds?: string[];
   children: ReactNode;
 }) {
@@ -191,6 +235,8 @@ export function ChetBlock({
       data-lcd-row
       data-chet-side="from-chet"
       data-chet-answer
+      data-message-row={viewable?.[0]}
+      tabIndex={viewable ? -1 : undefined}
       data-chet-viewable={viewable ? "true" : undefined}
       data-chet-result-ids={viewable ? viewable.join(" ") : undefined}
     >
@@ -199,10 +245,10 @@ export function ChetBlock({
           <ChetAvatarTile />
           {meta}
         </span>
-        {copyText ? <CopyTextButton text={copyText} /> : null}
       </div>
       <div className="lcd-row-body">
         <div className="lcd-row-content">{children}</div>
+        {footer}
       </div>
     </div>
   );
@@ -683,6 +729,12 @@ function StateLine({
             onClick={() =>
               actions.onSendAgain(item.id, {
                 text: item.text,
+                ...(item.reply
+                  ? {
+                      reply_to: item.reply.id,
+                      quote: { role: item.reply.role, text: item.reply.text },
+                    }
+                  : {}),
                 context: item.context,
                 ...(item.groups?.length ? { groups: item.groups } : {}),
                 ...(item.attachments?.length ? { attachments: item.attachments } : {}),
@@ -732,6 +784,7 @@ function StateLine({
 
 export function RequestEntry({
   item,
+  onOpenReplyTarget,
   isDark,
   actions,
   liveTurn,
@@ -744,6 +797,7 @@ export function RequestEntry({
   onBringToTerminal,
 }: {
   item: ChetRequestItem;
+  onOpenReplyTarget?: (id: string) => void;
   isDark: boolean;
   actions: ChetRequestActions;
   liveTurn?: ChetLiveTurn | null;
@@ -799,7 +853,31 @@ export function RequestEntry({
         <p className="text-xs text-[var(--color-text-muted)]">{t("chet.sourceMissing")}</p>
       ) : isSystemOrigin ? null : item.source === "text" ? (
         <UserBlock
+          id={item.id}
           text={item.text}
+          quote={
+            item.reply && (
+              <MessageReplyQuote
+                text={item.reply.text}
+                replyToEventId={item.reply.id}
+                onOpenReplyTarget={onOpenReplyTarget}
+              />
+            )
+          }
+          footer={
+            <ChetMessageFooter
+              id={item.id}
+              role="user"
+              text={item.text}
+              attachmentTitles={requestAttachments.map((file) => file.title).join(", ")}
+              actions={actions}
+              ready={
+                item.state !== "sending" &&
+                item.state !== "send_unknown" &&
+                item.state !== "send_conflict"
+              }
+            />
+          }
           meta={
             <>
               <span className="lcd-row-name font-semibold text-[var(--color-text-primary)]">
@@ -840,8 +918,18 @@ export function RequestEntry({
 
       {outcome && answered ? (
         <ChetBlock
-          resultIds={item.shownResultIds}
-          copyText={outcome.text}
+          resultIds={matchedResultIds}
+          footer={
+            item.resultId && (
+              <ChetMessageFooter
+                id={item.resultId}
+                role="assistant"
+                actions={actions}
+                text={outcome.text}
+                ready={item.state === "completed" && outcome.status === "completed"}
+              />
+            )
+          }
           meta={
             <>
               <span className="lcd-row-name">{chetName}</span>

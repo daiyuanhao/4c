@@ -940,3 +940,56 @@ it("cancels an in-flight upload cleanly without error, preserving text, mentions
     attachments: [attA, attB],
   });
 });
+
+it("keeps reply drafts isolated across Chets and restores them on rejection and retry", async () => {
+  const reply = { id: "answer", role: "assistant" as const, text: "snapshot" };
+  await render();
+  await act(async () => {
+    chet.setReply(reply);
+    chet.setText("follow-up");
+  });
+  await act(async () => root.render(null));
+  await render(null, true, false, "second");
+  expect(chet.reply).toBeNull();
+  await act(async () => root.render(null));
+  await render();
+  expect(chet.reply).toEqual(reply);
+  vi.mocked(api.submitChetInput)
+    .mockResolvedValueOnce(fail("invalid_args"))
+    .mockResolvedValueOnce(fail("NETWORK_ERROR"));
+  await act(async () => chet.send());
+  expect(chet.draft).toBe("follow-up");
+  expect(chet.reply).toEqual(reply);
+  await act(async () => chet.send());
+  const id = vi.mocked(api.submitChetInput).mock.calls[1]![0];
+  expect(chet.reply).toBeNull();
+  expect(requests()[0].reply).toEqual(reply);
+  await act(async () => root.render(null));
+  await render();
+  expect(requests()[0].reply).toEqual(reply);
+  vi.mocked(api.submitChetInput).mockResolvedValueOnce(ok("existing"));
+  await act(async () => chet.retry(id));
+  expect(vi.mocked(api.submitChetInput).mock.calls.at(-1)?.[1].reply_to).toBe(reply.id);
+});
+
+it("loads earlier history through a replied-to record and stops there", async () => {
+  const pages = vi.mocked(api.fetchChetHistory);
+  const earlier = (id: string, before: string) =>
+    ok({
+      records: [inputRecord(id, id)],
+      sources: new Map(),
+      skipped: 0,
+      before,
+      after: "5",
+      has_more: false,
+    });
+  pages
+    .mockResolvedValueOnce(earlier("newest", "cursor-2"))
+    .mockResolvedValueOnce(earlier("middle", "cursor-1"))
+    .mockResolvedValueOnce(earlier("wanted", "cursor-0"));
+  await render();
+  await act(async () => chet.loadOlder("wanted"));
+  expect(requests().map((i) => i.id)).toEqual(["wanted", "middle", "newest"]);
+  expect(pages).toHaveBeenCalledTimes(3);
+  expect(chet.hasOlder).toBe(true);
+});

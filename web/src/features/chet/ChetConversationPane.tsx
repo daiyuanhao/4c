@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useUIStore } from "../../stores";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import {
@@ -13,6 +14,9 @@ import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSes
 import { useChetDomId, useChetName, useChetScope } from "./chetScope";
 import { useVoiceViewedChetResults } from "../codexVoice/useVoiceViewedMessages";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
+import type { RelayTextSource } from "../../components/modals/RelayMessageModal";
+import { ChetRelayDialog } from "./ChetRelayDialog";
+import type { ChetReply } from "./chetDraft";
 import { ChetComposer } from "./ChetComposer";
 import { ChetLifecycleKey } from "./ChetLifecycleKey";
 import {
@@ -69,8 +73,18 @@ export function ChetConversationPane({
 }) {
   const { t } = useTranslation(["modals", "chat"]);
   const paneRef = useRef<HTMLElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [forward, setForward] = useState<RelayTextSource | null>(null);
+  useEffect(() => {
+    if (!visible) setForward(null);
+  }, [visible]);
+  const chooseReply = (reply: ChetReply | null) => {
+    chet.setReply(reply);
+    inputRef.current?.focus({ preventScroll: true });
+  };
   const dragDepthRef = useRef(0);
   const [dropActive, setDropActive] = useState(false);
+  const readOnly = useUIStore((state) => state.webReadOnly);
   const name = useChetName();
   const domId = useChetDomId();
   const fileFormatters = useMemo(
@@ -151,7 +165,7 @@ export function ChetConversationPane({
   );
   const pause = chetPause(chet.lifecycle);
   const masked = chetMasked(chet);
-  const canAcceptDrop = !masked && !chet.uploading;
+  const canCompose = !masked && !readOnly && !chet.uploading;
   return (
     <section
       ref={paneRef}
@@ -162,7 +176,7 @@ export function ChetConversationPane({
         if (!hasDragTransferFiles(event.dataTransfer)) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!canAcceptDrop) {
+        if (!canCompose) {
           if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
           dragDepthRef.current = 0;
           setDropActive(false);
@@ -176,7 +190,7 @@ export function ChetConversationPane({
         event.preventDefault();
         event.stopPropagation();
         if (event.dataTransfer) {
-          event.dataTransfer.dropEffect = canAcceptDrop ? "copy" : "none";
+          event.dataTransfer.dropEffect = canCompose ? "copy" : "none";
         }
       }}
       onDragLeave={(event) => {
@@ -191,7 +205,7 @@ export function ChetConversationPane({
         event.stopPropagation();
         dragDepthRef.current = 0;
         setDropActive(false);
-        if (!canAcceptDrop) return;
+        if (!canCompose) return;
         const dropped = Array.from(event.dataTransfer?.files || []);
         if (dropped.length > 0) void chet.appendFiles(dropped, fileFormatters);
       }}
@@ -252,6 +266,8 @@ export function ChetConversationPane({
             ) : null
           }
           actions={{
+            onReply: canCompose ? chooseReply : undefined,
+            onRelay: masked || readOnly ? undefined : setForward,
             problems: chet.problems,
             storageAvailable: chet.storageAvailable,
             sendAgainDisabled: hasUnknownSend,
@@ -266,6 +282,10 @@ export function ChetConversationPane({
         {/* Covered: the draft stays, but nothing here can be typed or sent. */}
         <div inert={masked}>
           <ChetComposer
+            inputRef={inputRef}
+            reply={chet.reply}
+            onCancelReply={() => chooseReply(null)}
+            isDark={isDark}
             draft={chet.draft}
             groupTokens={chet.groupTokens}
             linkedGroupIds={linkedGroupIds}
@@ -309,6 +329,9 @@ export function ChetConversationPane({
             }
           />
         </div>
+        {visible && !readOnly && forward && (
+          <ChetRelayDialog key={forward.id} source={forward} onClose={() => setForward(null)} />
+        )}
         {dropActive ? (
           <div
             data-chet-drop-overlay

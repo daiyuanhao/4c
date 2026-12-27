@@ -420,10 +420,14 @@ fn register(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     require_user(request)?;
     let id: Uuid = value(request, "id")?;
     let input: TextRequest = value(request, "request")?;
-    let status = store(home, request)?
-        .register_input(id, input)
+    let (status, quote) = store(home, request)?
+        .register_input_with_quote(id, input)
         .map_err(map_error)?;
-    object(json!({"registration":registration(status)}))
+    let mut result = json!({"registration":registration(status)});
+    if let Some(quote) = quote {
+        result["quote"] = json!(quote);
+    }
+    object(result)
 }
 
 fn group_input(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -766,6 +770,81 @@ mod tests {
             history.result["records"].as_array().expect("records").len(),
             1
         );
+    }
+
+    #[test]
+    fn chet_quote_is_scoped_to_the_selected_history_and_immutable_on_retry() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("home layout");
+        home.initialize().expect("initialize");
+        let other =
+            cccc_core::chets::create(&home, "Other", Default::default()).expect("other Chet");
+        let source = Uuid::new_v4();
+        let result = Uuid::new_v4();
+        let reply = Uuid::new_v4();
+        let register = |args| call(&home, "chet_history_register", args);
+        let original = json!({"by":"user","id":source,"request":{"text":"private","context":null}});
+        assert!(register(original.clone()).ok);
+        let mut args = json!({"by":"user","chet":other.id,"id":reply,
+            "request":{"text":"follow up","context":null,"reply_to":source}});
+        let foreign = register(args.clone()).error.expect("foreign source");
+        assert_eq!(foreign.code, "invalid_args");
+        let mut missing = args.clone();
+        missing["request"]["reply_to"] = json!(Uuid::new_v4());
+        assert_eq!(
+            register(missing).error.expect("unknown").message,
+            foreign.message
+        );
+
+        // The same UUID in another Chet must resolve to its local body only.
+        let mut local = original;
+        local["chet"] = json!(other.id);
+        local["request"]["text"] = json!("local");
+        assert!(register(local).ok);
+        let local_result = call(
+            &home,
+            "chet_history_result",
+            json!({
+                "by":"user","chet":other.id,"id":result,"input_ids":[source],
+                "outcome":{"generation":"test","turn_id":"test","status":"completed","text":"answer","error":""}
+            }),
+        );
+        assert!(local_result.ok);
+        let mut forged = args.clone();
+        forged["request"]["quote"] = json!({"role":"assistant","text":"forged"});
+        assert_eq!(
+            register(forged).error.expect("untrusted quote").code,
+            "invalid_args"
+        );
+        assert_eq!(
+            register(args.clone()).result["quote"],
+            json!({"role":"user","text":"local"})
+        );
+        args["request"]["reply_to"] = json!(result);
+        assert_eq!(
+            register(args.clone())
+                .error
+                .expect("changed reference")
+                .code,
+            "chet_history_id_conflict"
+        );
+        args["id"] = json!(Uuid::new_v4());
+        let expected = json!({"role":"assistant","text":"answer"});
+        for status in ["inserted", "existing"] {
+            let response = register(args.clone());
+            assert_eq!(response.result["registration"], status);
+            assert_eq!(response.result["quote"], expected);
+        }
+        let history = call(
+            &home,
+            "chet_history_list",
+            json!({"by":"user","chet":other.id,"limit":1}),
+        );
+        let saved = &history.result["records"][0]["request"];
+        assert_eq!(saved["text"], "follow up");
+        assert_eq!(saved["reply_to"], json!(result));
+        assert_eq!(saved["quote"], expected);
+        assert!(!history.result["records"].to_string().contains("private"));
     }
 
     #[test]

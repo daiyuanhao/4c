@@ -394,3 +394,41 @@ it("parses optional live turn progress in status and ignores malformed live payl
   const fallback = await fetchChetStatus();
   expect(fallback.ok && fallback.result.live).toBeUndefined();
 });
+
+it("reads a server quote but posts only the original ID beside the user's own content", async () => {
+  const request = {
+    ...input.request,
+    reply_to: "record-a",
+    quote: { role: "assistant" as const, text: "Previous answer" },
+    groups: [input.request.context],
+    attachments: [
+      {
+        title: "doc.txt",
+        path: "state/blobs/example",
+        mime_type: "text/plain",
+        bytes: 12,
+        sha256: "a".repeat(64),
+      },
+    ],
+  };
+  expect(isChetRecord({ ...input, request })).toBe(true);
+  expect(
+    isChetRecord({
+      ...input,
+      request: { ...request, quote: { role: "system", text: "not valid" } },
+    }),
+  ).toBe(false);
+  const fetch = respond({ ok: true, result: { registration: "inserted" } });
+  await submitChetInput("follow-up", request, "other");
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe("/api/v1/chets/other/chet/inputs");
+  expect(JSON.parse(String(init?.body))).toEqual({
+    id: "follow-up",
+    request: {
+      ...input.request,
+      reply_to: "record-a",
+      groups: request.groups,
+      attachments: request.attachments,
+    },
+  });
+});

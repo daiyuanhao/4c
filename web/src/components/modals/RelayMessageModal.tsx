@@ -15,6 +15,13 @@ import { useMessageRowNames } from "../messageRow/messageRowParts";
 
 const GROUP_RECIPIENTS = ["@all", "@foreman", "@peers"];
 
+/** Text shown outside any Group, such as in a Chet chat: it has no ledger event to link back to. */
+export interface RelayTextSource {
+  id: string;
+  by: string;
+  text: string;
+}
+
 export interface RelayMessageModalProps {
   isOpen: boolean;
   busy: boolean;
@@ -22,6 +29,10 @@ export interface RelayMessageModalProps {
   srcEvent: LedgerEvent | null;
   /** The source Group's members, to name its sender; never the destination's. */
   srcActors: Actor[];
+  /** Replaces the Group source; only this text is previewed. */
+  textSource?: RelayTextSource;
+  /** Why the last attempt failed, shown beside the actions. */
+  error?: string;
   groups: GroupMeta[];
   onCancel: () => void;
   onSubmit: (dstGroupId: string, to: string[], note: string) => void;
@@ -33,6 +44,8 @@ export function RelayMessageModal({
   srcGroupId,
   srcEvent,
   srcActors,
+  textSource,
+  error = "",
   groups,
   onCancel,
   onSubmit,
@@ -56,9 +69,8 @@ export function RelayMessageModal({
       .filter((g) => g.value && g.value !== srcGroupId);
   }, [groups, srcGroupId]);
 
-  const defaultDstGroupId = useMemo(() => {
-    return dstGroups[0]?.value || "";
-  }, [dstGroups]);
+  // Text from outside a Group is private: the user must name the Group that will see it.
+  const defaultDstGroupId = textSource ? "" : dstGroups[0]?.value || "";
 
   const [dstGroupId, setDstGroupId] = useState(() => defaultDstGroupId);
   const [dstActors, setDstActors] = useState<Actor[]>([]);
@@ -68,7 +80,7 @@ export function RelayMessageModal({
   const [recipientsNeedReview, setRecipientsNeedReview] = useState(false);
   const actorsRequestEpochRef = useRef(0);
 
-  const srcEventId = srcEvent?.id ? String(srcEvent.id) : "";
+  const srcEventId = textSource ? textSource.id : srcEvent?.id ? String(srcEvent.id) : "";
   const srcBy = srcEvent?.by ? String(srcEvent.by) : "";
   // The source reads as the chat names it: the Group's title and the sender as the message
   // head shows them. The IDs stay in the hover tip for locating the message.
@@ -83,12 +95,13 @@ export function RelayMessageModal({
   const { senderOf } = useMessageRowNames(srcGroupId, srcActors, groupLabelById);
   const srcGroupLabel = groupLabelById[srcGroupId] || srcGroupId;
   const srcSenderLabel = srcEvent ? senderOf(srcEvent) : "";
-  const srcIds = [srcGroupId, srcEventId, srcBy].filter(Boolean).join(" · ");
+  const srcIds = textSource ? "" : [srcGroupId, srcEventId, srcBy].filter(Boolean).join(" · ");
   const srcText = useMemo(() => {
+    if (textSource) return textSource.text;
     const d = srcEvent?.data as ChatMessageData | undefined;
     const t = d?.text;
     return typeof t === "string" ? t : "";
-  }, [srcEvent]);
+  }, [srcEvent, textSource]);
   const srcQuoteText = useMemo(() => {
     const d = srcEvent?.data as ChatMessageData | undefined;
     const t = d?.quote_text;
@@ -197,7 +210,9 @@ export function RelayMessageModal({
           >
             {t("relay.title")}
           </div>
-          <div className="text-xs mt-1 text-[var(--color-text-muted)]">{t("relay.subtitle")}</div>
+          {textSource ? null : (
+            <div className="text-xs mt-1 text-[var(--color-text-muted)]">{t("relay.subtitle")}</div>
+          )}
         </div>
 
         <div className="p-6 flex flex-1 min-h-0 flex-col gap-5">
@@ -213,7 +228,7 @@ export function RelayMessageModal({
                   data-relay-source
                   title={srcIds || undefined}
                 >
-                  {srcGroupLabel} · {srcSenderLabel || "—"}
+                  {textSource ? textSource.by : `${srcGroupLabel} · ${srcSenderLabel || "—"}`}
                 </div>
                 <div className="mt-2 max-h-[min(40vh,20rem)] overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words pr-1 text-sm text-[var(--color-text-primary)]">
                   {srcQuoteText ? (
@@ -244,7 +259,7 @@ export function RelayMessageModal({
                       setDstActors([]);
                       setDstActorsLoadingFor(gid);
                     }}
-                    placeholder={t("relay.destinationGroup")}
+                    placeholder={textSource ? t("layout:selectGroup") : t("relay.destinationGroup")}
                     searchPlaceholder={t("relay.searchDestinationGroup")}
                     emptyText={t("relay.noMatchingGroups")}
                     ariaLabel={t("relay.destinationGroup")}
@@ -347,6 +362,14 @@ export function RelayMessageModal({
             </div>
           </div>
 
+          {error ? (
+            <p
+              role="alert"
+              className="shrink-0 break-words text-xs text-rose-600 dark:text-rose-400"
+            >
+              {error}
+            </p>
+          ) : null}
           <div className="shrink-0 flex gap-3 pt-1 flex-wrap justify-end">
             <Button variant="secondary" onClick={onCancel} disabled={busy}>
               {t("common:cancel")}

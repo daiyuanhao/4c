@@ -68,9 +68,7 @@ async fn start(state: AppState) {
     };
     let request = TextRequest {
         text: upkeep::INSTRUCTIONS.to_owned(),
-        context: None,
-        groups: Vec::new(),
-        attachments: Vec::new(),
+        ..Default::default()
     };
     if admit(state, SubmitInput { id, request }).await.is_err() {
         tracing::warn!("memory upkeep could not start");

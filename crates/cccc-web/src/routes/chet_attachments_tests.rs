@@ -647,6 +647,45 @@ async fn submit_verifies_ownership_normalizes_server_metadata_and_is_idempotent(
     );
     assert_eq!(record["request"]["attachments"][0]["sha256"], sha);
 
+    // A quote of an attachment-only message uses titles, never storage paths.
+    // Only the new input's Groups and verified files are attached.
+    let follow_up = Uuid::new_v4();
+    let reply = json!({
+        "id":follow_up,
+        "request":{"text":"compare","reply_to":input_id,
+            "groups":[{"group_id":"g_new","group_title":"New","scope_key":null}],
+            "attachments":record["request"]["attachments"]}
+    });
+    let (status, denied) = f
+        .json(
+            "POST",
+            &format!("/api/v1/chets/{}/chet/inputs", ops.id),
+            json!({"id":follow_up,"request":{"text":"compare","reply_to":input_id}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(denied["error"]["code"], "invalid_args");
+    assert!(!denied.to_string().contains("spec.md"));
+    let mut forged = reply.clone();
+    forged["request"]["quote"] = json!({"role":"assistant","text":"invented"});
+    assert_eq!(
+        f.json("POST", "/api/v1/chet/inputs", forged).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (_, accepted) = f.json("POST", "/api/v1/chet/inputs", reply).await;
+    assert_eq!(accepted["result"]["registration"], "inserted");
+    let (_, saved) = f
+        .json(
+            "GET",
+            &format!("/api/v1/chet/inputs/{follow_up}"),
+            Value::Null,
+        )
+        .await;
+    let request = &saved["result"]["records"][0]["request"];
+    assert_eq!(request["quote"], json!({"role":"user","text":"spec.md"}));
+    assert_eq!(request["groups"][0]["group_id"], "g_new");
+    assert_eq!(request["attachments"], record["request"]["attachments"]);
+
     // Bounds: >10 groups or >10 attachments or empty text+attachments rejected.
     let (status, _) = f
         .json(
@@ -779,7 +818,6 @@ fn prompt_format_marks_groups_and_attachments_as_data_and_reports_missing_files(
     let missing_sha = "f".repeat(64);
     let req = TextRequest {
         text: "Please summarize these.".into(),
-        context: None,
         groups: vec![GroupContext {
             group_id: "g_alpha".into(),
             group_title: "Alpha".into(),
@@ -801,6 +839,7 @@ fn prompt_format_marks_groups_and_attachments_as_data_and_reports_missing_files(
                 sha256: missing_sha,
             },
         ],
+        ..Default::default()
     };
 
     let prompt = format_chet_text_input(&home, &req).expect("format");
@@ -821,8 +860,6 @@ fn prompt_format_marks_groups_and_attachments_as_data_and_reports_missing_files(
     // Attachment-only input has no leading blank lines.
     let attach_only = TextRequest {
         text: String::new(),
-        context: None,
-        groups: Vec::new(),
         attachments: vec![TextAttachment {
             path: present.path,
             title: "notes.txt".into(),
@@ -830,6 +867,7 @@ fn prompt_format_marks_groups_and_attachments_as_data_and_reports_missing_files(
             bytes: present.bytes,
             sha256: present.sha256,
         }],
+        ..Default::default()
     };
     let only_prompt = format_chet_text_input(&home, &attach_only).expect("format");
     assert!(

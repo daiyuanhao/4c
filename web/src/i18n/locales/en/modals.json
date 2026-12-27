@@ -1364,6 +1364,7 @@
       "dropFiles": "Drop files to attach to {{name}}"
     },
     "errors": {
+      "replyUnavailable": "This message is unavailable in this conversation. Cancel the reply or choose another message.",
       "recoveryPending": "Earlier Chet processes aren't confirmed as ended, so Chet can't start now.",
       "restarting": "Chet is stopping or restarting. Send again in a moment.",
       "stopped": "Chet is stopped. Launch it, then send again.",

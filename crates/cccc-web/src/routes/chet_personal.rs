@@ -277,9 +277,7 @@ async fn open_first_run(State(state): State<AppState>, headers: HeaderMap) -> Ap
         .map_err(|error| map_error(error.into()))?;
     let request = TextRequest {
         text,
-        context: None,
-        groups: Vec::new(),
-        attachments: Vec::new(),
+        ..Default::default()
     };
     let registered = admit(state.clone(), SubmitInput { id, request }).await;
     Ok(match registered {

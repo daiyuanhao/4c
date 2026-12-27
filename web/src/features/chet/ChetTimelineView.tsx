@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/ui/button";
+import { useUIStore } from "../../stores";
 import type { ChetLiveTurn } from "../../services/api/chet";
 import type { ChetBriefing, ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
 import { classNames } from "../../utils/classNames";
@@ -115,7 +116,7 @@ export function ChetTimeline({
   loaded: boolean;
   hasOlder: boolean;
   loadingOlder: boolean;
-  onLoadOlder(): void | Promise<void>;
+  onLoadOlder(targetId?: string): void | Promise<void>;
   isDark: boolean;
   actions: ChetRequestActions;
   notices?: ReactNode;
@@ -201,6 +202,37 @@ export function ChetTimeline({
       throw error;
     }
   };
+
+  const [jump, setJump] = useState<{ id: string; requested?: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const list = scrollRef.current;
+    if (!jump || !list || loadingOlder) return;
+    const target = Array.from(
+      list.querySelectorAll<HTMLElement>(
+        "[data-chet-input-id], [data-chet-answer][data-chet-result-ids]",
+      ),
+    ).find(
+      (node) =>
+        node.dataset.chetInputId === jump.id ||
+        node.dataset.chetResultIds?.split(" ").includes(jump.id),
+    );
+    if (!target && hasOlder && !jump.requested) {
+      setJump({ ...jump, requested: true });
+      void onLoadOlder(jump.id);
+      return;
+    }
+    setJump(null);
+    if (!target) {
+      useUIStore.getState().showError(t("chat:replyTargetNotLoaded"));
+      return;
+    }
+    anchorRef.current = null;
+    followRef.current = false;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center", inline: "nearest" });
+    target.classList.add("lcd-row-highlighted");
+    window.setTimeout(() => target.classList.remove("lcd-row-highlighted"), 1600);
+  }, [jump, hasOlder, loadingOlder, onLoadOlder, t]);
 
   const empty = loaded && !items.length && !liveTurns.length && !allBriefings.length;
   const rows = loaded ? withBriefings(timelineRows(items), allBriefings, hasOlder) : [];
@@ -308,6 +340,7 @@ export function ChetTimeline({
             <RequestEntry
               key={item.id}
               item={item}
+              onOpenReplyTarget={(id) => setJump({ id })}
               isDark={isDark}
               actions={actions}
               liveTurn={item.id === liveOwnerId ? liveTurn : null}

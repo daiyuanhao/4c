@@ -35,6 +35,7 @@ import {
   forgetChetSeen,
   loadChetSeen,
   parseChetPending,
+  replyFromRequest,
   removeChetPending,
   saveChetPending,
   saveChetSeen,
@@ -169,6 +170,9 @@ export function useChetConversation({
   const {
     draft,
     draftRef,
+    reply,
+    replyRef,
+    setReply,
     updateDraft,
     groupTokens,
     groupTokensRef,
@@ -211,8 +215,6 @@ export function useChetConversation({
   /** Moves the next read forward, keeping one polling schedule. */
   const readSoonRef = useRef<(() => void) | null>(null);
   const pendingFilesByIdRef = useRef(new Map<string, File[]>());
-  const recordsRef = useRef(records);
-  recordsRef.current = records;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -413,6 +415,7 @@ export function useChetConversation({
         id: entry.id,
         text: entry.request.text,
         context: entry.request.context,
+        reply: replyFromRequest(entry.request),
         groups: entry.request.groups ?? [],
         attachments: entry.request.attachments ?? [],
         createdAt: entry.createdAt,
@@ -611,26 +614,46 @@ export function useChetConversation({
       ? scan?.from === seenCursor && scan.unread
       : loadedNoteworthy || (earlier?.before === before && earlier.unread));
 
-  const loadOlder = useCallback(async () => {
-    if (!before || loadingOlder) return;
-    setLoadingOlder(true);
-    const read = ++sourceReadRef.current;
-    const response = await fetchChetHistory({ before, limit: PAGE_SIZE }, chet);
-    if (!mountedRef.current) return;
-    setLoadingOlder(false);
-    if (!response.ok) {
-      setHistoryError(response.error.message || response.error.code);
-      return;
-    }
-    const known = new Set(recordsRef.current.map((record) => record.id));
-    applySources(read, response.result.sources);
-    setRecords((current) => [
-      ...response.result.records.filter((record) => !known.has(record.id)),
-      ...current,
-    ]);
-    setBefore(response.result.before);
-    if (response.result.skipped) setSkipped((count) => count + response.result.skipped);
-  }, [applySources, before, loadingOlder, chet]);
+  // A quote may point behind the oldest page. Fetch only until its record appears,
+  // retaining every intervening page so normal scrollback stays contiguous.
+  const loadOlder = useCallback(
+    async (targetId?: string) => {
+      if (!before || loadingOlder) return;
+      setLoadingOlder(true);
+      let cursor: string | null = before;
+      const visited = new Set<string>();
+      try {
+        while (cursor && !visited.has(cursor)) {
+          visited.add(cursor);
+          const read = ++sourceReadRef.current;
+          const response = await fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet);
+          if (!mountedRef.current) return;
+          if (!response.ok) {
+            setHistoryError(response.error.message || response.error.code);
+            return;
+          }
+          const page = response.result;
+          applySources(read, page.sources);
+          setRecords((current) => {
+            const known = new Set(current.map((record) => record.id));
+            return [...page.records.filter((record) => !known.has(record.id)), ...current];
+          });
+          cursor = page.before;
+          setBefore(cursor);
+          if (page.skipped) setSkipped((count) => count + page.skipped);
+          if (
+            !targetId ||
+            page.records.some((record) => record.id === targetId) ||
+            !openRef.current
+          )
+            break;
+        }
+      } finally {
+        if (mountedRef.current) setLoadingOlder(false);
+      }
+    },
+    [applySources, before, loadingOlder, chet],
+  );
 
   const setText = useCallback(
     (text: string | ((current: string) => string)) =>
@@ -697,6 +720,8 @@ export function useChetConversation({
         const restoredFiles = pendingFilesByIdRef.current.get(entry.id) ?? [];
         pendingFilesByIdRef.current.delete(entry.id);
         if (mode === "draft") {
+          const restoredReply = replyFromRequest(entry.request);
+          if (restoredReply && !replyRef.current) setReply(restoredReply);
           if (entry.request.text) {
             updateDraft((current) => appendText(current, entry.request.text));
           }
@@ -718,6 +743,8 @@ export function useChetConversation({
       onRegistered,
       putPending,
       replaceFiles,
+      replyRef,
+      setReply,
       tick,
       updateDraft,
       updateGroupTokens,
@@ -758,6 +785,7 @@ export function useChetConversation({
 
       // Re-read the latest draft, @mentions, and files after waiting for linked Groups.
       const text = draftRef.current;
+      const currentReply = replyRef.current;
       const currentTokens = groupTokensRef.current;
       const currentFiles = filesRef.current;
       if (!text.trim() && currentFiles.length === 0) return;
@@ -791,10 +819,19 @@ export function useChetConversation({
           }
           return;
         }
+        // A cancelled or replaced reply must never ship with a stale upload.
+        if (replyRef.current !== currentReply) return;
         attachments = result.attachments;
       }
 
-      const entry = newEntry(buildChetTextRequest(text, groups, attachments));
+      const request = buildChetTextRequest(text, groups, attachments);
+      if (currentReply) {
+        const { id, role, text: excerpt } = currentReply;
+        request.reply_to = id;
+        request.quote = { role, text: excerpt };
+      }
+      const entry = newEntry(request);
+      if (currentReply) setReply(null);
       updateDraft((current) => (current === text ? "" : current));
       if (groupTokensRef.current === currentTokens) updateGroupTokens([]);
       if (filesRef.current === currentFiles) replaceFiles([]);
@@ -806,6 +843,8 @@ export function useChetConversation({
       filesRef,
       groupTokensRef,
       replaceFiles,
+      replyRef,
+      setReply,
       submit,
       updateDraft,
       updateGroupTokens,
@@ -848,9 +887,11 @@ export function useChetConversation({
       const entry = pendingRef.current.get(id);
       if (!entry) return;
       updateDraft((current) => appendText(current, entry.request.text));
+      const previous = replyFromRequest(entry.request);
+      if (previous && !replyRef.current) setReply(previous);
       setDuplicateRisk(true);
     },
-    [updateDraft],
+    [updateDraft, replyRef, setReply],
   );
 
   /** Stops following an unknown send; it may still have reached the assistant. */
@@ -1002,6 +1043,8 @@ export function useChetConversation({
       setLifecycleError(null);
     },
     draft,
+    reply,
+    setReply,
     groupTokens,
     setGroupTokens: updateGroupTokens,
     linkedGroups,

@@ -14,6 +14,8 @@ export function chetRefusalText(
   code: string,
   message: string,
 ): string {
+  if (code === "invalid_args" && message.includes("reply_to"))
+    return t("chet.errors.replyUnavailable");
   if (code === "codex_voice_recovery_pending") return t("chet.errors.recoveryPending");
   if (code === "codex_voice_restarting") return t("chet.errors.restarting");
   if (code === "chet_stopped") return t("chet.errors.stopped");

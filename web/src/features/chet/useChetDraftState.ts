@@ -8,6 +8,8 @@ import {
   loadChetDraft,
   loadChetGroupTokens,
   parseChetGroupTokens,
+  parseChetReply,
+  type ChetReply,
   saveChetDraft,
   saveChetGroupTokens,
   type ChetStorageKeys,
@@ -37,6 +39,31 @@ export function useChetDraftState(keys: ChetStorageKeys, onStorageUnavailable: (
       tokens: loadChetGroupTokens(keys),
     });
   });
+  const replyKey = keys.draft + ".reply";
+  const [reply, setReplyState] = useState<ChetReply | null>(() => {
+    try {
+      return parseChetReply(window.localStorage.getItem(replyKey));
+    } catch {
+      return null;
+    }
+  });
+  const replyRef = useRef(reply);
+  const updateReply = useCallback((next: ChetReply | null) => {
+    replyRef.current = next;
+    setReplyState(next);
+  }, []);
+  const setReply = useCallback(
+    (next: ChetReply | null) => {
+      updateReply(next);
+      try {
+        if (next) window.localStorage.setItem(replyKey, JSON.stringify(next));
+        else window.localStorage.removeItem(replyKey);
+      } catch {
+        onStorageUnavailable();
+      }
+    },
+    [onStorageUnavailable, replyKey, updateReply],
+  );
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState<ChetUploadProgress | null>(null);
   const [attachmentNotice, setAttachmentNotice] = useState("");
@@ -165,24 +192,30 @@ export function useChetDraftState(keys: ChetStorageKeys, onStorageUnavailable: (
         setDraft("");
         groupTokensRef.current = [];
         setGroupTokensState([]);
+        updateReply(null);
         return;
       }
       if (event.key === keys.draft) {
         const next = event.newValue ?? "";
         draftRef.current = next;
         setDraft(next);
+      } else if (event.key === replyKey) {
+        updateReply(parseChetReply(event.newValue));
       } else if (event.key === keys.groups) {
         const next = parseChetGroupTokens(event.newValue);
         groupTokensRef.current = next;
         setGroupTokensState(next);
       }
     },
-    [keys.draft, keys.groups],
+    [keys.draft, keys.groups, replyKey, updateReply],
   );
 
   return {
     draft,
     draftRef,
+    reply,
+    replyRef,
+    setReply,
     updateDraft,
     groupTokens,
     groupTokensRef,

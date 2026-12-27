@@ -172,9 +172,7 @@ fn a_members_message_cannot_rewrite_soul_but_the_users_request_can() {
     let id = Uuid::new_v4();
     let request = TextRequest {
         text: "Be brief".into(),
-        context: None,
-        groups: vec![],
-        attachments: vec![],
+        ..Default::default()
     };
     store.register_input(id, request).expect("user asks");
     let receipt = Receipt {
@@ -199,9 +197,7 @@ fn only_unchecked_top_level_items_are_open_goals() {
 fn begins(home: &HomeLayout, id: Uuid) -> Uuid {
     let request = TextRequest {
         text: "go".into(),
-        context: None,
-        groups: vec![],
-        attachments: vec![],
+        ..Default::default()
     };
     Store::for_home(home)
         .register_input(id, request)

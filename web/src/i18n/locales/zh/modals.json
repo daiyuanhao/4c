@@ -1364,6 +1364,7 @@
       "dropFiles": "松开以添加到 {{name}}"
     },
     "errors": {
+      "replyUnavailable": "当前对话中找不到可引用的原消息。请取消引用或选择另一条消息。",
       "recoveryPending": "之前的 Chet 进程尚未确认结束，现在不能启动 Chet。",
       "restarting": "Chet 正在停止或重启，请稍后再发送。",
       "stopped": "Chet 已停止，启动后再发送。",

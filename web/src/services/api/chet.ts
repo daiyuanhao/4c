@@ -21,7 +21,21 @@ export type ChetAttachment = {
 export const CHET_MAX_GROUPS = 10;
 export const CHET_MAX_ATTACHMENTS = 10;
 
+export type ChetQuote = { role: "user" | "assistant"; text: string };
+
+export function isChetQuote(value: unknown): value is ChetQuote {
+  return (
+    isObject(value) &&
+    (value.role === "user" || value.role === "assistant") &&
+    isString(value.text) &&
+    !!value.text.trim()
+  );
+}
+
 export type ChetTextRequest = {
+  /** Registered record ID in this Chet. Only the host can supply the excerpt. */
+  reply_to?: string;
+  quote?: ChetQuote;
   text: string;
   /** Legacy single-group label kept for reading older records; new messages send null. */
   context: ChetGroupContext | null;
@@ -461,6 +475,9 @@ export function isChetRecord(value: unknown): value is ChetRecord {
         isObject(value.request) &&
         isString(value.request.text) &&
         isContext(value.request.context) &&
+        (value.request.reply_to === undefined || isString(value.request.reply_to)) &&
+        (value.request.quote === undefined ||
+          (isString(value.request.reply_to) && isChetQuote(value.request.quote))) &&
         (value.origin === undefined ||
           value.origin === null ||
           value.origin === "first_run" ||
@@ -811,7 +828,8 @@ export async function submitChetInput(
 ): Promise<ApiResponse<ChetRegistration>> {
   const response = await apiJson<unknown>(chetRoute("/chet/inputs", chet), {
     method: "POST",
-    body: JSON.stringify({ id, request }),
+    // Quotes in history or a pending draft are for display only, even on retries.
+    body: JSON.stringify({ id, request: { ...request, quote: undefined } }),
   });
   if (!response.ok) return response;
   const registration = isObject(response.result) ? response.result.registration : undefined;

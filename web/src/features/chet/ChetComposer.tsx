@@ -3,11 +3,13 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AttachmentIcon, SendIcon, StopIcon } from "../../components/Icons";
@@ -26,6 +28,8 @@ import {
   buildChetGroupMentionSuggestions,
   type ComposerMentionSuggestion,
 } from "../../pages/chat/chatMentionSuggestions";
+import { ComposerReplyBar } from "../../pages/chat/ComposerReplyBar";
+import type { ChetReply } from "./chetDraft";
 import { ComposerFileTray } from "../../pages/chat/ComposerFileTray";
 import { ComposerMentionOverlay } from "../../pages/chat/ComposerMentionOverlay";
 import { ComposerSuggestionPopup } from "../../pages/chat/ComposerSuggestionPopup";
@@ -86,6 +90,10 @@ function Notice({
  */
 export function ChetComposer({
   draft,
+  inputRef,
+  reply,
+  isDark = false,
+  onCancelReply,
   groupTokens = [],
   linkedGroupIds = [],
   files = [],
@@ -111,6 +119,10 @@ export function ChetComposer({
   pausedNotice,
 }: {
   draft: string;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  reply?: ChetReply | null;
+  isDark?: boolean;
+  onCancelReply?: () => void;
   groupTokens?: ComposerGroupMentionToken[];
   linkedGroupIds?: readonly string[];
   files?: File[];
@@ -151,6 +163,7 @@ export function ChetComposer({
 
   const composerBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  useImperativeHandle(inputRef, () => composerRef.current!, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputId = useId();
   const draftRef = useRef(draft);
@@ -502,6 +515,14 @@ export function ChetComposer({
           data-composer-surface
           data-chet-composer-box
         >
+          {reply && onCancelReply && (
+            <ComposerReplyBar
+              replyByDisplayName={reply.role === "user" ? t("modals:chet.you") : name}
+              text={reply.text}
+              isDark={isDark}
+              onCancelReply={onCancelReply}
+            />
+          )}
           <ComposerFileTray
             groupId={previewGroupId}
             files={files}
@@ -621,6 +642,12 @@ export function ChetComposer({
                     event.preventDefault();
                     setShowMentionMenu(false);
                     clearActiveMention();
+                    return;
+                  }
+                  if (event.key === "Escape" && reply && onCancelReply) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onCancelReply();
                     return;
                   }
                   if (event.key !== "Enter") return;

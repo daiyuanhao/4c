@@ -11,6 +11,7 @@ import type {
   ChetSources,
   ChetStatus,
 } from "../../services/api/chet";
+import { replyFromRequest, type ChetReply } from "./chetDraft";
 import type { VoiceConversationTurn } from "../codexVoice/codexVoiceProtocol";
 
 /**
@@ -49,6 +50,7 @@ export type ChetRequestItem = {
    * Group input is a message someone in a Group sent Chet; an IM input came from a direct chat.
    */
   source: "text" | "voice" | "group" | "im";
+  reply?: ChetReply;
   /** Present for system-initiated turns (first_run / memory_upkeep); hide user bubble in UI. */
   origin?: ChetInputOrigin;
   createdAt: string;
@@ -90,6 +92,7 @@ export type ChetTimelineItem = ChetRequestItem | ChetTranscriptItem;
 
 /** A request this browser sent that history does not show yet. */
 export type ChetLocalRequest = {
+  reply?: ChetReply;
   id: string;
   text: string;
   context: ChetGroupContext | null;
@@ -277,6 +280,7 @@ export function buildChetTimeline(
                 ? message.text
                 : "",
       context: source?.kind === "input" ? source.request.context : null,
+      reply: source?.kind === "input" ? replyFromRequest(source.request) : undefined,
       groups: source?.kind === "input" ? (source.request.groups ?? []) : [],
       attachments: source?.kind === "input" ? (source.request.attachments ?? []) : [],
       state: result
@@ -363,6 +367,7 @@ export function buildChetTimeline(
       createdAt: request.createdAt,
       text: request.text,
       context: request.context,
+      reply: request.reply,
       groups: request.groups ?? [],
       attachments: request.attachments ?? [],
       state:

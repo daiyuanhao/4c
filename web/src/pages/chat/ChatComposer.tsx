@@ -22,7 +22,8 @@ import {
   VoiceDocumentMessageRef,
 } from "../../types";
 import { classNames } from "../../utils/classNames";
-import { AttachmentIcon, ReplyIcon, CloseIcon, SparklesIcon } from "../../components/Icons";
+import { ComposerReplyBar } from "./ComposerReplyBar";
+import { AttachmentIcon, CloseIcon, SparklesIcon } from "../../components/Icons";
 import { getPresentationRefChipLabel } from "../../utils/presentationRefs";
 import { getVoiceDocumentRefLabel } from "../../utils/voiceDocumentRefs";
 import { useTranslation } from "react-i18next";
@@ -1006,19 +1007,6 @@ export function ChatComposer({
         : "hover:bg-black/5 hover:text-gray-800"
       : "",
   );
-  // 清洗引用预览里的常见 Markdown 标记，避免手机窄屏下露出原始 ** 或换行。
-  const replyPreviewText = replyTarget?.text
-    ? replyTarget.text
-        .replace(/```[\s\S]*?```/g, " ")
-        .replace(/`([^`]+)`/g, "$1")
-        .replace(/\*\*([^*]+)\*\*/g, "$1")
-        .replace(/__([^_]+)__/g, "$1")
-        .replace(/~~([^~]+)~~/g, "$1")
-        .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-        .replace(/\s+/g, " ")
-        .trim()
-    : "";
-
   return (
     <footer
       ref={footerRef}
@@ -1093,52 +1081,14 @@ export function ChatComposer({
       >
         <ComposerFailedSends groupId={selectedGroupId} isDark={isDark} />
 
-        {/* Reply indicator：贴顶无框引文行，避免框套框嵌套并压缩移动端高度 */}
         {replyTarget && (
-          <div
-            className={classNames(
-              "mx-1 mb-0.5 flex items-center gap-1.5 border-b px-2 py-1.5 text-xs",
-              isDark
-                ? "border-white/[0.06] text-[var(--color-text-tertiary)]"
-                : "border-black/[0.06] text-gray-500",
-            )}
-          >
-            <ReplyIcon size={12} className="flex-shrink-0 opacity-50" />
-            <span
-              className={classNames(
-                "min-w-0 flex-1",
-                fixedReply ? "[overflow-wrap:anywhere]" : "truncate",
-              )}
-            >
-              <span className="mr-1 opacity-60">{t("replyingTo")}</span>
-              <span
-                className={classNames(
-                  "font-medium",
-                  isDark ? "text-slate-200/90" : "text-gray-700",
-                )}
-              >
-                {replyByDisplayName}
-              </span>
-              {replyPreviewText ? (
-                <span className={fixedReply ? "block truncate opacity-70" : "ml-1.5 opacity-70"}>
-                  {replyPreviewText}
-                </span>
-              ) : null}
-            </span>
-            <button
-              className={classNames(
-                "shrink-0 !h-7 !w-7 !min-h-7 !min-w-7 inline-flex items-center justify-center rounded-full transition-colors",
-                isDark
-                  ? "text-[var(--color-text-tertiary)] hover:bg-white/[0.08] hover:text-[var(--color-text-primary)]"
-                  : "text-gray-400 hover:bg-black/[0.06] hover:text-gray-600",
-              )}
-              onClick={onCancelReply}
-              title={t("cancelReply")}
-              aria-label={t("cancelReply")}
-            >
-              <CloseIcon size={13} />
-            </button>
-          </div>
+          <ComposerReplyBar
+            replyByDisplayName={replyByDisplayName}
+            text={replyTarget.text}
+            fixedReply={fixedReply}
+            isDark={isDark}
+            onCancelReply={onCancelReply}
+          />
         )}
 
         {quotedPresentationRef && (

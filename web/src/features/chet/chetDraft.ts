@@ -1,6 +1,8 @@
 import type { ComposerGroupMentionToken } from "../../hooks/composerGroupMentions";
 import {
   isChetAttachment,
+  isChetQuote,
+  type ChetQuote,
   type ChetAttachment,
   type ChetGroupContext,
   type ChetTextRequest,
@@ -18,6 +20,25 @@ export type ChetPendingRequest = {
   state: "registered" | "unknown";
   createdAt: string;
 };
+
+export type ChetReply = ChetQuote & { id: string };
+
+export function replyFromRequest(request: ChetTextRequest): ChetReply | undefined {
+  return request.reply_to && request.quote ? { ...request.quote, id: request.reply_to } : undefined;
+}
+
+export function parseChetReply(value: string | null): ChetReply | null {
+  if (!value) return null;
+  try {
+    const reply = JSON.parse(value);
+    const id = reply?.id;
+    return typeof id === "string" && id && isChetQuote(reply)
+      ? { id, role: reply.role, text: reply.text }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The unsent text, kept only in this browser. Its tabs share one draft. */
 export const CHET_DRAFT_KEY = "cccc.chet.draft.v1";
@@ -187,6 +208,12 @@ export function parseChetPending(id: string, raw: string | null): ChetPendingReq
       request: {
         text: request.text,
         context: request.context,
+        ...(typeof request.reply_to === "string" && request.reply_to
+          ? {
+              reply_to: request.reply_to,
+              ...(isChetQuote(request.quote) ? { quote: request.quote } : {}),
+            }
+          : {}),
         ...(groups?.length ? { groups } : {}),
         ...(attachments?.length ? { attachments } : {}),
       },
