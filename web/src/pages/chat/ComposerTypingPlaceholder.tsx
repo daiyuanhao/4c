@@ -23,8 +23,15 @@ function TypingText({ words, focused }: { words: string[]; focused: boolean }) {
   const still = motion === "reduced";
   const [frame, setFrame] = useState({ index: 0, count: 0, deleting: false });
   const characters = Array.from(words[frame.index]);
-  const playing = !focused && motion === "running" && !still;
+  const playing = !focused && motion === "running";
   const holding = !frame.deleting && frame.count === characters.length;
+
+  // Finish the active hint before paint so blur never jumps back to a partial word.
+  useLayoutEffect(() => {
+    if (focused && !holding && !still) {
+      setFrame({ index: frame.index, count: characters.length, deleting: false });
+    }
+  }, [focused, holding, still, frame.index, characters.length]);
 
   useEffect(() => {
     if (!playing) return;
@@ -46,7 +53,7 @@ function TypingText({ words, focused }: { words: string[]; focused: boolean }) {
   const text = still ? words[0] : characters.slice(0, frame.count).join("");
   return (
     <>
-      <span data-composer-typing-text>{text || (focused ? words[0] : "")}</span>
+      <span data-composer-typing-text>{text}</span>
       {playing && (
         <span
           data-composer-caret={holding ? "hold" : "typing"}

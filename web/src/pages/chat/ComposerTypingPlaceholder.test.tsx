@@ -96,15 +96,25 @@ describe("composer typing placeholder", () => {
     expect(host.querySelector("[aria-live]")).toBeNull();
   });
 
-  it("pauses on focus and resumes on blur", async () => {
+  it("finishes the current hint on focus and resumes from the full hint on blur", async () => {
     await render();
     await tick(60);
-    await render(true);
-    await tick(10000);
     expect(text()).toBe("a");
-    await render(false);
-    await tick(60);
+    await render(true);
     expect(text()).toBe("ab");
+    expect(host.querySelector("[data-composer-caret]")).toBeNull();
+    await tick(10000);
+    expect(text()).toBe("ab");
+    await render(false);
+    expect(text()).toBe("ab");
+    await tick(5000);
+    await tick(30);
+    await tick(30);
+    await tick(30);
+    await tick(60);
+    expect(text()).toBe("c");
+    await render(true);
+    expect(text()).toBe("cd");
   });
 
   it("pauses in the background without catching up elapsed characters", async () => {

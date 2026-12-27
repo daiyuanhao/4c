@@ -88,12 +88,12 @@ it again.
 
 On wider screens, an empty, unfocused composer cycles through four localized typing hints for tasks,
 Skills (`/` and `/install`), agents (`@`), and Groups (`#`). Focusing the composer
-pauses the hint; any draft text hides it, and a suggested reply takes precedence.
+shows the current hint in full. The cycle resumes when focus leaves the composer.
+Draft text hides the hint, and a suggested reply takes precedence.
 With suggestions open, the arrow keys highlight a choice. Click it or press
 Enter or Tab to insert it in the draft. Escape dismisses the choices. While an
 input method is composing, its confirmation keys stay with the input method.
-Reduced-motion preferences show a static hint, and hidden tabs pause the animation. **Motion**
-set to **Off** under Appearance also shows a static hint.
+Reduced-motion preferences show a static hint, and hidden tabs pause the animation.
 Hints are decorative and never become draft content or screen-reader live announcements.
 
 Each message is as wide as its content, header and attachments included, up to the column; a
