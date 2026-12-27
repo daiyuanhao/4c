@@ -66,15 +66,16 @@ def _job(name, conclusion, **more):
 
 
 LOST = _job("tui-macos-smoke", "cancelled", steps=[], runner_id=0)
+LOST_FAILURE = _job("workspace (macos-15)", "failure", steps=[], runner_id=0)
 NOTE = [{"message": "The job was not acquired by Runner of type hosted even after multiple attempts"}]
 
 
-def _should_retry(jobs, notes=NOTE, attempt=1, head="a", workflow="ci.yml"):
+def _should_retry(jobs, notes=NOTE, attempt=1, latest_run_id=1, workflow="ci.yml"):
     def api(path):
         if path.endswith("/annotations"):
             return notes
-        if "/commits/" in path:
-            return {"sha": head}
+        if "/actions/workflows/" in path and "/runs?" in path:
+            return {"workflow_runs": [{"id": latest_run_id}]}
         return {"jobs": jobs}
 
     run = {"id": 1, "run_attempt": attempt, "head_branch": "main", "head_sha": "a"}
@@ -86,12 +87,16 @@ def test_only_a_missing_runner_is_retried():
     done = _job("web", "success")
     summary = _job("ci-required", "failure")
     assert _should_retry([done, LOST, summary])
-    # A real failure, a cancelled run, a newer commit or too many attempts.
+    # GitHub also marks runner-acquisition timeouts as conclusion=failure with empty steps/runner_id.
+    assert _should_retry([done, LOST_FAILURE], workflow="workspace.yml")
+    # A real failure, a cancelled run, a newer run of the same workflow, or too many attempts.
     assert not _should_retry([_job("web", "failure"), LOST, summary])
     assert not _should_retry([done, LOST], notes=[{"message": "The run was canceled by @someone."}])
     assert not _should_retry([done, _job("tui-macos-smoke", "cancelled")])
-    assert not _should_retry([done, LOST], head="b")
-    assert _should_retry([done, LOST], head="b", workflow="release.yml")
+    assert not _should_retry([done, _job("workspace (macos-15)", "failure")])
+    assert not _should_retry([done, LOST], latest_run_id=2)
+    assert not _should_retry([done, LOST_FAILURE], latest_run_id=2, workflow="workspace.yml")
+    assert _should_retry([done, LOST], latest_run_id=2, workflow="release.yml")
     assert not _should_retry([done, LOST], attempt=retry.ATTEMPTS)
     assert not _should_retry([done, summary])
 

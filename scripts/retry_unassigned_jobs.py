@@ -1,7 +1,7 @@
 """Rerun a workflow whose only problem is that GitHub had no runner for a job.
 
-GitHub cancels a job that got no runner within 15 minutes. Nothing was tested then, so the
-job is tried again. A run with any real failure is left alone.
+GitHub cancels or fails a job that got no runner within 15 minutes. Nothing was tested then,
+so the job is tried again. A run with any real failure is left alone.
 """
 
 from __future__ import annotations
@@ -10,30 +10,44 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
+from urllib.parse import quote
 
 Api = Callable[[str], object]
 ATTEMPTS = 4
 NO_RUNNER = "was not acquired by Runner"
-# Rerunning an old commit there would cancel the run of the newest one.
+# Rerunning an older run of these workflows would cancel the newest run of the same workflow.
 ONE_AT_A_TIME = ("/ci.yml", "/workspace.yml")
 # Fails because another job did not succeed.
 SUMMARY = "ci-required"
 
 
 def without_runner(api: Api, repo: str, job: dict) -> bool:
-    if job["conclusion"] != "cancelled" or job.get("steps") or job.get("runner_id"):
+    if (
+        job["conclusion"] not in ("cancelled", "failure")
+        or job.get("steps")
+        or job.get("runner_id")
+    ):
         return False
     notes = api(f"repos/{repo}/check-runs/{job['id']}/annotations")
     return any(NO_RUNNER in (note.get("message") or "") for note in notes)
 
 
+def _has_newer_workflow_run(api: Api, repo: str, run: dict) -> bool:
+    """检查同一 workflow 在同一分支上是否已有更新的 run，避免误杀按路径过滤的 workflow。"""
+    workflow_file = quote(os.path.basename(run["path"]), safe="")
+    branch = quote(run["head_branch"], safe="")
+    latest = api(
+        f"repos/{repo}/actions/workflows/{workflow_file}/runs?branch={branch}&per_page=1"
+    )
+    runs = latest.get("workflow_runs") or []
+    return bool(runs) and runs[0]["id"] != run["id"]
+
+
 def should_retry(api: Api, repo: str, run: dict) -> bool:
     if run["run_attempt"] >= ATTEMPTS:
         return False
-    if run["path"].endswith(ONE_AT_A_TIME):
-        head = api(f"repos/{repo}/commits/{run['head_branch']}")
-        if head["sha"] != run["head_sha"]:
-            return False
+    if run["path"].endswith(ONE_AT_A_TIME) and _has_newer_workflow_run(api, repo, run):
+        return False
     jobs = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")["jobs"]
     failed = [
         job
