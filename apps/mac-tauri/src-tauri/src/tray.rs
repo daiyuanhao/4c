@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 use crate::app_menu::format_host_menu_label;
 use crate::client_bridge::NeedsYouSnapshot;
@@ -31,6 +31,7 @@ pub const MENU_TOGGLE_KEEP_IN_TRAY: &str = "toggle_keep_in_tray";
 pub const MENU_TEST_NOTIFICATION: &str = "test_notification";
 pub const MENU_HIDE_TRAY: &str = "hide_tray";
 pub const MENU_CHECK_UPDATES: &str = "check_updates";
+pub const MENU_UPDATE_NOTIFICATIONS: &str = "update_notifications";
 pub const MENU_QUIT: &str = "quit_app";
 
 struct TrayHandles {
@@ -360,12 +361,14 @@ fn build_tray_menu(
         true,
         None::<&str>,
     )?;
+    let updates = app.state::<crate::updater::Updates>();
     let notify_submenu = Submenu::with_items(
         app,
         "通知与菜单栏",
         true,
         &[
             &notifications_item,
+            &updates.notifications,
             &keep_in_tray_item,
             &test_notification,
             &hide_tray,
@@ -380,7 +383,6 @@ fn build_tray_menu(
         None::<&str>,
     )?;
     let open_logs = MenuItem::with_id(app, MENU_OPEN_LOGS, "打开日志目录", true, None::<&str>)?;
-    let check_updates = MenuItem::with_id(app, MENU_CHECK_UPDATES, "检查更新", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出 4C", true, Some("CommandOrControl+Q"))?;
 
     menu.append(&notify_submenu)?;
@@ -388,7 +390,7 @@ fn build_tray_menu(
     menu.append(&restart_item)?;
     menu.append(&open_logs)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&check_updates)?;
+    menu.append(&updates.check)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&quit)?;
 

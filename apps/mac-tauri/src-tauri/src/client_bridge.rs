@@ -680,6 +680,12 @@ impl DaemonBridgeClient {
     }
 
     async fn fetch_local_groups(&self, base_url: &str) -> Result<Vec<GroupSummary>, String> {
+        Ok(parse_groups_payload(
+            &self.local_groups_payload(base_url).await?,
+        ))
+    }
+
+    pub(crate) async fn local_groups_payload(&self, base_url: &str) -> Result<Value, String> {
         let url = format!("{}/api/v1/groups", base_url.trim_end_matches('/'));
         let resp = self
             .local_http
@@ -694,7 +700,7 @@ impl DaemonBridgeClient {
             .json()
             .await
             .map_err(|err| format!("解析 /api/v1/groups 失败: {err}"))?;
-        Ok(parse_groups_payload(&body))
+        Ok(body)
     }
 }
 

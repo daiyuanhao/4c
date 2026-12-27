@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 use crate::hosts::{
     MENU_ADD_HOST, MENU_MANAGE_HOSTS, MENU_OPEN_ACTIVE_NEW_WINDOW, WorkspaceHost, menu_id_for_host,
@@ -35,6 +35,11 @@ impl AppMenuController {
 
 fn build_app_menu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::default(app)?;
+    if let Some(application) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+        let updates = app.state::<crate::updater::Updates>();
+        application.insert(&updates.check, 1)?;
+        application.insert(&updates.notifications, 2)?;
+    }
     let hosts_submenu = build_hosts_submenu(app, hosts)?;
     // macOS 默认顺序：0=4C, 1=File, 2=Edit, 3=View, 4=Window, 5=Help；插在 Edit 后最顺手。
     let insert_pos = menu.items().map(|items| items.len().min(3)).unwrap_or(0);

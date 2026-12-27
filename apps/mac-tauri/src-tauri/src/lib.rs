@@ -52,7 +52,8 @@ use crate::sidecar::{DaemonStatus, SidecarManager};
 use crate::tray::{
     MENU_CHECK_UPDATES, MENU_HIDE_TRAY, MENU_MODE_AUTO, MENU_MODE_EXTERNAL, MENU_MODE_MANAGED,
     MENU_NEEDS_YOU, MENU_OPEN_LOGS, MENU_OPEN_MAIN, MENU_QUIT, MENU_RESTART_DAEMON,
-    MENU_TEST_NOTIFICATION, MENU_TOGGLE_KEEP_IN_TRAY, MENU_TOGGLE_NOTIFICATIONS, TrayController,
+    MENU_TEST_NOTIFICATION, MENU_TOGGLE_KEEP_IN_TRAY, MENU_TOGGLE_NOTIFICATIONS,
+    MENU_UPDATE_NOTIFICATIONS, TrayController,
 };
 use crate::updater::UpdateCheckResult;
 // 主要靠 `/api/v1/events/stream`（SSE）实时唤醒，定时器仅保留为断线兜底。
@@ -60,7 +61,6 @@ const NEEDS_YOU_POLL_INTERVAL: Duration = Duration::from_secs(30);
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_secs(15);
 const STREAM_RETRY_MIN: Duration = Duration::from_secs(2);
 const STREAM_RETRY_MAX: Duration = Duration::from_secs(20);
-const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// 全局共享桌面壳状态，注册到 Tauri `manage`。
 #[derive(Clone)]
@@ -484,6 +484,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_shell_status,
@@ -519,6 +520,7 @@ pub fn run() {
         })
         .setup(|app| {
             let config = ShellConfig::load();
+            app.manage(updater::Updates::new(app.handle(), &config.persisted)?);
             let wake_shortcut = config.persisted.wake_shortcut.clone();
             let notifications_enabled = config.persisted.notifications_enabled;
             let keep_in_tray_on_close = config.persisted.keep_in_tray_on_close;
@@ -534,14 +536,21 @@ pub fn run() {
             // 初始化原生 macOS 应用顶栏菜单（「主机」+ ⌘1~⌘9 秒切，单主机自动保持克制）
             let initial_hosts = workspace_switcher::sync_hosts_ui(app.handle(), &state);
 
-            // 注册系统原生通知点击回调：拉起活跃窗口并跳转到「待你决定」汇总页
+            // 更新通知只打开确认框，待办通知仍跳转到「待你决定」。
             let notify_app = app.handle().clone();
             let notify_state = state.clone();
-            if let Err(err) = app.notification().on_action(move |_performed| {
+            if let Err(err) = app.notification().on_action(move |performed| {
+                let update = performed
+                    .notification()
+                    .is_some_and(|n| n.id() == updater::NOTIFICATION_ID);
                 let app_handle = notify_app.clone();
                 let app_state = notify_state.clone();
                 let _ = notify_app.run_on_main_thread(move || {
-                    open_pending_inbox(&app_handle, &app_state);
+                    if update {
+                        updater::open_update(&app_handle, &app_state);
+                    } else {
+                        open_pending_inbox(&app_handle, &app_state);
+                    }
                 });
             }) {
                 eprintln!("[4c-mac-tauri] 注册通知点击回调失败: {err}");
@@ -735,13 +744,8 @@ fn handle_app_or_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
                 let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
             }
         }
-        MENU_CHECK_UPDATES => {
-            let app_handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let result = updater::check_for_updates(&app_handle).await;
-                eprintln!("[4c-mac-tauri] 更新检查: {}", result.message);
-            });
-        }
+        MENU_CHECK_UPDATES => updater::manual_check(app),
+        MENU_UPDATE_NOTIFICATIONS => updater::toggle_notifications(app, state),
         MENU_QUIT => {
             state.quitting.store(true, Ordering::SeqCst);
             state.bridge.stop_core();
@@ -799,6 +803,8 @@ fn spawn_background_loops(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         let status = poll_state.sidecar.ensure_ready().await;
         apply_daemon_status(&poll_app, &poll_state, &status);
+        updater::restore_workspace(&poll_app, &poll_state).await;
+        updater::start(poll_app.clone());
         let _ = refresh_needs_you_once(&poll_app, &poll_state).await;
 
         let mut health_tick = tokio::time::interval(HEALTH_POLL_INTERVAL);
@@ -851,24 +857,6 @@ fn spawn_background_loops(app: AppHandle, state: AppState) {
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(STREAM_RETRY_MAX);
             }
-        }
-    });
-
-    // 4. 定时更新检查（未配置真实公钥时直接跳过）
-    let update_app = app;
-    let update_state = state;
-    tauri::async_runtime::spawn(async move {
-        if !updater::is_updater_configured(&update_app) {
-            return;
-        }
-        let mut tick = tokio::time::interval(UPDATE_CHECK_INTERVAL);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tick.tick().await;
-            if update_state.quitting.load(Ordering::SeqCst) {
-                break;
-            }
-            let _ = updater::check_for_updates(&update_app).await;
         }
     });
 }

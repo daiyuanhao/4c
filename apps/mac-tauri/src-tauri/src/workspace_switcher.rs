@@ -146,6 +146,27 @@ pub(crate) async fn switch_to_host(
     show_host(app, state, host_id, None, false).await
 }
 
+/// 只从主机列表重新解析可信地址，从不重放登录链接或窗口原网址。
+pub(crate) async fn restore_after_update(
+    app: &AppHandle,
+    state: &AppState,
+    host_id: &str,
+    group_id: Option<&str>,
+) -> Result<(), String> {
+    let _operation = state.host_operations.lock().await;
+    let target = current_workspace_hosts(state)
+        .into_iter()
+        .find(|host| host.id == host_id)
+        .ok_or("原主机不可用")?;
+    let mut url = resolve_navigation_url(state, &target).await?;
+    if let Some(id) = group_id {
+        url.query_pairs_mut().append_pair("group", id);
+    }
+    show_host(app, state, host_id, Some(url), false)
+        .await
+        .map(|_| ())
+}
+
 pub(crate) async fn open_host_in_new_window(
     app: &AppHandle,
     state: &AppState,
@@ -345,7 +366,7 @@ pub(crate) async fn add_workspace_host(
                 let new = new_custom_host_entry(label, base_url);
                 let id = custom_workspace_id(&new.id);
                 let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
-                cfg.update_hosts(|config| {
+                cfg.update(|config| {
                     config.custom_hosts.push(new);
                     Ok(())
                 })?;
@@ -384,7 +405,7 @@ pub(crate) fn rename_workspace_host(
     }
 
     let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
-    cfg.update_hosts(|config| {
+    cfg.update(|config| {
         if let Some(paired_id) = host_id.strip_prefix("paired:") {
             config
                 .host_label_overrides
@@ -424,7 +445,7 @@ pub(crate) async fn delete_workspace_host(
     }
     {
         let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
-        cfg.update_hosts(|config| {
+        cfg.update(|config| {
             if let Some(id) = paired_id {
                 config.host_label_overrides.remove(id);
             } else {

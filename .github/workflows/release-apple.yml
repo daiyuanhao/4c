@@ -81,7 +81,7 @@ jobs:
       - name: Install tauri-cli
         run: |
           unset RUSTUP_TOOLCHAIN
-          cargo +1.94.0 install tauri-cli --version 2.10.1 --locked
+          cargo +1.94.0 install tauri-cli --version 2.12.6 --locked
 
       - name: Build a local test DMG (manual run without a release tag)
         if: env.PUBLISH_DMG != 'true'
@@ -99,12 +99,29 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
         run: ./apps/mac-tauri/scripts/ci-release-dmg.sh
 
+      - name: Sign the update from the notarized application
+        id: mac-update
+        if: env.PUBLISH_DMG == 'true'
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          if [[ -z "$TAURI_UPDATER_PUBKEY" && -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::notice::Updater signing not configured. Publishing the notarized DMG only."
+            exit 0
+          fi
+          unset RUSTUP_TOOLCHAIN
+          ./apps/mac-tauri/scripts/package-update.sh "apps/mac-tauri/src-tauri/target/release/bundle/dmg/4C_${TARGET_TAG#v}_aarch64.dmg"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
       - name: Collect the exact Mac bundle
+        env:
+          UPDATE_READY: ${{ steps.mac-update.outputs.ready }}
         run: |
           bundle=apps/mac-tauri/src-tauri/target/release/bundle
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
@@ -115,6 +132,10 @@ jobs:
             cp "$bundle/dmg/$dmg.sha256" dist-mac/
             (cd dist-mac && shasum -a 256 -c "$dmg.sha256")
             xcrun stapler validate "dist-mac/$dmg"
+            if [[ "$UPDATE_READY" == true ]]; then
+              archive="$bundle/dmg/4C_${version}_aarch64.app.tar.gz"
+              cp "$archive" "$archive.sig" "$bundle/dmg/latest.json" dist-mac/
+            fi
           else
             codesign --verify --deep --strict "$bundle/macos/4C.app"
             test "$("$bundle/macos/4C.app/Contents/MacOS/cccc" --version)" = "cccc $version"
@@ -131,6 +152,7 @@ jobs:
         if: env.PUBLISH_DMG == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_READY: ${{ steps.mac-update.outputs.ready }}
           TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           # Only release.yml owns the tag's publication and release channel.
@@ -139,6 +161,12 @@ jobs:
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
           dmg="dist-mac/4C_${TARGET_TAG#v}_aarch64.dmg"
           gh release upload "$TARGET_TAG" "$dmg" "$dmg.sha256" --clobber
+          if [[ "$UPDATE_READY" == true ]]; then
+            archive="dist-mac/4C_${TARGET_TAG#v}_aarch64.app.tar.gz"
+            gh release upload "$TARGET_TAG" "$archive" "$archive.sig" --clobber
+            # Publish the pointer last so clients never discover a missing package.
+            gh release upload "$TARGET_TAG" dist-mac/latest.json --clobber
+          fi
 
   ios-verify:
     runs-on: macos-26

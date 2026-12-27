@@ -18,7 +18,7 @@
 
 ### 本机正式构建
 
-在 Apple 芯片 Mac 上使用完整 Xcode、Rust 工具链、Tauri CLI 2.10.1 和已安装依赖的 Web 项目。从仓库根目录运行。先检查配置，确认通过后再构建。
+在 Apple 芯片 Mac 上使用完整 Xcode、Rust 工具链、Tauri CLI 2.12.6 和已安装依赖的 Web 项目。从仓库根目录运行。先检查配置，确认通过后再构建。
 
 ```bash
 export NOTARY_KEYCHAIN_PROFILE=4c-notary
@@ -40,9 +40,18 @@ Tauri 依次签署内置 `cccc`、主程序、应用包和磁盘映像。脚本�
 - 公证超时或被拒时，用 `xcrun notarytool history` 和 `xcrun notarytool log` 核对提交状态。对完成签名的 4C 映像，可以用 `./apps/mac-tauri/scripts/notarize-dmg.sh <文件路径>` 重新提交。先确认上次请求已经结束。
 - 不带参数的 `build-dmg.sh` 用于本机测试，不发送公证请求。现有的临时签名包需要重新构建，无法靠附加校验文件取得公证。
 
+### Mac 应用内更新
+
+1. 构建 DMG 前，向构建进程提供固定的 `TAURI_UPDATER_PUBKEY`。这是独立于 Apple Developer ID 的更新验签公钥。旧客户端缺少该公钥，需要先手动安装一次带公钥的 DMG。
+2. DMG 公证成功后，从隔离的凭据存储向签名进程提供 `TAURI_SIGNING_PRIVATE_KEY_PATH` 或 `TAURI_SIGNING_PRIVATE_KEY` 和对应的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保留同一公钥。使用支持 [版本签名](https://v2.tauri.app/release/tauri-cli/) 的 Tauri CLI。
+3. 运行 `./apps/mac-tauri/scripts/package-update.sh <已装订的DMG路径>`。脚本从只读 DMG 复制应用，装订副本后打包，再对解压副本检查票据、代码签名和 Gatekeeper。最后核对更新签名、版本和公钥。任一步失败均停止分发。
+4. 将同目录下的 `4C_<版本>_aarch64.app.tar.gz` 和对应的 `.sig` 上传到同一版本的 GitHub Release，最后上传 `latest.json`。清单的 `darwin-aarch64` 地址指向该版本的归档。验证上一版能提示、稍后、取消等待、完成安装并回到原工作组。关闭更新通知后，手动检查仍须可用。
+
 ### GitHub Actions
 
 `Release Apple Apps (Mac & iOS)` 手动运行且不填版本标签时，仅生成标为测试用途的 Mac 构建。推送版本标签或指定 `release_tag` 时，必须通过正式签名和公证才能上传，缺少凭据会停止。版本标签必须指向当前源码。GitHub Release 由主发布工作流创建。
+
+未配置更新密钥时，CI 仅分发公证后的 DMG 和校验文件。只提供一侧密钥或公私钥不匹配会停止发布。更新私钥仅供生成更新包的步骤使用。
 
 优先保留本机签名。只有已获授权的独立构建环境才可使用下列 CI 配置。不要导出本机私钥给他人，也不要把密钥写入仓库、命令历史或日志。
 

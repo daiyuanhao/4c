@@ -52,6 +52,8 @@ esac
 
 # 只向 Apple 提交最终 DMG 一次，避免 Tauri 另行提交中间 .app。
 build_bundles() (
+  # 更新签名只用于公证后的最终副本，编译、Web 构建与 Apple 签名无需接触它。
+  unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRIVATE_KEY_PASSWORD
   unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
   unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_CERTIFICATE_BASE64 APPLE_API_KEY_BASE64
   unset NOTARY_KEYCHAIN_PROFILE NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
@@ -67,9 +69,6 @@ build_bundles() (
   fi
   if [[ -n "${TAURI_UPDATER_PUBKEY:-}" ]]; then
     args+=(--config "{\"plugins\":{\"updater\":{\"pubkey\":\"${TAURI_UPDATER_PUBKEY//\"/\\\"}\"}}}")
-  fi
-  if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
-    args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
   fi
   cd "$TAURI_DIR"
   # Tauri 依次签署 externalBin、主程序、.app 和 DMG。可执行文件使用 Hardened Runtime。

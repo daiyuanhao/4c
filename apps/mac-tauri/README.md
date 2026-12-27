@@ -30,6 +30,14 @@
 
 自定义主机地址和名称保存在 `~/Library/Application Support/ai.dweb.4c.mac/shell-config.json`。应用只保存协议、主机名和端口，一次性登录码不写入该配置。配对私钥仍由 macOS 钥匙串管理。只添加信任的主机，公网连接使用 HTTPS。
 
+## 更新 Mac 应用
+
+带更新签名配置的版本启动后检查一次，以后每 6 小时检查一次。新版会在后台下载并验签，每个版本只发一次系统通知。点通知或从顶部 4C 菜单、托盘选择「更新至 4C …」才会打开确认窗口。选「稍后」可以继续工作。
+
+在 **4C → 更新通知** 取消勾选，可关闭主动提醒。托盘的「通知与菜单栏」也有同一个开关。关闭后仍可从「检查更新…」手动安装，后台检查和待办提醒保持原样。
+
+「重启并更新」只重启 4C。内置服务有智能体在工作时，可选「空闲后重启」，等待期间可从菜单取消。无法确认状态时不会停止内置服务。独立运行的 CCCC 和远端主机不随应用重启。4C 会尝试回到原主机和工作组，登录过期的主机仍需重新登录。
+
 ## 本地开发与校验
 
 ```bash
@@ -59,7 +67,7 @@ cargo tauri dev
 
 ## 打包和公证
 
-在 Apple 芯片 Mac 上从仓库根目录运行。需要 Xcode、Rust 1.94、Tauri CLI 2.10.1 和前端依赖。
+在 Apple 芯片 Mac 上从仓库根目录运行。需要 Xcode、Rust 1.94、Tauri CLI 2.12.6 和前端依赖。
 
 - **本机试用**运行 `./apps/mac-tauri/scripts/build-dmg.sh`。默认使用临时签名，不向 Apple 提交。可用 `SIDECAR_BIN` 指定内置的 `cccc`。
 - **官网分发**先按[Apple 发布清单](../../docs/guide/apple-release-checklist.md)配置 Developer ID Application 签名和公证凭据，再执行以下步骤。
@@ -74,4 +82,4 @@ SIDECAR_BIN="$PWD/target/release/cccc" SKIP_WEB_BUILD=1 \
 
 `--release` 会向 Apple 提交签名后的 DMG。公证、票据装订、Gatekeeper 和包内版本检查全部通过后，才会在 `src-tauri/target/release/bundle/dmg/` 生成对应的 `.dmg.sha256`。只分发此时生成的安装包和校验文件。命令本身不发布到 GitHub。
 
-Tauri 自动更新另用 minisign。可用 `TAURI_UPDATER_PUBKEY`、`TAURI_SIGNING_PRIVATE_KEY` 和相应口令生成更新产物。官网 DMG 的校验与公证不依赖这套密钥。
+更新包另用 minisign 签名。按[发布清单](../../docs/guide/apple-release-checklist.md)在构建前配置更新公钥，公证后运行 `scripts/package-update.sh`。旧版没有更新公钥，需要先用 DMG 安装一次新版。

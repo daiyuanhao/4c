@@ -64,6 +64,12 @@ pub struct PersistedShellConfig {
     #[serde(default = "default_true")]
     pub notifications_enabled: bool,
     #[serde(default = "default_true")]
+    pub update_notifications_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_update_notice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_update: Option<crate::updater::Workspace>,
+    #[serde(default = "default_true")]
     pub keep_in_tray_on_close: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_hosts: Vec<CustomHostEntry>,
@@ -88,6 +94,9 @@ impl Default for PersistedShellConfig {
             managed_port: None,
             wake_shortcut: default_wake_shortcut(),
             notifications_enabled: true,
+            update_notifications_enabled: true,
+            last_update_notice: None,
+            after_update: None,
             keep_in_tray_on_close: true,
             custom_hosts: Vec::new(),
             host_label_overrides: BTreeMap::new(),
@@ -167,8 +176,8 @@ impl ShellConfig {
         }
     }
 
-    /// 仅在写入成功后提交主机列表的变更。
-    pub fn update_hosts(
+    /// 仅在写入成功后提交配置变更。
+    pub fn update(
         &mut self,
         edit: impl FnOnce(&mut PersistedShellConfig) -> Result<(), String>,
     ) -> Result<(), String> {
