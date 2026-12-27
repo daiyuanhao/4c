@@ -1,5 +1,5 @@
 use crate::session_owner::runtime as cccc_runtime;
-use cccc_contracts::{Actor, DaemonRequest};
+use cccc_contracts::{Actor, DaemonRequest, RunnerKind};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout, actors, inbox, ledger};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -14,6 +14,168 @@ pub(super) fn list(
     request: &DaemonRequest,
 ) -> Result<Vec<Value>, OpError> {
     crate::session_owner::read_scope(|| list_snapshot(home, group, request))
+}
+
+/// 侧边栏状态条使用的轻量成员摘要，与 `list_snapshot` 同源计算状态字段，
+/// 避免两处各自维护一套投影规则而悄悄漂移；对已停止成员保持零磁盘热路径。
+pub(super) fn sidebar_summary_item(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    raw_actor: &Actor,
+    resolved: Option<actor_runtime_status::RuntimeStatus>,
+    include_manual_start: bool,
+) -> Value {
+    let mut actor = raw_actor.clone();
+    actor.normalize_runtime_constraints();
+
+    let status = match resolved {
+        Some(status) => status,
+        None if !actor.external_session_id.is_empty() => {
+            actor_runtime_status::resolve(home, group, &actor)
+        }
+        None => actor_runtime_status::RuntimeStatus {
+            available: false,
+            running: false,
+            pid: None,
+        },
+    };
+
+    let mut item = Map::new();
+    item.insert("id".into(), Value::String(actor.id.clone()));
+    item.insert("title".into(), Value::String(actor.title.clone()));
+    item.insert("enabled".into(), Value::Bool(actor.enabled));
+    item.insert("runtime".into(), json!(actor.runtime));
+    item.insert("runner".into(), json!(actor.runner));
+
+    if super::fallback_auto::is_switching(&group.group_id, &actor.id)
+        || cccc_core::runtime_switches::has_pending(group, &actor.id)
+    {
+        item.insert("fallback_switching".into(), Value::Bool(true));
+    }
+
+    if !status.available {
+        item.insert(
+            "runtime_state_source".into(),
+            json!(actor.runtime_state_source),
+        );
+        item.insert("effective_working_state".into(), json!("unknown"));
+        item.insert(
+            "effective_working_reason".into(),
+            json!("runtime_owner_unavailable"),
+        );
+        return Value::Object(item);
+    }
+
+    item.insert("running".into(), Value::Bool(status.running));
+
+    if !status.running {
+        // 已停止成员走零 I/O 快路径，语义与 working_state::fields(!running) 完全等价。
+        let runner_effective = if !actor.external_session_id.is_empty() {
+            "headless"
+        } else {
+            match actor.runtime.runner_for(actor.runtime_mode) {
+                RunnerKind::Headless => "headless",
+                RunnerKind::Pty => "pty",
+            }
+        };
+        item.insert(
+            "runtime_state_source".into(),
+            json!(actor.runtime_state_source),
+        );
+        item.insert("runner_effective".into(), json!(runner_effective));
+        item.insert("effective_working_state".into(), json!("stopped"));
+        item.insert(
+            "effective_working_reason".into(),
+            json!("runner_not_running"),
+        );
+        if include_manual_start && should_mark_manual_start(home, group, &actor, None) {
+            item.insert("runtime_manual_start_required".into(), Value::Bool(true));
+        }
+    } else {
+        apply_observed_runtime_source(&group.group_id, &actor, &mut item, false);
+        let mut working = super::working_state::runtime_actor_fields(home, &actor, group, true);
+        for key in [
+            "runner_effective",
+            "effective_working_state",
+            "effective_working_reason",
+            "terminal_program_status",
+        ] {
+            if let Some(value) = working.remove(key) {
+                item.insert(key.into(), value);
+            }
+        }
+        if super::actor_runtime::confirmation_required(&group.group_id, &actor.id) {
+            item.insert("runtime_confirmation_required".into(), Value::Bool(true));
+        }
+        if actor.runtime.is_browser_web_model()
+            && let Some(attention) =
+                super::actor_activity::web_model_delivery_attention(home, group, &actor)
+        {
+            item.insert(
+                "web_model_delivery_attention".into(),
+                Value::from(attention),
+            );
+        }
+    }
+
+    if super::actor_runtime::confirmation_pause_applies(home, &group.group_id, &actor)
+        .unwrap_or(false)
+    {
+        item.insert("runtime_confirmation_paused".into(), Value::Bool(true));
+    }
+
+    Value::Object(item)
+}
+
+fn should_mark_manual_start(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    retired_known: Option<bool>,
+) -> bool {
+    if retired_known == Some(true) || !manual_start_required(home, group, actor) {
+        return false;
+    }
+    retired_known == Some(false)
+        || super::actor_runtime::retirement(home, &group.group_id, actor)
+            .is_ok_and(|state| state.is_none())
+}
+
+fn apply_observed_runtime_source(
+    group_id: &str,
+    actor: &Actor,
+    object: &mut Map<String, Value>,
+    include_effective_runtime: bool,
+) {
+    let actual = super::local_headless::structured_state(group_id, &actor.id);
+    let retained_pty = cccc_runtime::status(group_id, &actor.id).is_ok_and(|status| status.running);
+    if let Some(actual) = actual {
+        object.insert("runtime_state_source".into(), json!("managed_session"));
+        if include_effective_runtime {
+            object.insert("runner_effective".into(), actual["runner"].clone());
+            object.insert(
+                "effective_runtime_mode".into(),
+                if actual["runtime"] == "grok" && actual["runner"] == "headless" {
+                    // A retained Grok owner may predate the member mode selector.
+                    json!("acp")
+                } else {
+                    actual["runtime_mode"].clone()
+                },
+            );
+            object.insert("effective_runtime".into(), actual["runtime"].clone());
+        }
+    } else if retained_pty {
+        object.insert("runtime_state_source".into(), json!("terminal"));
+        if include_effective_runtime {
+            object.insert("runner_effective".into(), json!("pty"));
+            object.insert("effective_runtime_mode".into(), json!("default"));
+        }
+    } else if !include_effective_runtime {
+        object.insert(
+            "runtime_state_source".into(),
+            json!(actor.runtime_state_source),
+        );
+    }
 }
 
 fn list_snapshot(
@@ -52,33 +214,16 @@ fn list_snapshot(
                     object.insert("running".into(), Value::Bool(status.running));
                     if include_manual_start
                         && !status.running
-                        && !object.contains_key("runtime_retired")
-                        && manual_start_required(home, group, &actor)
+                        && should_mark_manual_start(
+                            home,
+                            group,
+                            &actor,
+                            Some(object.contains_key("runtime_retired")),
+                        )
                     {
                         object.insert("runtime_manual_start_required".into(), Value::Bool(true));
                     }
-                    let actual =
-                        super::local_headless::structured_state(&group.group_id, &actor.id);
-                    let retained_pty = cccc_runtime::status(&group.group_id, &actor.id)
-                        .is_ok_and(|status| status.running);
-                    if let Some(actual) = actual {
-                        object.insert("runtime_state_source".into(), json!("managed_session"));
-                        object.insert("runner_effective".into(), actual["runner"].clone());
-                        object.insert(
-                            "effective_runtime_mode".into(),
-                            if actual["runtime"] == "grok" && actual["runner"] == "headless" {
-                                // A retained Grok owner may predate the member mode selector.
-                                json!("acp")
-                            } else {
-                                actual["runtime_mode"].clone()
-                            },
-                        );
-                        object.insert("effective_runtime".into(), actual["runtime"].clone());
-                    } else if retained_pty {
-                        object.insert("runtime_state_source".into(), json!("terminal"));
-                        object.insert("runner_effective".into(), json!("pty"));
-                        object.insert("effective_runtime_mode".into(), json!("default"));
-                    }
+                    apply_observed_runtime_source(&group.group_id, &actor, object, true);
                     object.insert(
                         "pid".into(),
                         status
@@ -255,6 +400,145 @@ fn rows_select_the_receipt_of_the_listed_snapshot() {
     let rows = list(&home, &group, &request).expect("list again");
     assert_eq!(rows[0]["runtime_session_status"], Value::Null);
     assert_eq!(rows[0]["runtime_session_resume_eligible"], false);
+}
+
+#[cfg(test)]
+#[test]
+fn sidebar_summary_matches_actor_list_status_fields() {
+    use cccc_contracts::ActorRuntime;
+
+    let temp = tempfile::tempdir().expect("fixture directory");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("fixture home");
+    home.initialize().expect("initialize fixture home");
+    let store = GroupStore::new(home.clone()).expect("fixture store");
+    let mut group = store.create("Parity", "").expect("fixture group");
+
+    let mut claude = Actor::new("claude-1");
+    claude.title = "Claude".into();
+    claude.runtime = ActorRuntime::Claude;
+    claude.enabled = true;
+
+    let mut deepseek = Actor::new("ds-manual");
+    deepseek.title = "DeepSeek".into();
+    deepseek.runtime = ActorRuntime::Deepseek;
+    deepseek.enabled = true;
+
+    let mut disabled = Actor::new("disabled-1");
+    disabled.enabled = false;
+
+    let mut internal = Actor::new("voice-1");
+    internal.internal_kind = Some("voice_secretary".into());
+    internal.enabled = true;
+
+    group.actors = vec![claude, deepseek.clone(), disabled, internal];
+    store.save(&group).expect("save group");
+    cccc_core::deepseek_restart_gate::record_running_generation(
+        &home,
+        &group.group_id,
+        &deepseek.id,
+        &deepseek.created_at,
+        "gen-1",
+    )
+    .expect("record running generation");
+    assert!(
+        cccc_core::deepseek_restart_gate::require_manual_restart(
+            &home,
+            &group.group_id,
+            &deepseek.id,
+            &deepseek.created_at,
+            "gen-1",
+            "manual_restart_test",
+        )
+        .expect("mark manual restart")
+    );
+
+    let meta = store.list().expect("list").remove(0);
+    let summary_doc = super::group_runtime::summary(&home, meta, &group, true);
+    let summaries = summary_doc["actor_summaries"]
+        .as_array()
+        .expect("actor_summaries");
+
+    let request = DaemonRequest {
+        v: 1,
+        op: "actor_list".into(),
+        args: json!({"include_manual_start": true})
+            .as_object()
+            .cloned()
+            .expect("args"),
+    };
+    let listed: Vec<Value> = list(&home, &group, &request)
+        .expect("actor_list")
+        .into_iter()
+        .filter(|item| item["enabled"].as_bool() != Some(false))
+        .collect();
+
+    assert_eq!(summaries.len(), listed.len());
+    assert_eq!(summaries.len(), 2);
+    assert_eq!(summaries[1]["runtime_manual_start_required"], true);
+
+    const STATUS_KEYS: &[&str] = &[
+        "id",
+        "title",
+        "enabled",
+        "runtime",
+        "runner",
+        "running",
+        "runner_effective",
+        "runtime_state_source",
+        "effective_working_state",
+        "effective_working_reason",
+        "terminal_program_status",
+        "fallback_switching",
+        "runtime_confirmation_required",
+        "runtime_confirmation_paused",
+        "runtime_manual_start_required",
+        "web_model_delivery_attention",
+    ];
+    for (summary_item, full_item) in summaries.iter().zip(&listed) {
+        for key in STATUS_KEYS {
+            let summary_val = summary_item.get(*key).filter(|v| !v.is_null());
+            let full_val = full_item.get(*key).filter(|v| !v.is_null());
+            // 对 boolean 告警标记，actor_list 在未触发时可能写 false，summary 省略等价于 false。
+            let normalized_summary = if summary_val == Some(&Value::Bool(false)) {
+                None
+            } else {
+                summary_val
+            };
+            let normalized_full = if full_val == Some(&Value::Bool(false)) {
+                None
+            } else {
+                full_val
+            };
+            if matches!(
+                *key,
+                "fallback_switching"
+                    | "runtime_confirmation_required"
+                    | "runtime_confirmation_paused"
+                    | "runtime_manual_start_required"
+            ) {
+                assert_eq!(
+                    normalized_summary, normalized_full,
+                    "actor {} key {key} mismatch",
+                    full_item["id"]
+                );
+            } else {
+                assert_eq!(
+                    summary_val, full_val,
+                    "actor {} key {key} mismatch",
+                    full_item["id"]
+                );
+            }
+        }
+    }
+
+    // 只读模式（include_manual_start=false）不得输出 runtime_manual_start_required。
+    let meta_ro = store.list().expect("list").remove(0);
+    let ro_doc = super::group_runtime::summary(&home, meta_ro, &group, false);
+    assert!(
+        ro_doc["actor_summaries"][1]
+            .get("runtime_manual_start_required")
+            .is_none()
+    );
 }
 
 #[cfg(all(test, unix))]

@@ -55,7 +55,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::broadcast;
-use tower_http::compression::CompressionLayer;
+use tower_http::compression::{CompressionLayer, CompressionLevel};
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
@@ -409,13 +409,19 @@ fn app_with_shutdown_and_recovery(
     (app, im_workers, browser_surfaces, state, voice_shutdown)
 }
 
+fn http_compression_layer() -> CompressionLayer {
+    // 动态 HTTP 压缩固定 4 级：避免 brotli crate 默认 11 级在实时压缩大 JS/JSON 时阻塞 CPU；
+    // DefaultPredicate 原生跳过 text/event-stream（SSE）、image/*、gRPC 与 <32B 响应。
+    CompressionLayer::new().quality(CompressionLevel::Precise(4))
+}
+
 /// Every page and API request, with the checks each of them passes.
 pub(crate) fn router_for_requests(state: AppState) -> Router {
     let mut app = routes::router()
         .merge(web_push::routes())
         .merge(lan_route::routes())
         .fallback(static_asset)
-        .layer(CompressionLayer::new())
+        .layer(http_compression_layer())
         .layer(
             TraceLayer::new_for_http().make_span_with(|request: &Request<Body>| {
                 tracing::info_span!(

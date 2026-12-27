@@ -37,7 +37,15 @@ async fn list(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
 ) -> ApiResult {
-    let mut response = call(&state, "groups", Map::new()).await?;
+    let mut response = call(
+        &state,
+        "groups",
+        object(json!({
+            // 与 GET /actors 对齐：只读 / exhibit 模式不暴露需手动启动提示。
+            "include_manual_start": !state.web_mode.is_read_only(),
+        })),
+    )
+    .await?;
     if !principal.is_admin
         && let Some(groups) = response
             .0

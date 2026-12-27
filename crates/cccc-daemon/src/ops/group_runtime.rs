@@ -122,17 +122,29 @@ fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
     value
 }
 
-pub fn summary(home: &cccc_core::HomeLayout, meta: GroupMeta, group: &GroupDoc) -> Value {
-    crate::session_owner::read_scope(|| summary_snapshot(home, meta, group))
+pub(super) fn summary(
+    home: &cccc_core::HomeLayout,
+    meta: GroupMeta,
+    group: &GroupDoc,
+    include_manual_start: bool,
+) -> Value {
+    crate::session_owner::read_scope(|| summary_snapshot(home, meta, group, include_manual_start))
 }
 
-fn summary_snapshot(home: &cccc_core::HomeLayout, meta: GroupMeta, group: &GroupDoc) -> Value {
-    let runtime_status = status(home, group);
+fn summary_snapshot(
+    home: &cccc_core::HomeLayout,
+    meta: GroupMeta,
+    group: &GroupDoc,
+    include_manual_start: bool,
+) -> Value {
+    let (runtime_status, actor_summaries) =
+        summary_runtime_and_actors(home, group, include_manual_start);
     let mut value = serde_json::to_value(meta).unwrap_or_else(|_| json!({}));
     if let Some(object) = value.as_object_mut() {
         object.insert("desired_running".into(), Value::Bool(group.running));
         object.insert("state".into(), json!(group.state));
         object.insert("runtime_status".into(), runtime_status.clone());
+        object.insert("actor_summaries".into(), Value::Array(actor_summaries));
         if let Some(scope_url) = active_scope_url(group) {
             object.insert("active_scope_url".into(), Value::String(scope_url));
         }
@@ -146,6 +158,77 @@ fn summary_snapshot(home: &cccc_core::HomeLayout, meta: GroupMeta, group: &Group
         }
     }
     value
+}
+
+/// 单次遍历同时计算 `runtime_status` 与侧边栏所需轻量成员摘要，
+/// 复用 `actor_listing::sidebar_summary_item` 与 `/actors` 保持同源语义。
+fn summary_runtime_and_actors(
+    home: &cccc_core::HomeLayout,
+    group: &GroupDoc,
+    include_manual_start: bool,
+) -> (Value, Vec<Value>) {
+    let owner_available =
+        crate::session_owner::require_available(home, Some(&group.group_id), None).is_ok();
+    let mut running_count = 0usize;
+    let mut has_running_foreman = false;
+    let mut actor_summaries = Vec::new();
+
+    for actor in &group.actors {
+        let visible = actor.internal_kind.is_none();
+        if !actor.enabled {
+            continue;
+        }
+        if !owner_available {
+            if visible {
+                actor_summaries.push(super::actor_listing::sidebar_summary_item(
+                    home,
+                    group,
+                    actor,
+                    None,
+                    include_manual_start,
+                ));
+            }
+            continue;
+        }
+        let status = actor_runtime_status::resolve(home, group, actor);
+        if status.running {
+            running_count += 1;
+            if !has_running_foreman
+                && actors::effective_role(group, &actor.id)
+                    == Some(cccc_contracts::ActorRole::Foreman)
+            {
+                has_running_foreman = true;
+            }
+        }
+        if visible {
+            actor_summaries.push(super::actor_listing::sidebar_summary_item(
+                home,
+                group,
+                actor,
+                Some(status),
+                include_manual_start,
+            ));
+        }
+    }
+
+    let runtime_status = if !owner_available {
+        json!({"lifecycle_state": group.state, "available": false})
+    } else {
+        let lifecycle = if running_count == 0 && group.state == GroupState::Stopped {
+            GroupState::Stopped
+        } else {
+            group.state
+        };
+        json!({
+            "lifecycle_state": lifecycle,
+            "available": true,
+            "runtime_running": running_count > 0,
+            "running_actor_count": running_count,
+            "has_running_foreman": has_running_foreman,
+        })
+    };
+
+    (runtime_status, actor_summaries)
 }
 
 fn active_scope_url(group: &GroupDoc) -> Option<String> {
@@ -209,14 +292,18 @@ mod tests {
         let store = cccc_core::GroupStore::new(home.clone()).expect("store");
         let mut doc = store.create("shared", "").expect("group");
         let meta = store.list().expect("list").remove(0);
-        assert!(summary(&home, meta.clone(), &doc).get("shared").is_none());
+        assert!(
+            summary(&home, meta.clone(), &doc, false)
+                .get("shared")
+                .is_none()
+        );
         doc.extra.insert(
             cccc_core::shared_group::store::SHARED_GROUP_KEY.into(),
             json!({"handle":"bob","owner":false,"read_only":false,
                 "people":[{"handle":"alice","name":"Alice","owner":true,"removed":false}]}),
         );
         assert_eq!(
-            summary(&home, meta, &doc)["shared"],
+            summary(&home, meta, &doc, false)["shared"],
             json!({"owner": false, "read_only": false, "owner_name": "Alice", "handle": "bob"})
         );
     }
@@ -255,7 +342,7 @@ mod tests {
         let mut doc = store.create("DuplicateLab", "").expect("group");
         let meta = store.list().expect("list").remove(0);
         assert!(
-            summary(&home, meta.clone(), &doc)
+            summary(&home, meta.clone(), &doc, false)
                 .get("active_scope_url")
                 .is_none()
         );
@@ -275,8 +362,56 @@ mod tests {
             },
         ];
         assert_eq!(
-            summary(&home, meta, &doc)["active_scope_url"],
+            summary(&home, meta, &doc, false)["active_scope_url"],
             json!("/tmp/ws_two")
         );
+    }
+
+    #[test]
+    fn summary_projects_enabled_visible_actor_summaries_only() {
+        let temporary = tempfile::tempdir().expect("isolated home");
+        let home = cccc_core::HomeLayout::from_path(temporary.path()).expect("layout");
+        let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+        let mut doc = store.create("SidebarSummary", "").expect("group");
+        let meta = store.list().expect("list").remove(0);
+
+        // 空群返回空数组，区分旧后端未提供该字段（undefined）。
+        assert_eq!(
+            summary(&home, meta.clone(), &doc, false)["actor_summaries"],
+            json!([])
+        );
+
+        let mut visible_enabled = cccc_contracts::Actor::new("claude-1");
+        visible_enabled.title = "Claude".into();
+        visible_enabled.runtime = cccc_contracts::ActorRuntime::Claude;
+        visible_enabled.enabled = true;
+
+        let mut visible_disabled = cccc_contracts::Actor::new("codex-off");
+        visible_disabled.title = "Disabled".into();
+        visible_disabled.enabled = false;
+
+        let mut internal_actor = cccc_contracts::Actor::new("voice-sec");
+        internal_actor.internal_kind = Some("voice_secretary".into());
+        internal_actor.enabled = true;
+
+        doc.actors = vec![visible_enabled, visible_disabled, internal_actor];
+        let projected = summary(&home, meta, &doc, false);
+        let summaries = projected["actor_summaries"]
+            .as_array()
+            .expect("actor_summaries array");
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0]["id"], "claude-1");
+        assert_eq!(summaries[0]["title"], "Claude");
+        assert_eq!(summaries[0]["enabled"], true);
+        assert_eq!(summaries[0]["runtime"], "claude");
+        assert_eq!(summaries[0]["running"], false);
+        assert_eq!(summaries[0]["effective_working_state"], "stopped");
+        assert_eq!(
+            summaries[0]["effective_working_reason"],
+            "runner_not_running"
+        );
+        assert!(summaries[0].get("fallback_switching").is_none());
+        assert!(summaries[0].get("runtime_confirmation_required").is_none());
+        assert!(summaries[0].get("runtime_confirmation_paused").is_none());
     }
 }

@@ -22,7 +22,7 @@ use crate::ops::{actor_delivery, actor_runtime, group_runtime};
 pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     Some(match request.op.as_str() {
         "group_create" => Operation::new(GlobalWrite, create),
-        "group_list" | "groups" => Operation::new(Read, |home, _request| list(home)),
+        "group_list" | "groups" => Operation::new(Read, list),
         "group_show" => Operation::new(Read, show),
         "group_preamble_get" => Operation::new(Read, preamble_get),
         "group_preamble_set" => Operation::new(Write, preamble_set),
@@ -123,11 +123,19 @@ fn create(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({"group_id": group.group_id, "group": group_runtime::group(home, group)}))
 }
 
-fn list(home: &HomeLayout) -> OpResult {
-    crate::session_owner::read_scope(|| list_snapshot(home))
+fn list(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let include_manual_start = request
+        .args
+        .get("include_manual_start")
+        .is_some_and(|value| match value {
+            Value::Bool(value) => *value,
+            Value::String(value) => matches!(value.to_lowercase().as_str(), "1" | "true" | "yes"),
+            _ => false,
+        });
+    crate::session_owner::read_scope(|| list_snapshot(home, include_manual_start))
 }
 
-fn list_snapshot(home: &HomeLayout) -> OpResult {
+fn list_snapshot(home: &HomeLayout, include_manual_start: bool) -> OpResult {
     let store = store(home)?;
     let groups = store
         .list()
@@ -137,7 +145,7 @@ fn list_snapshot(home: &HomeLayout) -> OpResult {
             store
                 .load(&meta.group_id)
                 .ok()
-                .map(|group| group_runtime::summary(home, meta, &group))
+                .map(|group| group_runtime::summary(home, meta, &group, include_manual_start))
         })
         .collect::<Vec<_>>();
     object(json!({"groups": groups}))
