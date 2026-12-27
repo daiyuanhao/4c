@@ -88,7 +88,7 @@ describe("AuthGate startup authentication", () => {
     await act(async () => root.unmount());
   });
 
-  it("restores the bearer when cookie-only verification is rejected", async () => {
+  it("does not restore the plaintext bearer when cookie-only verification is rejected", async () => {
     api.shouldForceTokenLogin.mockReturnValue(true);
     api.fetchGroups.mockResolvedValueOnce({
       ok: false as const,
@@ -118,8 +118,8 @@ describe("AuthGate startup authentication", () => {
 
     await vi.waitFor(() => expect(host.textContent).toContain("connectionFailed"));
     expect(api.clearAuthToken).toHaveBeenCalled();
-    expect(api.setAuthToken).toHaveBeenNthCalledWith(1, "mobile-token");
-    expect(api.setAuthToken).toHaveBeenNthCalledWith(2, "mobile-token");
+    expect(api.setAuthToken).toHaveBeenCalledTimes(1);
+    expect(api.setAuthToken).toHaveBeenCalledWith("mobile-token");
     expect(api.clearForceTokenLogin).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("ready");
     await act(async () => root.unmount());

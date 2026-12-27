@@ -30,6 +30,7 @@ vi.mock("../../../services/api", async (original) => ({
   fetchVoiceAssistantDocumentContent: mocks.document,
   fetchVoiceAssistantMeetingSession: vi.fn(async () => ({ ok: true, result: {} })),
   fetchLatestVoiceAssistantMeetingSession: vi.fn(async () => ({ ok: true, result: {} })),
+  fetchRuntimes: vi.fn(async () => ({ ok: true, result: { runtimes: [] } })),
 }));
 vi.mock("./VoiceDocumentLibrary", () => ({
   VoiceDocumentLibrary: ({

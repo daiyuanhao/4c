@@ -82,7 +82,7 @@ describe("header settings menu", () => {
     const panel = await openMenu();
     const theme = panel.querySelector<HTMLElement>('[data-appearance-choice="theme"]')!;
     const radios = [...theme.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1, -1]);
     await act(async () => {
       radios[0].focus();
       radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
@@ -92,7 +92,7 @@ describe("header settings menu", () => {
     await act(async () => {
       radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     });
-    expect(radios[2].getAttribute("aria-checked")).toBe("true");
+    expect(radios[3].getAttribute("aria-checked")).toBe("true");
     expect(document.querySelector("[data-app-settings-menu]")).toBe(panel);
   });
 
