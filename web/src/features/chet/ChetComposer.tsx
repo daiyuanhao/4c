@@ -2,6 +2,7 @@ import { TriggerMenuInput } from "@ui-sdk/react/trigger-menu";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -150,6 +151,7 @@ export function ChetComposer({
   const composerBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputId = useId();
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const groupTokensRef = useRef(groupTokens);
@@ -479,11 +481,14 @@ export function ChetComposer({
     >
       <div className="chat-reading-width flex flex-col gap-2">
         {notice}
+        {/* 使用 sr-only 而非 display:none，确保 iOS Safari / WKWebView 原生 label 激活与 onChange 稳定触发。 */}
         <input
+          id={fileInputId}
           ref={fileInputRef}
           type="file"
           multiple
-          className="hidden"
+          disabled={isUploading || Boolean(sendBlocked)}
+          className="sr-only"
           data-chet-file-input
           onChange={(event) => {
             const incoming = Array.from(event.target.files || []);
@@ -639,17 +644,35 @@ export function ChetComposer({
             data-chet-composer-actions
           >
             <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                data-chet-attach
-                disabled={isUploading || Boolean(sendBlocked)}
-                onClick={() => fileInputRef.current?.click()}
-                aria-label={t("chat:attachFile")}
-                title={t("chat:attachFile")}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:pointer-events-none disabled:opacity-40 max-sm:h-11 max-sm:w-11"
-              >
-                <AttachmentIcon size={18} aria-hidden="true" />
-              </button>
+              {(() => {
+                const attachDisabled = isUploading || Boolean(sendBlocked);
+                return (
+                  <label
+                    htmlFor={attachDisabled ? undefined : fileInputId}
+                    role="button"
+                    tabIndex={attachDisabled ? -1 : 0}
+                    data-chet-attach
+                    aria-disabled={attachDisabled || undefined}
+                    aria-label={t("chat:attachFile")}
+                    title={t("chat:attachFile")}
+                    className={classNames(
+                      "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors max-sm:h-11 max-sm:w-11",
+                      attachDisabled
+                        ? "pointer-events-none cursor-not-allowed opacity-40"
+                        : "cursor-pointer hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
+                    )}
+                    onKeyDown={(event) => {
+                      if (attachDisabled) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                  >
+                    <AttachmentIcon size={18} aria-hidden="true" />
+                  </label>
+                );
+              })()}
               {uploading ? (
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span

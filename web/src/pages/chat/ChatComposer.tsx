@@ -304,6 +304,7 @@ export function ChatComposer({
   // Phones collapse an idle composer to one row.
   const compactMode = compactViewport;
   const composerHelpId = useId();
+  const fileInputId = useId();
   const [hintMinHeight, setHintMinHeight] = useState(0);
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashVisibleCount, setSlashVisibleCount] = useState(SLASH_COMMAND_PAGE_SIZE);
@@ -996,9 +997,10 @@ export function ChatComposer({
     });
   };
 
+  const attachDisabled = !selectedGroupId || busy === "send";
   const composerToolButtonClassName = classNames(
     "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
-    busy !== "send" && selectedGroupId
+    !attachDisabled
       ? isDark
         ? "hover:bg-white/10 hover:text-[var(--color-text-primary)]"
         : "hover:bg-black/5 hover:text-gray-800"
@@ -1026,7 +1028,7 @@ export function ChatComposer({
           compactMode &&
           event.target instanceof Element &&
           event.currentTarget.contains(event.target) &&
-          event.target.closest("button")
+          event.target.closest("button, [data-composer-attach]")
         ) {
           // The compact chip leaves the DOM as soon as the row expands, before
           // a touch click fires. Restore focus after that row is rendered.
@@ -1041,7 +1043,14 @@ export function ChatComposer({
         }
       }}
       onClickCapture={(event) => {
-        if (compact && event.target instanceof Element && event.target.closest("button")) {
+        // 紧凑态下点击原生 <label data-composer-attach> 不在此刻触发展开重排，
+        // 避免 iOS Safari/WKWebView 吞掉系统文件选择器手势；选完文件后由 composerFiles>0 自然展开。
+        if (
+          compact &&
+          event.target instanceof Element &&
+          event.target.closest("button") &&
+          !event.target.closest("[data-composer-attach]")
+        ) {
           // Let the first tap reach the compact control before the layout moves.
           setExpandedGroup(selectedGroupId);
         }
@@ -1187,11 +1196,14 @@ export function ChatComposer({
           removeLabel={(file) => t("removeAttachment", { name: file.name })}
         />
 
+        {/* 使用 sr-only 而非 display:none，确保 iOS Safari / WKWebView 原生 label 激活文件选择器与 onChange 稳定触发。 */}
         <input
+          id={fileInputId}
           ref={fileInputRef as RefObject<HTMLInputElement>}
           type="file"
           multiple
-          className="hidden"
+          disabled={attachDisabled}
+          className="sr-only"
           onChange={(e) => {
             const files = Array.from(e.target.files || []);
             if (files.length > 0) appendComposerFiles(files);
@@ -1480,16 +1492,30 @@ export function ChatComposer({
                 data-composer-action-group
                 className="contents @min-[600px]/composer:flex @min-[600px]/composer:min-w-0 @min-[600px]/composer:flex-1 @min-[600px]/composer:items-center @min-[600px]/composer:gap-1.5"
               >
-                <button
+                <label
+                  htmlFor={attachDisabled ? undefined : fileInputId}
+                  role="button"
+                  tabIndex={attachDisabled ? -1 : 0}
                   data-composer-attach
-                  className={composerToolButtonClassName}
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={!selectedGroupId || busy === "send"}
+                  aria-disabled={attachDisabled || undefined}
                   aria-label={t("attachFile")}
                   title={fileDisabledReason}
+                  className={classNames(
+                    composerToolButtonClassName,
+                    attachDisabled
+                      ? "pointer-events-none cursor-not-allowed text-[var(--color-text-tertiary)] opacity-60"
+                      : "cursor-pointer",
+                  )}
+                  onKeyDown={(event) => {
+                    if (attachDisabled) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
                 >
-                  <AttachmentIcon size={18} />
-                </button>
+                  <AttachmentIcon size={18} aria-hidden="true" />
+                </label>
 
                 <div data-composer-voice className="min-w-0 shrink-0 @min-[600px]/composer:shrink">
                   <LazyVoiceSecretaryComposerControl

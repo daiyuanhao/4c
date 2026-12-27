@@ -204,3 +204,46 @@ it("gives a socket its messages whole and closes it with the route", async () =>
   channel.dispatchEvent(new Event("close"));
   expect(seen).toEqual(["open", "hello", 1006]);
 });
+
+it("falls back to native fetch when FormData multipart encoding lacks boundary or fails blob()", async () => {
+  const OriginalResponse = globalThis.Response;
+  try {
+    // 场景 1：模拟 WebKit Response(FormData) 缺失 boundary
+    class MissingBoundaryResponse extends OriginalResponse {
+      constructor(body?: BodyInit | null, init?: ResponseInit) {
+        super(body, init);
+        if (typeof FormData !== "undefined" && body instanceof FormData) {
+          this.headers.set("content-type", "multipart/form-data");
+        }
+      }
+    }
+    vi.stubGlobal("Response", MissingBoundaryResponse);
+    const form = new FormData();
+    form.append("file", new Blob(["abc"], { type: "text/plain" }), "note.txt");
+    const res1 = await routeFetch("/api/v1/groups/g/send_upload", { method: "POST", body: form });
+    expect(await res1.text()).toBe("public");
+    expect(publicFetch).toHaveBeenCalledTimes(1);
+    expect(channel.sent).toHaveLength(0);
+
+    // 场景 2：模拟 WebKit Response(FormData).blob() 抛错
+    publicFetch.mockClear();
+    class ThrowingBlobResponse extends OriginalResponse {
+      constructor(body?: BodyInit | null, init?: ResponseInit) {
+        super(body, init);
+        if (typeof FormData !== "undefined" && body instanceof FormData) {
+          this.headers.set("content-type", "multipart/form-data; boundary=----cccc-test");
+        }
+      }
+      override blob(): Promise<Blob> {
+        return Promise.reject(new TypeError("Failed to read FormData blob"));
+      }
+    }
+    vi.stubGlobal("Response", ThrowingBlobResponse);
+    const res2 = await routeFetch("/api/v1/chet/attachments", { method: "POST", body: form });
+    expect(await res2.text()).toBe("public");
+    expect(publicFetch).toHaveBeenCalledTimes(1);
+    expect(channel.sent).toHaveLength(0);
+  } finally {
+    vi.stubGlobal("Response", OriginalResponse);
+  }
+});

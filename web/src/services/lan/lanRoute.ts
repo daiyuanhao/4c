@@ -269,13 +269,33 @@ export async function routeFetch(address: string | URL, init: RequestInit = {}):
   if (!over || path === null) return fetch(address, init);
   const method = (init.method || "GET").toUpperCase();
   const readOnly = method === "GET" || method === "HEAD";
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   // The browser's own encoding of a form or text, with the type it gives it.
   const encoded = init.body == null ? null : new Response(init.body);
   const headers = new Headers(init.headers);
   const type = encoded?.headers.get("content-type");
   if (type && !headers.has("content-type")) headers.set("content-type", type);
+  // iOS WebKit 下 new Response(FormData) 可能缺失 multipart boundary 或序列化失败；
+  // 遇到不完整的 multipart 头直接回退原生 fetch，确保文件上传零 400。
+  if (isFormData) {
+    const effectiveType = headers.get("content-type") ?? "";
+    if (!/^multipart\/form-data\b/i.test(effectiveType) || !/;\s*boundary=/i.test(effectiveType)) {
+      return fetch(address, init);
+    }
+  }
+  let body: Blob | null = null;
+  if (encoded) {
+    try {
+      body = await encoded.blob();
+    } catch {
+      if (isFormData) return fetch(address, init);
+      throw new Error("Failed to encode request body");
+    }
+    if (isFormData && body.size === 0) {
+      return fetch(address, init);
+    }
+  }
   try {
-    const body = encoded ? await encoded.blob() : null;
     const response = await over.request(path, method, [...headers], body, init.signal);
     // A cookie renewed since the route opened, or a redirect: the browser's own request knows
     // better. Neither has done anything yet.

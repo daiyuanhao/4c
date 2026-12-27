@@ -296,3 +296,16 @@ it("re-highlights the filtered match after narrowing @group suggestions so Enter
   });
   expect(harness.state.tokens.map((token) => token.groupId)).toEqual(["g_beta", "g_alpha"]);
 });
+
+it("wires the Chet attach trigger as a native label for an sr-only file input", async () => {
+  const harness = renderControlled({});
+  await harness.mount();
+
+  const label = host.querySelector<HTMLLabelElement>("label[data-chet-attach]")!;
+  const input = host.querySelector<HTMLInputElement>("input[data-chet-file-input]")!;
+  expect(label).not.toBeNull();
+  expect(input).not.toBeNull();
+  expect(label.htmlFor).toBe(input.id);
+  expect(input.className).toContain("sr-only");
+  expect(input.className).not.toContain("hidden");
+});

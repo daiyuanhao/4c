@@ -467,3 +467,97 @@ it("uses consistent shared-group names in recipient chips and reply headers with
     host.remove();
   }
 });
+
+it("uses a native sr-only file input label so compact mobile attach never drops iOS file selection and enables file-only sends", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  useComposerStore.setState({ composerText: "" });
+  const originalRefreshSettings = useGroupStore.getState().refreshSettings;
+  useGroupStore.setState({ refreshSettings: async () => {} });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onSend = vi.fn();
+
+  function FileHarness() {
+    const composerRef = useRef<HTMLTextAreaElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [files, setFiles] = useState<File[]>([]);
+    const noop = () => {};
+    return (
+      <ChatComposer
+        isDark={false}
+        isSmallScreen
+        selectedGroupId="g"
+        actors={[]}
+        destGroupId="g"
+        setDestGroupId={noop}
+        composerGroupSettled
+        busy=""
+        sendInFlight={false}
+        replyTarget={null}
+        onCancelReply={noop}
+        quotedPresentationRef={null}
+        onClearQuotedPresentationRef={noop}
+        quotedVoiceDocumentRef={null}
+        onQuoteVoiceDocumentRef={noop}
+        onClearQuotedVoiceDocumentRef={noop}
+        toTokens={[]}
+        onToggleRecipient={noop}
+        onClearRecipients={noop}
+        composerFiles={files}
+        onRemoveComposerFile={(idx) => setFiles((cur) => cur.filter((_, i) => i !== idx))}
+        appendComposerFiles={(incoming) => setFiles((cur) => [...cur, ...incoming])}
+        fileInputRef={fileInputRef}
+        composerRef={composerRef}
+        setComposerText={useComposerStore.getState().setComposerText}
+        prefixOnlyDraft={false}
+        onSendMessage={onSend}
+        showMentionMenu={false}
+        setShowMentionMenu={noop}
+        mentionSuggestions={[]}
+        setMentionFilter={noop}
+        setMentionKind={noop}
+        setMentionActorScope={noop}
+        setMentionTargetGroupId={noop}
+        composerGroupMentionTokens={[]}
+        setComposerGroupMentionTokens={noop}
+        composerAgentMentionTokens={[]}
+        setComposerAgentMentionTokens={noop}
+        slashCommands={[]}
+      />
+    );
+  }
+
+  try {
+    await act(async () => root.render(<FileHarness />));
+    const footer = host.querySelector("footer")!;
+    const label = host.querySelector<HTMLLabelElement>("label[data-composer-attach]")!;
+    const input = host.querySelector<HTMLInputElement>('footer input[type="file"]')!;
+    expect(label).not.toBeNull();
+    expect(input).not.toBeNull();
+    expect(label.htmlFor).toBe(input.id);
+    expect(input.className).toContain("sr-only");
+    expect(input.className).not.toContain("hidden");
+    expect(footer.getAttribute("data-composer-compact")).toBe("true");
+
+    // 紧凑态点击原生 label 不应同步触发展开重排吞掉系统文件选择器手势。
+    await act(async () => label.click());
+    expect(footer.getAttribute("data-composer-compact")).toBe("true");
+
+    // 选完文件回来后自动展开，且不填文字也能直接发送。
+    const file = new File(["hello"], "report.pdf", { type: "application/pdf" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(footer.getAttribute("data-composer-compact")).toBeNull();
+    const sendBtn = host.querySelector<HTMLButtonElement>("[data-composer-send-primary]")!;
+    expect(sendBtn.disabled).toBe(false);
+    await act(async () => sendBtn.click());
+    expect(onSend).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    useGroupStore.setState({ refreshSettings: originalRefreshSettings });
+    host.remove();
+  }
+});
