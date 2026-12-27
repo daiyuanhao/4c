@@ -509,6 +509,11 @@ public final class CompanionStore {
         allRows(for: .needsYou).count
     }
 
+    /// 统计指定主机当前待处理数量，用于多主机工作台切换入口角标展示。
+    public func needsYouCount(forHostId hostId: String) -> Int {
+        allRows(for: .needsYou).filter { $0.item.hostId == hostId }.count
+    }
+
     public var unhealthyHosts: [HostRecord] {
         hosts.filter { host in
             guard let state = hostStates[host.hostId] else { return host.isRevoked }

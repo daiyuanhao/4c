@@ -270,6 +270,12 @@ public enum L10n {
         "web.empty_relay_action": "Open native group chat",
         "web.load_failed_title": "Could not load workspace",
         "web.load_failed_retry": "Try again",
+        "web.switch_workspace_section": "Workspaces",
+        "web.switched_to_host": "Switched to %@",
+        "web.host_switcher_a11y": "Switch workspace to %@",
+        "web.current_workspace": "Current",
+        "web.workspace_pending_count": "%d pending",
+        "web.workspace_ready": "Ready",
 
         // Group chat
         "chat.groups_section": "Groups",
@@ -567,6 +573,12 @@ public enum L10n {
         "web.empty_relay_action": "使用原生轻聊",
         "web.load_failed_title": "无法加载工作台",
         "web.load_failed_retry": "重新加载",
+        "web.switch_workspace_section": "切换工作台",
+        "web.switched_to_host": "已切换至 %@",
+        "web.host_switcher_a11y": "切换工作台至 %@",
+        "web.current_workspace": "当前",
+        "web.workspace_pending_count": "%d 项待处理",
+        "web.workspace_ready": "就绪",
 
         // Group chat
         "chat.groups_section": "工作组",
@@ -864,6 +876,12 @@ public enum L10n {
         "web.empty_relay_action": "ネイティブチャットを開く",
         "web.load_failed_title": "ワークスペースを読み込めません",
         "web.load_failed_retry": "再試行",
+        "web.switch_workspace_section": "ワークスペース切替",
+        "web.switched_to_host": "%@ に切り替えました",
+        "web.host_switcher_a11y": "ワークスペースを %@ に切り替え",
+        "web.current_workspace": "表示中",
+        "web.workspace_pending_count": "要対応 %d 件",
+        "web.workspace_ready": "準備完了",
 
         // Group chat
         "chat.groups_section": "グループ",

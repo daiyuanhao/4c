@@ -12,6 +12,8 @@ import SwiftUI
 public struct NeedsYouInboxView: View {
     @Bindable var store: CompanionStore
     let updateChecker: AppUpdateChecker?
+    let activeWebHostId: String?
+    let onSwitchWebHost: ((HostRecord) -> Void)?
     let onSelectRow: (InboxRowModel) -> Void
     let onSelectGroup: (GroupSummary) -> Void
     let onOpenHosts: () -> Void
@@ -25,6 +27,8 @@ public struct NeedsYouInboxView: View {
     public init(
         store: CompanionStore,
         updateChecker: AppUpdateChecker? = nil,
+        activeWebHostId: String? = nil,
+        onSwitchWebHost: ((HostRecord) -> Void)? = nil,
         onSelectRow: @escaping (InboxRowModel) -> Void,
         onSelectGroup: @escaping (GroupSummary) -> Void = { _ in },
         onOpenHosts: @escaping () -> Void,
@@ -32,10 +36,16 @@ public struct NeedsYouInboxView: View {
     ) {
         self.store = store
         self.updateChecker = updateChecker
+        self.activeWebHostId = activeWebHostId
+        self.onSwitchWebHost = onSwitchWebHost
         self.onSelectRow = onSelectRow
         self.onSelectGroup = onSelectGroup
         self.onOpenHosts = onOpenHosts
         self.onOpenPairing = onOpenPairing
+    }
+
+    private var webCapableHosts: [HostRecord] {
+        store.hosts.filter(\.supportsWebWorkspace)
     }
 
     private var showHostNameInRows: Bool {
@@ -57,6 +67,11 @@ public struct NeedsYouInboxView: View {
                 // 发现新版本时的克制一行轻提示（可按版本忽略，不打扰日常处理）
                 if let checker = updateChecker, let update = checker.bannerUpdate {
                     updateNoticeBar(update, checker: checker)
+                }
+
+                // 仅当存在 ≥ 2 台支持 Web 的主机且在原生 Sheet 内打开时呈现一级工作台秒切条（单主机零负担隐藏）
+                if let onSwitchWebHost, webCapableHosts.count >= 2 {
+                    workspaceSwitcherStrip(onSwitch: onSwitchWebHost)
                 }
 
                 FilterBarView(
@@ -112,6 +127,91 @@ public struct NeedsYouInboxView: View {
                 .accessibilityLabel(L10n.t("inbox.scan_qr_a11y"))
             }
         }
+    }
+
+    // MARK: - Multi-Host Web Workspace Quick Switcher
+
+    private func workspaceSwitcherStrip(onSwitch: @escaping (HostRecord) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.t("web.switch_workspace_section"))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(CompanionTheme.inkTertiary)
+                .padding(.horizontal, CompanionTheme.Spacing.md + 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(webCapableHosts) { host in
+                        let isActive = host.hostId == (activeWebHostId ?? webCapableHosts.first?.hostId)
+                        let pending = store.needsYouCount(forHostId: host.hostId)
+                        let state = store.hostStates[host.hostId] ?? (host.isRevoked ? .revoked : .online)
+                        Button {
+                            CompanionHaptics.selection()
+                            onSwitch(host)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    HostStatusDot(state: state)
+                                    Text(host.displayName)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(
+                                            isActive ? CompanionTheme.inkInverse : CompanionTheme.inkPrimary
+                                        )
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                    Spacer(minLength: 4)
+                                    Image(systemName: isActive ? "checkmark.circle.fill" : "arrow.up.right")
+                                        .font(.system(size: isActive ? 13 : 11, weight: .semibold))
+                                        .foregroundStyle(
+                                            isActive
+                                                ? CompanionTheme.inkInverse.opacity(0.9)
+                                                : CompanionTheme.inkTertiary
+                                        )
+                                }
+
+                                HStack(spacing: 6) {
+                                    Text(
+                                        isActive
+                                            ? L10n.t("web.current_workspace")
+                                            : (pending > 0
+                                                ? L10n.f("web.workspace_pending_count", pending)
+                                                : L10n.t("web.workspace_ready"))
+                                    )
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(
+                                        isActive
+                                            ? CompanionTheme.inkInverse.opacity(0.76)
+                                            : (pending > 0 ? CompanionTheme.errorCrimson : CompanionTheme.inkSecondary)
+                                    )
+                                    .lineLimit(1)
+
+                                    if isActive && pending > 0 {
+                                        Text("· \(L10n.f("web.workspace_pending_count", pending))")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(CompanionTheme.inkInverse.opacity(0.76))
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 10)
+                            .frame(minWidth: 136, maxWidth: 184, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(
+                                        isActive
+                                            ? CompanionTheme.accentCharcoal
+                                            : CompanionTheme.groupedSurface
+                                    )
+                            )
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .accessibilityLabel(L10n.f("web.host_switcher_a11y", host.displayName))
+                    }
+                }
+                .padding(.horizontal, CompanionTheme.Spacing.md)
+            }
+        }
+        .padding(.bottom, 2)
     }
 
     // MARK: - Top One-Line Connection Status

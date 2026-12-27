@@ -6,7 +6,8 @@ import UIKit
 import WebKit
 #endif
 
-/// 内嵌 Web 工作台的显式导航目标（保持 `nonce` 不变时不会触发重刷）。
+/// 内嵌 Web 工作台的显式导航目标（仅当需要跳转到具体群聊/消息或一次性登录链接时生成新 `nonce`；
+/// 纯切换已保活主机时不生成新目标，保证 0ms 显隐切换零重刷）。
 public struct WebWorkspaceTarget: Equatable, Sendable {
     public let hostId: String
     public let url: URL
@@ -21,21 +22,23 @@ public struct WebWorkspaceTarget: Equatable, Sendable {
 
 /// 沉浸式全屏 Web 工作台：
 /// - 彻底去掉原生双顶栏与底部 TabBar，铺满安全区呈现完整 Web 界面；
+/// - 底层维护按 `hostId` 隔离的 `WKWebView` LRU 保活池（上限 4 台），多主机切换 0ms 秒开不重刷；
 /// - 使用 `WKWebsiteDataStore.default()` 持久化登录 Cookie，一次登录长期免登；
 /// - 右侧边缘提供一颗极低调、可拖拽贴边的原生毛玻璃微胶囊：短按拉起跨主机原生「待处理」Sheet，
-///   长按秒出主机切换 / 刷新 / 粘贴一次性 Web 登录链接 / Safari 打开 / 主机管理与扫码配对；
-/// - 同源留在 WebView 内，外链与 `target="_blank"` 自动交系统 Safari。
+///   长按在一级菜单直接平铺多主机秒切（单主机自动隐藏）/ 刷新 / 粘贴登录链接 / 外观 / Safari / 主机管理。
 public struct WebWorkspaceView: View {
     @Bindable var store: CompanionStore
+    @Binding var activeHostId: String?
     @Binding var target: WebWorkspaceTarget?
     @Bindable var appearance: AppearanceCoordinator
+    let switchNoticeText: String?
+    let onSwitchHost: (HostRecord) -> Void
     let onOpenInbox: () -> Void
     let onOpenHosts: () -> Void
     let onOpenPairing: () -> Void
     let onOpenNativeFallbackChat: (GroupSummary) -> Void
 
     @Environment(\.openURL) private var openURL
-    @State private var selectedHostId: String?
     @State private var activeURL: URL?
     @State private var canGoBack: Bool = false
     @State private var isLoading: Bool = false
@@ -52,16 +55,22 @@ public struct WebWorkspaceView: View {
 
     public init(
         store: CompanionStore,
+        activeHostId: Binding<String?> = .constant(nil),
         target: Binding<WebWorkspaceTarget?>,
         appearance: AppearanceCoordinator = AppearanceCoordinator(),
+        switchNoticeText: String? = nil,
+        onSwitchHost: @escaping (HostRecord) -> Void = { _ in },
         onOpenInbox: @escaping () -> Void = {},
         onOpenHosts: @escaping () -> Void,
         onOpenPairing: @escaping () -> Void,
         onOpenNativeFallbackChat: @escaping (GroupSummary) -> Void
     ) {
         self.store = store
+        self._activeHostId = activeHostId
         self._target = target
         self.appearance = appearance
+        self.switchNoticeText = switchNoticeText
+        self.onSwitchHost = onSwitchHost
         self.onOpenInbox = onOpenInbox
         self.onOpenHosts = onOpenHosts
         self.onOpenPairing = onOpenPairing
@@ -73,7 +82,9 @@ public struct WebWorkspaceView: View {
     }
 
     private var activeHost: HostRecord? {
-        if let selectedHostId, let matched = webCapableHosts.first(where: { $0.hostId == selectedHostId }) {
+        if let activeHostId,
+           let matched = webCapableHosts.first(where: { $0.hostId == activeHostId })
+        {
             return matched
         }
         if let targetHostId = target?.hostId,
@@ -94,8 +105,9 @@ public struct WebWorkspaceView: View {
             ZStack(alignment: .top) {
                 if let host = activeHost {
                     #if os(iOS)
-                    CompanionWKWebView(
-                        host: host,
+                    CompanionWebWorkspacePoolView(
+                        activeHost: host,
+                        validHostIds: Set(webCapableHosts.map(\.hostId)),
                         target: target,
                         overrideStyle: appearance.uiUserInterfaceStyle,
                         hostColorScheme: appearance.webHostColorScheme,
@@ -135,6 +147,15 @@ public struct WebWorkspaceView: View {
                             .allowsHitTesting(false)
                     }
 
+                    // 切换主机时的 1.2s 克制防误发轻提示（顶部安全区居中，不挡左右操作与底部输入栏）
+                    if let switchNoticeText, !switchNoticeText.isEmpty {
+                        hostSwitchToastView(text: switchNoticeText)
+                            .padding(.top, 10)
+                            .padding(.horizontal, CompanionTheme.Spacing.lg)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                    }
+
                     if let errorText = loadErrorMessage {
                         loadFailureOverlay(message: errorText)
                     }
@@ -144,18 +165,19 @@ public struct WebWorkspaceView: View {
                     emptyWorkspaceState
                 }
             }
+            .animation(CompanionMotion.smooth, value: switchNoticeText)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .background(CompanionTheme.canvas.ignoresSafeArea())
         .onAppear {
-            syncDefaultTargetIfNeeded()
+            syncActiveHostIfNeeded()
         }
         .onChange(of: store.hosts.map(\.hostId)) { _, _ in
-            syncDefaultTargetIfNeeded()
+            syncActiveHostIfNeeded()
         }
         .onChange(of: target) { _, newTarget in
             if let newTarget {
-                selectedHostId = newTarget.hostId
+                activeHostId = newTarget.hostId
                 loadErrorMessage = nil
             }
         }
@@ -175,6 +197,30 @@ public struct WebWorkspaceView: View {
         } message: {
             Text(L10n.t("web.login_link_message"))
         }
+    }
+
+    // MARK: - Host Switch Toast
+
+    private func hostSwitchToastView(text: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(CompanionTheme.settledEmerald)
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(CompanionTheme.inkPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 7)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(CompanionTheme.hairline.opacity(0.9), lineWidth: 0.6)
+        )
+        .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
+        .fixedSize(horizontal: true, vertical: true)
     }
 
     // MARK: - Subtle Floating Native Control
@@ -239,21 +285,24 @@ public struct WebWorkspaceView: View {
                 Label(title, systemImage: "tray.full")
             }
 
-            if webCapableHosts.count > 1 {
-                Menu {
+            // 仅多台 Web 主机时在一级菜单直接平铺秒切，单主机完全隐藏
+            if webCapableHosts.count >= 2 {
+                Section(L10n.t("web.switch_workspace_section")) {
                     ForEach(webCapableHosts) { candidate in
+                        let hostPending = store.needsYouCount(forHostId: candidate.hostId)
+                        let labelText = hostPending > 0
+                            ? "\(candidate.displayName) (\(hostPending))"
+                            : candidate.displayName
                         Button {
-                            switchHost(to: candidate)
+                            onSwitchHost(candidate)
                         } label: {
                             if candidate.hostId == host.hostId {
-                                Label(candidate.displayName, systemImage: "checkmark")
+                                Label(labelText, systemImage: "checkmark")
                             } else {
-                                Text(candidate.displayName)
+                                Label(labelText, systemImage: "server.rack")
                             }
                         }
                     }
-                } label: {
-                    Label(host.displayName, systemImage: "server.rack")
                 }
             }
 
@@ -422,22 +471,15 @@ public struct WebWorkspaceView: View {
 
     // MARK: - Actions
 
-    private func syncDefaultTargetIfNeeded() {
-        guard let host = activeHost else { return }
-        if selectedHostId == nil {
-            selectedHostId = host.hostId
+    private func syncActiveHostIfNeeded() {
+        guard let first = webCapableHosts.first else {
+            activeHostId = nil
+            return
         }
-        if target == nil, let url = host.webWorkspaceURL() {
-            target = WebWorkspaceTarget(hostId: host.hostId, url: url)
+        if let activeHostId, webCapableHosts.contains(where: { $0.hostId == activeHostId }) {
+            return
         }
-    }
-
-    private func switchHost(to host: HostRecord) {
-        selectedHostId = host.hostId
-        loadErrorMessage = nil
-        if let url = host.webWorkspaceURL() {
-            target = WebWorkspaceTarget(hostId: host.hostId, url: url)
-        }
+        activeHostId = first.hostId
     }
 
     private func openLoginLink() {
@@ -447,417 +489,8 @@ public struct WebWorkspaceView: View {
             store.showBanner(L10n.t("web.login_link_invalid"), tone: .warning)
             return
         }
-        selectedHostId = matched.host.hostId
+        activeHostId = matched.host.hostId
         loadErrorMessage = nil
         target = WebWorkspaceTarget(hostId: matched.host.hostId, url: matched.url)
     }
 }
-
-private enum WebNavigationCommand: Equatable {
-    case reload(UUID)
-    case goBack(UUID)
-}
-
-#if os(iOS)
-/// 弱引用脚本消息转发器，避免 `WKUserContentController` 强持有 `Coordinator` 导致 `WKWebView` 内存泄漏。
-private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
-    private weak var target: (any WKScriptMessageHandler)?
-
-    init(target: any WKScriptMessageHandler) {
-        self.target = target
-    }
-
-    func userContentController(
-        _ userContentController: WKUserContentController,
-        didReceive message: WKScriptMessage
-    ) {
-        target?.userContentController(userContentController, didReceive: message)
-    }
-}
-
-private struct CompanionWKWebView: UIViewRepresentable {
-    static let themeMessageHandlerName = "ccccTheme"
-
-    let host: HostRecord
-    let target: WebWorkspaceTarget?
-    let overrideStyle: UIUserInterfaceStyle
-    let hostColorScheme: String?
-    let hostThemeMode: String
-    @Binding var command: WebNavigationCommand?
-    @Binding var canGoBack: Bool
-    @Binding var isLoading: Bool
-    @Binding var progress: Double
-    @Binding var currentURL: URL?
-    @Binding var loadErrorMessage: String?
-    let onWebThemeModeChange: (CompanionAppearanceMode) -> Void
-    let onExternalURL: (URL) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
-
-    private static func themeSyncJavaScript(scheme: String?, mode: String) -> String {
-        let schemeLiteral: String
-        switch scheme {
-        case "dark": schemeLiteral = "\"dark\""
-        case "light": schemeLiteral = "\"light\""
-        default: schemeLiteral = "null"
-        }
-        let modeLiteral: String
-        switch mode {
-        case "light": modeLiteral = "\"light\""
-        case "dark": modeLiteral = "\"dark\""
-        case "system": modeLiteral = "\"system\""
-        default: modeLiteral = "\"solar\""
-        }
-        return """
-        (function(s, m){
-          window.__ccccHostColorScheme = s;
-          window.__ccccHostThemeMode = m;
-          try {
-            window.dispatchEvent(new CustomEvent('cccc:host-theme-change', { detail: { scheme: s, mode: m } }));
-          } catch (e) {}
-        })(\(schemeLiteral), \(modeLiteral));
-        """
-    }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.preferences.javaScriptCanOpenWindowsAutomatically = true
-
-        // 首帧脚本加载前即注入宿主主题信号，杜绝按地区深色模式下先闪白再切黑
-        let initialThemeScript = WKUserScript(
-            source: Self.themeSyncJavaScript(scheme: hostColorScheme, mode: hostThemeMode),
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        )
-        config.userContentController.addUserScript(initialThemeScript)
-        config.userContentController.add(
-            WeakScriptMessageHandler(target: context.coordinator),
-            name: Self.themeMessageHandlerName
-        )
-
-        let webView = WKWebView(frame: .zero, configuration: config)
-        webView.navigationDelegate = context.coordinator
-        webView.uiDelegate = context.coordinator
-        webView.allowsBackForwardNavigationGestures = true
-        webView.overrideUserInterfaceStyle = overrideStyle
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
-        webView.scrollView.contentInsetAdjustmentBehavior = .automatic
-
-        context.coordinator.attach(to: webView)
-        context.coordinator.recordAppliedHostTheme(scheme: hostColorScheme, mode: hostThemeMode)
-        if let target {
-            context.coordinator.loadIfNeeded(target: target, in: webView)
-        } else if let defaultURL = host.webWorkspaceURL() {
-            context.coordinator.loadIfNeeded(
-                target: WebWorkspaceTarget(hostId: host.hostId, url: defaultURL),
-                in: webView
-            )
-        }
-        return webView
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.parent = self
-        if webView.overrideUserInterfaceStyle != overrideStyle {
-            webView.overrideUserInterfaceStyle = overrideStyle
-        }
-        context.coordinator.syncHostThemeIfNeeded(scheme: hostColorScheme, mode: hostThemeMode, in: webView)
-        if let target {
-            context.coordinator.loadIfNeeded(target: target, in: webView)
-        }
-        if let command {
-            context.coordinator.handle(command: command, in: webView)
-        }
-    }
-
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
-        coordinator.detach(from: webView)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-        private struct AppliedThemeState: Equatable {
-            let scheme: String?
-            let mode: String
-        }
-
-        var parent: CompanionWKWebView
-        private var lastLoadedNonce: UUID?
-        private var lastHandledCommand: WebNavigationCommand?
-        private var lastAppliedHostTheme: AppliedThemeState?
-        private var observations: [NSKeyValueObservation] = []
-
-        init(parent: CompanionWKWebView) {
-            self.parent = parent
-        }
-
-        func recordAppliedHostTheme(scheme: String?, mode: String) {
-            lastAppliedHostTheme = AppliedThemeState(scheme: scheme, mode: mode)
-        }
-
-        func syncHostThemeIfNeeded(scheme: String?, mode: String, in webView: WKWebView) {
-            let next = AppliedThemeState(scheme: scheme, mode: mode)
-            if lastAppliedHostTheme == next {
-                return
-            }
-            lastAppliedHostTheme = next
-            let script = CompanionWKWebView.themeSyncJavaScript(scheme: scheme, mode: mode)
-            webView.configuration.userContentController.removeAllUserScripts()
-            webView.configuration.userContentController.addUserScript(
-                WKUserScript(
-                    source: script,
-                    injectionTime: .atDocumentStart,
-                    forMainFrameOnly: true
-                )
-            )
-            webView.evaluateJavaScript(script, completionHandler: nil)
-        }
-
-        func userContentController(
-            _ userContentController: WKUserContentController,
-            didReceive message: WKScriptMessage
-        ) {
-            guard message.name == CompanionWKWebView.themeMessageHandlerName,
-                  message.frameInfo.isMainFrame
-            else {
-                return
-            }
-            let rawMode: String?
-            if let dict = message.body as? [String: Any] {
-                rawMode = dict["mode"] as? String
-            } else if let str = message.body as? String {
-                rawMode = str
-            } else {
-                rawMode = nil
-            }
-            guard let rawMode,
-                  let nextMode = CompanionAppearanceMode(webThemeMode: rawMode)
-            else {
-                return
-            }
-            parent.onWebThemeModeChange(nextMode)
-        }
-
-        func attach(to webView: WKWebView) {
-            observations = [
-                webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
-                    Task { @MainActor [weak self] in
-                        self?.parent.progress = view.estimatedProgress
-                    }
-                },
-                webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
-                    Task { @MainActor [weak self] in
-                        self?.parent.isLoading = view.isLoading
-                    }
-                },
-                webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
-                    Task { @MainActor [weak self] in
-                        self?.parent.canGoBack = view.canGoBack
-                    }
-                },
-                webView.observe(\.url, options: [.new]) { [weak self] view, _ in
-                    Task { @MainActor [weak self] in
-                        self?.parent.currentURL = view.url
-                    }
-                },
-            ]
-        }
-
-        func detach(from webView: WKWebView) {
-            observations.removeAll()
-            webView.configuration.userContentController.removeScriptMessageHandler(
-                forName: CompanionWKWebView.themeMessageHandlerName
-            )
-            webView.navigationDelegate = nil
-            webView.uiDelegate = nil
-        }
-
-        func loadIfNeeded(target: WebWorkspaceTarget, in webView: WKWebView) {
-            guard lastLoadedNonce != target.nonce else { return }
-            lastLoadedNonce = target.nonce
-            if parent.loadErrorMessage != nil {
-                Task { @MainActor [weak self] in
-                    self?.parent.loadErrorMessage = nil
-                }
-            }
-            webView.load(URLRequest(url: target.url))
-        }
-
-        func handle(command: WebNavigationCommand, in webView: WKWebView) {
-            guard lastHandledCommand != command else { return }
-            lastHandledCommand = command
-            switch command {
-            case .reload:
-                if webView.isLoading {
-                    webView.stopLoading()
-                } else if webView.url != nil {
-                    webView.reload()
-                } else if let target = parent.target {
-                    webView.load(URLRequest(url: target.url))
-                }
-            case .goBack:
-                if webView.canGoBack {
-                    webView.goBack()
-                }
-            }
-            Task { @MainActor [weak self] in
-                self?.parent.command = nil
-            }
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
-        ) {
-            guard let url = navigationAction.request.url else {
-                decisionHandler(.allow)
-                return
-            }
-            let scheme = url.scheme?.lowercased() ?? ""
-            if scheme == "about" || scheme == "blob" || scheme == "data" {
-                decisionHandler(.allow)
-                return
-            }
-            if scheme != "http" && scheme != "https" {
-                parent.onExternalURL(url)
-                decisionHandler(.cancel)
-                return
-            }
-            if navigationAction.navigationType == .linkActivated,
-               !parent.host.isSameOrigin(as: url)
-            {
-                parent.onExternalURL(url)
-                decisionHandler(.cancel)
-                return
-            }
-            decisionHandler(.allow)
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            createWebViewWith configuration: WKWebViewConfiguration,
-            for navigationAction: WKNavigationAction,
-            windowFeatures: WKWindowFeatures
-        ) -> WKWebView? {
-            guard let url = navigationAction.request.url else { return nil }
-            if parent.host.isSameOrigin(as: url) {
-                webView.load(navigationAction.request)
-            } else {
-                parent.onExternalURL(url)
-            }
-            return nil
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-            initiatedByFrame frame: WKFrameInfo,
-            type: WKMediaCaptureType,
-            decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
-        ) {
-            var comps = URLComponents()
-            comps.scheme = origin.protocol
-            comps.host = origin.host
-            if origin.port != 0 {
-                comps.port = origin.port
-            }
-            if let originURL = comps.url, parent.host.isSameOrigin(as: originURL) {
-                decisionHandler(.prompt)
-            } else {
-                decisionHandler(.deny)
-            }
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            runJavaScriptAlertPanelWithMessage message: String,
-            initiatedByFrame frame: WKFrameInfo,
-            completionHandler: @escaping @MainActor () -> Void
-        ) {
-            guard let presenter = Self.topViewController(from: webView) else {
-                completionHandler()
-                return
-            }
-            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: L10n.t("common.done"), style: .default) { _ in
-                completionHandler()
-            })
-            presenter.present(alert, animated: true)
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            runJavaScriptConfirmPanelWithMessage message: String,
-            initiatedByFrame frame: WKFrameInfo,
-            completionHandler: @escaping @MainActor (Bool) -> Void
-        ) {
-            guard let presenter = Self.topViewController(from: webView) else {
-                completionHandler(false)
-                return
-            }
-            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel) { _ in
-                completionHandler(false)
-            })
-            alert.addAction(UIAlertAction(title: L10n.t("common.done"), style: .default) { _ in
-                completionHandler(true)
-            })
-            presenter.present(alert, animated: true)
-        }
-
-        private static func topViewController(from view: UIView) -> UIViewController? {
-            var responder: UIResponder? = view
-            while let next = responder?.next {
-                if let vc = next as? UIViewController {
-                    var top = vc
-                    while let presented = top.presentedViewController {
-                        top = presented
-                    }
-                    return top
-                }
-                responder = next
-            }
-            return nil
-        }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            parent.loadErrorMessage = nil
-            webView.evaluateJavaScript(
-                CompanionWKWebView.themeSyncJavaScript(
-                    scheme: parent.hostColorScheme,
-                    mode: parent.hostThemeMode
-                ),
-                completionHandler: nil
-            )
-        }
-
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-            reportLoadError(error)
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            didFailProvisionalNavigation navigation: WKNavigation!,
-            withError error: any Error
-        ) {
-            reportLoadError(error)
-        }
-
-        private func reportLoadError(_ error: any Error) {
-            let nsError = error as NSError
-            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
-                return
-            }
-            parent.loadErrorMessage = error.localizedDescription
-        }
-    }
-}
-#endif

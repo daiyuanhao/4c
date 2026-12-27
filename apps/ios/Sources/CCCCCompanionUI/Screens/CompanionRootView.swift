@@ -20,7 +20,10 @@ public struct CompanionRootView: View {
         let initialPayload: String?
     }
 
+    @State private var activeWebHostId: String?
     @State private var webTarget: WebWorkspaceTarget?
+    @State private var hostSwitchNotice: String?
+    @State private var hostSwitchNoticeTask: Task<Void, Never>?
     @State private var isShowingInbox = false
     @State private var selectedRow: InboxRowModel?
     @State private var selectedGroupChat: GroupSummary?
@@ -48,8 +51,13 @@ public struct CompanionRootView: View {
             if hasWebCapableHost {
                 WebWorkspaceView(
                     store: store,
+                    activeHostId: $activeWebHostId,
                     target: $webTarget,
                     appearance: appearance,
+                    switchNoticeText: hostSwitchNotice,
+                    onSwitchHost: { host in
+                        switchWebHost(to: host, explicitURL: nil)
+                    },
                     onOpenInbox: {
                         isShowingInbox = true
                     },
@@ -68,6 +76,14 @@ public struct CompanionRootView: View {
                     NeedsYouInboxView(
                         store: store,
                         updateChecker: updateChecker,
+                        activeWebHostId: activeWebHostId,
+                        onSwitchWebHost: { host in
+                            isShowingInbox = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(160))
+                                switchWebHost(to: host, explicitURL: nil)
+                            }
+                        },
                         onSelectRow: { row in
                             selectedRow = row
                         },
@@ -105,6 +121,14 @@ public struct CompanionRootView: View {
                     NeedsYouInboxView(
                         store: store,
                         updateChecker: updateChecker,
+                        activeWebHostId: activeWebHostId,
+                        onSwitchWebHost: { host in
+                            isShowingInbox = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(160))
+                                switchWebHost(to: host, explicitURL: nil)
+                            }
+                        },
                         onSelectRow: { row in
                             isShowingInbox = false
                             Task { @MainActor in
@@ -298,10 +322,36 @@ public struct CompanionRootView: View {
         if let host = store.hosts.first(where: { $0.hostId == group.hostId }),
            let url = host.webWorkspaceURL(groupId: group.groupId, eventId: eventId)
         {
-            webTarget = WebWorkspaceTarget(hostId: host.hostId, url: url)
+            switchWebHost(to: host, explicitURL: url)
             return
         }
         selectedGroupChat = group
+    }
+
+    private func switchWebHost(to host: HostRecord, explicitURL: URL?) {
+        guard host.supportsWebWorkspace else { return }
+        let webHosts = store.hosts.filter(\.supportsWebWorkspace)
+        let previousId = activeWebHostId ?? webHosts.first?.hostId
+        let didChangeHost = previousId != host.hostId
+        activeWebHostId = host.hostId
+
+        if let explicitURL {
+            webTarget = WebWorkspaceTarget(hostId: host.hostId, url: explicitURL)
+        }
+
+        if didChangeHost && webHosts.count >= 2 {
+            showHostSwitchNotice(host.displayName)
+        }
+    }
+
+    private func showHostSwitchNotice(_ hostName: String) {
+        hostSwitchNoticeTask?.cancel()
+        hostSwitchNotice = L10n.f("web.switched_to_host", hostName)
+        hostSwitchNoticeTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1250))
+            guard !Task.isCancelled else { return }
+            hostSwitchNotice = nil
+        }
     }
 
     private func openNotificationTarget(_ target: NotificationRouteTarget) async {

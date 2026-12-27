@@ -1091,6 +1091,29 @@ struct CoreEngineTests {
         #expect(CompanionAppearanceMode(webThemeMode: "dark") == .dark)
         #expect(CompanionAppearanceMode(webThemeMode: "invalid") == nil)
     }
+
+    @Test("WebWorkspacePoolPolicy enforces LRU capacity, prunes removed hosts, and evicts inactive on memory warning")
+    func webWorkspacePoolPolicyLRUEvictionAndMemoryWarning() {
+        var policy = WebWorkspacePoolPolicy(maxCapacity: 3)
+        #expect(policy.touch("h1").isEmpty)
+        #expect(policy.touch("h2").isEmpty)
+        #expect(policy.touch("h3").isEmpty)
+        #expect(policy.accessOrder == ["h1", "h2", "h3"])
+
+        // 再次访问 h1 刷新其为最新，加入 h4 时应淘汰最久未用的 h2
+        #expect(policy.touch("h1").isEmpty)
+        #expect(policy.accessOrder == ["h2", "h3", "h1"])
+        #expect(policy.touch("h4") == ["h2"])
+        #expect(policy.accessOrder == ["h3", "h1", "h4"])
+
+        // 主机 h3 被移除/吊销时自动清理
+        #expect(policy.prune(validHostIds: ["h1", "h4"]) == ["h3"])
+        #expect(policy.accessOrder == ["h1", "h4"])
+
+        // 内存警告时仅保留当前活跃主机 h4，释放后台非活跃 h1
+        #expect(policy.evictInactive(keeping: "h4") == ["h1"])
+        #expect(policy.accessOrder == ["h4"])
+    }
 }
 
 private actor StubRustCoreBackend: RustCoreBackend {

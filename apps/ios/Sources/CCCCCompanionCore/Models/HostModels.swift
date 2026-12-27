@@ -206,6 +206,55 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// 多主机 `WKWebView` LRU 保活池淘汰策略（纯值类型，便于核心层单元测试与 iOS 池容器共用）：
+/// - 默认最多同时保活 4 台最近访问的主机 WebView；
+/// - 切回已保活主机时 0ms 秒开不重刷；超限、主机移除/吊销或系统内存警告时精准返回应销毁的主机 ID 列表。
+public struct WebWorkspacePoolPolicy: Sendable, Equatable {
+    public let maxCapacity: Int
+    /// 按访问先后排列的活跃主机 ID（队尾为最近访问）。
+    public private(set) var accessOrder: [String]
+
+    public init(maxCapacity: Int = 4, accessOrder: [String] = []) {
+        self.maxCapacity = max(1, maxCapacity)
+        self.accessOrder = accessOrder
+    }
+
+    /// 标记指定主机为最近访问；若超出上限，返回被淘汰的最旧主机 ID（绝不淘汰刚访问的 `hostId`）。
+    @discardableResult
+    public mutating func touch(_ hostId: String) -> [String] {
+        accessOrder.removeAll { $0 == hostId }
+        accessOrder.append(hostId)
+        var evicted: [String] = []
+        while accessOrder.count > maxCapacity {
+            let oldest = accessOrder.removeFirst()
+            if oldest != hostId {
+                evicted.append(oldest)
+            }
+        }
+        return evicted
+    }
+
+    /// 清理已从主机列表移除或被撤销的主机，返回应立即销毁的 ID。
+    @discardableResult
+    public mutating func prune(validHostIds: Set<String>) -> [String] {
+        let evicted = accessOrder.filter { !validHostIds.contains($0) }
+        accessOrder.removeAll { !validHostIds.contains($0) }
+        return evicted
+    }
+
+    /// 收到系统内存警告时，仅保留当前正在展示的主机，淘汰其余所有后台非活跃主机。
+    @discardableResult
+    public mutating func evictInactive(keeping activeHostId: String?) -> [String] {
+        let evicted = accessOrder.filter { $0 != activeHostId }
+        if let activeHostId, accessOrder.contains(activeHostId) {
+            accessOrder = [activeHostId]
+        } else {
+            accessOrder.removeAll()
+        }
+        return evicted
+    }
+}
+
 /// 跨 Host 聚合后的组摘要（同时支撑顶部筛选与 Working 分组展示）。
 public struct GroupSummary: Codable, Sendable, Hashable, Identifiable {
     public let hostId: String
