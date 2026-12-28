@@ -354,6 +354,7 @@ export function ChatTab({
     selectedGroupId ? getChatSession(selectedGroupId, state.chatSessions).activeMemberId : null,
   );
   const selectGroupMessagesTab = useUIStore((state) => state.selectGroupMessagesTab);
+  const selectGroupMemberChat = useUIStore((state) => state.selectGroupMemberChat);
   const activeMemberActor = useMemo(
     () =>
       storedActiveMemberId
@@ -2387,7 +2388,6 @@ export function ChatTab({
                 compact={isSmallScreen || showSplitSurface}
                 canSelect={
                   !readOnly &&
-                  !directMember &&
                   !sendInFlight &&
                   busy !== "send" &&
                   composerGroupSettled &&
@@ -2397,6 +2397,22 @@ export function ChatTab({
                 }
                 selected={toTokens}
                 composer={composerRef}
+                onSelect={
+                  directMember
+                    ? (id) => {
+                        if (taskView) closeTaskView();
+                        const isLocalTabActor = runtimeActors.some(
+                          (actor) => actor.id === id && actor.enabled !== false,
+                        );
+                        if (isLocalTabActor) {
+                          selectGroupMemberChat(selectedGroupId, id);
+                          return;
+                        }
+                        selectGroupMessagesTab(selectedGroupId);
+                        useComposerStore.getState().setToText(id);
+                      }
+                    : undefined
+                }
               />
             )}
 

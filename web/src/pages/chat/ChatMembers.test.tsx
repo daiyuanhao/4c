@@ -3,7 +3,7 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ChatMembers } from "./ChatMembers";
-import { useGroupStore, useModalStore, useUIStore } from "../../stores";
+import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
 import type { Actor, SharedAgentPresenceState } from "../../types";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -432,5 +432,75 @@ describe("ChatMembers invite entry", () => {
     expect(bobRow.querySelector("[data-agent-status-label]")).toBeNull();
     // 跨群 groupContext 不得串出 T8888
     expect(host.textContent).not.toContain("T8888");
+  });
+
+  it("delegates member clicks to custom onSelect when provided (e.g. from a member tab)", async () => {
+    const onSelect = vi.fn();
+    const sharedGroup = {
+      handle: "waterbang",
+      owner: true,
+      read_only: false,
+      people: [{ handle: "ethanai", name: "EthanAI", owner: false, removed: false }],
+      agents: [
+        {
+          id: "ethanai-developer",
+          handle: "ethanai",
+          title: "developer",
+          enabled: true,
+          runtime: "antigravity",
+        },
+      ],
+    };
+    useComposerStore.setState({
+      activeGroupId: "g-tab",
+      toText: "",
+      replyTarget: null,
+      destGroupId: "",
+    });
+    useGroupStore.setState({
+      selectedGroupId: "g-tab",
+      groupDoc: { group_id: "g-tab", shared_group: sharedGroup },
+    });
+
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-tab"
+          actors={[
+            { id: "claude-1", title: "dev", runtime: "antigravity", enabled: true },
+            { id: "design", title: "design", runtime: "antigravity", enabled: true },
+            { id: "off-bot", title: "off-bot", runtime: "claude", enabled: false },
+          ]}
+          header={header}
+          compact={false}
+          canSelect
+          selected={["claude-1"]}
+          composer={createRef<HTMLTextAreaElement>()}
+          onSelect={onSelect}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const remoteBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("ethanai-developer"),
+    );
+    const localBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("design"),
+    );
+    const disabledBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("off-bot"),
+    );
+    expect(remoteBtn).toBeTruthy();
+    expect(localBtn).toBeTruthy();
+    expect(disabledBtn).toBeUndefined();
+
+    await act(async () => {
+      remoteBtn!.click();
+      localBtn!.click();
+    });
+    expect(onSelect).toHaveBeenNthCalledWith(1, "ethanai-developer");
+    expect(onSelect).toHaveBeenNthCalledWith(2, "design");
+    expect(useComposerStore.getState().toText).toBe("");
   });
 });

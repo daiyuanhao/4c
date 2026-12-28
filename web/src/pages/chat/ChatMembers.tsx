@@ -25,6 +25,7 @@ type Props = {
   canSelect: boolean;
   selected: string[];
   composer: RefObject<HTMLTextAreaElement | null>;
+  onSelect?: (id: string) => void;
 };
 
 type Entry = {
@@ -163,6 +164,7 @@ export function ChatMembers({
   canSelect,
   selected,
   composer,
+  onSelect,
 }: Props) {
   const { t } = useTranslation(["chat", "layout"]);
   const shared = useGroupStore((s) =>
@@ -260,9 +262,12 @@ export function ChatMembers({
       (state.destGroupId && state.destGroupId !== groupId)
     )
       return;
-    state.setToText(id);
-    if (wide) composer.current?.focus();
-    else {
+    if (onSelect) onSelect(id);
+    else state.setToText(id);
+    if (wide) {
+      composer.current?.focus();
+      requestAnimationFrame(() => composer.current?.focus());
+    } else {
       choosing.current = true;
       setSheet(false);
     }
