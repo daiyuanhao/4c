@@ -217,7 +217,7 @@ describe("InlineLiveTurn multi-actor compact row & live timeline", () => {
       });
     };
 
-    // 工具运行中：实时时间线处于展开态且开启 live 单步生长标记
+    // 工具运行中：实时时间线处于展开态且开启 live 单步生长标记，且尚未输出正文/计划时不渲染空气泡外壳
     await renderTurn(baseTurn);
     expect(
       host
@@ -226,8 +226,9 @@ describe("InlineLiveTurn multi-actor compact row & live timeline", () => {
         ?.getAttribute("data-smooth-disclosure"),
     ).toBe("open");
     expect(host.querySelector('[data-work-timeline-list][data-live="true"]')).not.toBeNull();
+    expect(host.querySelector(".lcd-row-content")).toBeNull();
 
-    // 工具完成且开始输出最终正文：时间线自动平滑收折进顶部摘要行，点击顶部行可重新展开
+    // 工具完成且开始输出最终正文：时间线自动平滑收折进顶部摘要行，此时才挂载气泡外壳，点击顶部行可重新展开
     await renderTurn({
       ...baseTurn,
       activeTool: null,
@@ -239,6 +240,7 @@ describe("InlineLiveTurn multi-actor compact row & live timeline", () => {
         { id: "n1", text: "已经修完并通过测试。", live: true, streamPhase: "final_answer" },
       ],
     });
+    expect(host.querySelector(".lcd-row-content")).not.toBeNull();
     expect(
       host
         .querySelector("[data-inline-live-tools]")

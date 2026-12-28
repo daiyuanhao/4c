@@ -388,10 +388,9 @@ function ActorLiveTurnRow({
     turn.statusKey === "ptyQuestion" ||
     turn.phase === "waiting";
   const isErrorPhase = turn.phase === "error";
-  const showLiveCardSurface =
-    Boolean(smoothedMarkdown) ||
-    turn.planSteps.length > 0 ||
-    (turn.mode === "structured" && !readOnly);
+  // 仅在存在流式正文或执行计划时渲染气泡卡片外壳；权限确认控件独立挂在卡片外，
+  // 避免在纯思考/调工具阶段渲染出空心圆角边框条。
+  const showLiveCardSurface = Boolean(smoothedMarkdown) || turn.planSteps.length > 0;
 
   // 超过 4 步的执行计划默认折叠为当前进行中与相邻步骤，避免长计划挤占过多垂直空间。
   const canCompactPlan = turn.planSteps.length > COMPACT_PLAN_STEP_LIMIT;
@@ -627,19 +626,19 @@ function ActorLiveTurnRow({
                   <StreamingMarkdownBody content={smoothedMarkdown} isDark={isDark} />
                 </div>
               ) : null}
-
-              {/* 结构化权限与交互确认控件（适用于 ACP 与原生 Structured 模式） */}
-              {turn.mode === "structured" && !readOnly && (
-                <ActorAcpControls
-                  groupId={groupId}
-                  actorId={turn.actorId}
-                  visible
-                  readOnly={readOnly}
-                  permissionsOnly
-                />
-              )}
             </div>
           ) : null}
+
+          {/* 结构化权限与交互确认控件独立挂在气泡外壳之外：无权限请求时返回 null 占 0px，有请求时避免双层卡片嵌套 */}
+          {turn.mode === "structured" && !readOnly && (
+            <ActorAcpControls
+              groupId={groupId}
+              actorId={turn.actorId}
+              visible
+              readOnly={readOnly}
+              permissionsOnly
+            />
+          )}
         </div>
       </div>
     </div>
