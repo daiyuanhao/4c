@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { useComposerStore } from "../../stores/useComposerStore";
 import { useGroupStore } from "../../stores";
 import type { DirectMemberWake } from "../../hooks/chat/useDirectMemberWake";
+import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
 import { ChatComposer } from "./ChatComposer";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -19,8 +20,10 @@ function DesktopHarness({
   directRecipientName,
   directMemberWake,
   onSend,
+  onToggleRecipient,
   destGroupId = "g1",
   sharedChat = false,
+  mentionSuggestions = [],
   actors = [
     { id: "claude-1", title: "claude-1", runtime: "claude", role: "foreman" },
     { id: "design", title: "design", runtime: "antigravity", role: "peer" },
@@ -32,13 +35,16 @@ function DesktopHarness({
   directRecipientName?: string;
   directMemberWake?: DirectMemberWake;
   onSend?: () => void;
+  onToggleRecipient?: (token: string) => void;
   destGroupId?: string;
   sharedChat?: boolean;
+  mentionSuggestions?: ComposerMentionSuggestion[];
   actors?: Array<{ id: string; title: string; runtime: string; role: "foreman" | "peer" }>;
 }) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [tokens, setTokens] = useState<string[]>(initialTokens);
+  const [showMentionMenu, setShowMentionMenu] = useState(false);
   const noop = () => {};
   return (
     <ChatComposer
@@ -64,11 +70,12 @@ function DesktopHarness({
       directMemberWake={directMemberWake}
       toTokens={tokens}
       unavailableRecipients={unavailableRecipients}
-      onToggleRecipient={(token) =>
+      onToggleRecipient={(token) => {
+        onToggleRecipient?.(token);
         setTokens((current) =>
           current.includes(token) ? current.filter((item) => item !== token) : [...current, token],
-        )
-      }
+        );
+      }}
       onClearRecipients={() => setTokens([])}
       composerFiles={[]}
       onRemoveComposerFile={noop}
@@ -78,17 +85,17 @@ function DesktopHarness({
       setComposerText={useComposerStore.getState().setComposerText}
       prefixOnlyDraft={false}
       onSendMessage={onSend ?? noop}
-      showMentionMenu={false}
-      setShowMentionMenu={noop}
-      mentionSuggestions={[]}
+      showMentionMenu={showMentionMenu}
+      setShowMentionMenu={setShowMentionMenu}
+      mentionSuggestions={mentionSuggestions}
       setMentionFilter={noop}
       setMentionKind={noop}
       setMentionActorScope={noop}
       setMentionTargetGroupId={noop}
       composerGroupMentionTokens={[]}
-      setComposerGroupMentionTokens={noop}
+      setComposerGroupMentionTokens={useComposerStore.getState().setComposerGroupMentionTokens}
       composerAgentMentionTokens={[]}
-      setComposerAgentMentionTokens={noop}
+      setComposerAgentMentionTokens={useComposerStore.getState().setComposerAgentMentionTokens}
       slashCommands={[]}
     />
   );
@@ -199,5 +206,92 @@ describe("ChatComposer desktop slim layout", () => {
 
     await act(async () => root.render(<DesktopHarness key="shared" sharedChat />));
     expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+  });
+
+  it("共享工作组的成员直聊 Tab 下点击或回车 @ 成员直接插入正文，不吞掉 @ 也不改隐藏收件人", async () => {
+    const toggleRecipient = vi.fn();
+    const suggestions: ComposerMentionSuggestion[] = [
+      { kind: "agent", value: "claude-1", label: "dev", description: "claude-1" },
+      { kind: "agent", value: "design", label: "design" },
+    ];
+    const typeText = async (textarea: HTMLTextAreaElement, value: string) => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!;
+      await act(async () => {
+        textarea.focus();
+        const change = { inputType: "insertText", data: value, bubbles: true };
+        textarea.dispatchEvent(new InputEvent("beforeinput", { ...change, cancelable: true }));
+        setValue.call(textarea, value);
+        textarea.setSelectionRange(value.length, value.length);
+        textarea.dispatchEvent(new InputEvent("input", change));
+      });
+    };
+
+    await act(async () =>
+      root.render(
+        <DesktopHarness
+          key="shared-direct"
+          sharedChat
+          directRecipientId="claude-1"
+          directRecipientName="dev"
+          mentionSuggestions={suggestions}
+          onToggleRecipient={toggleRecipient}
+        />,
+      ),
+    );
+    const textarea = host.querySelector("textarea")!;
+    await typeText(textarea, "@");
+    const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    const designOption = options.find((el) => el.textContent?.includes("design"));
+    expect(designOption).toBeTruthy();
+
+    await act(async () => {
+      designOption!.click();
+    });
+    expect(useComposerStore.getState().composerText).toBe("@design ");
+    expect(toggleRecipient).not.toHaveBeenCalled();
+
+    // 同一成员 Tab 下通过键盘选择 @ 同样插入正文
+    await act(async () => {
+      useComposerStore.setState({ composerText: "", composerAgentMentionTokens: [] });
+    });
+    await typeText(textarea, "@");
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(useComposerStore.getState().composerText).toBe("@design ");
+    expect(toggleRecipient).not.toHaveBeenCalled();
+
+    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员仍正常转入收件人栏
+    await act(async () => {
+      useComposerStore.setState({ composerText: "", composerAgentMentionTokens: [] });
+      root.render(
+        <DesktopHarness
+          key="shared-group"
+          sharedChat
+          directRecipientId={null}
+          mentionSuggestions={suggestions}
+          onToggleRecipient={toggleRecipient}
+        />,
+      );
+    });
+    const groupTextarea = host.querySelector("textarea")!;
+    await typeText(groupTextarea, "@");
+    const groupDesignOption = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((el) => el.textContent?.includes("design"));
+    expect(groupDesignOption).toBeTruthy();
+    await act(async () => {
+      groupDesignOption!.click();
+    });
+    expect(useComposerStore.getState().composerText).toBe("");
+    expect(toggleRecipient).toHaveBeenCalledWith("design");
   });
 });

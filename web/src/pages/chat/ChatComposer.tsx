@@ -457,6 +457,9 @@ export function ChatComposer({
     }),
     [composerRef, isSmallScreen, mentionMenuLeft, showSlashMenu],
   );
+  // 成员直聊 Tab 下收件人行已隐藏且投递对象锁定为当前成员，此时 @ 选人应直接插入正文而不是转入隐藏收件人栏。
+  const picksSharedRecipient =
+    sharedChat && !directRecipientId && !replyTarget?.crossGroup && !replyTarget?.connectInstanceId;
   const { clearActiveMention, rememberSelection, selectMention, updateMenu, updateText } =
     useComposerMentionInput({
       text: composerText,
@@ -479,12 +482,11 @@ export function ChatComposer({
       setTargetGroupId: setMentionTargetGroupId,
       setTriggerIndex: setMentionTriggerIndex,
       updateMenuPosition: updateMentionMenuPosition,
-      pickSharedRecipient:
-        sharedChat && !replyTarget?.crossGroup && !replyTarget?.connectInstanceId
-          ? (id) => {
-              if (!toTokens.includes(id)) onToggleRecipient(id);
-            }
-          : undefined,
+      pickSharedRecipient: picksSharedRecipient
+        ? (id) => {
+            if (!toTokens.includes(id)) onToggleRecipient(id);
+          }
+        : undefined,
     });
   const taskFilter =
     showMentionMenu &&
@@ -1449,7 +1451,7 @@ export function ChatComposer({
                     // A fast filter can leave the popup with a single result
                     // before its keyboard highlight catches up.
                     if (
-                      sharedChat &&
+                      picksSharedRecipient &&
                       showMentionMenu &&
                       visibleMentions.length === 1 &&
                       visibleMentions[0].kind === "agent" &&
@@ -1554,7 +1556,7 @@ export function ChatComposer({
                     <ChatMentionMenu
                       items={visibleMentions}
                       status={connectMentionStatus}
-                      onPickRecipient={sharedChat ? selectMention : undefined}
+                      onPickRecipient={picksSharedRecipient ? selectMention : undefined}
                     />
                   )}
                 </ComposerSuggestionPopup>
