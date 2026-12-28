@@ -1,6 +1,8 @@
 import { groupConnectionCount, type GroupConnectionSummary } from "../../features/connect/protocol";
 import {
   DndContext,
+  DragOverlay,
+  useDndContext,
   closestCenter,
   MouseSensor,
   TouchSensor,
@@ -10,6 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useCallback } from "react";
+import { createPortal } from "react-dom";
 import { GroupMeta } from "../../types";
 import { SortableGroupItem } from "./SortableGroupItem";
 import type { GroupMenuActionItem } from "./useGroupMenu";
@@ -89,6 +92,8 @@ export function GroupSidebarSortableList({
     [groups, onReorderSection, section],
   );
 
+  const macOverlay =
+    typeof document !== "undefined" && document.documentElement.dataset.desktopShell === "macos";
   const sortableIds = groups.map((g) => String(g.group_id || ""));
   const isArchivedSection = section === "archived";
 
@@ -117,6 +122,7 @@ export function GroupSidebarSortableList({
                 isCollapsed={isCollapsed}
                 isArchived={isArchivedSection}
                 dragDisabled={!!readOnly}
+                macOverlay={macOverlay}
                 menuActionLabel={menuActionLabel}
                 connectionsLabel={connectionsLabel}
                 connection={groupConnectionCount(connectionSummary, gid)}
@@ -142,6 +148,28 @@ export function GroupSidebarSortableList({
           })}
         </div>
       </SortableContext>
+      {macOverlay && <MacGroupDragPreview groups={groups} />}
     </DndContext>
+  );
+}
+
+// In WKWebView the moving layer must be outside the scrolling rail. It has no
+// controls and cannot catch the pointer while dragging or after a drop.
+function MacGroupDragPreview({ groups }: { groups: GroupMeta[] }) {
+  const { active } = useDndContext();
+  const group = active && groups.find((item) => item.group_id === active.id);
+  return createPortal(
+    <DragOverlay dropAnimation={null} style={{ pointerEvents: "none" }}>
+      {group ? (
+        <div
+          aria-hidden="true"
+          data-sidebar-drag-preview=""
+          className="flex h-full min-w-0 items-center rounded-lg bg-[var(--color-bg-elevated)] px-2 text-sm font-medium text-[var(--color-text-primary)] shadow-lg ring-1 ring-[var(--color-border-primary)]"
+        >
+          <span className="truncate">{group.title || group.group_id}</span>
+        </div>
+      ) : null}
+    </DragOverlay>,
+    document.body,
   );
 }

@@ -2,7 +2,7 @@
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { GroupMeta } from "../../types";
 import { useVoiceTargetStore } from "../../stores/useVoiceTargetStore";
 import { GroupSidebarSortableList } from "./GroupSidebarSortableList";
@@ -125,7 +125,14 @@ describe("GroupSidebarSortableList mobile controls", () => {
     expect(gamma.hasAttribute("aria-label")).toBe(false);
   });
 
-  it("keeps visible drop targets still but scrolls when dragging against the edge", async () => {
+  it.each(["web", "macos"])("scrolls only near the edge on %s", async (shell) => {
+    const rootElement = document.documentElement;
+    const original = rootElement.dataset.desktopShell;
+    rootElement.dataset.desktopShell = shell;
+    onTestFinished(() => {
+      if (original === undefined) delete rootElement.dataset.desktopShell;
+      else rootElement.dataset.desktopShell = original;
+    });
     const reorder = vi.fn();
     await act(async () =>
       root.render(
@@ -166,11 +173,23 @@ describe("GroupSidebarSortableList mobile controls", () => {
       await mouse(document, "mousemove", 125);
       await act(async () => vi.advanceTimersByTime(250));
       expect(scroll).not.toHaveBeenCalled();
+      const preview = document.querySelector("[data-sidebar-drag-preview]");
+      if (shell === "macos") {
+        expect(preview?.textContent).toBe("Beta");
+        expect(host.contains(preview)).toBe(false);
+        expect(host.querySelector("[data-sidebar-insert]")).not.toBeNull();
+        for (const row of rows) expect(row.parentElement!.style.transform).toBe("");
+      } else {
+        expect(preview).toBeNull();
+        expect(rows[1].parentElement!.style.transform).not.toBe("");
+      }
       await mouse(document, "mousemove", 50);
       await act(async () => vi.advanceTimersByTime(20));
       expect(scroll.mock.calls.some(([, y]) => Number(y) < 0)).toBe(true);
       await mouse(document, "mouseup", 50);
       expect(reorder).toHaveBeenCalledWith("working", 1, 0);
+      expect(document.querySelector("[data-sidebar-drag-preview]")).toBeNull();
+      expect(host.querySelector("[data-sidebar-insert]")).toBeNull();
     } finally {
       vi.useRealTimers();
     }

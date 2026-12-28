@@ -31,6 +31,7 @@ interface SortableGroupItemProps {
   isCollapsed: boolean;
   isArchived?: boolean;
   dragDisabled?: boolean;
+  macOverlay?: boolean;
   menuActionLabel?: string;
   menuAriaLabel?: string;
   onMenuAction?: () => void;
@@ -54,6 +55,7 @@ export function SortableGroupItem({
   isCollapsed,
   isArchived = false,
   dragDisabled = false,
+  macOverlay = false,
   menuActionLabel,
   menuAriaLabel,
   onMenuAction,
@@ -100,10 +102,13 @@ export function SortableGroupItem({
     transform,
     transition,
     isDragging,
+    isOver,
+    activeIndex,
+    overIndex,
   } = useSortable({ id: gid, disabled: dragDisabled });
   // 非拖拽且无位移时不挂 inline transform/transition，避免删行收缩时在 WKWebView 触发合成层与命中区错位。
   const style =
-    isDragging || transform
+    !macOverlay && (isDragging || transform)
       ? { transform: CSS.Transform.toString(transform), transition }
       : undefined;
   const { t } = useTranslation("layout");
@@ -198,8 +203,18 @@ export function SortableGroupItem({
     <div
       ref={setNodeRef}
       style={style}
-      className={classNames("group/item relative", isDragging && "z-50")}
+      className={classNames("group/item relative", isDragging && !macOverlay && "z-50")}
     >
+      {macOverlay && isOver && !isDragging && (
+        <span
+          aria-hidden="true"
+          data-sidebar-insert=""
+          className={classNames(
+            "pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-[var(--color-accent-primary)]",
+            activeIndex < overIndex ? "-bottom-0.5" : "-top-0.5",
+          )}
+        />
+      )}
       <div
         // The row itself is the drag activator. The explicit role, tabIndex
         // and onKeyDown below deliberately override what dnd-kit spreads
@@ -220,7 +235,8 @@ export function SortableGroupItem({
           // sets `cursor: pointer` from an unlayered rule, which outranks a
           // plain utility no matter the order, so this has to be important.
           !dragDisabled && "!cursor-grab active:!cursor-grabbing",
-          isDragging && "opacity-70 shadow-lg ring-2 ring-[rgb(143,163,187)]/24",
+          isDragging &&
+            (macOverlay ? "opacity-40" : "opacity-70 shadow-lg ring-2 ring-[rgb(143,163,187)]/24"),
           isActive ? "glass-group-item-active" : "glass-group-item",
           isArchived && !isActive && "opacity-90",
         )}
