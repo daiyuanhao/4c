@@ -15,7 +15,7 @@ bindgen = ["mobile", "uniffi/cli"]
 
 [dependencies]
 base64.workspace = true
-cccc-contracts = { package = "cccc-pair-contracts", version = "=0.5.1", path = "../cccc-contracts" }
+cccc-contracts = { package = "cccc-pair-contracts", version = "=0.5.2", path = "../cccc-contracts" }
 chrono.workspace = true
 ed25519-dalek.workspace = true
 futures-util.workspace = true
@@ -33,11 +33,11 @@ uuid.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-cccc-client = { package = "cccc-pair-client", version = "=0.5.1", path = "../cccc-client" }
-cccc-core = { package = "cccc-pair-core", version = "=0.5.1", path = "../cccc-core" }
-cccc-daemon = { package = "cccc-pair-daemon", version = "=0.5.1", path = "../cccc-daemon" }
-cccc-relay = { package = "cccc-pair-relay", version = "=0.5.1", path = "../cccc-relay" }
-cccc-web = { package = "cccc-pair-web", version = "=0.5.1", path = "../cccc-web" }
+cccc-client = { package = "cccc-pair-client", version = "=0.5.2", path = "../cccc-client" }
+cccc-core = { package = "cccc-pair-core", version = "=0.5.2", path = "../cccc-core" }
+cccc-daemon = { package = "cccc-pair-daemon", version = "=0.5.2", path = "../cccc-daemon" }
+cccc-relay = { package = "cccc-pair-relay", version = "=0.5.2", path = "../cccc-relay" }
+cccc-web = { package = "cccc-pair-web", version = "=0.5.2", path = "../cccc-web" }
 tempfile.workspace = true
 tower.workspace = true
 

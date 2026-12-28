@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.2]
+
+Changes since [4C v0.5.1](https://github.com/dweb-channel/4c/releases/tag/v0.5.1).
+
+### Added
+
+- Show live agent presence (`working`, `blocked`, `stopped`) and active task progress in the shared chat members rail, with a collapsed activity dot.
+- Switch Mac desktop hosts from window-side thumbnails, open the host switcher from the sidebar title, share the local CLI backend by default, and coordinate update preferences across Web and Mac.
+- Group folded updates in both group chat and Chet strictly by consecutive type (messages, mail, progress), source, and task IDs, including `cccc_connect` and cross-group agent chatter.
+- Gather devices and relay settings under Connect, display version details, wake members on direct send, and stop only the displayed member turn while preserving queued work.
+
+### Changed
+
+- Refine the Preview theme card layering, spacing, and composer clarity while preserving the pixel Chet logos and animated head.
+- Bound live chat history, simplify Chet management, defer progress updates cleanly, and improve touch/iOS keyboard stability.
+
+### Fixed
+
+- Eliminate shared-group slowdowns by caching settled YAML parses (`group.yaml` and tasks), indexing shared ledger export offsets, and backing off idle shared-folder scans (`3s → 15s → 30s`).
+- Raise the ACP framing limit from 1 MiB to 16 MiB, skip oversized historical frames during `session/load` replay to prevent `resume_failed` loops, and surface safe static resume diagnostics.
+- Insert `@mention` text directly when composing in shared-group direct member tabs instead of targeting the hidden recipient bar.
+- Strip silent `[NO_REPLY]` markers from live trace previews and the runtime dock ticker.
+- Redact legacy credentials in public views and group copies, and isolate member and Web requests from inherited Chet identity.
+
 ## [0.5.1]
 
 Changes since [4C v0.5.0](https://github.com/dweb-channel/4c/releases/tag/v0.5.0).
