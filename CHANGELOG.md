@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.1]
+
+Changes since [4C v0.5.0](https://github.com/dweb-channel/4c/releases/tag/v0.5.0).
+
+### Added
+
+- Quote a message in Chet or forward its text to a group after confirmation.
+- Check for signed Mac updates, wait for idle workspaces to restart, and reopen the previous host and group.
+- Prioritize queued messages per recipient and open the conversation for an active task.
+- Show the verified CLI login to administrators in quota details.
+
+### Changed
+
+- Move optional launch commands for Chet and the voice secretary into Advanced.
+- Remove quick reply menus and template settings.
+
+### Fixed
+
+- Keep live progress visible on follow-up messages and preserve scroll position while typing.
+- Clear stale task activity after a disconnect and track the current turn when a message joins it.
+
 ## [0.5.0]
 
 Changes since [4c v0.4.87](https://github.com/dweb-channel/4c/releases/tag/v0.4.87).

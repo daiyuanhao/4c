@@ -19,7 +19,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  mac-signing:
+    runs-on: ubuntu-latest
+    outputs:
+      hosted: ${{ steps.route.outputs.hosted }}
+    steps:
+      - name: Select the Mac signing environment
+        id: route
+        env:
+          HOSTED: ${{ github.event_name == 'workflow_dispatch' || secrets.APPLE_CERTIFICATE_BASE64 != '' || secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+        run: |
+          echo "hosted=$HOSTED" >> "$GITHUB_OUTPUT"
+          if [ "$HOSTED" != true ]; then
+            echo '::notice::Mac signing is local. This workflow will not build or publish a DMG.'
+            echo 'The release owner must sign, notarize and verify the DMG on the signing Mac before uploading it.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   mac-desktop:
+    needs: mac-signing
+    if: needs.mac-signing.outputs.hosted == 'true'
     runs-on: macos-15
     timeout-minutes: 90
     env:

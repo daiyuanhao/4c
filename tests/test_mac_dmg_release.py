@@ -214,7 +214,16 @@ def test_workflow_has_no_unsigned_release_fallback():
     workflow = yaml.safe_load(
         (ROOT / ".github/workflows/release-apple.yml").read_text()
     )
-    steps = workflow["jobs"]["mac-desktop"]["steps"]
+    desktop = workflow["jobs"]["mac-desktop"]
+    assert desktop["needs"] == "mac-signing"
+    assert desktop["if"] == "needs.mac-signing.outputs.hosted == 'true'"
+    route = workflow["jobs"]["mac-signing"]["steps"][0]
+    assert "github.event_name == 'workflow_dispatch'" in route["env"]["HOSTED"]
+    # A partially configured signing job must run and fail, never fall back to an unsigned release.
+    assert "secrets.APPLE_CERTIFICATE_BASE64 != ''" in route["env"]["HOSTED"]
+    assert "secrets.APPLE_CERTIFICATE_PASSWORD != ''" in route["env"]["HOSTED"]
+    assert "needs" not in workflow["jobs"]["ios-verify"]
+    steps = desktop["steps"]
     publish = next(s for s in steps if "gh release upload" in s.get("run", ""))
     sign = next(s for s in steps if s.get("run", "").endswith("ci-release-dmg.sh"))
     assert steps.index(sign) < steps.index(publish)
