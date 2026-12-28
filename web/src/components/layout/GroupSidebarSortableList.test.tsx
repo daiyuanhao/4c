@@ -125,6 +125,57 @@ describe("GroupSidebarSortableList mobile controls", () => {
     expect(gamma.hasAttribute("aria-label")).toBe(false);
   });
 
+  it("keeps visible drop targets still but scrolls when dragging against the edge", async () => {
+    const reorder = vi.fn();
+    await act(async () =>
+      root.render(
+        <GroupSidebarSortableList
+          groups={groups}
+          section="working"
+          selectedGroupId="g_alpha"
+          isDark
+          isCollapsed={false}
+          onReorderSection={reorder}
+          onSelectGroup={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    // A 575px sidebar scrolled by two rows. The second visible target is 81px from the top.
+    host.style.overflowY = "auto";
+    host.getBoundingClientRect = () => new DOMRect(0, 44, 248, 575);
+    Object.defineProperties(host, {
+      clientHeight: { value: 575 },
+      clientWidth: { value: 248 },
+      scrollHeight: { value: 1484 },
+    });
+    host.scrollTop = 70;
+    const scroll = vi.spyOn(host, "scrollBy");
+    const rows = host.querySelectorAll<HTMLElement>("[data-sidebar-group-row]");
+    rows.forEach((row, i) => {
+      row.parentElement!.getBoundingClientRect = () => new DOMRect(8, 110 + i * 69, 232, 30);
+    });
+    const mouse = (target: EventTarget, type: string, y: number) =>
+      act(async () => {
+        target.dispatchEvent(new MouseEvent(type, { clientX: 82, clientY: y, bubbles: true }));
+      });
+    vi.useFakeTimers();
+    try {
+      await mouse(rows[1].querySelector("button")!, "mousedown", 194);
+      await mouse(document, "mousemove", 183);
+      await mouse(document, "mousemove", 125);
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(scroll).not.toHaveBeenCalled();
+      await mouse(document, "mousemove", 50);
+      await act(async () => vi.advanceTimersByTime(20));
+      expect(scroll.mock.calls.some(([, y]) => Number(y) < 0)).toBe(true);
+      await mouse(document, "mouseup", 50);
+      expect(reorder).toHaveBeenCalledWith("working", 1, 0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reorders within the section from the keyboard and clamps at the edges", async () => {
     const onReorderSection = vi.fn();
     await act(async () =>

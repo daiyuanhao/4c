@@ -15,6 +15,10 @@ import { SortableGroupItem } from "./SortableGroupItem";
 import type { GroupMenuActionItem } from "./useGroupMenu";
 import { getSidebarSensorActivationConstraints, groupSidebarListClass } from "./groupSidebarModel";
 
+// The default 20% zone scrolls several rows while aiming at a visible group.
+// Keep vertical auto-scroll near the edge, including on long touch drags.
+const sidebarAutoScroll = { threshold: { x: 0.2, y: 0.05 } };
+
 interface GroupSidebarSortableListProps {
   groups: GroupMeta[];
   section: "working" | "archived";
@@ -92,6 +96,7 @@ export function GroupSidebarSortableList({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      autoScroll={sidebarAutoScroll}
       onDragEnd={handleDragEnd}
       accessibility={
         reorderInstructions

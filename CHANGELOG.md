@@ -24,6 +24,7 @@ Changes since [4C v0.5.0](https://github.com/dweb-channel/4c/releases/tag/v0.5.0
 
 ### Fixed
 
+- Keep the list still while dragging toward a visible group. Drag close to the edge to scroll.
 - Keep live progress visible on follow-up messages and preserve scroll position while typing.
 - Clear stale task activity after a disconnect and track the current turn when a message joins it.
 
