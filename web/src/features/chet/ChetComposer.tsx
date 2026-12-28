@@ -29,6 +29,7 @@ import {
   type ComposerMentionSuggestion,
 } from "../../pages/chat/chatMentionSuggestions";
 import { ComposerReplyBar } from "../../pages/chat/ComposerReplyBar";
+import { preserveComposerFocusOnSend } from "../../pages/chat/composerSendFocus";
 import type { ChetReply } from "./chetDraft";
 import { ComposerFileTray } from "../../pages/chat/ComposerFileTray";
 import { ComposerMentionOverlay } from "../../pages/chat/ComposerMentionOverlay";
@@ -746,6 +747,7 @@ export function ChetComposer({
                 type="submit"
                 size="sm"
                 className="shrink-0 max-sm:min-h-11"
+                onPointerDown={preserveComposerFocusOnSend}
                 disabled={!canSend}
                 title={sendBlocked || undefined}
               >

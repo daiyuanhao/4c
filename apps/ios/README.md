@@ -62,3 +62,12 @@ xcodebuild -project apps/ios/CCCCCompanion.xcodeproj \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
+
+### Check message layout on iPhone
+
+With the software keyboard open, send a short message and a multiline message
+in a test Group and in Chet. The keyboard should stay open. Begin the next draft
+before the first receipt arrives and check that the draft remains intact.
+In the native fallback chat, use a full 24-message history and a delayed receipt.
+The latest bubble should keep its bottom spacing when the server replaces the
+temporary message and the oldest row leaves the list.

@@ -213,13 +213,14 @@ public struct GroupChatSheet: View {
                         }
                     }
 
+                    // 底部留白也属于锚点，让手动滚底与系统贴底停在同一位置。
                     Color.clear
-                        .frame(height: 1)
+                        .frame(height: CompanionTheme.Spacing.md)
                         .id(Self.bottomAnchorID)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, CompanionTheme.Spacing.md)
-                .padding(.vertical, CompanionTheme.Spacing.md)
+                .padding(.top, CompanionTheme.Spacing.md)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -231,9 +232,7 @@ public struct GroupChatSheet: View {
                     force: true
                 )
             }
-            .onChange(of: messages.count) { _, _ in
-                scrollToBottom(using: proxy, animated: true)
-            }
+            // 发送和回执都可能同时改变条数与末条 ID，只按末条变化定位一次。
             .onChange(of: messages.last?.id) { _, _ in
                 scrollToBottom(using: proxy, animated: false)
             }

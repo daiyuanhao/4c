@@ -101,6 +101,24 @@ const typeText = async (value: string, caret = value.length) => {
   });
 };
 
+it("keeps focus while tapping Send and submits exactly once on click", async () => {
+  const onSend = vi.fn();
+  await renderControlled({ initialDraft: "Draft", onSend }).mount();
+  const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  await act(async () => host.querySelector("textarea")!.focus());
+  const touch = new PointerEvent("pointerdown", {
+    bubbles: true,
+    cancelable: true,
+    pointerType: "touch",
+    isPrimary: true,
+  });
+  submit.dispatchEvent(touch);
+  expect(touch.defaultPrevented).toBe(true);
+  expect(onSend).not.toHaveBeenCalled();
+  await act(async () => submit.click());
+  expect(onSend).toHaveBeenCalledOnce();
+});
+
 it("sends on bare Enter and Ctrl/Cmd+Enter, while Shift+Enter and Alt+Enter keep a new line", async () => {
   const onSend = vi.fn();
   await renderControlled({ initialDraft: "Draft", onSend }).mount();

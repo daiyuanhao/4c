@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { SendIcon, StopIcon } from "../../components/Icons";
 import { Button } from "../../components/ui/button";
 import { LcdSpinner } from "../../components/LcdSpinner";
+import { preserveComposerFocusOnSend } from "./composerSendFocus";
 
 export function ComposerSendControl({
   onSend,
@@ -69,6 +70,7 @@ export function ComposerSendControl({
         <Button
           variant={emphasizePrimary ? "default" : "ghost"}
           data-composer-send-primary
+          onPointerDown={preserveComposerFocusOnSend}
           data-busy={busy ? "" : undefined}
           className={`!h-9 !min-h-9 !w-9 !min-w-9 rounded-full px-0 text-xs shadow-none @min-[600px]/composer:!h-8 @min-[600px]/composer:!min-h-8 @min-[600px]/composer:!w-auto @min-[600px]/composer:!min-w-9 @min-[600px]/composer:px-3 ${
             emphasizePrimary

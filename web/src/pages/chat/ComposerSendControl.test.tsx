@@ -27,6 +27,43 @@ describe("ComposerSendControl", () => {
     host.remove();
   });
 
+  it("preserves only the local draft's focus on a primary touch and still sends on click", async () => {
+    const onSend = vi.fn();
+    await act(async () =>
+      root.render(
+        <>
+          <textarea />
+          <div data-composer-surface>
+            <textarea />
+            <ComposerSendControl onSend={onSend} canSend busy={false} title="Send" />
+          </div>
+        </>,
+      ),
+    );
+    const [other, draft] = host.querySelectorAll("textarea");
+    const button = host.querySelector<HTMLButtonElement>("[data-composer-send-primary]")!;
+    const press = (pointerType: string, isPrimary = true) => {
+      const event = new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        pointerType,
+        isPrimary,
+      });
+      button.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press("touch")).toBe(false);
+    other.focus();
+    expect(press("touch")).toBe(false);
+    draft.focus();
+    expect(press("mouse")).toBe(false);
+    expect(press("touch", false)).toBe(false);
+    expect(press("touch")).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => button.click());
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
   it("shows monochrome stop button when input is empty and an active turn can be cancelled", async () => {
     const onStop = vi.fn();
     await act(async () => {

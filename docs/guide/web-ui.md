@@ -133,8 +133,10 @@ the people who will receive the reply. Cancel the reply to choose local recipien
 
 On phones, the chat keeps as much of the screen as possible for messages. An empty
 composer that is not in use is a single row with the attachment button, the message
-box, voice and Send, plus a short label for a chosen recipient; tapping it or one of
-its controls expands it. Scrolling the messages by touch toward newer ones slides the
+box, voice and Send, plus a short label for a chosen recipient. Tapping it or one of
+its controls expands it. In Group chats, member conversations and Chet, tapping
+**Send** while typing keeps the keyboard open for your next message.
+Scrolling the messages by touch toward newer ones slides the
 header, the filter row and the runtime dock out of view. They return when you scroll back,
 tap the messages, reach the newest message or touch the composer. A deliberate touch scroll
 of the messages can also take the focus out of the message box, so the keyboard can close;
