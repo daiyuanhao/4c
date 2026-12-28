@@ -70,12 +70,7 @@ pub(super) fn prepare(
     generation: &str,
 ) -> std::io::Result<(Launch, std::collections::BTreeMap<String, String>)> {
     let mut env = actor.env.clone();
-    env.insert(
-        "CCCC_HOME".into(),
-        home.root().to_string_lossy().into_owned(),
-    );
-    env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
-    env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+    super::actor_runtime::set_member_identity(&mut env, home, group, actor);
     env.insert(
         cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV.into(),
         generation.to_owned(),

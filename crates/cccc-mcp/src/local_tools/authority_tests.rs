@@ -134,7 +134,11 @@ async fn reply_gate(fixture: &Fixture, expected_op: &'static str) -> ReplyGate {
         // Delay only the reply. The operation itself has already completed
         // when the test changes the caller's authority.
         let response = cccc_daemon::handle_request(&home, &request);
-        assert!(response.ok, "the original operation must succeed");
+        assert!(
+            response.ok,
+            "the original operation must succeed: {:?}",
+            response.error.as_ref().map(|error| &error.code)
+        );
         observed_tx.send(request).expect("observe request");
         release_rx.await.expect("release response");
         let mut payload = serde_json::to_vec(&response).expect("JSON response");
@@ -189,6 +193,11 @@ async fn web_model_receipts_keep_the_result_but_require_current_authority_for_ma
             let finish = async {
                 let sent = observed.await.expect("daemon completed the operation");
                 assert_eq!(sent.args["by"], f.actor_id);
+                assert!(
+                    !sent
+                        .args
+                        .contains_key(cccc_core::voice_notifications::ORIGIN_ARG)
+                );
                 assert_eq!(sent.args.get("_cccc_web_binding"), Some(&f.binding));
                 let store = GroupStore::new(f.home.clone()).expect("store");
                 let mut group = store.load(&f.group_id).expect("group");

@@ -26,6 +26,7 @@ pub(super) use confirmation::{
     AUTOMATIC_LIFECYCLE, actor_response, apply_fallback_projection, confirmation_pause_applies,
     confirmation_required, hermes_setup_open, restore_runtime, user_confirmation_retry,
 };
+pub(super) use environment::set_member_identity;
 pub(crate) use owner::{
     OwnerIdentity, OwnerState, RegisteredOwner, as_launched, delivery_owner, hold_browser_work,
     hold_group_browser_work, registered_owner,

@@ -34,6 +34,20 @@ fn test_session_owner_exits_and_stops_children_when_test_panics_without_shutdown
         return;
     }
 
+    // This test intentionally skips finish(), leaving an owner registered
+    // in the process-wide controller map. Keep that state out of other tests.
+    const CHILD: &str = "CCCC_TEST_ORPHAN_WATCHER_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let name = "session_owner::orphan_watcher_tests::test_session_owner_exits_and_stops_children_when_test_panics_without_shutdown";
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .expect("isolated orphan watcher");
+        crate::ops::isolated_test::assert_one_passed(output, name);
+        return;
+    }
+
     let mut owner_pid = 0u32;
     let mut member_pid = 0u32;
 

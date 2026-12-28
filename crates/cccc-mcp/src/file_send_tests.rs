@@ -62,7 +62,7 @@ impl Fixture {
                 stream.get_mut().write_all(&bytes).await.expect("response");
             }
         });
-        let client = DaemonClient::new(home.clone());
+        let client = DaemonClient::new(home.clone()).without_voice_origin();
         Self {
             _temp: temp,
             home,
@@ -560,4 +560,59 @@ async fn file_send_carries_several_files_in_one_message_after_checking_all() {
         .expect("one file");
     assert_eq!(single["structuredContent"]["attachment"]["kind"], "image");
     assert_eq!(fixture.messages(&group), 3);
+}
+
+/// A Web request must not turn into a Chet message just because the host
+/// was launched from Chet. The ordinary stdio client must still authenticate.
+#[tokio::test]
+async fn chet_origin_belongs_to_its_client_and_never_the_web_host() {
+    const CASE: &str = "CCCC_TEST_HOST_ORIGIN_CHILD";
+    let origin = "a".repeat(32);
+    if std::env::var_os(CASE).is_none() {
+        let isolated = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "file_send_tests::chet_origin_belongs_to_its_client_and_never_the_web_host",
+                "--nocapture",
+            ])
+            .env(CASE, "1")
+            .env("HOME", isolated.path())
+            .env("CCCC_HOME", isolated.path().join("cccc"))
+            .env("CCCC_ACTOR_ID", "user")
+            .env_remove("CCCC_GROUP_ID")
+            .env("CCCC_MCP_TOOL_PROFILE", "full")
+            .env(cccc_core::voice_notifications::ORIGIN_ENV, &origin)
+            .env(cccc_contracts::group_terminal::CHET_INSTANCE_ENV, "fixture")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "host identity regression: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let f = Fixture::new().await;
+    let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"cccc_message_send","arguments":{"group_id":f.group_id,"to":["lead"],"mode":"send","text":"a local update","insight":"This synthetic message checks who sent it."}}});
+    let refused = crate::handle_request(&f.home, &request).await;
+    assert!(refused.to_string().contains("invalid_voice_origin"));
+    assert_eq!(f.messages(&f.group_id), 0);
+    cccc_core::voice_notifications::register_origin(
+        &f.home,
+        &origin,
+        "fixture",
+        "thread",
+        cccc_contracts::ActorRuntime::Codex,
+    )
+    .unwrap();
+    let sent = crate::handle_request(&f.home, &request).await;
+    assert_eq!(
+        sent["result"]["structuredContent"]["event"]["by"],
+        "svc:chet"
+    );
+    let normal = crate::handle_web_request(&f.home, &request).await;
+    assert_eq!(normal["result"]["structuredContent"]["event"]["by"], "user");
+    assert_eq!(f.messages(&f.group_id), 2);
 }

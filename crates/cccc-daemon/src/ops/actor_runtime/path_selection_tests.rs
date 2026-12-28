@@ -22,7 +22,9 @@ fn launch_report(home: &HomeLayout, group: &GroupDoc, cwd: &Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(5);
     let report = loop {
         if let Ok(report) = std::fs::read_to_string(&record)
+            // A shell may flush the program line before the command and PATH.
             && report.ends_with('\n')
+            && report.lines().count() >= 3
         {
             break Some(report);
         }

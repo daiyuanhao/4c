@@ -14,6 +14,9 @@ pub(super) fn isolated_child(name: &str) -> bool {
     let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .args(["--exact", name, "--nocapture"])
         .env("CCCC_TEST_VOICE_ACP_CHILD", "1")
+        // A fixture can register its own Chet. Never import its parent's authority.
+        .env_remove(cccc_core::voice_notifications::ORIGIN_ENV)
+        .env_remove(cccc_contracts::group_terminal::CHET_INSTANCE_ENV)
         .env("CCCC_LAUNCHER_PATH", launcher)
         .env("HOME", temp.path().join("provider-home"))
         .env("CCCC_HOME", temp.path().join("cccc-home"))
@@ -1186,6 +1189,11 @@ async fn chet_manual_stop_records_a_group_expiry_before_it_can_be_lost() {
         let sent = fixture.client.call(&chet_daemon_request("send", json!({
             "by":"user","group_id":group.group_id,"to":["@chet"],"message_mode":"send","text":text,
         }))).await.expect("seed Group source");
+        assert!(
+            sent.ok,
+            "source fixture: {:?}",
+            sent.error.as_ref().map(|err| &err.code)
+        );
         let input = cccc_contracts::chet::GroupInput {
             group_id: group.group_id.clone(),
             group_generation: cccc_core::connect_groups::generation(&group),
@@ -1440,7 +1448,11 @@ async fn chet_group_owner_recovers_unclaimed_inputs_without_replaying_claims() {
             ))
             .await
             .expect("send");
-        assert!(sent.ok, "fixture event was not accepted");
+        assert!(
+            sent.ok,
+            "fixture event was not accepted: {:?}",
+            sent.error.as_ref().map(|err| &err.code)
+        );
         sources.push(
             sent.result["event"]["id"]
                 .as_str()

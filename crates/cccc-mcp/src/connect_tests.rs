@@ -135,7 +135,7 @@ async fn connect_tools_use_local_actor_context_and_canonical_queue_through_ipc()
             stream.get_mut().write_all(&bytes).await.expect("response");
         }
     });
-    let client = DaemonClient::new(home.clone());
+    let client = DaemonClient::new(home.clone()).without_voice_origin();
     let call = |name, args: Value| {
         crate::router::call_with_context(
             &home,

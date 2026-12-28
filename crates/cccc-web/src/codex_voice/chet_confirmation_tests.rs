@@ -15,7 +15,12 @@ fn isolated(test: &str) -> bool {
     if std::env::var(CHILD).ok().as_deref() == Some(test) {
         return false;
     }
+    // Resolving CCCC for the synthetic provider must not depend on an installed CLI.
+    let temp = tempfile::tempdir().expect("launcher directory");
+    let launcher = temp.path().join("cccc");
+    std::fs::write(&launcher, "#!/bin/sh\nexit 1\n").expect("fixture launcher");
     let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .env("CCCC_LAUNCHER_PATH", launcher)
         .args([
             "--exact",
             &format!("codex_voice::chet_confirmation::tests::{test}"),

@@ -181,12 +181,7 @@ fn launch_config_view(
     inherited: Option<BTreeMap<String, String>>,
 ) -> (super::super::codex_voice_analyst::ActorLaunchConfig, bool) {
     let (mut env, inherit_process_path) = managed_launch_environment(actor, inherited);
-    env.insert(
-        "CCCC_HOME".into(),
-        home.root().to_string_lossy().into_owned(),
-    );
-    env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
-    env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+    super::super::actor_runtime::set_member_identity(&mut env, home, group, actor);
     let mut config = super::super::codex_voice_analyst::ActorLaunchConfig {
         // Members inherit the controller's host environment; only what the
         // member's own configuration sets decides whether it may resume.

@@ -97,6 +97,8 @@ pub(crate) fn isolate_embedded_daemon_test(qualified_name: &str) -> bool {
         // A CCCC member may run the tests; the fixture is not that member.
         .env_remove("CCCC_GROUP_ID")
         .env_remove("CCCC_ACTOR_ID")
+        .env_remove(cccc_core::voice_notifications::ORIGIN_ENV)
+        .env_remove(cccc_contracts::group_terminal::CHET_INSTANCE_ENV)
         .env_remove("GROK_AUTH_PATH")
         .env_remove("CCCC_CODEX_AUTH_PATH")
         .env_remove("CCCC_LAUNCHER_PATH")

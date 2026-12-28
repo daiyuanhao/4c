@@ -238,13 +238,20 @@ pub async fn handle_request(home: &HomeLayout, request: &Value) -> Value {
     handle(home, &client, request, None).await
 }
 
+/// An authenticated Web request is independent of the Chet that may have
+/// launched its host. Keep origin propagation for Chet's own MCP session.
+pub async fn handle_web_request(home: &HomeLayout, request: &Value) -> Value {
+    let client = DaemonClient::new(home.clone()).without_voice_origin();
+    handle(home, &client, request, None).await
+}
+
 pub async fn handle_request_for_actor(
     home: &HomeLayout,
     request: &Value,
     group_id: &str,
     actor_id: &str,
 ) -> Value {
-    let client = DaemonClient::new(home.clone());
+    let client = DaemonClient::new(home.clone()).without_voice_origin();
     handle(
         home,
         &client,
@@ -302,7 +309,7 @@ pub async fn handle_request_for_binding(
     {
         return json!({"jsonrpc":"2.0","id":request["id"],"result":{"isError":true,"content":[{"type":"text","text":"grok_execution_token_required: claim with the current event and use its returned execution credential"}]}});
     }
-    let client = DaemonClient::new(home.clone());
+    let client = DaemonClient::new(home.clone()).without_voice_origin();
     handle(
         home,
         &client,

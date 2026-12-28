@@ -28,11 +28,53 @@ pub(super) fn launch_env(
     actor: &Actor,
 ) -> BTreeMap<String, String> {
     let mut env = actor.env.clone();
+    set_member_identity(&mut env, home, group, actor);
+    env
+}
+
+/// Apply after combining the controller, profile and member environments.
+/// Empty overrides also shadow values inherited directly by child processes.
+pub(in crate::ops) fn set_member_identity(
+    env: &mut BTreeMap<String, String>,
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+) {
     env.insert(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
     );
     env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
     env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
-    env
+    for key in [
+        cccc_core::voice_notifications::ORIGIN_ENV,
+        cccc_contracts::group_terminal::CHET_INSTANCE_ENV,
+    ] {
+        env.insert(key.into(), String::new());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn member_launch_overrides_inherited_chet_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = HomeLayout::from_path(temp.path().join("home")).unwrap();
+        let store = cccc_core::GroupStore::new(home.clone()).unwrap();
+        let group = store.create("fixture", "").unwrap();
+        let actor = Actor::new("worker");
+        let keys = [
+            cccc_core::voice_notifications::ORIGIN_ENV,
+            cccc_contracts::group_terminal::CHET_INSTANCE_ENV,
+        ];
+        let mut inherited = BTreeMap::from(keys.map(|k| (k.to_owned(), "parent".to_owned())));
+        inherited.extend(launch_env(&home, &group, &actor));
+        assert_eq!(inherited["CCCC_ACTOR_ID"], actor.id);
+        assert_eq!(inherited["CCCC_GROUP_ID"], group.group_id);
+        for key in keys {
+            assert!(inherited[key].is_empty());
+        }
+    }
 }

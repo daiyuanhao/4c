@@ -44,7 +44,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn admin_mcp(State(state): State<AppState>, Json(body): Json<Value>) -> Json<Value> {
-    Json(cccc_mcp::handle_request(&state.home, &body).await)
+    Json(cccc_mcp::handle_web_request(&state.home, &body).await)
 }
 
 async fn mcp_info(

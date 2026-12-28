@@ -417,7 +417,9 @@ fn attachment_request(
     let inbound = MattermostInbound::new(
         home.clone(),
         group,
-        DaemonClient::new(home.clone()).with_timeout(Duration::from_secs(3)),
+        DaemonClient::new(home.clone())
+            .without_voice_origin()
+            .with_timeout(Duration::from_secs(3)),
         fixture.api.clone(),
         MattermostReactions::new(home.clone(), group, fixture.api.clone()),
         config.as_object().expect("config"),
@@ -759,7 +761,9 @@ async fn daemon_failure_is_private_and_lost_acceptance_is_not_retried() {
         let mut inbound = MattermostInbound::new(
             home.clone(),
             &group,
-            DaemonClient::new(home.clone()).with_timeout(Duration::from_secs(3)),
+            DaemonClient::new(home.clone())
+                .without_voice_origin()
+                .with_timeout(Duration::from_secs(3)),
             fixture.api.clone(),
             reactions,
             &Map::new(),

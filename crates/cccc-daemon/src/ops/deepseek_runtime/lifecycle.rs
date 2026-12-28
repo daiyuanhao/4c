@@ -93,12 +93,7 @@ fn launch_env_from(
             env.remove("DEEPSEEK_BASE_URL");
         }
     }
-    env.insert(
-        "CCCC_HOME".into(),
-        home.root().to_string_lossy().into_owned(),
-    );
-    env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
-    env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+    actor_runtime::set_member_identity(&mut env, home, group, actor);
     env
 }
 
@@ -118,6 +113,34 @@ mod tests {
     use super::{launch_env_from, resolve_launch_actor};
     use cccc_contracts::{Actor, ActorRuntime};
     use cccc_core::{GroupStore, HomeLayout, profiles::ProfileStore};
+
+    #[test]
+    fn deepseek_does_not_inherit_a_chet_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = HomeLayout::from_path(temp.path().join("home")).unwrap();
+        let group = GroupStore::new(home.clone())
+            .unwrap()
+            .create("fixture", "")
+            .unwrap();
+        let mut actor = Actor::new("worker");
+        actor.runtime = ActorRuntime::Deepseek;
+        let keys = [
+            cccc_core::voice_notifications::ORIGIN_ENV,
+            cccc_contracts::group_terminal::CHET_INSTANCE_ENV,
+        ];
+        let inherited = keys.map(|key| (key.to_string(), "synthetic-parent".to_string()));
+        let env = launch_env_from(inherited, &home, &group, &actor);
+        let inherited_names: Vec<_> = keys
+            .into_iter()
+            .filter(|key| env.get(*key).is_some_and(|v| !v.is_empty()))
+            .collect();
+        assert!(
+            inherited_names.is_empty(),
+            "inherited Chet fields: {inherited_names:?}"
+        );
+        assert_eq!(env["CCCC_ACTOR_ID"], actor.id);
+        assert_eq!(env["CCCC_GROUP_ID"], group.group_id);
+    }
 
     #[test]
     fn launch_environment_inherits_daemon_values_and_applies_actor_overrides() {
