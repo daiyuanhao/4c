@@ -36,6 +36,34 @@ fn detect_with_env(path: &Path, env: &[(&str, &OsStr)]) -> io::Result<Scope> {
     })
 }
 
+/// Project a Git HTTP(S) remote for display or export. Never use this value
+/// to calculate a scope key, to contact Git, or to replace the stored remote.
+pub fn public_git_remote(remote: &str) -> String {
+    let input = remote.trim();
+    let Some((scheme, rest)) = input.split_once(':') else {
+        return remote.to_owned();
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return remote.to_owned();
+    }
+    // A malformed authority must not fall back to displaying credentials.
+    if !rest.starts_with("//") || rest.contains('\\') || input.chars().any(char::is_control) {
+        return String::new();
+    }
+    let Ok(mut url) = url::Url::parse(input) else {
+        return String::new();
+    };
+    if !rest.contains(['@', '?', '#']) {
+        return remote.to_owned();
+    }
+    if url.set_password(None).is_err() || url.set_username("").is_err() {
+        return String::new();
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    url.into()
+}
+
 pub fn normalize_remote(value: &str) -> String {
     let value = value.trim();
     if value.is_empty() {
@@ -84,6 +112,40 @@ fn git_output(cwd: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_git_remote_removes_only_http_auth_and_parameters() {
+        for (remote, expected) in [
+            (
+                "https://sample:fake%40value@code.invalid:8443/team/repo.git?ref=x#note",
+                "https://code.invalid:8443/team/repo.git",
+            ),
+            ("HTTP://fixture@[::1]:8080/repo", "http://[::1]:8080/repo"),
+            (
+                "https://code.invalid/team/@project?key=sample",
+                "https://code.invalid/team/@project",
+            ),
+            (
+                "https://code.invalid/project#fragment",
+                "https://code.invalid/project",
+            ),
+            ("https://sample@invalid host/repo", ""),
+            ("http://sample@/repo", ""),
+        ] {
+            assert_eq!(public_git_remote(remote), expected);
+        }
+        for remote in [
+            "",
+            "https://EXAMPLE.invalid:443/repo",
+            "git@code.invalid:team/repo.git",
+            "ssh://git@code.invalid/team/repo",
+            "/tmp/a?b@c#d",
+            "file:///tmp/a#b",
+            r"C:\work\name@example",
+        ] {
+            assert_eq!(public_git_remote(remote), remote);
+        }
+    }
 
     #[test]
     fn detected_scope_returns_the_normalized_remote_and_python_compatible_key() {

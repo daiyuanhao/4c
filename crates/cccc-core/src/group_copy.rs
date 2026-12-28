@@ -686,8 +686,7 @@ fn scrub_group(group: &mut GroupDoc) {
     crate::fallback_primaries::set_records(group, &primaries);
     // Drop local auto-switch cycle tracking on export/copy.
     group.extra.remove(crate::fallback_auto::KEY);
-    group.extra.remove("im_bridge");
-    group.extra.remove("im");
+    group.strip_private_extensions();
     for actor in &mut group.actors {
         actor.env.clear();
     }
@@ -1335,6 +1334,48 @@ mod tests {
             assert!(excluded(name, false), "private alias {name}");
         }
         assert!(!excluded("state/memory/日本語.md", false));
+    }
+
+    #[test]
+    fn group_copy_removes_legacy_access_fields_on_export_and_import() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = crate::HomeLayout::from_path(temp.path().join("home")).unwrap();
+        let store = GroupStore::new(home).unwrap();
+        let mut original = store.create("copy", "").unwrap();
+        original
+            .extra
+            .insert("web_token".into(), serde_json::json!("legacy-marker"));
+        original.extra.insert(
+            "settings".into(),
+            serde_json::json!({
+                "web": [{"access_token": "legacy-marker", "enabled": true}]
+            }),
+        );
+        store.save(&original).unwrap();
+
+        let (bytes, _, _) = export(&store, &original.group_id).unwrap();
+        let package = read_package(&bytes).unwrap();
+        let exported = std::str::from_utf8(&package.files["group.yaml"]).unwrap();
+        for field in ["web_token", "access_token", "legacy-marker"] {
+            assert!(!exported.contains(field));
+        }
+        assert_eq!(package.group.extra["settings"]["web"][0]["enabled"], true);
+
+        // A package written by an old exporter may still contain the keys.
+        let legacy = package_with_extra_file(
+            &store,
+            &original.group_id,
+            "group.yaml",
+            &serde_json::to_vec(&original).unwrap(),
+        );
+        let copy = import(&store, &legacy, "", "").unwrap();
+        let restored = store.load(&copy.group_id).unwrap();
+        assert!(!restored.extra.contains_key("web_token"));
+        assert_eq!(restored.extra["settings"], package.group.extra["settings"]);
+        assert_eq!(
+            store.load(&original.group_id).unwrap().extra,
+            original.extra
+        );
     }
 
     #[test]

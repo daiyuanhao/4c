@@ -67,10 +67,11 @@ pub fn group(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
     crate::session_owner::read_scope(|| group_snapshot(home, group))
 }
 
-fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
+fn group_snapshot(home: &cccc_core::HomeLayout, mut group: GroupDoc) -> Value {
     let runtime_status = status(home, &group);
     let desired_running = group.running;
     let available = runtime_status["available"].as_bool() != Some(false);
+    group.strip_private_extensions();
     let mut value = serde_json::to_value(&group).unwrap_or_else(|_| json!({}));
     if let Some(object) = value.as_object_mut() {
         if let Some(shared) = object
@@ -82,10 +83,6 @@ fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
                 json!(local_foreman_id(home, &group)),
             );
         }
-        // Provider state belongs to its dedicated configuration or diagnostic view.
-        object.remove("im");
-        object.remove("im_bridge");
-        object.remove(actors::WEB_MODEL_BROWSER_TARGETS_KEY);
         // Stashed primaries may contain primary `env`; never expose via group_show.
         object.remove(cccc_core::fallback_primaries::KEY);
         object.remove(cccc_core::fallback_auto::KEY);
@@ -100,6 +97,7 @@ fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
         }
         if let Some(items) = object.get_mut("actors").and_then(Value::as_array_mut) {
             for (item, actor) in items.iter_mut().zip(&group.actors) {
+                super::actor_secrets::redact_public_env(item);
                 item["role"] = serde_json::to_value(actors::effective_role(&group, &actor.id))
                     .unwrap_or(Value::Null);
                 super::actor_runtime::apply_fallback_projection(home, &group, actor, item);
@@ -306,6 +304,46 @@ mod tests {
             summary(&home, meta, &doc, false)["shared"],
             json!({"owner": false, "read_only": false, "owner_name": "Alice", "handle": "bob"})
         );
+    }
+
+    #[test]
+    fn group_projection_drops_legacy_credentials_without_changing_the_source() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = cccc_core::HomeLayout::from_path(temporary.path()).unwrap();
+        let store = cccc_core::GroupStore::new(home.clone()).unwrap();
+        let mut doc = store.create("test", "").unwrap();
+        let mut actor = cccc_contracts::Actor::new("member");
+        actor
+            .env
+            .insert("API_TOKEN".into(), "synthetic-private-marker".into());
+        actor.env.insert("LANG".into(), "en_US.UTF-8".into());
+        doc.actors.push(actor);
+        doc.automation.insert(
+            "legacy".into(),
+            json!([{"web_token":"synthetic-private-marker"}]),
+        );
+        for key in [
+            "web_token",
+            "webTokens",
+            "user_tokens",
+            "admin_access_token",
+            "web-password",
+        ] {
+            doc.extra
+                .insert(key.into(), json!("synthetic-private-marker"));
+        }
+        doc.extra.insert(
+            "settings".into(),
+            json!({"web_token_configured":true,"web_token":"synthetic-private-marker"}),
+        );
+        store.save(&doc).unwrap();
+        let projected = group(&home, store.load(&doc.group_id).unwrap());
+        assert!(!projected.to_string().contains("synthetic-private-marker"));
+        assert!(projected.get("web_token").is_none());
+        assert_eq!(projected["actors"][0]["env"], json!({"LANG":"en_US.UTF-8"}));
+        assert_eq!(store.load(&doc.group_id).unwrap().actors[0].env.len(), 2);
+        assert_eq!(projected["settings"], json!({"web_token_configured":true}));
+        assert_eq!(store.load(&doc.group_id).unwrap().extra, doc.extra);
     }
 
     #[test]

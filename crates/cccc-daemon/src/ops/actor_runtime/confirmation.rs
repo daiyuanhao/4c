@@ -98,6 +98,7 @@ pub(in crate::ops) fn actor_response(
     actor: &Actor,
 ) -> serde_json::Value {
     let mut value = serde_json::json!(actor);
+    super::super::actor_secrets::redact_public_env(&mut value);
     if !actor.external_session_id.is_empty() {
         value["external_session_kind"] = serde_json::json!(cccc_core::session_nodes::source_kind(
             &actor.external_session_id

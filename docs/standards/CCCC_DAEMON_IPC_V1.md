@@ -2803,6 +2803,12 @@ The MCP tools `cccc_group` (info) and `cccc_actor` (list) default to
 Use `detail: "full"` to request the full public response. The summary is an
 MCP projection. Direct daemon, CLI and Web reads retain the full public shape.
 
+Group responses and copies omit legacy access fields such as `web_token`,
+`user_tokens`, and `access_token` even inside old settings. An import also
+filters legacy packages. Git HTTP(S) remotes omit user information, query
+and fragment. Actor environment values identified as credentials are omitted
+from public actor records. Reading a group does not rewrite the source.
+
 The Group projection omits `im`, the former `im_bridge` section and internal
 Web Model browser targets. Operations that return the Group after a write use
 the same projection. Use `im_config` for editable IM settings and the Web

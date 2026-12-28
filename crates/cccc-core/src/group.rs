@@ -50,6 +50,68 @@ pub struct GroupDoc {
     pub extra: Map<String, Value>,
 }
 
+impl GroupDoc {
+    /// Use only on a response or a copy. Ordinary GroupStore reads and writes
+    /// must keep extension fields, including data owned by older versions.
+    pub fn strip_private_extensions(&mut self) {
+        for scope in &mut self.scopes {
+            scope.git_remote = crate::scope::public_git_remote(&scope.git_remote);
+        }
+        for key in [
+            "im",
+            "im_bridge",
+            crate::actors::WEB_MODEL_BROWSER_TARGETS_KEY,
+        ] {
+            self.extra.remove(key);
+        }
+        strip_access_fields(&mut self.extra);
+        strip_access_fields(&mut self.automation);
+    }
+}
+
+// Match field names, never the contents of a message or an opaque value.
+// Preserve public flags like web_token_configured and unknown non-secret settings.
+pub fn strip_access_fields(fields: &mut Map<String, Value>) {
+    fn visit(value: &mut Value) {
+        match value {
+            Value::Object(map) => strip_access_fields(map),
+            Value::Array(items) => items.iter_mut().for_each(visit),
+            _ => {}
+        }
+    }
+    fields.retain(|name, value| {
+        let key = name.trim().replace(['_', '-'], "").to_ascii_lowercase();
+        if matches!(
+            key.as_str(),
+            "webtoken"
+                | "webtokens"
+                | "webaccesstoken"
+                | "webaccesstokens"
+                | "webpassword"
+                | "websecret"
+                | "usertoken"
+                | "usertokens"
+                | "accesstoken"
+                | "accesstokens"
+                | "adminaccesstoken"
+                | "adminaccesstokens"
+                | "refreshtoken"
+                | "webapikey"
+                | "webauthtoken"
+                | "apitoken"
+                | "apikey"
+                | "privatekey"
+                | "authorization"
+                | "password"
+                | "clientsecret"
+        ) {
+            return false;
+        }
+        visit(value);
+        true
+    });
+}
+
 #[derive(Debug, Clone)]
 pub struct GroupStore {
     home: HomeLayout,

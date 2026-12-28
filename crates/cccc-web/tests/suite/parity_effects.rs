@@ -14,14 +14,25 @@ async fn scope_root_resolves_git_root_and_returns_complete_receipt() {
     let scope = temp.path().join("scope");
     let nested = scope.join("nested");
     std::fs::create_dir_all(&nested).expect("nested");
-    assert!(
-        Command::new("git")
-            .args(["init", "--quiet"])
-            .current_dir(&scope)
-            .status()
-            .expect("git init")
-            .success()
-    );
+    let remote = "https://fixture-user@code.invalid/org/repo?fixture-query#fixture-fragment";
+    for args in [
+        &["init", "--quiet"][..],
+        &["remote", "add", "origin", remote][..],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&scope)
+                .env("HOME", temp.path())
+                .env("GIT_CONFIG_GLOBAL", temp.path().join("empty-config"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .status()
+                .expect("fixture git")
+                .success()
+        );
+    }
+    let detected = cccc_core::scope::detect(&nested).expect("local scope");
+    assert_eq!(detected.git_remote, remote);
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     home.initialize().expect("initialize");
     let response = auth_support::authenticated_app(home)
@@ -62,5 +73,17 @@ async fn scope_root_resolves_git_root_and_returns_complete_receipt() {
             .as_str()
             .is_some_and(|value| !value.is_empty())
     );
-    assert!(payload["result"]["git_remote"].is_string());
+    assert_eq!(payload["result"]["scope_key"], detected.scope_key);
+    assert_eq!(
+        payload["result"]["git_remote"],
+        "https://code.invalid/org/repo"
+    );
+    let public = payload.to_string();
+    for marker in ["fixture-user", "fixture-query", "fixture-fragment"] {
+        assert!(!public.contains(marker));
+    }
+    assert_eq!(
+        cccc_core::scope::detect(&nested).expect("unchanged origin"),
+        detected
+    );
 }

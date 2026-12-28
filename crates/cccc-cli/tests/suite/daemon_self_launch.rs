@@ -28,6 +28,70 @@ fn long_unix_socket_path_reports_the_short_home_alias_workaround() {
     );
 }
 
+#[tokio::test]
+async fn group_cli_omits_legacy_web_token_without_rewriting_the_source() {
+    use cccc_contracts::DaemonRequest;
+    use cccc_core::{GroupStore, HomeLayout};
+    use serde_json::{Value, json};
+
+    let _daemon_test_lock = crate::DAEMON_TEST_LOCK.lock().await;
+    let temp = tempfile::tempdir().expect("isolated CLI fixture");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("CLI fixture", "").expect("create");
+    let marker = "legacy-cli-marker";
+    group.extra.insert("web_token".into(), json!(marker));
+    store.save(&group).expect("seed local-only field");
+    let id = group.group_id.as_str();
+    let mut daemons = Vec::new();
+    crate::session_node_daemon::start(home.clone(), &mut daemons).await;
+    for (args, title) in [
+        (&["group", "show", id][..], "CLI fixture"),
+        (&["use", id][..], "CLI fixture"),
+        (&["active"][..], "CLI fixture"),
+        (
+            &["group", "update", "--group", id, "--title", "Updated"][..],
+            "Updated",
+        ),
+    ] {
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_cccc"))
+            .env_clear()
+            .env("HOME", temp.path())
+            .env("CCCC_HOME", home.root())
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .await
+            .expect("CLI");
+        assert!(output.status.success(), "command failed: {args:?}");
+        for stream in [&output.stdout, &output.stderr] {
+            let text = String::from_utf8_lossy(stream);
+            assert!(
+                !text.contains("web_token") && !text.contains(marker),
+                "{args:?}"
+            );
+        }
+        let result: Value = serde_json::from_slice(&output.stdout).expect("group response");
+        assert_eq!(result["group"]["group_id"], id);
+        assert_eq!(result["group"]["title"], title);
+        assert_eq!(
+            store.load(id).expect("local group").extra["web_token"],
+            marker
+        );
+    }
+    cccc_client::DaemonClient::new(home)
+        .call(&DaemonRequest {
+            v: 1,
+            op: "shutdown".into(),
+            args: Default::default(),
+        })
+        .await
+        .expect("stop isolated daemon");
+    for daemon in daemons {
+        daemon.await.expect("daemon task").expect("daemon");
+    }
+}
+
 #[test]
 fn installed_cli_starts_daemon_without_a_sibling_daemon_binary() {
     let temp = tempfile::tempdir().expect("tempdir");

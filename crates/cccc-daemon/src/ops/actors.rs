@@ -1361,6 +1361,7 @@ pub(super) fn lifecycle_leading_with_claude_resume(
     }
     let actor = if stop_target.is_some() {
         let mut value = json!(actor);
+        super::actor_secrets::redact_public_env(&mut value);
         value["runtime_confirmation_required"] = json!(false);
         value["runtime_confirmation_paused"] = json!(false);
         value["runtime_confirmation_pause_reason"] = Value::Null;

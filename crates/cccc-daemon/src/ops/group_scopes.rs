@@ -40,16 +40,10 @@ fn attach(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     } else {
         required_arg(request, "path")?
     };
-    let detected = scope::detect(std::path::Path::new(&path)).map_err(OpError::invalid)?;
+    let mut detected = scope::detect(std::path::Path::new(&path)).map_err(OpError::invalid)?;
     if !activate && !std::path::Path::new(&detected.url).is_dir() {
         return Err(OpError::invalid("path must be a directory"));
     }
-    let event_data = json!({
-        "url": detected.url.clone(),
-        "label": detected.label.clone(),
-        "git_remote": detected.git_remote.clone(),
-        "activate": activate,
-    });
     let group = if let Some(id) = group_id {
         group_scope::attach_with_activation(&store(home)?, &id, detected.clone(), activate)
             .map_err(|error| {
@@ -69,13 +63,21 @@ fn attach(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if activate {
         record_web_instruction_baselines(home, &group);
     }
+    // The store above retains the detected remote and its original identity.
+    // Only the response and the event visible to subscribers share this copy.
+    detected.git_remote = scope::public_git_remote(&detected.git_remote);
     append_scope_event(
         home,
         &group,
         "group.attach",
         &detected.scope_key,
         request,
-        event_data,
+        json!({
+            "url": detected.url,
+            "label": detected.label,
+            "git_remote": detected.git_remote,
+            "activate": activate,
+        }),
     )?;
     if activate {
         active::set(home, &group.group_id).map_err(OpError::io)?;
@@ -244,6 +246,52 @@ fn reconcile(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 mod tests {
     use super::*;
     use cccc_contracts::Actor;
+
+    #[test]
+    fn attach_keeps_original_remote_local_and_projects_the_reply_and_event() {
+        let temp = tempfile::tempdir().expect("isolated fixture");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let groups = store(&home).expect("store");
+        let project = temp.path().join("repo");
+        std::fs::create_dir(&project).expect("repository");
+        let remote = "https://fixture-user@code.invalid/team/repo?fixture-query#fixture-fragment";
+        let public = "https://code.invalid/team/repo";
+        for args in [
+            &["init", "--quiet"][..],
+            &["remote", "add", "origin", remote][..],
+        ] {
+            let result = cccc_runtime::background_command("git")
+                .current_dir(&project)
+                .env("HOME", temp.path())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", temp.path().join("empty-config"))
+                .args(args)
+                .status()
+                .expect("fixture git");
+            assert!(result.success());
+        }
+        let original = scope::detect(&project).expect("detected scope");
+        assert_eq!(original.git_remote, remote);
+        let request = DaemonRequest {
+            v: 1,
+            op: "attach".into(),
+            args: json!({"path":project,"by":"user"})
+                .as_object()
+                .expect("arguments")
+                .clone(),
+        };
+        let result = attach(&home, &request).expect("attach");
+        let id = result["group_id"].as_str().expect("group id");
+        assert_eq!(result["scope"]["git_remote"], public);
+        assert_eq!(result["scope"]["url"], original.url);
+        assert_eq!(result["scope_key"], original.scope_key);
+        let events = ledger::tail(&groups.ledger_path(id).expect("ledger"), 1).expect("events");
+        let event = events.first().expect("attachment event");
+        assert_eq!(event.kind, "group.attach");
+        assert_eq!(event.data["git_remote"], public);
+        assert_eq!(event.scope_key, original.scope_key);
+        assert_eq!(groups.load(id).expect("source").scopes, vec![original]);
+    }
 
     #[test]
     fn shared_scope_mutations_require_group_authority_before_any_write() {

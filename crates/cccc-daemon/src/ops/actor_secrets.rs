@@ -380,6 +380,14 @@ pub(crate) fn validate_env_key(value: &str) -> Result<(), OpError> {
     }
 }
 
+/// Local configuration may predate the private environment store. Redact
+/// only the response, retaining the ordinary variables used by the editor.
+pub(super) fn redact_public_env(actor: &mut Value) {
+    if let Some(env) = actor.get_mut("env").and_then(Value::as_object_mut) {
+        env.retain(|name, _| !sensitive_key(name));
+    }
+}
+
 /// Whether an environment or argument name marks its value as a credential,
 /// such as `GH_TOKEN`, `OPENAI_API_KEY` or `--clientSecret`. Camel case is
 /// split, so `authToken` counts while `TOKENIZERS_PARALLELISM` does not.

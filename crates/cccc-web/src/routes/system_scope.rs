@@ -54,6 +54,6 @@ async fn scope_root(Query(query): Query<ScopeRootQuery>) -> ApiResult {
         "path": path,
         "scope_root": scope.url,
         "scope_key": scope.scope_key,
-        "git_remote": scope.git_remote,
+        "git_remote": cccc_core::scope::public_git_remote(&scope.git_remote),
     })))
 }

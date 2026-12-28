@@ -1038,20 +1038,24 @@ async fn user_control_plane_routes_an_explicit_cross_group_target() {
     daemon_task.abort();
 }
 
+/// Older versions stored a `web_token` in the Group document. No view returns it, also not
+/// the full one, which keeps every other field.
 #[tokio::test]
-async fn group_and_actor_reads_are_short_by_default_and_keep_full_compatibility() {
+async fn group_and_actor_reads_are_short_by_default_and_never_return_a_stored_web_token() {
     if crate::lib_tests::isolate_embedded_daemon_test(concat!(
         module_path!(),
         "::",
-        "group_and_actor_reads_are_short_by_default_and_keep_full_compatibility"
+        "group_and_actor_reads_are_short_by_default_and_never_return_a_stored_web_token"
     )) {
         return;
     }
+    const TOKEN: &str = "fixture-legacy-value";
     let temp = tempfile::tempdir().expect("tempdir");
     let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
     let store = cccc_core::GroupStore::new(home.clone()).expect("groups");
     let mut group = store.create("legacy", "").expect("group");
     cccc_core::actors::add(&mut group, cccc_contracts::Actor::new("lead")).expect("actor");
+    group.extra.insert("web_token".into(), json!(TOKEN));
     group
         .extra
         .insert("example_extension".into(), json!({"kept":true}));
@@ -1104,6 +1108,9 @@ async fn group_and_actor_reads_are_short_by_default_and_keep_full_compatibility(
             )
             .await
             .expect("read");
+            let shown = answer.to_string();
+            assert!(!shown.contains("web_token"), "{tool} detail={detail:?}");
+            assert!(!shown.contains(TOKEN), "{tool} detail={detail:?}");
             answers.push(answer["structuredContent"].clone());
         }
     }

@@ -35,6 +35,7 @@ fn group_settings(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     authorize(&group, request)?;
     let mut patch = patch(request)?;
     patch.remove("by");
+    cccc_core::group::strip_access_fields(&mut patch);
     let settings_value = store(home)?
         .mutate(&group.group_id, |doc| {
             let mut flat = match doc.extra.remove("settings") {
@@ -119,6 +120,7 @@ fn effective_group_settings(doc: &GroupDoc, mut flat: Map<String, Value>) -> Map
             flat.insert((*legacy_key).into(), value.clone());
         }
     }
+    cccc_core::group::strip_access_fields(&mut flat);
     flat
 }
 
@@ -313,6 +315,7 @@ mod tests {
                     json!({
                         "help_nudge_interval_seconds":777,
                         "default_send_to":"broadcast",
+                        "web_token":"old-fixture-only",
                         "native_extension":{"keep":true}
                     }),
                 );
@@ -328,7 +331,7 @@ mod tests {
             args: json!({
                 "group_id":group.group_id,
                 "by":"user",
-                "patch":{"terminal_transcript_visibility":"all"}
+                "patch":{"terminal_transcript_visibility":"all","web_token":"new-fixture-only"}
             })
             .as_object()
             .cloned()
@@ -349,7 +352,7 @@ mod tests {
         );
         assert_eq!(
             Value::Object(flat.clone()),
-            json!({"help_nudge_interval_seconds":777,"native_extension":{"keep":true}})
+            json!({"help_nudge_interval_seconds":777,"web_token":"old-fixture-only","native_extension":{"keep":true}})
         );
         assert_eq!(
             stored.extra["messaging"]["default_send_to"],
@@ -371,5 +374,7 @@ mod tests {
         assert_eq!(response["settings"]["default_send_to"], json!("foreman"));
         assert_eq!(response["group_id"], json!(group.group_id));
         assert_eq!(response["event"]["kind"], json!("group.settings_update"));
+        let public = serde_json::to_string(&response).unwrap();
+        assert!(!public.contains("web_token") && !public.contains("fixture-only"));
     }
 }

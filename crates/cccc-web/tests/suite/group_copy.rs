@@ -11,7 +11,14 @@ async fn group_copy_export_preview_and_staged_import_work_without_python() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
     let store = GroupStore::new(home.clone()).expect("store");
-    let group = store.create("Web Copy", "").expect("group");
+    let mut group = store.create("Web Copy", "").expect("group");
+    let marker = "legacy-copy-marker";
+    group.extra.insert("web_token".into(), Value::from(marker));
+    group.extra.insert(
+        "future_option".into(),
+        serde_json::json!([{"webToken":marker, "enabled":true}]),
+    );
+    store.save(&group).expect("seed legacy extensions");
     let app = auth_support::authenticated_app(home);
     let exported = app
         .clone()
@@ -58,6 +65,8 @@ async fn group_copy_export_preview_and_staged_import_work_without_python() {
             .to_bytes(),
     )
     .expect("json");
+    let preview_text = preview.to_string();
+    assert!(!preview_text.contains("web_token") && !preview_text.contains(marker));
     let upload_id = preview["result"]["upload_id"].as_str().expect("upload id");
     assert_eq!(
         preview["result"]["preview"]["source_group_id"],
@@ -95,6 +104,19 @@ async fn group_copy_export_preview_and_staged_import_work_without_python() {
     let imported_group_id = imported["result"]["group_id"]
         .as_str()
         .expect("imported group id");
+    let import_text = imported.to_string();
+    assert!(!import_text.contains("web_token") && !import_text.contains(marker));
+    let copy = store.load(imported_group_id).expect("imported group");
+    assert!(!copy.extra.contains_key("web_token"));
+    assert_eq!(
+        copy.extra["future_option"],
+        serde_json::json!([{"enabled":true}])
+    );
+    assert_eq!(
+        store.load(&group.group_id).expect("source group").extra,
+        group.extra
+    );
+
     let events = ledger::tail(
         &store
             .ledger_path(imported_group_id)
