@@ -13,6 +13,8 @@ mod client_dto;
 mod config;
 mod host_manager_ui;
 mod hosts;
+mod hosts_menu;
+mod look;
 mod notifications;
 mod secure_store;
 mod shortcut;
@@ -474,6 +476,26 @@ async fn delete_workspace_host(
     workspace_switcher::delete_workspace_host(&app, &state, &host_id).await
 }
 
+#[tauri::command]
+fn get_host_stage(state: State<'_, AppState>) -> bool {
+    stage::enabled(&state)
+}
+
+#[tauri::command]
+fn set_host_stage(app: AppHandle, state: State<'_, AppState>, on: bool) {
+    stage::set_enabled(&app, &state, on);
+}
+
+#[tauri::command]
+fn set_host_on_stage(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+    on: bool,
+) -> Result<(), String> {
+    stage::set_host_shown(&app, &state, &host_id, on)
+}
+
 // ============================================================================
 // 应用入口与生命周期协调
 // ============================================================================
@@ -514,6 +536,9 @@ pub fn run() {
             add_workspace_host,
             rename_workspace_host,
             delete_workspace_host,
+            get_host_stage,
+            set_host_stage,
+            set_host_on_stage,
         ])
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
@@ -536,6 +561,7 @@ pub fn run() {
 
             app.manage(state.clone());
             app.manage(stage::Stage::default());
+            app.manage(hosts_menu::HostsMenu::default());
 
             // 创建本机主窗口（开发模式热连 devUrl，生产模式内嵌 web/dist 并于 daemon 就绪后切换）
             build_main_window(app.handle(), &state)?;
@@ -635,7 +661,7 @@ fn build_main_window(app: &AppHandle, state: &AppState) -> tauri::Result<Webview
         .resizable(true)
         .on_navigation(move |url| {
             if url.as_str() == window_chrome::HOST_MENU_URL {
-                app_menu::popup_hosts_menu(&opener_app, MAIN_WINDOW_LABEL);
+                hosts_menu::toggle(&opener_app, MAIN_WINDOW_LABEL);
                 return false;
             }
             if is_allowed_in_app_url(url, nav_state.sidecar.active_base_url().as_deref()) {
@@ -720,16 +746,7 @@ fn handle_app_or_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
             });
         }
         MENU_TOGGLE_STAGE => {
-            let mut config = state.config.lock().unwrap_or_else(|p| p.into_inner());
-            if let Err(err) = config.update(|c| {
-                c.host_stage_enabled = !c.host_stage_enabled;
-                Ok(())
-            }) {
-                eprintln!("[4c-mac-tauri] 无法保存主机缩略图设置: {err}");
-            }
-            drop(config);
-            state.app_menu.invalidate();
-            workspace_switcher::sync_hosts_ui(app, state);
+            stage::set_enabled(app, state, !stage::enabled(state));
         }
         MENU_OPEN_MAIN => workspace_switcher::show_and_focus_active(app, state),
         MENU_NEEDS_YOU => open_pending_inbox(app, state),

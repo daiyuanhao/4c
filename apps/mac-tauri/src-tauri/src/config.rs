@@ -4,7 +4,7 @@
 //! - 外部 daemon 探测只读读取 `<CCCC_HOME>/daemon/web_runtime.json` 与环境变量，不修改外部目录。
 //! - 自动模式沿用 CLI 的本机目录。仅在用户选择独立空间后使用桌面版旧目录与隔离端口。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -77,6 +77,9 @@ pub struct PersistedShellConfig {
     /// 在窗口左侧显示其他主机的缩略图。
     #[serde(default = "default_true")]
     pub host_stage_enabled: bool,
+    /// 单独从窗口左侧隐藏的主机。
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub host_stage_hidden: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_hosts: Vec<CustomHostEntry>,
     /// 为 `ClientCore` 已配对主机（以 `host_id` 为键）保存桌面侧自定义显示名称。
@@ -106,6 +109,7 @@ impl Default for PersistedShellConfig {
             after_update: None,
             keep_in_tray_on_close: true,
             host_stage_enabled: true,
+            host_stage_hidden: BTreeSet::new(),
             custom_hosts: Vec::new(),
             host_label_overrides: BTreeMap::new(),
         }

@@ -51,6 +51,7 @@ pub(crate) fn current_workspace_hosts(state: &AppState) -> Vec<WorkspaceHost> {
         if host.source == HostSource::Custom {
             host.urgent_count = pool.badge(&host.id);
         }
+        host.stage_hidden = persisted.host_stage_hidden.contains(&host.id);
     }
     hosts
 }
@@ -110,6 +111,14 @@ pub(crate) fn sync_hosts_ui(app: &AppHandle, state: &AppState) -> Vec<WorkspaceH
     hosts
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Opening {
+    Switch,
+    Detached,
+    /// 在后台提前打开，不显示窗口。
+    Preload,
+}
+
 fn focus(window: &WebviewWindow) -> Result<(), String> {
     if window.is_minimized().unwrap_or(false) {
         let _ = window.unminimize();
@@ -146,6 +155,60 @@ pub(crate) async fn switch_to_host(
     let _turn = crate::stage::Turn::new(app);
     let _operation = state.host_operations.lock().await;
     show_host(app, state, host_id, None, false).await
+}
+
+/// 在后台打开另一台主机，供缩略图显示真实页面，也让第一次切换不用等加载。
+/// 返回窗口，以及它是否留在保活池里。
+pub(crate) async fn preload_host(
+    app: &AppHandle,
+    state: &AppState,
+    host_id: &str,
+) -> Result<(WebviewWindow, bool), String> {
+    let _operation = state.host_operations.lock().await;
+    let target = current_workspace_hosts(state)
+        .into_iter()
+        .find(|host| host.id == host_id && !host.active)
+        .ok_or("不需要提前打开")?;
+    let label = target.pool_window_label();
+    if let Some(window) = app.get_webview_window(&label) {
+        return Ok((window, true));
+    }
+    let url = resolve_navigation_url(state, &target).await?;
+    let handle = app.clone();
+    let shared = state.clone();
+    run_on_main_thread_async(app, move || {
+        let geometry = handle
+            .get_webview_window(&shared.pool().active_window_label())
+            .as_ref()
+            .and_then(capture_logical_geometry);
+        let window = build_remote_host_window(
+            &handle,
+            &shared,
+            &label,
+            &target,
+            url,
+            geometry,
+            Opening::Preload,
+        )
+        .map_err(|_| "无法创建主机窗口")?;
+        let kept = shared.pool().keep_ready(&target.id);
+        Ok((window, kept))
+    })
+    .await
+}
+
+/// 收回提前打开的窗口。用户已经切过去时不动它。
+pub(crate) async fn discard_preload(app: &AppHandle, state: &AppState, host_id: &str) {
+    let _operation = state.host_operations.lock().await;
+    let mut pool = state.pool();
+    if pool.active_host_id() == host_id {
+        return;
+    }
+    pool.remove_host(host_id);
+    drop(pool);
+    if let Some(window) = app.get_webview_window(&pool_window_label_for_host(host_id)) {
+        let _ = window.destroy();
+    }
 }
 
 /// 只从主机列表重新解析可信地址，从不重放登录链接或窗口原网址。
@@ -253,7 +316,11 @@ async fn show_host(
                 &target,
                 url.ok_or("主机尚未就绪")?,
                 geometry,
-                detached,
+                if detached {
+                    Opening::Detached
+                } else {
+                    Opening::Switch
+                },
             )
             .map_err(|_| "无法创建主机窗口")?;
             if let Err(error) = focus(&win) {
@@ -294,40 +361,68 @@ pub(crate) fn open_host_manager(app: &AppHandle, focus_add: bool) {
     } else {
         HOST_MANAGER_URL
     };
-    let app_handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(existing) = app_handle.get_webview_window(HOST_MANAGER_WINDOW_LABEL) {
-            let _ = existing.unminimize();
-            let _ = existing.show();
-            let _ = existing.set_focus();
-            if focus_add {
-                let _ = existing.eval("document.getElementById('inputUrl')?.focus()");
-            }
-            return;
-        }
-        let Ok(parsed) = Url::parse(target_url) else {
-            return;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let active = app.state::<AppState>().pool().active_window_label();
+        let look = match app.get_webview_window(&active) {
+            Some(window) => crate::look::read(&window).await.unwrap_or_default(),
+            None => crate::look::Look::default(),
         };
-        let count = current_workspace_hosts(&app_handle.state::<AppState>()).len();
-        // 标准 macOS 标题栏占 32pt，至少完整展示两行，避免添加第二台后出现半截滚动条。
-        let height = 270.0 + 60.0 * (count.clamp(2, 4) as f64);
-        if let Ok(window) = WebviewWindowBuilder::new(
-            &app_handle,
-            HOST_MANAGER_WINDOW_LABEL,
-            WebviewUrl::CustomProtocol(parsed),
-        )
-        .on_navigation(|url| matches!(url.as_str(), HOST_MANAGER_URL | HOST_MANAGER_ADD_URL))
-        .title("管理 CCCC 主机")
-        .inner_size(540.0, height)
-        .min_inner_size(460.0, 390.0)
-        .resizable(true)
-        .center()
-        .build()
-        {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        let app_handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            show_host_manager(&app_handle, target_url, focus_add, &look);
+        });
     });
+}
+
+fn show_host_manager(app: &AppHandle, target_url: &str, focus_add: bool, look: &crate::look::Look) {
+    let theme = Some(if look.dark {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    });
+    if let Some(existing) = app.get_webview_window(HOST_MANAGER_WINDOW_LABEL) {
+        let _ = existing.eval(format!("look({})", look.json()));
+        let _ = existing.set_theme(theme);
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        if focus_add {
+            let _ = existing.eval("document.getElementById('inputUrl')?.focus()");
+        }
+        return;
+    }
+    let Ok(parsed) = Url::parse(target_url) else {
+        return;
+    };
+    let count = current_workspace_hosts(&app.state::<AppState>()).len();
+    // 至少完整展示两行，避免添加第二台后出现半截滚动条。
+    let height = 288.0 + 52.0 * (count.clamp(2, 6) as f64);
+    let builder = WebviewWindowBuilder::new(
+        app,
+        HOST_MANAGER_WINDOW_LABEL,
+        WebviewUrl::CustomProtocol(parsed),
+    )
+    .initialization_script(format!("window.__look = {};", look.json()))
+    .on_navigation(|url| matches!(url.as_str(), HOST_MANAGER_URL | HOST_MANAGER_ADD_URL))
+    .title("主机")
+    .theme(theme)
+    .inner_size(520.0, height)
+    .min_inner_size(440.0, 380.0)
+    .resizable(true)
+    .center();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LogicalPosition::new(
+            window_chrome::TRAFFIC_LIGHT_X,
+            window_chrome::TRAFFIC_LIGHT_Y,
+        ));
+    if let Ok(window) = builder.build() {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 /// 添加远端 CCCC 主机（支持普通 URL、一次性 Web 登录链接、`cccc://pair?...` 或配对 JSON）。
@@ -473,6 +568,7 @@ pub(crate) async fn delete_workspace_host(
                     .ok_or("找不到这台主机")?;
                 config.custom_hosts.remove(index);
             }
+            config.host_stage_hidden.remove(host_id);
             Ok(())
         })?;
     }
@@ -568,8 +664,9 @@ fn build_remote_host_window(
     target: &WorkspaceHost,
     url: Url,
     geometry: Option<(LogicalPosition<f64>, LogicalSize<f64>)>,
-    detached: bool,
+    opening: Opening,
 ) -> tauri::Result<WebviewWindow> {
+    let detached = opening == Opening::Detached;
     let opener_app = app.clone();
     let title = format!("4C — {}", target.label);
     let allowed_origins = collect_allowed_origins(target);
@@ -582,7 +679,7 @@ fn build_remote_host_window(
         })
         .unwrap_or((DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT));
 
-    let toast_pending = AtomicBool::new(!detached);
+    let toast_pending = AtomicBool::new(opening == Opening::Switch);
     let toast_label = target.label.clone();
     let menu_label = label.to_owned();
 
@@ -594,7 +691,7 @@ fn build_remote_host_window(
         .visible(false)
         .on_navigation(move |nav_url| {
             if nav_url.as_str() == window_chrome::HOST_MENU_URL {
-                crate::app_menu::popup_hosts_menu(&opener_app, &menu_label);
+                crate::hosts_menu::toggle(&opener_app, &menu_label);
                 return false;
             }
             if is_allowed_host_url(nav_url, &allowed_origins) {
@@ -678,7 +775,7 @@ pub(crate) fn bind_workspace_events(window: &WebviewWindow, state: &AppState, in
     });
 }
 
-fn capture_logical_geometry(
+pub(crate) fn capture_logical_geometry(
     window: &WebviewWindow,
 ) -> Option<(LogicalPosition<f64>, LogicalSize<f64>)> {
     let scale = window

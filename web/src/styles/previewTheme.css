@@ -981,15 +981,13 @@
   display: none !important;
 }
 
-/* Preview composer toolbar: clean + / @ icons and circular ↑ send / ■ stop button */
-:root[data-ui-style="preview"] [data-composer-attach-icon="classic"],
+/* Preview composer toolbar: circular ↑ send / ■ stop button */
 :root[data-ui-style="preview"] [data-composer-send-icon="classic"],
 :root[data-ui-style="preview"] [data-composer-send-label],
 :root[data-ui-style="preview"] [data-composer-stop-label] {
   display: none !important;
 }
 
-:root[data-ui-style="preview"] [data-composer-attach-icon="preview"],
 :root[data-ui-style="preview"] [data-composer-send-icon="preview"] {
   display: inline-block !important;
 }

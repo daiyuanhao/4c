@@ -1,6 +1,6 @@
 //! macOS 菜单栏（Tray）：展示 `needs-you` 待处理计数、多主机快切、daemon 状态与高频快捷操作。
 //!
-//! 单主机零负担：只有本机 CCCC 时仅在菜单中放一个克制的「添加 CCCC 主机…」；
+//! 单主机零负担：只有本机 CCCC 时仅在菜单中放一个克制的「添加主机…」；
 //! 一旦存在 ≥ 2 台主机，自动平铺全部主机（当前打勾 + 待处理数），点击即秒切并拉起窗口。
 
 use std::sync::{Arc, Mutex};
@@ -272,7 +272,7 @@ fn build_tray_menu(
     menu.append(&daemon_status_item)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
-    // 主机切换区：单主机仅提供克制的「添加 CCCC 主机…」；≥ 2 台直接平铺所有主机 + 「管理主机…」
+    // 主机切换区：单主机仅提供克制的「添加主机…」；≥ 2 台直接平铺所有主机 + 「管理主机…」
     let multi_host = hosts.len() > 1;
     if multi_host {
         for host in hosts {
@@ -289,7 +289,7 @@ fn build_tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         MENU_ADD_HOST,
-        "添加 CCCC 主机…",
+        "添加主机…",
         true,
         None::<&str>,
     )?)?;

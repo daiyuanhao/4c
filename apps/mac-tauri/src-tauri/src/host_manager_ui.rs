@@ -6,6 +6,7 @@ pub const SHELL_PROTOCOL_SCHEME: &str = "ccccshell";
 pub const HOST_MANAGER_URL: &str = "ccccshell://localhost/hosts.html";
 pub const HOST_MANAGER_ADD_URL: &str = "ccccshell://localhost/hosts.html?focus=add";
 
+pub const HOSTS_MENU_URL: &str = "ccccshell://localhost/hosts-menu.html";
 pub const STAGE_URL: &str = "ccccshell://localhost/stage.html";
 pub const UPDATE_CARD_URL: &str = "ccccshell://localhost/update.html";
 
@@ -14,6 +15,9 @@ pub fn handle_protocol_request(label: &str, uri: &Uri) -> Response<Vec<u8>> {
         _ if uri.host() != Some("localhost") => None,
         "/hosts.html" if label == HOST_MANAGER_WINDOW_LABEL => {
             Some(include_bytes!("host_manager.html"))
+        }
+        "/hosts-menu.html" if label == crate::hosts_menu::LABEL => {
+            Some(include_bytes!("hosts_menu.html"))
         }
         "/update.html" if label.starts_with(crate::updater::CARD_LABEL_PREFIX) => {
             Some(include_bytes!("updater/card.html"))

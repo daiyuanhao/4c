@@ -3,100 +3,70 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>管理 CCCC 主机</title>
+<title>主机</title>
 <style>
-  :root {
-    color-scheme: light dark;
-    --bg: #f5f5f7;
-    --paper: #fff;
-    --ink: #202124;
-    --quiet: #62666d;
-    --line: #18181b1a;
-    --tint: #18181b0a;
-    --accent: #126cde;
-    --danger: #bd302d;
-    --ok: #007455;
-    --current: #f1f6ff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #1c1c1e;
-      --paper: #262628;
-      --ink: #f5f5f7;
-      --quiet: #b1b1b8;
-      --line: #ffffff1c;
-      --tint: #ffffff0f;
-      --accent: #72b4ff;
-      --danger: #ff8780;
-      --ok: #60d6ac;
-      --current: #293341;
-    }
-  }
+  :root { color-scheme: light; --bg: #f3f3ef; --panel: #fff; --line: #1c1c1914; --field: #fff; --ink: #1d1d1b; --quiet: #6f6f69; --hover: #1c1c1913; --danger: #bd302d; --ok: #007455; }
+  :root.dark { color-scheme: dark; --bg: #141415; --panel: #1c1c1f; --line: #ffffff17; --field: #ffffff0a; --ink: #ececef; --quiet: #a1a1aa; --hover: #ffffff16; --danger: #ff8780; --ok: #60d6ac; }
   * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 18px 20px;
-    height: 100vh;
-    background: var(--bg);
-    color: var(--ink);
-    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-    display: grid;
-    grid-template-rows: auto minmax(0,1fr) auto;
-    gap: 9px;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-  header, .row, .line, .actions, .name { display: flex; align-items: center; }
-  header { justify-content: space-between; padding: 0 2px; }
-  h2 { margin: 0; font-size: 13px; font-weight: 600; }
-  #shortcut, .address, #status, small { color: var(--quiet); font-size: 12px; }
-  #hosts { min-height: 0; align-self: start; max-height: 100%; overflow-y: auto; border-radius: 11px; border: 1px solid var(--line); background: var(--paper); }
-  .row { min-height: 60px; padding: 8px 10px; gap: 8px; }
-  .row + .row { border-top: 1px solid var(--line); }
-  .row.active { background: var(--current); }
-  .check { color: var(--accent); width: 14px; text-align: center; font-weight: 600; }
-  button, input { font: inherit; color: inherit; border: 0; border-radius: 7px; }
-  button { background: transparent; padding: 6px 8px; cursor: pointer; white-space: nowrap; }
-  button:disabled { opacity: .55; cursor: default; }
-  button:hover:not(:disabled,.main) { background: var(--tint); }
-  button:focus-visible, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .main { flex: 1; min-width: 0; text-align: left; padding: 1px 0; }
-  .main:hover .name { color: var(--accent); }
-  .name { gap: 7px; font-weight: 550; }
-  .label, .address { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .address { margin-top: 2px; }
-  .count, kbd { flex: none; padding: 0 5px; font: 11px/18px -apple-system,sans-serif; border-radius: 5px; }
-  .count { color: var(--accent); background: var(--tint); }
-  kbd { color: var(--quiet); background: var(--tint); }
-  .actions { gap: 2px; color: var(--quiet); font-size: 12px; }
+  body { margin: 0; padding: 0 16px 10px; height: 100vh; background: var(--bg); color: var(--ink); font: 13px/18px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; -webkit-font-smoothing: antialiased; display: grid; grid-template-rows: auto minmax(0,1fr) auto; cursor: default; -webkit-user-select: none; user-select: none; }
+  header { height: 44px; margin: 0 -16px 4px; display: grid; place-items: center; }
+  h1, h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  #hosts { min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+  .row, .stage, .line, .actions, .name { display: flex; align-items: center; }
+  .row { position: relative; min-height: 52px; padding: 0 8px 0 12px; gap: 10px; border-radius: 10px; }
+  .row:hover, .row:focus-within { background: var(--hover); }
+  .check { flex: none; width: 6px; height: 6px; border-radius: 3px; }
+  .active .check { background: var(--ok); }
+  button, input { font: inherit; color: inherit; border: 0; border-radius: 8px; }
+  button { background: transparent; padding: 5px 8px; white-space: nowrap; }
+  button:disabled { opacity: .5; }
+  button:hover:not(:disabled,.main) { background: var(--hover); }
+  button:active:not(:disabled) { opacity: .7; }
+  button:focus-visible, input:focus { outline: 2px solid var(--quiet); outline-offset: -1px; }
+  .main { flex: 1; min-width: 0; align-self: stretch; text-align: left; padding: 8px 0; }
+  .name { gap: 7px; }
+  .active .name { font-weight: 600; }
+  .label, .address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .address, small, #status, .actions, kbd { color: var(--quiet); font-size: 12px; line-height: 16px; }
+  .address { display: block; }
+  .count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px; font: 600 11px/18px -apple-system, sans-serif; text-align: center; background: var(--ink); color: var(--panel); }
+  kbd { flex: none; padding-right: 4px; font-family: inherit; }
+  /* 操作在指到这一行时才出现，平时只看到快捷键 */
+  .actions { display: none; gap: 0; }
+  .row:hover .actions, .row:focus-within .actions { display: flex; }
+  .row:hover kbd, .row:focus-within kbd { display: none; }
   .actions button:hover { color: var(--ink); }
   .actions .destructive:hover, .danger, #status.error { color: var(--danger); }
   .confirm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .confirm small { display: block; }
-  form { display: grid; gap: 9px; padding-top: 6px; }
-  input { padding: 8px 10px; background: var(--paper); border: 1px solid var(--line); width: 100%; min-width: 0; }
+  .row input { flex: 1; }
+  form { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .stage { justify-content: space-between; min-height: 40px; margin-top: 6px; padding: 0 12px; border-top: 1px solid var(--line); }
+  [role="switch"] { flex: none; position: relative; width: 32px; height: 18px; padding: 0; border-radius: 9px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); transition: background .16s; }
+  [role="switch"]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 6px; background: var(--quiet); transition: transform .16s cubic-bezier(.2,.8,.2,1), background .16s; }
+  button[aria-checked="true"], button[aria-checked="true"]:hover:not(:disabled,.main) { background: var(--ink); }
+  [aria-checked="true"]::after { transform: translateX(14px); background: var(--panel); }
+  input { padding: 8px 10px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); width: 100%; min-width: 0; -webkit-user-select: text; user-select: text; }
   input::placeholder { color: var(--quiet); }
-  .line { gap: 10px; }
-  .primary, .primary:hover:not(:disabled,.main) { padding: 8px 16px; color: var(--paper); background: var(--ink); font-weight: 500; }
-  .primary:hover:not(:disabled) { opacity: .86; }
-  #status { min-height: 17px; margin: 0; padding: 0 2px; overflow-wrap: anywhere; }
+  .line { gap: 8px; }
+  .primary, .primary:hover:not(:disabled,.main) { padding: 8px 14px; color: var(--panel); background: var(--ink); font-weight: 500; }
+  #status { min-height: 16px; margin: 0; overflow-wrap: anywhere; }
   #status.ok { color: var(--ok); }
+  [hidden] { display: none !important; }
   @media (prefers-reduced-motion:no-preference) {
-    button { transition: background .12s, opacity .12s; }
     .confirm, .row input { animation: reveal .14s ease-out; }
     @keyframes reveal { from { opacity: 0; transform: translateY(2px); } }
   }
 </style>
 </head>
 <body>
-<header><h2>主机列表</h2><span id="shortcut"></span></header>
+<header data-tauri-drag-region><h1 data-tauri-drag-region>主机</h1></header>
 <section id="hosts" aria-label="主机列表"></section>
 <form autocomplete="off">
-  <h2>添加主机</h2>
-  <input id="inputUrl" aria-label="主机地址或链接" placeholder="主机地址、一次性登录链接或 cccc://pair 配对链接" spellcheck="false" autocorrect="off" autocapitalize="off">
+  <input id="inputUrl" aria-label="主机地址或链接" placeholder="粘贴主机地址或配对链接" spellcheck="false" autocorrect="off" autocapitalize="off">
   <div class="line">
     <input id="inputLabel" aria-label="主机名称" placeholder="名称（选填）" maxlength="64" spellcheck="false">
-    <button class="primary" type="submit">添加并切换</button>
+    <button class="primary" type="submit">添加</button>
   </div>
   <p id="status" role="status" aria-live="polite"></p>
 </form>
@@ -108,6 +78,12 @@
   const address = document.getElementById("inputUrl");
   const label = document.getElementById("inputLabel");
   const form = document.querySelector("form");
+  let stage = true;
+  window.look = ({ dark, vars }) => {
+    document.documentElement.classList.toggle("dark", dark);
+    for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty("--" + name, value);
+  };
+  if (window.__look) look(window.__look);
   let hosts = [], editing = null, busy = false;
 
   function hint(text = "", kind = "") {
@@ -175,9 +151,11 @@
     const url = host.lan_url || host.base_url || "正在连接本机";
     main.append(name, node("span", "address", offline + paired + url));
     main.title = host.label + "\n" + [host.lan_url, host.base_url].filter(Boolean).join("\n");
-    row.append(node("span", "check", host.active ? "✓" : ""), main);
+    row.append(node("span", "check"), main);
     if (host.shortcut_index) row.append(node("kbd", "", "⌘" + host.shortcut_index));
     const actions = node("div", "actions");
+    if (stage && hosts.length > 1) actions.append(button(host.stage_hidden ? "在左侧显示" : "从左侧隐藏",
+      () => run("set_host_on_stage", { hostId, on: host.stage_hidden })));
     actions.append(button("新窗口", () => run("open_workspace_host_in_new_window", {hostId})));
     if (host.renamable) actions.append(button("改名", () => edit(host,"rename")));
     if (host.removable) actions.append(button("移除", () => edit(host,"remove"), "destructive"));
@@ -185,13 +163,21 @@
     return row;
   }
   function render() {
-    document.getElementById("shortcut").textContent = hosts.length > 1
-      ? "点击主机或按 ⌘1–⌘" + Math.min(hosts.length, 9) + " 切换" : "";
-    list.replaceChildren(...hosts.map(hostRow));
+    const rows = hosts.map(hostRow);
+    if (hosts.length > 1) {
+      const line = node("div", "stage");
+      const toggle = button("", () => run("set_host_stage", { on: !stage }));
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-label", "左侧显示其他主机");
+      toggle.setAttribute("aria-checked", stage);
+      line.append(node("span", "", "左侧显示其他主机"), toggle);
+      rows.push(line);
+    }
+    list.replaceChildren(...rows);
   }
   async function load() {
     try {
-      hosts = await invoke("list_workspace_hosts");
+      [hosts, stage] = await Promise.all([invoke("list_workspace_hosts"), invoke("get_host_stage")]);
       if (!editing && !busy) render();
     } catch (err) { hint("读取主机失败，请重新打开窗口", "error"); }
   }
@@ -222,7 +208,7 @@
   form.onsubmit = e => {
     e.preventDefault();
     const input = address.value.trim();
-    if (!input) { hint("请输入地址或配对链接", "error"); address.focus(); return; }
+    if (!input) { hint("请先粘贴地址或配对链接", "error"); address.focus(); return; }
     run("add_workspace_host", { input, label: label.value.trim() || null, switchImmediately: true });
   };
   window.addEventListener("keydown", e => {

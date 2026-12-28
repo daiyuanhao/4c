@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, LogicalPosition, Manager, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 use crate::hosts::{
     MENU_ADD_HOST, MENU_MANAGE_HOSTS, MENU_OPEN_ACTIVE_NEW_WINDOW, MENU_TOGGLE_STAGE,
@@ -40,33 +40,6 @@ impl AppMenuController {
         }
         true
     }
-}
-
-/// 在指定窗口左上角的名称下方弹出主机菜单，内容与顶栏「主机」一致。
-pub(crate) fn popup_hosts_menu(app: &AppHandle, window_label: &str) {
-    let handle = app.clone();
-    let label = window_label.to_owned();
-    // 弹出菜单会阻塞主线程，先让发起它的页面导航回调返回。
-    tauri::async_runtime::spawn(async move {
-        let app = handle.clone();
-        let _ = handle.run_on_main_thread(move || {
-            let Some(window) = app.get_webview_window(&label) else {
-                return;
-            };
-            let hosts =
-                crate::workspace_switcher::current_workspace_hosts(&app.state::<crate::AppState>());
-            let x = if window.is_fullscreen().unwrap_or(false) {
-                12.0
-            } else {
-                84.0
-            };
-            let shown = build_hosts_submenu(&app, &hosts)
-                .and_then(|menu| window.popup_menu_at(&menu, LogicalPosition::new(x, 40.0)));
-            if let Err(err) = shown {
-                eprintln!("[4c-mac-tauri] 无法弹出主机菜单: {err}");
-            }
-        });
-    });
 }
 
 fn build_app_menu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Result<Menu<Wry>> {
@@ -115,7 +88,7 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
         let thumbnails = CheckMenuItem::with_id(
             app,
             MENU_TOGGLE_STAGE,
-            "在窗口左侧显示其他主机",
+            "左侧显示其他主机",
             true,
             crate::stage::enabled(&app.state::<crate::AppState>()),
             None::<&str>,
@@ -126,7 +99,7 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
     let add_host = MenuItem::with_id(
         app,
         MENU_ADD_HOST,
-        "添加 CCCC 主机…",
+        "添加主机…",
         true,
         Some("CommandOrControl+Shift+N"),
     )?;

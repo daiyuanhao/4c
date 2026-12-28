@@ -461,24 +461,24 @@ describe("message chrome", () => {
       );
       expect(bar.map((button) => button.getAttribute("aria-label") || button.textContent)).toEqual([
         "reply",
-        "relay",
         "copyText",
         "messageActions",
       ]);
       await act(async () => bar[0].click());
       await act(async () => bar[1].click());
-      await act(async () => bar[2].click());
       expect(reply).toHaveBeenCalledOnce();
-      expect(relay).toHaveBeenCalledWith(event);
       expect(copy).toHaveBeenCalledOnce();
 
       const more = host.querySelector<HTMLButtonElement>(
         '[data-message-actions-inline] button[aria-label="messageActions"]',
       )!;
       await act(async () => more.click());
-      expect(menuItems().map((item) => item.textContent)).toEqual(["copyLink"]);
+      expect(menuItems().map((item) => item.textContent)).toEqual(["relay", "copyLink"]);
       expect(menuItems()[0].closest("[data-lcd-menu]")).not.toBeNull();
       await act(async () => more.click());
+      await settle();
+      await choose(more, "relay");
+      expect(relay).toHaveBeenCalledWith(event);
       await settle();
       await choose(more, "copyLink");
       expect(link).toHaveBeenCalledWith("event-1");

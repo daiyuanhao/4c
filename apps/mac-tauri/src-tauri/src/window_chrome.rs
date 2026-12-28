@@ -244,6 +244,10 @@ pub(crate) fn show_host_switch_toast(window: &tauri::WebviewWindow, host_label: 
     show_toast(window, &format!("已切换至 {host_label}"), "#10b981");
 }
 
+pub(crate) fn show_notice(window: &tauri::WebviewWindow, text: &str) {
+    show_toast(window, text, "#10b981");
+}
+
 /// 切换失败时仍停在原来的主机，说明原因。
 pub(crate) fn show_host_switch_error(window: &tauri::WebviewWindow, reason: &str) {
     show_toast(window, reason, "#f59e0b");

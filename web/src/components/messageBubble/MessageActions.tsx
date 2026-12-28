@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { LedgerEvent } from "../../types";
-import { CopyIcon, ForwardIcon, MoreHorizontalIcon, MoreIcon, ReplyIcon } from "../Icons";
+import { CopyIcon, MoreHorizontalIcon, MoreIcon, ReplyIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { classNames } from "../../utils/classNames";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -46,11 +46,11 @@ export function MessageActions(props: MessageActionsProps) {
       : null;
   if (props.canReply && props.onReply)
     primary.push({ key: "reply", label: t("reply"), run: props.onReply });
-  if (props.eventId && props.onRelay)
-    primary.push({ key: "relay", label: t("relay"), run: () => props.onRelay?.(props.event) });
   if (props.copyableMessageText)
     primary.push({ key: "copy", label: t("copyText"), run: props.onCopyMessageText });
   const overflow: MessageAction[] = [];
+  if (props.eventId && props.onRelay)
+    overflow.push({ key: "relay", label: t("relay"), run: () => props.onRelay?.(props.event) });
   if (props.onShowRecipients)
     overflow.push({
       key: "recipients",
@@ -108,11 +108,7 @@ export function MessageActions(props: MessageActionsProps) {
           data-show-in-chat={action === show || undefined}
           data-message-action-key={action.key}
           aria-label={action.key === "copy" ? action.label : undefined}
-          title={
-            action.key === "copy" || action.key === "reply" || action.key === "relay"
-              ? action.label
-              : undefined
-          }
+          title={action.key === "copy" || action.key === "reply" ? action.label : undefined}
           onClick={action.run}
         >
           {action.key === "copy" ? (
@@ -124,8 +120,6 @@ export function MessageActions(props: MessageActionsProps) {
             <>
               {action.key === "reply" ? (
                 <ReplyIcon data-action-preview-icon="" size={13} aria-hidden="true" />
-              ) : action.key === "relay" ? (
-                <ForwardIcon data-action-preview-icon="" size={13} aria-hidden="true" />
               ) : null}
               <span data-action-label={action.key}>{action.label}</span>
             </>

@@ -67,6 +67,9 @@ pub struct WorkspaceHost {
     pub shortcut_index: Option<usize>,
     pub removable: bool,
     pub renamable: bool,
+    /// 不出现在窗口左侧。
+    #[serde(default)]
+    pub stage_hidden: bool,
 }
 
 impl WorkspaceHost {
@@ -324,6 +327,7 @@ pub fn build_host_list(
         shortcut_index: None,
         removable: false,
         renamable: false,
+        stage_hidden: false,
     });
 
     // 合并 ClientCore 已配对远端主机（跳过与本机同 host_id 的重复项；仅纳管可 Web 访问的主机）
@@ -373,6 +377,7 @@ pub fn build_host_list(
             shortcut_index: None,
             removable: true,
             renamable: true,
+            stage_hidden: false,
         });
     }
 
@@ -404,6 +409,7 @@ pub fn build_host_list(
             shortcut_index: None,
             removable: true,
             renamable: true,
+            stage_hidden: false,
         });
     }
 
@@ -507,6 +513,22 @@ impl HostWindowPool {
         let id = self.lru.remove(index)?;
         self.badges.remove(&id);
         Some(pool_window_label_for_host(&id))
+    }
+
+    pub fn contains(&self, host_id: &str) -> bool {
+        self.lru.iter().any(|id| id == host_id)
+    }
+
+    /// 提前打开的主机排在队首，最先被回收，不影响当前主机。没有空位时返回 `false`。
+    pub fn keep_ready(&mut self, host_id: &str) -> bool {
+        if self.contains(host_id) {
+            return true;
+        }
+        if self.lru.len() >= MAX_KEPT_ALIVE_WINDOWS {
+            return false;
+        }
+        self.lru.push_front(host_id.to_owned());
+        true
     }
 
     pub fn remove_host(&mut self, host_id: &str) {
@@ -728,6 +750,22 @@ mod tests {
         assert!(more[0].active);
         assert_eq!(more[8].shortcut_index, Some(9));
         assert_eq!(more[9].shortcut_index, None);
+    }
+
+    #[test]
+    fn preloaded_hosts_never_replace_the_active_one() {
+        let mut pool = HostWindowPool::default();
+        pool.activate("custom:a");
+        assert!(pool.keep_ready("custom:b"));
+        assert!(pool.keep_ready("custom:c"));
+        assert_eq!(pool.active_host_id(), "custom:a");
+        assert!(!pool.keep_ready("custom:d"));
+        assert!(!pool.contains("custom:d"));
+        assert!(pool.keep_ready("custom:b"));
+        assert_eq!(
+            pool.activate("custom:d"),
+            Some(pool_window_label_for_host("custom:c"))
+        );
     }
 
     #[test]

@@ -83,7 +83,19 @@ if [[ "$mode" == --release ]]; then
   # Tauri 会重建指定版本的 DMG，不能把上次留下的包当成新产物。
   rm -f "$dmg" "$dmg.sha256"
 fi
+# 用 LZMA 重新压缩，下载体积约减少四分之一。转换会丢掉映像签名，需要重新签一次。
+shrink_dmg() {
+  local small="${1%.dmg}.small.dmg" stamp=--timestamp=none
+  [[ "$APPLE_SIGNING_IDENTITY" == - ]] || stamp=--timestamp
+  rm -f "$small"
+  hdiutil convert "$1" -format ULMO -o "$small" >/dev/null
+  codesign --force --sign "$APPLE_SIGNING_IDENTITY" "$stamp" "$small"
+  mv "$small" "$1"
+}
+
 build_bundles
+built="$bundle_dir/dmg/4C_$(plutil -extract version raw -o - "$TAURI_DIR/tauri.conf.json")_aarch64.dmg"
+[[ ! -s "$built" ]] || shrink_dmg "$built"
 if [[ "$mode" == --release ]]; then
   [[ -s "$dmg" && ! -L "$dmg" ]] || fail "未找到本轮 DMG。"
   "$SCRIPT_DIR/notarize-dmg.sh" "$dmg"

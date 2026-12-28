@@ -24,15 +24,7 @@ import {
 } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { ComposerReplyBar } from "./ComposerReplyBar";
-import {
-  AttachmentIcon,
-  AtSignIcon,
-  ChevronDownIcon,
-  CloseIcon,
-  FolderIcon,
-  PlusIcon,
-  SparklesIcon,
-} from "../../components/Icons";
+import { AttachmentIcon, CloseIcon, SparklesIcon } from "../../components/Icons";
 import { getPresentationRefChipLabel } from "../../utils/presentationRefs";
 import { getVoiceDocumentRefLabel } from "../../utils/voiceDocumentRefs";
 import { useTranslation } from "react-i18next";
@@ -1053,14 +1045,6 @@ export function ChatComposer({
     nonInternalLocalActors.length <= 1 &&
     toTokens.length === 0 &&
     visibleUnavailableRecipients.length === 0;
-  const workspaceBasename = useMemo(() => {
-    const clean = String(pathRoot || "")
-      .trim()
-      .replace(/[\\/]+$/, "");
-    if (!clean) return "";
-    const parts = clean.split(/[\\/]/).filter(Boolean);
-    return parts[parts.length - 1] || clean;
-  }, [pathRoot]);
   const primaryTargetActor = useMemo(() => {
     if (fixedReply || (destGroupId && destGroupId !== selectedGroupId)) return null;
     if (directRecipientId) {
@@ -1126,24 +1110,6 @@ export function ChatComposer({
     const actorTitle = memberNames.get(primaryTargetActor.id) || primaryTargetActor.id;
     return { actor: primaryTargetActor, runtimeLabel, modeLabel, actorTitle };
   }, [memberNames, primaryTargetActor]);
-  const handleInsertMentionTrigger = () => {
-    if (attachDisabled) return;
-    const el = composerRef.current;
-    if (!el) return;
-    el.focus();
-    const start = el.selectionStart ?? composerText.length;
-    const end = el.selectionEnd ?? composerText.length;
-    const before = composerText.slice(0, start);
-    const after = composerText.slice(end);
-    const prefix = before.length > 0 && !/\s$/.test(before) ? " @" : "@";
-    const nextVal = `${before}${prefix}${after}`;
-    const nextCaret = before.length + prefix.length;
-    applyInput(nextVal, nextCaret, nextCaret);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(nextCaret, nextCaret);
-    });
-  };
   const composerToolButtonClassName = classNames(
     "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
     !attachDisabled
@@ -1613,46 +1579,8 @@ export function ChatComposer({
                     }
                   }}
                 >
-                  <AttachmentIcon
-                    data-composer-attach-icon="classic"
-                    size={18}
-                    aria-hidden="true"
-                  />
-                  <PlusIcon
-                    data-composer-attach-icon="preview"
-                    size={17}
-                    strokeWidth={1.85}
-                    aria-hidden="true"
-                  />
+                  <AttachmentIcon size={18} aria-hidden="true" />
                 </label>
-
-                <button
-                  type="button"
-                  data-composer-at-trigger
-                  disabled={attachDisabled}
-                  onClick={handleInsertMentionTrigger}
-                  aria-label={t("composerPromptActor")}
-                  title={t("composerPromptActor")}
-                  className={composerToolButtonClassName}
-                >
-                  <AtSignIcon size={15.5} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-
-                {workspaceBasename ? (
-                  <span
-                    data-composer-workspace-chip
-                    title={pathRoot}
-                    className="hidden max-w-[11.5rem] min-w-0 shrink items-center gap-1.5 truncate rounded-lg bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)] @min-[580px]/composer:inline-flex"
-                  >
-                    <FolderIcon
-                      size={13}
-                      strokeWidth={1.65}
-                      className="shrink-0 opacity-75"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{workspaceBasename}</span>
-                  </span>
-                ) : null}
 
                 {runtimePillInfo ? (
                   <button
@@ -1662,24 +1590,17 @@ export function ChatComposer({
                     onClick={() => useModalStore.getState().openActorEditor(runtimePillInfo.actor)}
                     title={`${runtimePillInfo.actorTitle} · ${runtimePillInfo.runtimeLabel}${runtimePillInfo.modeLabel ? ` (${runtimePillInfo.modeLabel})` : ""}`}
                     aria-label={`${runtimePillInfo.actorTitle} · ${runtimePillInfo.runtimeLabel}`}
-                    className="hidden h-7 max-w-[13.5rem] min-w-0 shrink items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-50 @min-[480px]/composer:ml-auto @min-[480px]/composer:inline-flex"
+                    className="hidden h-7 max-w-[13.5rem] min-w-0 shrink items-center gap-1 rounded-md px-2 text-xs text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-50 @min-[480px]/composer:ml-auto @min-[480px]/composer:inline-flex"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="text-[11px] text-indigo-600 dark:text-indigo-400"
-                    >
-                      ✦
+                    <span className="truncate font-medium text-[var(--color-text-secondary)]">
+                      {runtimePillInfo.runtimeLabel}
                     </span>
-                    <span className="truncate">{runtimePillInfo.runtimeLabel}</span>
-                    <ChevronDownIcon size={12} className="shrink-0 opacity-65" aria-hidden="true" />
                     {runtimePillInfo.modeLabel ? (
                       <>
-                        <span aria-hidden="true" className="opacity-35">
+                        <span aria-hidden="true" className="opacity-45">
                           ·
                         </span>
-                        <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">
-                          {runtimePillInfo.modeLabel}
-                        </span>
+                        <span className="shrink-0 text-[11.5px]">{runtimePillInfo.modeLabel}</span>
                       </>
                     ) : null}
                   </button>

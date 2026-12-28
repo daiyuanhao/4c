@@ -3,24 +3,32 @@
 <meta charset="utf-8" />
 <title>4C 主机</title>
 <style>
+  :root { --panel: #fff; --line: #1c1c1914; --ink: #1d1d1b; --quiet: #6f6f69; --bg: #f3f3ef; --edge: #0000001f; }
+  :root.dark { --panel: #1c1c1f; --line: #ffffff17; --ink: #ececef; --quiet: #a1a1aa; --bg: #141415; --edge: #ffffff29; }
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; overflow: hidden; background: transparent; }
-  body { font: 500 12px/18px -apple-system, "PingFang SC", sans-serif; color: #f4f4f5; -webkit-user-select: none; user-select: none; cursor: default; }
+  body { font: 500 12px/18px -apple-system, "PingFang SC", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: default; }
   #rail { position: absolute; inset: 0; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms; }
   #rail.away { transform: translateX(-100%); opacity: 0; }
-  .host { position: absolute; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; }
-  .pic { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: 8px; background: #26262a center / cover no-repeat; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 6px 18px rgba(0, 0, 0, 0.38); transform-origin: 0 50%; transform: perspective(900px) rotateY(-20deg); transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); display: grid; place-items: center; }
-  .pic b { font-size: 26px; font-weight: 600; color: rgba(255, 255, 255, 0.5); }
+  .host { position: absolute; }
+  .go { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; outline: none; }
+  .pic { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: 8px; background: var(--bg) center / cover no-repeat; box-shadow: 0 0 0 1px var(--edge), 0 6px 18px rgba(0, 0, 0, 0.28); transform-origin: 0 50%; transform: perspective(900px) rotateY(-20deg); transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); display: grid; place-items: center; }
+  .pic b { font-size: 26px; font-weight: 600; color: var(--quiet); }
   .host.on .pic { transform: perspective(900px) rotateY(0deg) scale(1.05); }
-  .host:active .pic { transform: perspective(900px) rotateY(0deg) scale(1.01); }
-  .host.off .pic { filter: grayscale(1) brightness(0.62); }
-  .cap { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 11px; background: rgba(24, 24, 27, 0.78); white-space: nowrap; }
+  .go:active .pic { transform: perspective(900px) rotateY(0deg) scale(1.01); }
+  .host.off .pic { filter: grayscale(1) opacity(0.7); }
+  .cap { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 1px 4px rgba(0, 0, 0, 0.14); white-space: nowrap; }
   .cap span { overflow: hidden; text-overflow: ellipsis; }
-  .cap i { flex: none; font-style: normal; font-size: 11px; font-weight: 600; min-width: 16px; padding: 0 5px; line-height: 16px; border-radius: 8px; text-align: center; background: #f4f4f5; color: #18181b; }
-  .cap small { flex: none; font-size: 11px; color: rgba(244, 244, 245, 0.66); }
-  .fly { position: absolute; left: 0; top: 0; transform-origin: 0 50%; overflow: hidden; background: #26262a center / 100% 100% no-repeat; will-change: transform; display: grid; place-items: center; }
-  .fly b { font-size: 120px; font-weight: 600; color: rgba(255, 255, 255, 0.4); }
-  #play { position: absolute; inset: 0; transition: opacity 90ms linear; }
+  .cap i { flex: none; font-style: normal; font-size: 11px; font-weight: 600; min-width: 16px; padding: 0 5px; line-height: 16px; border-radius: 8px; text-align: center; background: var(--ink); color: var(--panel); }
+  .cap small { flex: none; font-size: 11px; color: var(--quiet); }
+  .hide { position: absolute; right: -10px; top: -10px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 12px; display: grid; place-items: center; background: var(--panel); color: var(--quiet); box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(0, 0, 0, 0.24); outline: none; opacity: 0; transform: scale(0.8); pointer-events: none; transition: opacity 120ms ease-out, transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .host.on .hide { opacity: 1; transform: none; pointer-events: auto; }
+  .hide.on, .hide:active { color: var(--ink); }
+  .hide svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .fly { position: absolute; left: 0; top: 0; transform-origin: 0 50%; overflow: hidden; background: var(--bg) center / 100% 100% no-repeat; will-change: transform; display: grid; place-items: center; }
+  .dot { position: absolute; top: 14.5px; width: 14px; height: 14px; border-radius: 7px; }
+  .fly b { font-size: 120px; font-weight: 600; color: var(--quiet); }
+  #play { position: absolute; inset: 0; pointer-events: none; transition: opacity 90ms ease-out; }
   #play.out { opacity: 0; }
 </style>
 <div id="rail"></div>
@@ -29,18 +37,25 @@
   "use strict";
   const rail = document.getElementById("rail");
   const play = document.getElementById("play");
-  const EASE = "cubic-bezier(0.22, 0.9, 0.26, 1)";
-  let state = { rev: 0, hosts: [], box: { tw: 148, th: 98, pitch: 142, top: 0, left: 20 } };
+  const EASE = "cubic-bezier(0.4, 0, 0.12, 1)";
+  let state = { hosts: [], box: { tw: 148, th: 98, pitch: 142, top: 0, left: 20 } };
 
   const signal = (path) => { location.href = "cccc-shell://stage/" + path; };
 
   function initial(name) { return Array.from(name.trim())[0] || "4"; }
 
+  function look({ dark, vars }) {
+    document.documentElement.classList.toggle("dark", dark);
+    for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty("--" + name, value);
+  }
+
   function thumb(host, index, box) {
-    const button = document.createElement("button");
-    button.className = "host" + (host.online ? "" : " off");
-    button.setAttribute("aria-label", "切换到" + host.name);
-    Object.assign(button.style, { left: box.left + "px", top: box.top + index * box.pitch + "px", width: box.tw + "px", height: box.th + 30 + "px" });
+    const el = document.createElement("div");
+    el.className = "host" + (host.online ? "" : " off");
+    Object.assign(el.style, { left: box.left + "px", top: box.top + index * box.pitch + "px", width: box.tw + "px", height: box.th + 30 + "px" });
+    const go = document.createElement("button");
+    go.className = "go";
+    go.setAttribute("aria-label", "切换到" + host.name);
     const pic = document.createElement("div");
     pic.className = "pic";
     pic.style.width = box.tw + "px";
@@ -53,28 +68,63 @@
     cap.appendChild(document.createElement("span")).textContent = host.name;
     if (!host.online) cap.appendChild(document.createElement("small")).textContent = "离线";
     else if (host.count) cap.appendChild(document.createElement("i")).textContent = host.count > 99 ? "99+" : host.count;
-    button.append(pic, cap);
-    return button;
+    go.append(pic, cap);
+    el.append(go);
+    return el;
   }
 
   // 左侧缩略图栏
   function render(next) {
+    const same = JSON.stringify([state.box, state.hosts.map((h) => h.key)]) === JSON.stringify([next.box, next.hosts.map((h) => h.key)]);
+    const old = same ? [...rail.children] : [];
+    const on = old.map((button) => button.classList.contains("on"));
+    if ("away" in next) reveal(!next.away);
+    // 只换了画面时原地更新，不打断悬停和正在进行的点击。
+    if (old.length && next.hosts.every((h, i) => ["name", "count", "online"].every((k) => h[k] === state.hosts[i][k]))) {
+      next.hosts.forEach((host, i) => { if (host.shot !== state.hosts[i].shot) paint(old[i].querySelector(".pic"), host); });
+      state = next;
+      return;
+    }
     state = next;
     rail.replaceChildren(...next.hosts.map((host, i) => {
       const button = thumb(host, i, next.box);
-      button.onclick = () => signal(`open?rev=${next.rev}&i=${i}`);
+      const hide = document.createElement("button");
+      hide.className = "hide";
+      hide.setAttribute("aria-label", "从左侧隐藏" + host.name);
+      hide.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9.9 5.2A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a16 16 0 0 1-2.7 3.4M6.4 6.5A15.7 15.7 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 5-1.4M3 3l18 18M10 10a2.9 2.9 0 0 0 4 4"/></svg>';
+      hide.onclick = () => signal(`hide?key=${host.key}`);
+      button.append(hide);
+      button.classList.toggle("on", Boolean(on[i]));
+      button.firstChild.onclick = () => signal(`open?key=${host.key}`);
       return button;
     }));
   }
 
+  async function paint(pic, host) {
+    await load(host.shot);
+    if (!host.shot) return;
+    pic.style.backgroundImage = `url(${host.shot})`;
+    pic.replaceChildren();
+  }
+
   // 系统只把鼠标移动交给当前窗口，悬停位置由 4C 告知。
+  let last = null;
+  let rest = null;
   function hover(x, y) {
     const { box } = state;
-    [...rail.children].forEach((button, i) => {
+    last = [x, y];
+    // 刚换上的缩略图保持落地时的样子，鼠标真正移动后才响应悬停。
+    if (rest && Math.hypot(x - rest[0], y - rest[1]) < 5) return;
+    rest = null;
+    [...rail.children].forEach((el, i) => {
       const top = box.top + i * box.pitch;
-      button.classList.toggle("on", x >= box.left && x <= box.left + box.tw && y >= top && y <= top + box.th + 30);
+      el.classList.toggle("on", x >= box.left - 8 && x <= box.left + box.tw + 12 && y >= top - 12 && y <= top + box.th + 30);
+      el.lastChild.classList.toggle("on", Math.hypot(x - box.left - box.tw + 2, y - top - 2) < 13);
     });
   }
+
+  // 点中的那张由动画层接手，原位先空出来。换好内容后会重新画出。
+  function lift(index) { rest = index < 0 ? null : last; [...rail.children].forEach((el, i) => { el.style.visibility = i === index ? "hidden" : ""; }); }
 
   function reveal(on) { rail.classList.toggle("away", !on); }
 
@@ -89,7 +139,7 @@
   let flight = null;
   async function prepare(view) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return signal(`skip?rev=${view.rev}`);
-    await Promise.all([view.from.image, view.to.image, ...view.hosts.map((h) => h.shot)].map(load));
+    await Promise.all([view.from.image, view.to.image].map(load));
     const { box, main } = view;
     const make = (side) => {
       const el = document.createElement("div");
@@ -97,38 +147,49 @@
       Object.assign(el.style, { width: main.w + "px", height: main.h + "px" });
       if (side.image) el.style.backgroundImage = `url(${side.image})`;
       else el.appendChild(document.createElement("b")).textContent = initial(side.name);
+      // 网页截图不含窗口按钮，补上，避免它们消失又出现。
+      for (const [i, color] of ["#ff5f57", "#febc2e", "#28c840"].entries()) {
+        const dot = document.createElement("div");
+        dot.className = "dot";
+        dot.style.left = 14 + i * 23 + "px";
+        dot.style.background = color;
+        dot.style.opacity = side === view.from ? 1 : 0;
+        el.append(dot);
+      }
       return el;
     };
     const k = box.tw / main.w;
-    const slot = (index) => ({
-      transform: `translate(${view.rail.x + box.left}px, ${view.rail.y + box.top + index * box.pitch + (box.th - main.h) / 2}px) scale(${k}) perspective(${900 / k}px) rotateY(-20deg)`,
+    // 鼠标指着的缩略图是摆正放大的，从那个样子起飞。
+    const slot = (index, flat) => ({
+      transform: `translate(${view.rail.x + box.left}px, ${view.rail.y + box.top + index * box.pitch + (box.th - main.h) / 2}px) scale(${flat ? k * 1.05 : k}) perspective(${900 / k}px) rotateY(${flat ? 0 : -20}deg)`,
       borderRadius: 8 / k + "px",
-      boxShadow: `0 0 0 ${1 / k}px rgba(255,255,255,0.2), 0 ${6 / k}px ${18 / k}px rgba(0,0,0,0.38)`,
+      boxShadow: `0 0 0 ${1 / k}px var(--edge), 0 ${6 / k}px ${18 / k}px rgba(0,0,0,0.28)`,
     });
     const front = {
       transform: `translate(${main.x}px, ${main.y}px) scale(1) perspective(${900 / k}px) rotateY(0deg)`,
       borderRadius: main.r + "px",
-      boxShadow: "0 0 0 1px rgba(255,255,255,0.12), 0 24px 60px rgba(0,0,0,0.45)",
+      boxShadow: "0 0 0 1px var(--edge), 0 24px 60px rgba(0,0,0,0.45)",
     };
-    const layer = document.createElement("div");
-    Object.assign(layer.style, { position: "absolute", left: view.rail.x + "px", top: view.rail.y + "px" });
-    view.hosts.forEach((host, i) => { if (i !== view.to.index) layer.appendChild(thumb(host, i, box)); });
     const from = make(view.from);
     const to = make(view.to);
     Object.assign(from.style, front);
-    Object.assign(to.style, slot(view.to.index));
+    Object.assign(to.style, slot(view.index, view.flat));
     play.classList.remove("out");
-    play.replaceChildren(layer, from, to);
-    flight = { from, to, front, back: slot(view.back) };
+    play.replaceChildren(from, to);
+    flight = { rev: view.rev, from, to, front, back: slot(view.index) };
     // 等这一帧真正画出来，再让原窗口隐藏。
     requestAnimationFrame(() => requestAnimationFrame(() => signal(`ready?rev=${view.rev}`)));
   }
 
   function go() {
     if (!flight) return;
-    const timing = { duration: 420, easing: EASE, fill: "forwards" };
-    flight.to.animate([pick(flight.to), flight.front], timing);
-    flight.from.animate([pick(flight.from), flight.back], timing);
+    const { rev, from, to, front, back } = flight;
+    const timing = { duration: 280, easing: EASE, fill: "forwards" };
+    // 缩略图上没有窗口按钮，随大小淡入淡出。
+    for (const dot of from.querySelectorAll(".dot")) dot.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+    for (const dot of to.querySelectorAll(".dot")) dot.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+    from.animate([pick(from), back], timing);
+    to.animate([pick(to), front], timing).finished.then(() => signal(`landed?rev=${rev}`), () => {});
   }
   function pick(el) { return { transform: el.style.transform, borderRadius: el.style.borderRadius, boxShadow: el.style.boxShadow }; }
 
@@ -136,9 +197,11 @@
   function clear() { play.replaceChildren(); flight = null; }
 
   document.addEventListener("contextmenu", (event) => event.preventDefault());
+  if (window.__look) look(window.__look);
   if (window.__stage) {
     if (window.__stage.away) { rail.style.transition = "none"; reveal(false); void rail.offsetWidth; rail.style.transition = ""; }
     render(window.__stage);
+    setTimeout(() => signal("loaded"));
   }
 </script>
 </html>
