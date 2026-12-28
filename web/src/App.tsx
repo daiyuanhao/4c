@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import i18n from "i18next";
 import { reloadPage } from "./features/connect/reloadPage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { RemoveActorDialog } from "./components/modals/RemoveActorDialog";
 import { DropOverlay } from "./components/DropOverlay";
 const DeleteGroupConfirmModal = lazy(() =>
   import("./components/modals/DeleteGroupConfirmModal").then((m) => ({
@@ -213,6 +214,7 @@ export default function App({
     startNewActorSession,
     editActor,
     removeActor,
+    removeDialog,
     openActorInbox,
   } = useActorActions(selectedGroupId);
 
@@ -862,6 +864,8 @@ export default function App({
           </Suspense>
         </ErrorBoundary>
       ) : null}
+
+      {removeDialog ? <RemoveActorDialog {...removeDialog} /> : null}
 
       {deleteDialog ? (
         <Suspense fallback={null}>

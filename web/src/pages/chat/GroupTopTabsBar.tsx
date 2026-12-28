@@ -91,6 +91,7 @@ function GroupTopMemberTabView({
   isDark,
   readOnly = false,
   actorStatusProvisional,
+  messagesActive,
   activeMode,
   liveSyncState = null,
   embedded = false,
@@ -103,6 +104,7 @@ function GroupTopMemberTabView({
   isDark: boolean;
   readOnly?: boolean;
   actorStatusProvisional: boolean;
+  messagesActive: boolean;
   /** primary: 当前单页选中或分屏焦点；visible: 分屏同屏显示中；none: 未在当前屏 */
   activeMode: "primary" | "visible" | "none";
   /** 与聊天流 InlineLiveTurn 生命周期同步，避免回复落盘后绿点滞留。 */
@@ -389,8 +391,9 @@ function GroupTopMemberTabView({
                       menu.onKeyDown(event);
                     }
                   : undefined,
-                "aria-label":
-                  item.runner === "headless"
+                "aria-label": messagesActive
+                  ? item.actorLabel
+                  : item.runner === "headless"
                     ? t("chat:runtimeDockOpenLiveWork", {
                         name: item.actorLabel,
                         defaultValue: `Open live work for ${item.actorLabel}`,
@@ -548,6 +551,7 @@ const GroupTopMemberTab = memo(
     prev.isDark === next.isDark &&
     prev.readOnly === next.readOnly &&
     prev.actorStatusProvisional === next.actorStatusProvisional &&
+    prev.messagesActive === next.messagesActive &&
     prev.activeMode === next.activeMode &&
     prev.liveSyncState === next.liveSyncState &&
     prev.embedded === next.embedded &&
@@ -657,7 +661,13 @@ export function GroupTopTabsBar({
     tabs[next]?.focus();
   };
 
-  const showTuiToggle = isMemberTuiToggle || Boolean(terminal);
+  // The member switch opens the whole terminal grid. Keep its return path and
+  // the independent Group shell even when every member uses structured output.
+  const hasTuiMember = items.some(({ actor }) => {
+    const mode = actor.effective_runtime_mode ?? actor.runtime_mode;
+    return mode !== "structured" && mode !== "acp";
+  });
+  const showTuiToggle = isMemberTuiToggle ? isTerminalView || hasTuiMember : Boolean(terminal);
   const hasTrailingSection =
     items.length > 0 || showTuiToggle || (!readOnly && Boolean(onAddAgent));
   const terminalLabel = isMemberTuiToggle
@@ -748,6 +758,7 @@ export function GroupTopTabsBar({
               isDark={isDark}
               readOnly={readOnly}
               actorStatusProvisional={actorStatusProvisional}
+              messagesActive={messagesActive}
               activeMode={activeMode}
               liveSyncState={resolveLiveSyncState(item.actorId, liveTurnSync)}
               embedded={embedded}
@@ -773,7 +784,7 @@ export function GroupTopTabsBar({
           </button>
         ) : null}
 
-        {/* 当存在成员或群终端时固定预留同宽槽位，避免在「消息 ↔ 成员」切换时右侧按钮显隐挤压整个 Tab 栏。 */}
+        {/* 仅在成员对话有终端入口时预留同宽槽位。 */}
         {showTuiToggle ? (
           <button
             type="button"
@@ -819,7 +830,7 @@ export function GroupTopTabsBar({
               />
             ) : null}
           </button>
-        ) : items.length > 0 ? (
+        ) : hasTuiMember ? (
           <span aria-hidden="true" className="inline-block w-7 shrink-0 pointer-coarse:w-9" />
         ) : null}
       </div>

@@ -16,6 +16,7 @@ vi.mock("../features/sharedGroups/sharedGroupApi", async (original) => ({
   readSharedStatus: vi.fn(),
 }));
 vi.mock("../services/api", () => ({
+  searchChatMessages: vi.fn(async () => ({ ok: true, result: { events: [] } })),
   sendMessage: vi.fn(),
   sendCrossGroupMessage: vi.fn(),
   replyMessage: vi.fn(),
@@ -32,12 +33,13 @@ const actors = ["peer-1", "peer-2"].map(
 let root: Root;
 let host: HTMLDivElement;
 let chat: ReturnType<typeof useChatTab>;
-function Harness({ members = actors }: { members?: Actor[] }) {
+function Harness({ members = actors, direct }: { members?: Actor[]; direct?: string }) {
   const selectedGroupId = useGroupStore((s) => s.selectedGroupId);
   chat = useChatTab({
     selectedGroupId,
     selectedGroupRunning: false,
     actors: members,
+    directMember: direct ? { id: direct } : null,
     recipientActors: members,
   });
   return (
@@ -478,5 +480,139 @@ describe("composer recipient isolation through actual send callbacks", () => {
       ["@chet"],
     ]);
     expect(useUIStore.getState().errorMsg).toContain("Address Chet in this Group");
+  });
+});
+
+describe("sending to a stopped member from its own conversation", () => {
+  const response = {
+    ok: true as const,
+    result: {
+      event: {
+        id: "wake-event",
+        kind: "chat.message",
+        group_id: "g-a",
+        by: "user",
+        data: { to: ["peer-2"], text: "first message", message_mode: "send" },
+      },
+    },
+  };
+  const open = async (id: string, running = false) => {
+    const members = actors.map((actor) => ({
+      ...actor,
+      runtime: "codex",
+      running,
+      enabled: running,
+    }));
+    await act(async () => root.render(<Harness members={members} direct={id} />));
+  };
+
+  it("addresses the locked member once, shows a wake only on acceptance, then clears it on start", async () => {
+    await open("peer-2");
+    expect(chat.directMemberWake).toBe("stopped");
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    vi.mocked(api.sendMessage).mockResolvedValue(response);
+    await act(async () => {
+      await Promise.all([chat.sendMessage(), chat.sendMessage()]);
+    });
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.sendMessage).mock.calls[0].slice(0, 5)).toEqual([
+      "g-a",
+      "first message",
+      ["peer-2"],
+      undefined,
+      "send",
+    ]);
+    expect(chat.directMemberWake).toBe("waking");
+    await open("peer-2", true);
+    expect(chat.directMemberWake).toBeNull();
+    await open("peer-2");
+    expect(chat.directMemberWake).toBe("stopped");
+  });
+
+  it("does not carry a pending wake to a different member", async () => {
+    await open("peer-2");
+    vi.mocked(api.sendMessage).mockResolvedValue(response);
+    await act(async () => chat.sendMessage());
+    expect(chat.directMemberWake).toBe("waking");
+    await open("peer-1");
+    expect(chat.directMemberWake).toBe("stopped");
+    await open("peer-2");
+    expect(chat.directMemberWake).toBe("stopped");
+  });
+
+  it("keeps the draft on failure and does not announce a wake on replay", async () => {
+    await open("peer-2");
+    vi.mocked(api.sendMessage).mockResolvedValueOnce({
+      ok: false,
+      error: { code: "network_error", message: "offline" },
+    });
+    await act(async () => chat.sendMessage());
+    expect(chat.directMemberWake).toBe("stopped");
+    expect(useComposerStore.getState().composerText).toBe("first message");
+    vi.mocked(api.sendMessage).mockResolvedValueOnce({
+      ...response,
+      result: { ...response.result, duplicate: true },
+    });
+    await act(async () => chat.sendMessage());
+    expect(chat.directMemberWake).toBe("stopped");
+    const [first, retry] = vi.mocked(api.sendMessage).mock.calls;
+    expect(first[5]).toBeTruthy();
+    expect(retry[5]).toBe(first[5]);
+  });
+
+  it("does not report a wake for a canceled upload", async () => {
+    await open("peer-2");
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    try {
+      vi.mocked(api.sendMessage).mockImplementationOnce(
+        (_group, _text, _to, _files, _mode, _id, _refs, signal) =>
+          new Promise((resolve) =>
+            signal?.addEventListener("abort", () =>
+              resolve({ ok: false, error: { code: "aborted", message: "cancelled" } }),
+            ),
+          ),
+      );
+      const file = new File(["demo"], "test.txt");
+      await act(async () => useComposerStore.getState().setComposerFiles([file]));
+      let pending!: Promise<void>;
+      await act(async () => {
+        pending = chat.sendMessage();
+        await Promise.resolve();
+      });
+      expect(chat.uploadInFlight).toBe(true);
+      expect(chat.directMemberWake).toBe("stopped");
+      await act(async () => {
+        chat.stopUploadWaiting();
+        await pending;
+      });
+      expect(chat.directMemberWake).toBe("stopped");
+      expect(useComposerStore.getState().composerFiles).toEqual([file]);
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+    }
+  });
+
+  it("rechecks a delayed startup once and never resends the message", async () => {
+    await open("peer-2");
+    const original = useGroupStore.getState().refreshActors;
+    const refreshActors = vi.fn(async () => {});
+    vi.useFakeTimers();
+    try {
+      useGroupStore.setState({ refreshActors });
+      vi.mocked(api.sendMessage).mockResolvedValue(response);
+      await act(async () => chat.sendMessage());
+      expect(chat.directMemberWake).toBe("waking");
+      await act(async () => vi.advanceTimersByTimeAsync(5100));
+      expect(refreshActors).toHaveBeenCalledExactlyOnceWith("g-a");
+      expect(chat.directMemberWake).toBe("stopped");
+      await act(async () => vi.advanceTimersByTimeAsync(5100));
+      expect(refreshActors).toHaveBeenCalledTimes(1);
+      expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      useGroupStore.setState({ refreshActors: original });
+      vi.useRealTimers();
+    }
   });
 });

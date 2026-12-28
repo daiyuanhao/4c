@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { useGroupStore } from "../../stores";
+import type { DirectMemberWake } from "../../hooks/chat/useDirectMemberWake";
 import { ChatComposer } from "./ChatComposer";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -16,11 +17,15 @@ function DesktopHarness({
   unavailableRecipients = [],
   directRecipientId = null,
   directRecipientName,
+  directMemberWake,
+  onSend,
 }: {
   initialTokens?: string[];
   unavailableRecipients?: string[];
   directRecipientId?: string | null;
   directRecipientName?: string;
+  directMemberWake?: DirectMemberWake;
+  onSend?: () => void;
 }) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -49,6 +54,7 @@ function DesktopHarness({
       onClearQuotedVoiceDocumentRef={noop}
       directRecipientId={directRecipientId}
       directRecipientName={directRecipientName}
+      directMemberWake={directMemberWake}
       toTokens={tokens}
       unavailableRecipients={unavailableRecipients}
       onToggleRecipient={(token) =>
@@ -64,7 +70,7 @@ function DesktopHarness({
       composerRef={composerRef}
       setComposerText={useComposerStore.getState().setComposerText}
       prefixOnlyDraft={false}
-      onSendMessage={noop}
+      onSendMessage={onSend ?? noop}
       showMentionMenu={false}
       setShowMentionMenu={noop}
       mentionSuggestions={[]}
@@ -125,5 +131,40 @@ describe("ChatComposer desktop slim layout", () => {
     // 切回「消息」Tab 时收件人栏恢复显示。
     await act(async () => root.render(<DesktopHarness directRecipientId={null} />));
     expect(host.querySelector("[data-composer-recipient-row]")).not.toBeNull();
+  });
+  it("shows automatic wake before sending and keeps the same click and Enter actions", async () => {
+    const send = vi.fn();
+    const view = (state: DirectMemberWake) =>
+      act(async () =>
+        root.render(
+          <DesktopHarness directRecipientId="design" directMemberWake={state} onSend={send} />,
+        ),
+      );
+    await view("stopped");
+    const box = host.querySelector("textarea")!;
+    const button = host.querySelector<HTMLButtonElement>("[data-composer-send-primary]")!;
+    expect(box.placeholder).toBe("workView.memberWakeOnSend");
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-label")).toBe("workView.wakeAndSend");
+    expect(button.title).toBe("workView.wakeAndSendShortcut");
+    await act(async () => useComposerStore.getState().setComposerText("continue"));
+    expect(send).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(false);
+    await act(async () => button.click());
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    await act(async () => useComposerStore.getState().setComposerText(""));
+    await view("waking");
+    expect(box.placeholder).toBe("workView.memberWaking");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("workView.memberWaking");
+    await view(null);
+    expect(box.placeholder).toBe("workView.directMemberPlaceholder");
+    expect(button.getAttribute("aria-label")).toBe("sendMessage");
+    await view("manual");
+    expect(box.placeholder).toBe("workView.memberManualStart");
+    expect(button.getAttribute("aria-label")).toBe("sendMessage");
   });
 });

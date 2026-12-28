@@ -555,6 +555,67 @@ async fn mail_result_names_recipients_that_cannot_act_on_it_yet() {
 }
 
 #[tokio::test]
+async fn direct_user_send_wakes_only_the_stopped_member_and_a_retry_does_not_wake_twice() {
+    let _guard = crate::DAEMON_TEST_LOCK.lock().await;
+    let (temp, daemon, client, group_id) = setup("direct-send-wake", false).await;
+    add_sender(&client, &group_id).await;
+    call(
+        &client,
+        "actor_stop",
+        json!({"group_id":group_id,"actor_id":"sender","by":"user"}),
+    )
+    .await;
+    stop_peer(&client, &group_id).await;
+    let args = json!({
+        "group_id":group_id,"by":"user","to":["peer1"],"message_mode":"send",
+        "text":"resume this conversation","client_id":"direct-wake-1"
+    });
+    let sent = call(&client, "send", args.clone()).await;
+    let source = sent.result["event"]["id"].as_str().expect("event id");
+    let path = group_ledger_path(&temp, &group_id);
+    wait_for_accepted_delivery(&path, source).await;
+    let state = call(
+        &client,
+        "actor_list",
+        json!({"group_id":group_id,"by":"user"}),
+    )
+    .await;
+    let actors = state.result["actors"].as_array().expect("actors");
+    for (id, running) in [("peer1", true), ("sender", false)] {
+        let actor = actors.iter().find(|a| a["id"] == id).expect("member");
+        assert_eq!(actor["enabled"], running);
+        assert_eq!(actor["running"], running);
+    }
+
+    // A lost response can be retried after another deliberate stop.
+    stop_peer(&client, &group_id).await;
+    let replay = call(&client, "send", args).await;
+    assert_eq!(replay.result["duplicate"], true);
+    assert_eq!(replay.result["event"]["id"], source);
+    let state = call(
+        &client,
+        "actor_list",
+        json!({"group_id":group_id,"by":"user"}),
+    )
+    .await;
+    assert!(
+        state.result["actors"]
+            .as_array()
+            .expect("actors")
+            .iter()
+            .all(|a| a["enabled"] == false)
+    );
+    assert_eq!(
+        delivery_states(&path, source)
+            .iter()
+            .filter(|s| *s == "accepted")
+            .count(),
+        1
+    );
+    shutdown(&client, daemon).await;
+}
+
+#[tokio::test]
 async fn directed_message_resumes_a_paused_group_and_stopped_actor() {
     let _guard = crate::DAEMON_TEST_LOCK.lock().await;
     let (temp, daemon, client, group_id) = setup("actor-start-recovery", false).await;

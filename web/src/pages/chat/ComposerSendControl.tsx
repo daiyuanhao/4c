@@ -6,6 +6,7 @@ import { preserveComposerFocusOnSend } from "./composerSendFocus";
 
 export function ComposerSendControl({
   onSend,
+  wakeOnSend = false,
   onStopUploadWaiting,
   onStopActiveTurn,
   canStopActiveTurn = false,
@@ -15,6 +16,7 @@ export function ComposerSendControl({
   title,
 }: {
   onSend: () => void;
+  wakeOnSend?: boolean;
   onStopUploadWaiting?: () => void;
   onStopActiveTurn?: () => void;
   canStopActiveTurn?: boolean;
@@ -27,6 +29,7 @@ export function ComposerSendControl({
   const sendIcon = <SendIcon data-composer-send-icon size={14} strokeWidth={1.25} />;
   const showStopPrimary = !canSend && !busy && canStopActiveTurn && Boolean(onStopActiveTurn);
   const emphasizePrimary = canSend && !busy;
+  const showWakeLabel = wakeOnSend && !busy;
   return (
     <div
       data-composer-send-control
@@ -72,22 +75,22 @@ export function ComposerSendControl({
           data-composer-send-primary
           onPointerDown={preserveComposerFocusOnSend}
           data-busy={busy ? "" : undefined}
-          className={`!h-9 !min-h-9 !w-9 !min-w-9 rounded-full px-0 text-xs shadow-none @min-[600px]/composer:!h-8 @min-[600px]/composer:!min-h-8 @min-[600px]/composer:!w-auto @min-[600px]/composer:!min-w-9 @min-[600px]/composer:px-3 ${
+          className={`!h-9 !min-h-9 !min-w-9 rounded-full text-xs shadow-none ${showWakeLabel ? "!w-auto px-3" : "!w-9 px-0"} @min-[600px]/composer:!h-8 @min-[600px]/composer:!min-h-8 @min-[600px]/composer:!w-auto @min-[600px]/composer:!min-w-9 @min-[600px]/composer:px-3 ${
             emphasizePrimary
               ? "hover:brightness-100 hover:bg-[color-mix(in_srgb,var(--primary)_86%,var(--primary-foreground))] active:bg-[color-mix(in_srgb,var(--primary)_94%,var(--primary-foreground))] dark:hover:bg-[color-mix(in_srgb,var(--primary)_55%,white)] dark:active:bg-[color-mix(in_srgb,var(--primary)_90%,black)]"
               : ""
           }`}
           onClick={onSend}
           disabled={busy || !canSend}
-          aria-label={busy ? t("sending") : t("sendMessage")}
+          aria-label={busy ? t("sending") : t(wakeOnSend ? "workView.wakeAndSend" : "sendMessage")}
           title={busy ? t("sending") : title}
         >
           {busy ? <LcdSpinner className="h-4 w-4">{sendIcon}</LcdSpinner> : sendIcon}
           <span
             data-composer-send-label
-            className="hidden max-w-28 truncate @min-[600px]/composer:inline"
+            className={`max-w-28 truncate ${showWakeLabel ? "inline" : "hidden @min-[600px]/composer:inline"}`}
           >
-            {t("modeSend")}
+            {t(showWakeLabel ? "workView.wakeAndSend" : "modeSend")}
           </span>
         </Button>
       )}

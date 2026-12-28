@@ -90,6 +90,7 @@ import {
 } from "./chat/chatMessageSend";
 import { prepareComposerMessage } from "./chat/prepareComposerMessage";
 import { useChatMessageActions } from "./chat/useChatMessageActions";
+import { useDirectMemberWake } from "./chat/useDirectMemberWake";
 import { useChatMessageView } from "./chat/useChatMessageView";
 import {
   matchesChatFilters,
@@ -353,6 +354,17 @@ export function useChatTab({
   );
   const enqueueOutbox = useChatOutboxStore((s) => s.enqueue);
   const removeOutbox = useChatOutboxStore((s) => s.remove);
+  const directActor =
+    directMember &&
+    selectedGroupActorsSettled &&
+    !groupDoc?.runtime_switches?.some((item) => item.actor_id === directMember.id && item.pending)
+      ? actors.find((actor) => actor.id === directMember.id)
+      : undefined;
+  const { directMemberWake, sentToMember } = useDirectMemberWake(
+    selectedGroupId,
+    directActor,
+    events,
+  );
   const sendInFlightRef = useRef(false);
   const [sendInFlight, setSendInFlight] = useState(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -1638,6 +1650,7 @@ export function useChatTab({
           promoteStreamingEventsByPrefix(`local:${localId}:`, canonicalEventId, selectedGroupId);
         }
         completeCanonicalOutboxReconciliation(selectedGroupId, reconciliation);
+        if (lockedDirectRecipient && !result?.duplicate) sentToMember(canonicalEvent);
       }
       if (fileInputRef?.current) fileInputRef.current.value = "";
       const currentGroups = useGroupStore.getState();
@@ -1705,6 +1718,7 @@ export function useChatTab({
   }, [
     selectedGroupId,
     directMember,
+    sentToMember,
     tryExecuteSlashCommand,
     slashCommands,
     validRecipientSet,
@@ -1807,6 +1821,7 @@ export function useChatTab({
     // UI state
     busy,
     sendInFlight,
+    directMemberWake,
     uploadInFlight,
     stopUploadWaiting,
     showScrollButton,

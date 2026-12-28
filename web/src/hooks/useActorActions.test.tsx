@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import * as api from "../services/api";
 import * as nativeApi from "../services/api/localSessions";
 import { useGroupStore, useInboxStore, useModalStore, useUIStore } from "../stores";
+import { RemoveActorDialog } from "../components/modals/RemoveActorDialog";
 import { useActorActions } from "./useActorActions";
 import i18n, { i18nReady } from "../i18n";
 import type { Actor, LedgerEvent } from "../types";
@@ -49,6 +50,20 @@ describe("useActorActions confirmation", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("never relies on a WebView confirm or removes a replacement with the same ID", async () => {
+    const confirm = vi.fn(async () => false);
+    vi.stubGlobal("confirm", confirm);
+    const remove = vi.spyOn(api, "removeActor");
+    await act(async () => actions.removeActor(actor));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(actions.removeDialog?.actor).toBe(actor);
+    useGroupStore.setState({ actors: [{ ...actor, generation: "replacement" }] });
+    await act(async () => actions.removeDialog!.onConfirm());
+    expect(remove).not.toHaveBeenCalled();
+    expect(actions.removeDialog).toBeNull();
   });
 
   it("offers the terminal after the user opens another pane, and withdraws it once answered", async () => {
@@ -316,6 +331,7 @@ describe("useActorActions concurrent", () => {
       const refreshActors = vi.fn().mockResolvedValue(undefined);
       useGroupStore.setState({
         selectedGroupId: "g1",
+        actors: [{ id: "a" }],
         loadGroup,
         refreshActors,
         refreshGroups: vi.fn().mockResolvedValue(undefined),
@@ -323,12 +339,8 @@ describe("useActorActions concurrent", () => {
       });
       useUIStore.setState({ actorBusy: {} });
       useUIStore.getState().revealTerminal("g1", "a");
-      vi.stubGlobal(
-        "confirm",
-        vi.fn(() => true),
-      );
       let finish!: () => void;
-      vi.spyOn(api, "removeActor").mockImplementation(
+      const remove = vi.spyOn(api, "removeActor").mockImplementation(
         () =>
           new Promise((resolve) => {
             finish = () =>
@@ -345,9 +357,13 @@ describe("useActorActions concurrent", () => {
       let pending!: Promise<void>;
       try {
         await act(async () => root.render(<Probe />));
+        await act(async () => actions.removeActor({ id: "a" }));
+        expect(remove).not.toHaveBeenCalled();
         await act(async () => {
-          pending = actions.removeActor({ id: "a" } as Actor);
+          pending = actions.removeDialog!.onConfirm();
+          await actions.removeDialog!.onConfirm();
         });
+        expect(remove).toHaveBeenCalledExactlyOnceWith("g1", "a");
         if (nextView === "same-actor-other-group") {
           useGroupStore.setState({ selectedGroupId: "g2" });
           useUIStore.getState().revealTerminal("g2", "a");
@@ -440,8 +456,6 @@ describe("useActorActions concurrent", () => {
       clearStreamingEventsForActor,
     });
     useUIStore.setState({ activeTab: "native", actorBusy: {} });
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirm);
     const remove = vi
       .spyOn(api, "removeActor")
       .mockResolvedValue({ ok: true, result: {} } as Awaited<ReturnType<typeof api.removeActor>>);
@@ -457,7 +471,7 @@ describe("useActorActions concurrent", () => {
     let actions!: ReturnType<typeof useActorActions>;
     function Probe() {
       actions = useActorActions("g_native");
-      return null;
+      return actions.removeDialog ? <RemoveActorDialog {...actions.removeDialog} /> : null;
     }
     const host = document.createElement("div");
     const root = createRoot(host);
@@ -468,6 +482,13 @@ describe("useActorActions concurrent", () => {
       enabled: true,
       running: true,
     };
+    useGroupStore.setState({ actors: [actor] });
+    const click = async (key: "cancel" | "remove") => {
+      const button = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+      ].find((item) => item.textContent === i18n.t(`common:${key}`));
+      await act(async () => button!.click());
+    };
     try {
       await act(async () => root.render(<Probe />));
       for (const [language, warning] of [
@@ -477,15 +498,17 @@ describe("useActorActions concurrent", () => {
       ]) {
         await i18n.changeLanguage(language);
         await act(async () => actions.removeActor(actor));
-        const prompt = confirm.mock.lastCall?.[0];
+        const prompt = document.querySelector('[role="dialog"]')?.textContent;
         expect(prompt).toContain(actor.title);
         expect(prompt).toContain(warning);
+        await click("cancel");
+        expect(actions.removeDialog).toBeNull();
       }
       expect(remove).not.toHaveBeenCalled();
       expect(refreshActors).not.toHaveBeenCalled();
       expect(useUIStore.getState().activeTab).toBe("native");
-      confirm.mockReturnValue(true);
       await act(async () => actions.removeActor(actor));
+      await click("remove");
       expect(remove).toHaveBeenCalledExactlyOnceWith("g_native", "native");
       expect(clearStreamingEventsForActor).toHaveBeenCalledExactlyOnceWith("native", "g_native");
       expect(refreshActors).toHaveBeenCalledExactlyOnceWith("g_native");

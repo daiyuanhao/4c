@@ -230,9 +230,12 @@ stops running Agents while preserving their enabled settings. Pending operations
 delete menu actions to prevent duplicate submissions. Read-only views retain passive status
 indicators. On mobile, use the same header control; collapsed sidebar icons remain navigation.
 
-Use **Messages / Terminals** in the Group header to switch the current Group's work view.
-On narrow headers, the view icon switches between these views. Presentation also opens from
-the header through the bookmark icon, beside the **Files** folder icon on desktop, with its own update indicator. Tooltips and accessible names identify these controls. View, search and context controls align with the main work area as the side panel resizes. Files and Presentation
+The Group header hides the terminal switch in member conversations when every
+member uses structured output or ACP. An open terminal still has a switch back
+to chat. Administrators can open the shared Group terminal from **Messages**.
+
+Presentation opens from the bookmark icon in the header, beside the **Files**
+folder icon on desktop, with its own update indicator. Tooltips and accessible names identify these controls. View, search and context controls align with the main work area as the side panel resizes. Files and Presentation
 share one side column: selecting the other swaps panels; selecting the active one closes it.
 In **Terminals**, the message composer is hidden so the panes reach the member bar. **Message**
 at the right end of the member bar opens it with the cursor in the text box, and **Hide** puts it
@@ -1662,6 +1665,11 @@ Open an existing Agent to inspect its Runtime and use its available lifecycle
 actions. The Group status button controls the whole Group's enabled Agents and
 message delivery; pausing delivery does not stop work already in progress.
 
+To remove an Agent, open **…** on its tab, choose **Remove**, and confirm in
+the app. Removing a running Agent stops it first. Removing a linked native
+session leaves the original application and session running. In both cases,
+unfinished tasks are unassigned and unanswered requests from that Agent close.
+
 DeepSeek has a **DeepSeek connection** form in its Runtime settings. Enter an
 API base URL, the exact model ID supplied by the service, and its API key, then
 use **Save & Restart**. Without a saved value the Agent uses `DEEPSEEK_BASE_URL`
@@ -1887,6 +1895,11 @@ If a selected recipient is no longer available, its chip says so and can be remo
 ordinary recipient does not silently remove it; resolve the unavailable target before sending the
 message. A reply to a former Group member keeps that member as an unavailable recipient rather than
 silently choosing someone else.
+
+In a stopped member's conversation, **Wake and send** sends the message and
+starts that member. Enter does the same. Opening the conversation or writing
+a draft leaves the member stopped. If the member requires a manual start,
+follow the prompt in the message box first.
 
 Broadcasts (`@all` and `@peers`, including the Group's default broadcast target) leave
 disabled agents stopped and deliver to enabled recipients. To wake a disabled agent,

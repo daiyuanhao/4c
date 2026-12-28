@@ -181,6 +181,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     chatEmptyState: "ready",
     busy: captured.busy,
     sendInFlight: false,
+    directMemberWake: null,
     uploadInFlight: false,
     stopUploadWaiting: vi.fn(),
     showScrollButton: false,

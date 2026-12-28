@@ -136,6 +136,45 @@ describe("GroupTopTabsBar", () => {
     expect(activeToggle.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("hides the member terminal key for structured and ACP groups until a TUI member appears", async () => {
+    const member = { activeMemberId: "dev", terminal: { running: false } };
+    const structured: Actor = { ...baseActors[0], runtime_mode: "structured" };
+    const acp: Actor = { ...baseActors[1], runtime_mode: "acp" };
+    for (const actors of [[structured], [acp], [structured, acp]]) {
+      await renderBar({ ...member, actors, activeMemberId: actors[0].id });
+      expect(host.querySelector("[data-group-tui-toggle], [data-group-terminal-key]")).toBeNull();
+      expect(host.querySelector("[data-group-tab-member]")?.getAttribute("aria-label")).toBe(
+        actors[0].title,
+      );
+      expect(host.querySelector("[data-group-tab-add]")).not.toBeNull();
+    }
+
+    // The running mode wins over a saved change that has not taken effect yet.
+    await renderBar({
+      ...member,
+      actors: [structured, { ...acp, effective_runtime_mode: "default" }],
+    });
+    expect(host.querySelector('[data-group-tui-toggle="chat"]')).not.toBeNull();
+    await renderBar({
+      ...member,
+      actors: [
+        { ...structured, runtime_mode: "default", effective_runtime_mode: "structured" },
+        acp,
+      ],
+    });
+    expect(host.querySelector("[data-group-tui-toggle]")).toBeNull();
+  });
+
+  it("keeps the way back from a terminal and the separate Group shell in structured groups", async () => {
+    const actors: Actor[] = [{ ...baseActors[0], runtime_mode: "structured" }];
+    const props = await renderBar({ actors, activeMemberId: "dev", messagesActive: false });
+    const back = host.querySelector<HTMLButtonElement>('[data-group-tui-toggle="tui"]')!;
+    await act(async () => back.click());
+    expect(props.onToggleTuiMode).toHaveBeenCalledOnce();
+    await renderBar({ actors, terminal: { running: false } });
+    expect(host.querySelector('[data-group-terminal-key="closed"]')).not.toBeNull();
+  });
+
   it("marks primary and visible tabs in split mode and switches back to messages", async () => {
     const props = await renderBar({
       messagesActive: false,

@@ -38,9 +38,11 @@ import { getChatSession, useUIStore } from "../../stores/useUIStore";
 import {
   filterSlashCommands,
   normalizeSlashCommandInput,
+  parseSlashCommandInput,
   getVisibleSlashCommandPage,
   type SlashCommandItem,
 } from "../../utils/slashCommands";
+import type { DirectMemberWake } from "../../hooks/chat/useDirectMemberWake";
 import { getComposerCanSend } from "./chatComposerActions";
 import { ComposerFileTray } from "./ComposerFileTray";
 import { ComposerMentionOverlay } from "./ComposerMentionOverlay";
@@ -175,6 +177,7 @@ export interface ChatComposerProps {
   /** 处于成员 Tab 的 1 对 1 对话模式时锁定收件人并隐藏群聊 @ 收件人行。 */
   directRecipientId?: string | null;
   directRecipientName?: string;
+  directMemberWake?: DirectMemberWake;
   sharedPeople?: SharedGroupPerson[];
   sharedChat?: boolean;
   sharedAgents?: SharedGroupAgent[];
@@ -249,6 +252,7 @@ export function ChatComposer({
   onClearQuotedVoiceDocumentRef,
   directRecipientId = null,
   directRecipientName,
+  directMemberWake,
   sharedPeople,
   sharedChat = false,
   sharedAgents,
@@ -872,11 +876,6 @@ export function ChatComposer({
     if (busy === "send") return t("busy");
     return t("attachFile");
   })();
-  const sendShortcutLabel = "Enter";
-  const sendButtonTitle = t("sendMessageWithShortcut", {
-    shortcut: sendShortcutLabel,
-    defaultValue: "Send message ({{shortcut}})",
-  });
   const composerTextLayout = classNames(
     "whitespace-pre-wrap break-words",
     compactViewport ? "py-1.5" : "py-3",
@@ -908,6 +907,31 @@ export function ChatComposer({
   const directMemberDisplayName =
     directRecipientName ||
     (directRecipientId ? memberNames.get(directRecipientId) || directRecipientId : "");
+  const memberWake =
+    isDirectMemberChat &&
+    composerGroupSettled &&
+    !fixedReply &&
+    (!destGroupId || destGroupId === selectedGroupId) &&
+    !replyTarget?.toChet &&
+    !parseSlashCommandInput(composerText, slashCommands)
+      ? directMemberWake
+      : null;
+  const wakeOnSend = memberWake === "stopped";
+  const sendShortcutLabel = "Enter";
+  const sendButtonTitle = wakeOnSend
+    ? t("workView.wakeAndSendShortcut", { shortcut: sendShortcutLabel })
+    : t("sendMessageWithShortcut", {
+        shortcut: sendShortcutLabel,
+        defaultValue: "Send message ({{shortcut}})",
+      });
+  const memberPlaceholder =
+    memberWake === "waking"
+      ? "workView.memberWaking"
+      : memberWake === "manual"
+        ? "workView.memberManualStart"
+        : wakeOnSend
+          ? "workView.memberWakeOnSend"
+          : "workView.directMemberPlaceholder";
   const showTypingPlaceholder = Boolean(
     !sharedChat &&
     !isDirectMemberChat &&
@@ -934,7 +958,7 @@ export function ChatComposer({
     showSuggestedUserMessage || showTypingPlaceholder
       ? ""
       : isDirectMemberChat
-        ? t("workView.directMemberPlaceholder", { name: directMemberDisplayName })
+        ? t(memberPlaceholder, { name: directMemberDisplayName })
         : sharedChat
           ? sharedDefaultRecipientName
             ? t("sharedChat.placeholderDefault", { name: sharedDefaultRecipientName })
@@ -1265,6 +1289,9 @@ export function ChatComposer({
                   className={classNames(
                     "relative w-full bg-transparent border-none resize-none overflow-y-auto scrollbar-hide focus:outline-none focus:ring-0 focus-visible:shadow-none text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]",
                     composerTextLayout,
+                    compact &&
+                      memberWake &&
+                      "placeholder:whitespace-nowrap placeholder:text-ellipsis",
                   )}
                   style={{
                     minHeight: compact
@@ -1487,7 +1514,13 @@ export function ChatComposer({
                 </div>
               </div>
 
+              {memberWake === "waking" ? (
+                <span role="status" className="sr-only">
+                  {t("workView.memberWaking", { name: directMemberDisplayName })}
+                </span>
+              ) : null}
               <ComposerSendControl
+                wakeOnSend={wakeOnSend}
                 onSend={onSendMessage}
                 busy={busy === "send" || sendInFlight}
                 onStopUploadWaiting={uploadInFlight ? onStopUploadWaiting : undefined}

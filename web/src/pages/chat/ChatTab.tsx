@@ -431,6 +431,7 @@ export function ChatTab({
     // UI state
     busy,
     sendInFlight,
+    directMemberWake,
     uploadInFlight,
     stopUploadWaiting,
     showScrollButton,
@@ -2301,6 +2302,7 @@ export function ChatTab({
                         sharedDefaultRecipient={sharedDefaultRecipient}
                         directRecipientId={directMember?.id ?? null}
                         directRecipientName={directMemberDisplayName}
+                        directMemberWake={directMemberWake}
                         toTokens={toTokens}
                         unavailableRecipients={unavailableRecipients}
                         onToggleRecipient={toggleRecipient}

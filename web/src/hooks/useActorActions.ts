@@ -1,5 +1,5 @@
 // Actor action helpers extracted from ActorTab-related logic.
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useGroupStore, useUIStore, useModalStore, useInboxStore } from "../stores";
 import type { ErrorOrigin } from "../stores/useUIStore";
 import * as api from "../services/api";
@@ -9,6 +9,7 @@ import { beginActorAction, endActorAction } from "./actorActionInFlight";
 import { resolveActorLifecycleRunning } from "./actorLifecycleAction";
 import { useShallow } from "zustand/react/shallow";
 import i18n from "../i18n";
+import { actorGenerationIdentity } from "../utils/actorIdentity";
 import { formatDaemonError } from "../utils/daemonErrorText";
 import { isAcpAuthenticationCode } from "../utils/runtimeConfirmationKeys";
 import { revealRuntimeConfirmation } from "./runtimeConfirmation";
@@ -195,45 +196,48 @@ export function useActorActions(groupId: string) {
     ],
   );
 
-  // Remove actor
+  // A desktop WebView may suppress window.confirm or return a Promise instead of a boolean.
+  const [removal, setRemoval] = useState<{ groupId: string; actor: Actor } | null>(null);
+  useEffect(() => setRemoval(null), [groupId]);
   const removeActor = useCallback(
-    async (actor: Actor) => {
-      if (!actor || !groupId) return;
-      if (
-        !window.confirm(
-          i18n.t(
-            actor.external_session_id
-              ? "actors:nativeSession.removeConfirm"
-              : "actors:removeAgentConfirm",
-            { name: actor.title || actor.id },
-          ),
-        )
-      )
-        return;
-      changeActorBusy(groupId, actor.id, 1);
-      try {
-        const resp = await api.removeActor(groupId, actor.id);
-        if (!resp.ok) {
-          showError(formatDaemonError(resp.error));
-          return;
-        }
-        clearStreamingEventsForActor(actor.id, groupId);
-        await Promise.all([refreshActors(groupId), refreshGroups()]);
-        if (useGroupStore.getState().selectedGroupId === groupId) await loadGroup(groupId);
-      } finally {
-        changeActorBusy(groupId, actor.id, -1);
-      }
+    (actor: Actor) => {
+      if (groupId && actor?.id) setRemoval({ groupId, actor });
     },
-    [
-      groupId,
-      changeActorBusy,
-      showError,
-      refreshActors,
-      refreshGroups,
-      loadGroup,
-      clearStreamingEventsForActor,
-    ],
+    [groupId],
   );
+
+  const confirmRemoval = async () => {
+    setRemoval(null);
+    const group = useGroupStore.getState();
+    if (!removal || removal.groupId !== groupId || group.selectedGroupId !== groupId) return;
+    const { actor } = removal;
+    const current = group.actors.find((item) => item.id === actor.id);
+    if (
+      !current ||
+      actorGenerationIdentity(current) !== actorGenerationIdentity(actor) ||
+      current.external_session_id !== actor.external_session_id ||
+      current.title !== actor.title
+    ) {
+      showError(i18n.t("actors:runtimeSwitch.conflict"));
+      return;
+    }
+    const actionKey = JSON.stringify([groupId, actor.id]);
+    if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
+    changeActorBusy(groupId, actor.id, 1);
+    try {
+      const resp = await api.removeActor(groupId, actor.id);
+      if (!resp.ok) {
+        showError(formatDaemonError(resp.error));
+        return;
+      }
+      clearStreamingEventsForActor(actor.id, groupId);
+      await Promise.all([refreshActors(groupId), refreshGroups()]);
+      if (useGroupStore.getState().selectedGroupId === groupId) await loadGroup(groupId);
+    } finally {
+      endActorAction(actorActionInFlightRef, actionKey);
+      changeActorBusy(groupId, actor.id, -1);
+    }
+  };
 
   // Open inbox modal
   const openActorInbox = useCallback(
@@ -272,6 +276,10 @@ export function useActorActions(groupId: string) {
     startNewActorSession,
     editActor,
     removeActor,
+    removeDialog:
+      removal?.groupId === groupId
+        ? { actor: removal.actor, onCancel: () => setRemoval(null), onConfirm: confirmRemoval }
+        : null,
     openActorInbox,
   };
 }
