@@ -112,36 +112,21 @@ fn body(group_id: &str, chat_id: &str, thread_id: Value, route: &str) -> Value {
 }
 
 #[tokio::test]
-async fn group_chat_cannot_be_routed_to_chet() {
+async fn chet_routing_requires_a_direct_chat_with_a_known_owner() {
     let fixture = RouteFixture::new(chats());
-    let (status, response) = fixture
-        .post(body(&fixture.group_id, "cid-group", json!(""), "chet"))
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-    assert_eq!(response["error"]["code"], "route_requires_direct_chat");
-    assert!(fixture.stored("cid-group").get("route").is_none());
-}
-
-#[tokio::test]
-async fn chat_of_unknown_type_cannot_be_routed_to_chet() {
-    // A record from before chat types were stored, with no message seen since.
-    let fixture = RouteFixture::new(chats());
-    let (status, response) = fixture
-        .post(body(&fixture.group_id, "cid-legacy", json!(""), "chet"))
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-    assert_eq!(response["error"]["code"], "route_requires_direct_chat");
-}
-
-#[tokio::test]
-async fn private_chat_without_a_known_person_is_refused() {
-    let fixture = RouteFixture::new(chats());
-    let (status, response) = fixture
-        .post(body(&fixture.group_id, "cid-nobody", json!(""), "chet"))
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-    assert_eq!(response["error"]["code"], "route_owner_unknown");
-    assert!(fixture.stored("cid-nobody").get("route").is_none());
+    for (chat_id, code) in [
+        ("cid-group", "route_requires_direct_chat"),
+        // Legacy records have no chat type until a new message arrives.
+        ("cid-legacy", "route_requires_direct_chat"),
+        ("cid-nobody", "route_owner_unknown"),
+    ] {
+        let (status, response) = fixture
+            .post(body(&fixture.group_id, chat_id, json!(""), "chet"))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{chat_id}: {response}");
+        assert_eq!(response["error"]["code"], code, "{chat_id}");
+        assert!(fixture.stored(chat_id).get("route").is_none(), "{chat_id}");
+    }
 }
 
 #[tokio::test]

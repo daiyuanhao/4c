@@ -34,6 +34,18 @@ the bound on machines with more memory:
 CCCC_CARGO_JOBS=4 scripts/quality_gate.sh fast
 ```
 
+When editing tests, run the affected module first. For example, these commands
+exercise chat routing and HTTP authorization, respectively.
+
+```bash
+cargo test --locked -p cccc-pair-web --lib -- im::route_tests::
+cargo test --locked -p cccc-pair-web --test integration -- auth::
+```
+
+Share setup for cases that read the same state. Include the input in each
+assertion failure so a failed route or method is easy to identify. Tests that
+modify sessions or launch processes should keep their own temporary directories.
+
 Inspect selection without running it:
 
 ```bash

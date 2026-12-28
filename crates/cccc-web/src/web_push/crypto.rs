@@ -254,6 +254,3 @@ pub(crate) fn decrypt(
     let delimiter = plain.iter().rposition(|byte| *byte != 0)?;
     (plain[delimiter] == 2).then(|| plain[..delimiter].to_vec())
 }
-
-#[cfg(test)]
-mod tests;

@@ -14,7 +14,6 @@ struct Fixture {
     root: PathBuf,
     outside: PathBuf,
     group_id: String,
-    destination_id: String,
     server: tokio::task::JoinHandle<()>,
 }
 
@@ -43,10 +42,6 @@ impl Fixture {
         group.active_scope_key = "project".into();
         group.state = cccc_contracts::GroupState::Paused;
         store.save(&group).expect("group");
-        let mut destination = store.create("Destination", "").expect("destination");
-        actors::add(&mut destination, Actor::new("reviewer")).expect("reviewer");
-        destination.state = cccc_contracts::GroupState::Paused;
-        store.save(&destination).expect("destination");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -75,7 +70,6 @@ impl Fixture {
             root,
             outside,
             group_id: group.group_id,
-            destination_id: destination.group_id,
             server,
         }
     }

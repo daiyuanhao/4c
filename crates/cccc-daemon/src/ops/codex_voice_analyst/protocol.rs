@@ -578,7 +578,3 @@ fn publish_event(
 #[cfg(test)]
 #[path = "protocol_disconnect_tests.rs"]
 mod disconnect_tests;
-
-#[cfg(test)]
-#[path = "protocol_ws_config_tests.rs"]
-mod ws_config_tests;

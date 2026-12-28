@@ -1390,11 +1390,6 @@ fn submit_text(
     super::actor_delivery::submit_terminal_text_for_session(expected, actor, text, cancelled)
 }
 
-#[cfg(test)]
-fn submit_sequence(actor: &Actor) -> &'static [&'static [u8]] {
-    super::actor_delivery::terminal_submit_sequence(actor)
-}
-
 pub(crate) fn wait_for_input_mode(group_id: &str, actor_id: &str, cancelled: &AtomicBool) -> bool {
     let deadline = std::time::Instant::now() + INPUT_MODE_TIMEOUT;
     while std::time::Instant::now() < deadline {
@@ -1611,29 +1606,27 @@ mod tests {
 
     #[test]
     fn repeats_enter_only_for_tuis_that_can_drop_the_first_submit() {
+        use crate::ops::actor_delivery::terminal_submit_sequence;
+
         let mut actor = Actor::new("peer1");
         actor.submit = ActorSubmit::Enter;
-
-        actor.runtime = ActorRuntime::Codex;
-        assert_eq!(
-            submit_sequence(&actor),
-            &[b"\r".as_slice(), b"\r".as_slice()]
-        );
-
-        actor.runtime = ActorRuntime::Copilot;
-        assert_eq!(
-            submit_sequence(&actor),
-            &[b"\r".as_slice(), b"\r".as_slice()]
-        );
+        for runtime in [ActorRuntime::Codex, ActorRuntime::Copilot] {
+            actor.runtime = runtime;
+            assert_eq!(
+                terminal_submit_sequence(&actor),
+                &[b"\r".as_slice(), b"\r".as_slice()],
+                "{runtime:?}"
+            );
+        }
 
         actor.runtime = ActorRuntime::Claude;
-        assert_eq!(submit_sequence(&actor), &[b"\r".as_slice()]);
+        assert_eq!(terminal_submit_sequence(&actor), &[b"\r".as_slice()]);
 
         actor.submit = ActorSubmit::Newline;
-        assert_eq!(submit_sequence(&actor), &[b"\n".as_slice()]);
+        assert_eq!(terminal_submit_sequence(&actor), &[b"\n".as_slice()]);
 
         actor.submit = ActorSubmit::None;
-        assert!(submit_sequence(&actor).is_empty());
+        assert!(terminal_submit_sequence(&actor).is_empty());
     }
 
     #[test]
@@ -2021,122 +2014,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn early_mail_notice_is_withheld_when_antigravity_pty_becomes_working() {
-        use ::cccc_runtime::{ActorLaunch, HistoryConfig, LaunchSpec};
-        use cccc_contracts::RunnerKind;
-
-        let temp = tempfile::tempdir().expect("tempdir");
-        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
-        home.initialize().expect("init home");
-        let store = GroupStore::new(home.clone()).expect("store");
-        let mut group = store.create("agy held notice", "").expect("group");
-        let mut actor = Actor::new("peer1");
-        actor.runtime = ActorRuntime::Antigravity;
-        actor.runner = RunnerKind::Pty;
-        group.actors.push(actor.clone());
-        store.save(&group).expect("save group");
-
-        let status = ::cccc_runtime::start_actor_with_history(
-            LaunchSpec {
-                group_id: group.group_id.clone(),
-                actor_id: actor.id.clone(),
-                runner: RunnerKind::Pty,
-                command: vec!["/bin/sh".into(), "-c".into(), "exec sleep 30".into()],
-                cwd: temp.path().to_path_buf(),
-                env: Default::default(),
-                cols: 80,
-                rows: 24,
-            },
-            HistoryConfig {
-                path: temp.path().join("terminal.pty"),
-                max_bytes: 65536,
-                hot_bytes: 8192,
-                persist: false,
-            },
-            ActorLaunch {
-                runtime: ActorRuntime::Antigravity,
-                submit: actor.submit,
-            },
-        )
-        .expect("start pty");
-        struct StopPty(String, String);
-        impl Drop for StopPty {
-            fn drop(&mut self) {
-                let _ = ::cccc_runtime::stop(&self.0, &self.1);
-            }
-        }
-        let _stop = StopPty(group.group_id.clone(), actor.id.clone());
-
-        let launch_id = "agy-working-launch";
-        let state_file = cccc_core::antigravity_hook::state_file_path(
-            &home,
-            &group.group_id,
-            &actor.id,
-            launch_id,
-        );
-        cccc_core::antigravity_hook::record_launch(
-            &home,
-            &group.group_id,
-            &actor.id,
-            launch_id,
-            status.pid,
-            &status.started_at,
-        )
-        .expect("record launch");
-        cccc_core::antigravity_hook::apply_hook_payload(
-            &state_file,
-            launch_id,
-            &group.group_id,
-            &actor.id,
-            &serde_json::json!({"hookEventName":"PreInvocation","conversationId":"c1"}),
-        )
-        .expect("mark working");
-
-        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
-        let mut mail = Event::new("chat.message", &group.group_id);
-        mail.by = "user".into();
-        mail.data = serde_json::json!({"to":["peer1"],"text":"review","message_mode":"mail"})
-            .as_object()
-            .cloned()
-            .expect("mail");
-        cccc_core::ledger::append(&ledger_path, &mail).expect("append mail");
-
-        let deliver_by = (chrono::Utc::now() + chrono::Duration::minutes(30)).to_rfc3339();
-        let mut notice = Event::new("system.notify", &group.group_id);
-        notice.by = "system".into();
-        notice.data = serde_json::json!({
-            "kind":"mail_notice","target_actor_id":"peer1","title":"Mail waiting",
-            "message":"Unread Mail is waiting in your Inbox.",
-            "context":{"actor_id":"peer1","source_event_ids":[mail.id],"deliver_by":deliver_by}
-        })
-        .as_object()
-        .cloned()
-        .expect("notice");
-        cccc_core::ledger::append(&ledger_path, &notice).expect("append notice");
-        crate::ops::runtime_delivery::claim(&home, &group, &actor, &notice.id, "pty", false)
-            .expect("claim notice");
-
-        let job = DeliveryJob {
-            home: home.clone(),
-            group: group.clone(),
-            actor: actor.clone(),
-            event: notice.clone(),
-            claimed: true,
-            transport: "pty",
-        };
-        let mut jobs = vec![job];
-        assert_eq!(
-            process_batch(&mut jobs, &mut String::new(), &AtomicBool::new(false)),
-            BatchOutcome::Delivered
-        );
-        let state = crate::ops::runtime_delivery::latest_state(
-            &home,
-            &group.group_id,
-            &actor.id,
-            &notice.id,
-        )
-        .expect("delivery state")
-        .map(|(state, _)| state);
-        assert_eq!(state.as_deref(), Some("withdrawn"));
+        exercise_early_mail_notice(false);
     }
 
     /// An Antigravity HOME whose first-run onboarding is complete, as its launch environment.
@@ -2158,6 +2036,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn early_mail_notice_is_withheld_when_antigravity_pty_flips_working_during_startup_settle() {
+        exercise_early_mail_notice(true);
+    }
+
+    #[cfg(unix)]
+    fn exercise_early_mail_notice(flip_during_settle: bool) {
         use ::cccc_runtime::{ActorLaunch, HistoryConfig, LaunchSpec};
         use cccc_contracts::RunnerKind;
 
@@ -2165,7 +2048,7 @@ mod tests {
         let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("init home");
         let store = GroupStore::new(home.clone()).expect("store");
-        let mut group = store.create("agy settle flip", "").expect("group");
+        let mut group = store.create("agy held notice", "").expect("group");
         let mut actor = Actor::new("peer1");
         actor.runtime = ActorRuntime::Antigravity;
         actor.runner = RunnerKind::Pty;
@@ -2173,25 +2056,26 @@ mod tests {
         store.save(&group).expect("save group");
 
         let received = temp.path().join("received");
-        // Enable bracketed paste immediately so wait_for_input_mode returns quickly,
-        // then sit in the 1.5s ANTIGRAVITY_STARTUP_SETTLE window.
+        let (script, env) = if flip_during_settle {
+            // Open the startup gate in an onboarded HOME, then flip during the settle wait.
+            (
+                format!(
+                    "stty raw -echo; printf '\\033[?2004hAntigravity CLI 1.5.16\\r\\n──────────\\r\\n>\\r\\n──────────\\r\\n? for shortcuts\\r\\n'; exec cat > {}",
+                    received.display()
+                ),
+                finished_antigravity_home(temp.path()),
+            )
+        } else {
+            ("exec sleep 30".to_owned(), Default::default())
+        };
         let status = ::cccc_runtime::start_actor_with_history(
             LaunchSpec {
                 group_id: group.group_id.clone(),
                 actor_id: actor.id.clone(),
                 runner: RunnerKind::Pty,
-                command: vec![
-                    "/bin/sh".into(),
-                    "-c".into(),
-                    format!(
-                        "stty raw -echo; printf '\\033[?2004hAntigravity CLI 1.5.16\\r\\n──────────\\r\\n>\\r\\n──────────\\r\\n? for shortcuts\\r\\n'; exec cat > {}",
-                        received.display()
-                    ),
-                ],
+                command: vec!["/bin/sh".into(), "-c".into(), script],
                 cwd: temp.path().to_path_buf(),
-                // The member's own HOME has finished Antigravity's first run, so the
-                // startup gate opens whatever the machine running the test holds.
-                env: finished_antigravity_home(temp.path()),
+                env,
                 cols: 80,
                 rows: 24,
             },
@@ -2214,19 +2098,23 @@ mod tests {
             }
         }
         let _stop = StopPty(group.group_id.clone(), actor.id.clone());
-        let gate_deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while ::cccc_runtime::status(&group.group_id, &actor.id)
-            .expect("pty status")
-            .startup_input_pending
-        {
-            assert!(
-                std::time::Instant::now() < gate_deadline,
-                "bordered Antigravity input did not release the startup gate"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let (launch_id, first_hook) = if flip_during_settle {
+            let gate_deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while ::cccc_runtime::status(&group.group_id, &actor.id)
+                .expect("pty status")
+                .startup_input_pending
+            {
+                assert!(
+                    std::time::Instant::now() < gate_deadline,
+                    "bordered Antigravity input did not release the startup gate"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
 
-        let launch_id = "agy-settle-launch";
+            ("agy-settle-launch", "SessionStart")
+        } else {
+            ("agy-working-launch", "PreInvocation")
+        };
         let state_file = cccc_core::antigravity_hook::state_file_path(
             &home,
             &group.group_id,
@@ -2242,15 +2130,14 @@ mod tests {
             &status.started_at,
         )
         .expect("record launch");
-        // Start idle so the pre-wait check passes and enters the 1.5s settle wait.
         cccc_core::antigravity_hook::apply_hook_payload(
             &state_file,
             launch_id,
             &group.group_id,
             &actor.id,
-            &serde_json::json!({"hookEventName":"SessionStart","conversationId":"c1"}),
+            &serde_json::json!({"hookEventName":first_hook,"conversationId":"c1"}),
         )
-        .expect("mark idle");
+        .expect("initial hook");
 
         let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
         let mut mail = Event::new("chat.message", &group.group_id);
@@ -2276,19 +2163,20 @@ mod tests {
         crate::ops::runtime_delivery::claim(&home, &group, &actor, &notice.id, "pty", false)
             .expect("claim notice");
 
-        let flip_file = state_file.clone();
-        let flip_group = group.group_id.clone();
-        let flip_actor = actor.id.clone();
-        let flipper = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            cccc_core::antigravity_hook::apply_hook_payload(
-                &flip_file,
-                launch_id,
-                &flip_group,
-                &flip_actor,
-                &serde_json::json!({"hookEventName":"PreInvocation","conversationId":"c1"}),
-            )
-            .expect("flip working during settle");
+        let flipper = flip_during_settle.then(|| {
+            let flip_group = group.group_id.clone();
+            let flip_actor = actor.id.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                cccc_core::antigravity_hook::apply_hook_payload(
+                    &state_file,
+                    launch_id,
+                    &flip_group,
+                    &flip_actor,
+                    &serde_json::json!({"hookEventName":"PreInvocation","conversationId":"c1"}),
+                )
+                .expect("flip working during settle");
+            })
         });
 
         let job = DeliveryJob {
@@ -2304,7 +2192,9 @@ mod tests {
             process_batch(&mut jobs, &mut String::new(), &AtomicBool::new(false)),
             BatchOutcome::Delivered
         );
-        flipper.join().expect("flipper joined");
+        if let Some(flipper) = flipper {
+            flipper.join().expect("flipper joined");
+        }
 
         let state = crate::ops::runtime_delivery::latest_state(
             &home,
@@ -2315,15 +2205,28 @@ mod tests {
         .expect("delivery state")
         .map(|(state, _)| state);
         assert_eq!(state.as_deref(), Some("withdrawn"));
-        assert!(
-            std::fs::read(&received).unwrap_or_default().is_empty(),
-            "withheld early notice must not write anything to the PTY"
-        );
+        if flip_during_settle {
+            assert!(
+                std::fs::read(&received).unwrap_or_default().is_empty(),
+                "withheld early notice must not write anything to the PTY"
+            );
+        }
     }
 
     #[cfg(unix)]
     #[test]
     fn owned_pty_batch_refuses_to_write_into_a_replaced_session_generation() {
+        exercise_owned_pty_delivery(true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn owned_pty_delivery_succeeds_for_owner_without_source_id() {
+        exercise_owned_pty_delivery(false);
+    }
+
+    #[cfg(unix)]
+    fn exercise_owned_pty_delivery(replace_generation: bool) {
         if !crate::session_owner::platform_supported() {
             return;
         }
@@ -2343,14 +2246,14 @@ mod tests {
                 let _ = crate::session_owner::finish(
                     &self.0,
                     crate::session_owner::ShutdownMode::Stop,
-                    "stale-pty-test-cleanup".into(),
+                    "owned-pty-test-cleanup".into(),
                 );
             }
         }
         let _owner_cleanup = OwnerCleanup(home.clone());
 
         let store = GroupStore::new(home.clone()).expect("store");
-        let mut group = store.create("stale pty delivery", "").expect("group");
+        let mut group = store.create("owned pty delivery", "").expect("group");
         let mut actor = Actor::new("peer1");
         actor.runtime = ActorRuntime::Custom;
         actor.runner = RunnerKind::Pty;
@@ -2406,21 +2309,30 @@ mod tests {
             (status, output)
         };
 
-        // Start generation 1 (the session the delivery is addressed to),
-        // then replace it with generation 2 before submitting the batch.
-        let (first_status, _first_output) = launch_pty("gen1");
-        crate::session_owner::stop_actor(&group.group_id, &actor.id)
-            .expect("stop first generation");
-        let (second_status, second_output) = launch_pty("gen2");
-        assert_ne!(first_status.started_at, second_status.started_at);
-        assert_ne!(first_status.pid, second_status.pid);
+        let (first, first_output) = launch_pty("gen1");
+        let (current, output, stale, payload) = if replace_generation {
+            crate::session_owner::stop_actor(&group.group_id, &actor.id)
+                .expect("stop first generation");
+            let (second, output) = launch_pty("gen2");
+            assert_ne!(first.started_at, second.started_at);
+            assert_ne!(first.pid, second.pid);
+            (second, output, Some(first), "stale-generation-payload")
+        } else {
+            assert!(
+                crate::session_owner::running_target(&home, &group.group_id, &actor)
+                    .expect("running target")
+                    .is_none(),
+                "owner without source_id uses untargeted observation"
+            );
+            (first, first_output, None, "untargeted-owner-payload")
+        };
 
         let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
         let mut event = Event::new("chat.message", &group.group_id);
         event.by = "user".into();
         event.data = serde_json::json!({
             "to": ["peer1"],
-            "text": "stale-generation-payload",
+            "text": payload,
             "message_mode": "send",
         })
         .as_object()
@@ -2439,170 +2351,34 @@ mod tests {
             transport: "pty",
         }];
         let mut attempted = HashSet::new();
+        if let Some(stale) = stale {
+            let outcome = process_owned_pty_batch(
+                &jobs,
+                &home,
+                &group,
+                &actor,
+                &stale,
+                &AtomicBool::new(false),
+                &mut attempted,
+                None,
+            );
+
+            assert_eq!(outcome, BatchOutcome::Retry);
+            assert!(attempted.is_empty());
+            assert!(
+                std::fs::read_to_string(&output)
+                    .unwrap_or_default()
+                    .is_empty(),
+                "stale delivery must not write into the replacement PTY generation"
+            );
+        }
+
         let outcome = process_owned_pty_batch(
             &jobs,
             &home,
             &group,
             &actor,
-            &first_status,
-            &AtomicBool::new(false),
-            &mut attempted,
-            None,
-        );
-
-        assert_eq!(outcome, BatchOutcome::Retry);
-        assert!(attempted.is_empty());
-        assert!(
-            std::fs::read_to_string(&second_output)
-                .unwrap_or_default()
-                .is_empty(),
-            "stale delivery must not write into the replacement PTY generation"
-        );
-
-        // Control: addressing the current generation still delivers cleanly.
-        let control_outcome = process_owned_pty_batch(
-            &jobs,
-            &home,
-            &group,
-            &actor,
-            &second_status,
-            &AtomicBool::new(false),
-            &mut attempted,
-            None,
-        );
-        assert_eq!(control_outcome, BatchOutcome::Delivered);
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            let received = std::fs::read_to_string(&second_output).unwrap_or_default();
-            if received.contains("stale-generation-payload") {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "current generation did not receive the control delivery"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn owned_pty_delivery_succeeds_for_owner_without_source_id() {
-        if !crate::session_owner::platform_supported() {
-            return;
-        }
-        use ::cccc_runtime::{ActorLaunch, HistoryConfig, LaunchSpec};
-        use cccc_contracts::RunnerKind;
-
-        let temp = tempfile::tempdir().expect("tempdir");
-        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
-        home.initialize().expect("init home");
-        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
-            .expect("home lock")
-            .expect("isolated home lock");
-        crate::session_owner::initialize(&home).expect("init session owner");
-        struct OwnerCleanup(cccc_core::HomeLayout);
-        impl Drop for OwnerCleanup {
-            fn drop(&mut self) {
-                let _ = crate::session_owner::finish(
-                    &self.0,
-                    crate::session_owner::ShutdownMode::Stop,
-                    "untargeted-pty-test-cleanup".into(),
-                );
-            }
-        }
-        let _owner_cleanup = OwnerCleanup(home.clone());
-
-        let store = GroupStore::new(home.clone()).expect("store");
-        let mut group = store.create("owner without source id", "").expect("group");
-        let mut actor = Actor::new("peer1");
-        actor.runtime = ActorRuntime::Custom;
-        actor.runner = RunnerKind::Pty;
-        actor.submit = ActorSubmit::Newline;
-        group.actors.push(actor.clone());
-        store.save(&group).expect("save group");
-
-        let output = temp.path().join("live");
-        let ready = temp.path().join("live.ready");
-        let status = crate::session_owner::launch_pty(
-            &home,
-            &group,
-            &actor,
-            LaunchSpec {
-                group_id: group.group_id.clone(),
-                actor_id: actor.id.clone(),
-                runner: RunnerKind::Pty,
-                command: vec![
-                    "/bin/sh".into(),
-                    "-c".into(),
-                    format!(
-                        "stty raw -echo; touch {}; exec cat > {}",
-                        ready.display(),
-                        output.display()
-                    ),
-                ],
-                cwd: temp.path().to_path_buf(),
-                env: Default::default(),
-                cols: 80,
-                rows: 24,
-            },
-            HistoryConfig {
-                path: temp.path().join("live.pty"),
-                max_bytes: 65536,
-                hot_bytes: 8192,
-                persist: false,
-            },
-            ActorLaunch {
-                runtime: ActorRuntime::Custom,
-                submit: actor.submit,
-            },
-        )
-        .expect("launch pty");
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while !ready.exists() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "PTY fixture did not become ready"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(
-            crate::session_owner::running_target(&home, &group.group_id, &actor)
-                .expect("running target")
-                .is_none(),
-            "owner without source_id uses untargeted observation"
-        );
-
-        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
-        let mut event = Event::new("chat.message", &group.group_id);
-        event.by = "user".into();
-        event.data = serde_json::json!({
-            "to": ["peer1"],
-            "text": "untargeted-owner-payload",
-            "message_mode": "send",
-        })
-        .as_object()
-        .cloned()
-        .expect("event data");
-        cccc_core::ledger::append(&ledger_path, &event).expect("append event");
-        crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "pty", false)
-            .expect("claim delivery");
-
-        let jobs = vec![DeliveryJob {
-            home: home.clone(),
-            group: group.clone(),
-            actor: actor.clone(),
-            event: event.clone(),
-            claimed: true,
-            transport: "pty",
-        }];
-        let mut attempted = HashSet::new();
-        let outcome = process_owned_pty_batch(
-            &jobs,
-            &home,
-            &group,
-            &actor,
-            &status,
+            &current,
             &AtomicBool::new(false),
             &mut attempted,
             None,
@@ -2611,12 +2387,12 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             let received = std::fs::read_to_string(&output).unwrap_or_default();
-            if received.contains("untargeted-owner-payload") {
+            if received.contains(payload) {
                 break;
             }
             assert!(
                 std::time::Instant::now() < deadline,
-                "owner without source_id did not deliver to live PTY"
+                "current generation did not receive {payload}"
             );
             std::thread::sleep(Duration::from_millis(10));
         }

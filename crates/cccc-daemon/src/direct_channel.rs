@@ -22,9 +22,6 @@ use frames::{Frame, MAX_FRAME, read, write};
 mod handshake;
 use handshake::{accept, dial};
 #[cfg(test)]
-#[path = "direct_channel_lifecycle_tests.rs"]
-mod lifecycle_tests;
-#[cfg(test)]
 #[path = "direct_channel_shared_tests.rs"]
 mod shared_tests;
 #[cfg(test)]

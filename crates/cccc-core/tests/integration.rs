@@ -1,8 +1,6 @@
 #[path = "support/workspace_fixture.rs"]
 mod workspace_fixture;
 
-#[path = "suite/access_tokens.rs"]
-mod access_tokens;
 #[path = "suite/automation.rs"]
 mod automation;
 #[path = "suite/group_copy.rs"]

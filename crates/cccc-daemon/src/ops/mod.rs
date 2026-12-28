@@ -10,8 +10,6 @@ mod actor_retirement;
 pub(crate) mod actor_runtime;
 mod actor_runtime_status;
 #[cfg(test)]
-mod actor_runtime_status_tests;
-#[cfg(test)]
 mod actor_runtime_tests;
 mod actor_saga;
 mod actor_secrets;

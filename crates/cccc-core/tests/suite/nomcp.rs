@@ -1,12 +1,11 @@
 // Included by the crate-level integration test harness.
-use cccc_core::nomcp::{CreateSpec, Store};
+use cccc_core::nomcp::{CreateSpec, Created, Store};
 use cccc_core::{GroupStore, HomeLayout, Scope, group_scope};
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
-#[test]
-fn session_secret_revoke_and_message_ids_are_persistent() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+fn create_session(root: &Path) -> (Store, Created, PathBuf) {
+    let home = HomeLayout::from_path(root.join("rust-home")).expect("home");
     let group_store = GroupStore::new(home.clone()).expect("group store");
     let group = group_store.create("nomcp", "").expect("group");
     group_scope::attach(
@@ -14,7 +13,7 @@ fn session_secret_revoke_and_message_ids_are_persistent() {
         &group.group_id,
         Scope {
             scope_key: "scope_test".into(),
-            url: temp.path().to_string_lossy().into_owned(),
+            url: root.to_string_lossy().into_owned(),
             label: "test".into(),
             git_remote: String::new(),
         },
@@ -37,6 +36,13 @@ fn session_secret_revoke_and_message_ids_are_persistent() {
         .root()
         .join("state/nomcp_sessions")
         .join(format!("{}.json", created.session.sid));
+    (store, created, session_path)
+}
+
+#[test]
+fn session_secret_revoke_and_message_ids_are_persistent() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let (store, created, session_path) = create_session(temp.path());
     let canonical: Value =
         serde_json::from_slice(&std::fs::read(&session_path).expect("read canonical session"))
             .expect("parse canonical session");
@@ -74,37 +80,7 @@ fn session_secret_revoke_and_message_ids_are_persistent() {
 #[test]
 fn legacy_rust_secret_migrates_without_erasing_python_metadata() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
-    let group_store = GroupStore::new(home.clone()).expect("group store");
-    let group = group_store.create("nomcp", "").expect("group");
-    group_scope::attach(
-        &group_store,
-        &group.group_id,
-        Scope {
-            scope_key: "scope_test".into(),
-            url: temp.path().to_string_lossy().into_owned(),
-            label: "test".into(),
-            git_remote: String::new(),
-        },
-    )
-    .expect("attach");
-    let store = Store::new(home.clone()).expect("store");
-    let created = store
-        .create(CreateSpec {
-            group_id: group.group_id,
-            title: "review".into(),
-            brief: "brief".into(),
-            reply_to_event_id: String::new(),
-            recipient: "user".into(),
-            scope_key: String::new(),
-            allowed_paths: Vec::new(),
-            expires_in_seconds: 3600,
-        })
-        .expect("create");
-    let session_path = home
-        .root()
-        .join("state/nomcp_sessions")
-        .join(format!("{}.json", created.session.sid));
+    let (store, created, session_path) = create_session(temp.path());
     let mut legacy: Value =
         serde_json::from_slice(&std::fs::read(&session_path).expect("read session"))
             .expect("parse session");

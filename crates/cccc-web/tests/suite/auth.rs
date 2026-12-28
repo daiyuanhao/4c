@@ -375,34 +375,15 @@ async fn retired_delegation_route_is_not_found() {
 }
 
 #[tokio::test]
-async fn scoped_token_cannot_access_legacy_profiles() {
-    let (_temp, home) = home();
-    let token = AccessTokenStore::new(home.clone())
-        .expect("store")
-        .create("member", vec!["g_allowed".into()], false, None)
-        .expect("token");
-    for path in ["/api/v1/actor_profiles"] {
-        let response = cccc_web::app(home.clone())
-            .oneshot(
-                Request::get(path)
-                    .header(header::AUTHORIZATION, format!("Bearer {}", token.token))
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
-    }
-}
-
-#[tokio::test]
 async fn scoped_token_cannot_access_global_management_routes() {
     let (_temp, home) = home();
     let token = AccessTokenStore::new(home.clone())
         .expect("store")
         .create("member", vec!["g_allowed".into()], false, None)
         .expect("token");
+    let app = cccc_web::app(home);
     for (method, path) in [
+        ("GET", "/api/v1/actor_profiles"),
         ("GET", "/api/v1/remote_access"),
         ("POST", "/api/v1/remote_access/start"),
         ("GET", "/api/v1/membership"),
@@ -418,7 +399,8 @@ async fn scoped_token_cannot_access_global_management_routes() {
         ("POST", "/api/v1/capabilities/block"),
         ("POST", "/api/v1/capabilities/update"),
     ] {
-        let response = cccc_web::app(home.clone())
+        let response = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method(method)
@@ -634,7 +616,7 @@ async fn bearer_safe_custom_token_authenticates_with_a_header() {
 }
 
 #[tokio::test]
-async fn cannot_delete_the_last_admin_while_scoped_tokens_remain() {
+async fn cannot_delete_or_demote_the_last_admin_while_scoped_tokens_remain() {
     let (_temp, home) = home();
     let store = AccessTokenStore::new(home.clone()).expect("store");
     let admin = store
@@ -643,69 +625,38 @@ async fn cannot_delete_the_last_admin_while_scoped_tokens_remain() {
     store
         .create("member", vec!["g_allowed".into()], false, None)
         .expect("member");
-    let response = cccc_web::app(home)
-        .oneshot(
-            Request::delete(format!("/api/v1/access-tokens/{}", admin.token_id()))
-                .header(header::AUTHORIZATION, format!("Bearer {}", admin.token))
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let body = response
-        .into_body()
-        .collect()
-        .await
-        .expect("body")
-        .to_bytes();
-    let payload: Value = serde_json::from_slice(&body).expect("json");
-    assert_eq!(payload["error"]["code"], "last_admin_required");
-    assert!(
-        store
-            .lookup(&admin.token)
-            .expect("lookup")
-            .is_some_and(|token| token.is_admin)
-    );
-}
-
-#[tokio::test]
-async fn cannot_demote_the_last_admin_while_scoped_tokens_remain() {
-    let (_temp, home) = home();
-    let store = AccessTokenStore::new(home.clone()).expect("store");
-    let admin = store
-        .create("admin", Vec::new(), true, None)
-        .expect("admin");
-    store
-        .create("member", vec!["g_allowed".into()], false, None)
-        .expect("member");
-    let response = cccc_web::app(home)
-        .oneshot(
-            Request::patch(format!("/api/v1/access-tokens/{}", admin.token_id()))
-                .header(header::AUTHORIZATION, format!("Bearer {}", admin.token))
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    r#"{"is_admin":false,"allowed_groups":["g_allowed"]}"#,
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let body = response
-        .into_body()
-        .collect()
-        .await
-        .expect("body")
-        .to_bytes();
-    let payload: Value = serde_json::from_slice(&body).expect("json");
-    assert_eq!(payload["error"]["code"], "last_admin_required");
-    assert!(
-        store
-            .lookup(&admin.token)
-            .expect("lookup")
-            .is_some_and(|token| token.is_admin)
-    );
+    let app = cccc_web::app(home);
+    let path = format!("/api/v1/access-tokens/{}", admin.token_id());
+    for (request, body) in [
+        (Request::delete(path.as_str()), Body::empty()),
+        (
+            Request::patch(path.as_str()).header(header::CONTENT_TYPE, "application/json"),
+            Body::from(r#"{"is_admin":false,"allowed_groups":["g_allowed"]}"#),
+        ),
+    ] {
+        let request = request
+            .header(header::AUTHORIZATION, format!("Bearer {}", admin.token))
+            .body(body)
+            .expect("request");
+        let method = request.method().clone();
+        let response = app.clone().oneshot(request).await.expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{method}");
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let payload: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(payload["error"]["code"], "last_admin_required", "{method}");
+        assert!(
+            store
+                .lookup(&admin.token)
+                .expect("lookup")
+                .is_some_and(|token| token.is_admin),
+            "{method}"
+        );
+    }
 }
 
 #[tokio::test]

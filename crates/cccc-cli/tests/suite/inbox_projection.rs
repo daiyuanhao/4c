@@ -2,6 +2,7 @@ use cccc_client::DaemonClient;
 use cccc_contracts::DaemonRequest;
 use cccc_core::{GroupStore, HomeLayout, ledger};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,28 @@ impl Drop for Daemon {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+async fn start_daemon(root: &Path) -> (Daemon, HomeLayout, DaemonClient) {
+    let home = HomeLayout::from_path(root.join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let mut daemon = Daemon(
+        Command::new(env!("CARGO_BIN_EXE_cccc"))
+            .args(["daemon", "run", "--host", "127.0.0.1", "--port", "0"])
+            .env("CCCC_HOME", home.root())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("daemon"),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !home.daemon_dir().join("ccccd.addr.json").exists() {
+        assert!(daemon.0.try_wait().expect("check daemon status").is_none());
+        assert!(Instant::now() < deadline, "startup timed out");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let client = DaemonClient::new(home.clone()).with_timeout(Duration::from_secs(30));
+    (daemon, home, client)
 }
 
 async fn call(client: &DaemonClient, op: &str, args: Value) -> Value {
@@ -39,24 +62,7 @@ fn summary_row<'a>(summary: &'a Value, actor_id: &str) -> &'a Value {
 #[tokio::test]
 async fn overdue_summary_distinguishes_worker_mail_delivery_from_notice_delivery() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    home.initialize().expect("initialize");
-    let mut daemon = Daemon(
-        Command::new(env!("CARGO_BIN_EXE_cccc"))
-            .args(["daemon", "run", "--host", "127.0.0.1", "--port", "0"])
-            .env("CCCC_HOME", home.root())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("daemon"),
-    );
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !home.daemon_dir().join("ccccd.addr.json").exists() {
-        assert!(daemon.0.try_wait().expect("check daemon status").is_none());
-        assert!(Instant::now() < deadline);
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let client = DaemonClient::new(home.clone()).with_timeout(Duration::from_secs(30));
+    let (_daemon, home, client) = start_daemon(temp.path()).await;
     let runtime_home = home.clone();
     // Always shut down the real daemon (and its owned local actor), including
     // when a test assertion panics. No provider or external account is used.
@@ -126,24 +132,7 @@ async fn overdue_summary_distinguishes_worker_mail_delivery_from_notice_delivery
 #[tokio::test]
 async fn overdue_mail_summary_is_passive_authorized_and_generation_scoped() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    home.initialize().expect("initialize");
-    let mut daemon = Daemon(
-        Command::new(env!("CARGO_BIN_EXE_cccc"))
-            .args(["daemon", "run", "--host", "127.0.0.1", "--port", "0"])
-            .env("CCCC_HOME", home.root())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("daemon"),
-    );
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !home.daemon_dir().join("ccccd.addr.json").exists() {
-        assert!(daemon.0.try_wait().expect("status").is_none());
-        assert!(Instant::now() < deadline, "startup timed out");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let client = DaemonClient::new(home.clone()).with_timeout(Duration::from_secs(30));
+    let (_daemon, home, client) = start_daemon(temp.path()).await;
     let created = call(
         &client,
         "group_create",
@@ -375,24 +364,7 @@ async fn overdue_mail_summary_is_passive_authorized_and_generation_scoped() {
 #[tokio::test]
 async fn inbox_projection_refills_overflow_and_follows_compaction() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    home.initialize().expect("initialize");
-    let mut daemon = Daemon(
-        Command::new(env!("CARGO_BIN_EXE_cccc"))
-            .args(["daemon", "run", "--host", "127.0.0.1", "--port", "0"])
-            .env("CCCC_HOME", home.root())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("daemon"),
-    );
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !home.daemon_dir().join("ccccd.addr.json").exists() {
-        assert!(daemon.0.try_wait().expect("status").is_none());
-        assert!(Instant::now() < deadline, "startup timed out");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let client = DaemonClient::new(home).with_timeout(Duration::from_secs(30));
+    let (_daemon, _home, client) = start_daemon(temp.path()).await;
     let created = call(
         &client,
         "group_create",
