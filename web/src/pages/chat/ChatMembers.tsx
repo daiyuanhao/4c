@@ -132,7 +132,7 @@ function AgentPresenceRing({ state }: { state: "working" | "blocked" }) {
       viewBox="0 0 26 26"
       fill="none"
       data-agent-presence-ring="working"
-      className="pointer-events-none absolute -inset-[3px] h-[26px] w-[26px] text-emerald-600/80 dark:text-emerald-400/80"
+      className="pointer-events-none absolute -inset-[3px] h-[26px] w-[26px] animate-[spin_1.4s_linear_infinite] text-emerald-600/80 motion-reduce:animate-none dark:text-emerald-400/80"
     >
       <circle
         cx="13"
@@ -150,7 +150,6 @@ function AgentPresenceRing({ state }: { state: "working" | "blocked" }) {
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeDasharray="24 52"
-        className="origin-center animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none"
       />
     </svg>
   );
@@ -307,7 +306,7 @@ export function ChatMembers({
     const inlineStatusText = isDisabled
       ? ""
       : isWorking
-        ? taskProgress?.taskId || statusLabel
+        ? (taskProgress?.taskId ?? "")
         : isBlocked || isStopped
           ? statusLabel
           : "";

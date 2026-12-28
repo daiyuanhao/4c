@@ -339,13 +339,14 @@ describe("ChatMembers invite entry", () => {
     expect(localIdle.querySelector("[data-agent-status-label]")).toBeNull();
     expect(localIdle.textContent).not.toContain("T9999");
 
-    // 远端 5 种状态完整映射
+    // 远端 5 种状态完整映射：working 无任务号时仅以同心旋转环提示，行内不渲染多余「工作中」文字
     const remoteWork = rowFor("Remote Work")!;
     expect(remoteWork.dataset.agentPresence).toBe("working");
-    expect(remoteWork.querySelector('[data-agent-presence-ring="working"]')).not.toBeNull();
-    expect(remoteWork.querySelector('[data-agent-status-label="working"]')?.textContent).toBe(
-      "memberList.status.working",
-    );
+    const remoteWorkRing = remoteWork.querySelector('[data-agent-presence-ring="working"]');
+    expect(remoteWorkRing).not.toBeNull();
+    expect(remoteWorkRing?.getAttribute("class")).toContain("animate-[spin_1.4s_linear_infinite]");
+    expect(remoteWork.querySelector('[data-agent-status-label="working"]')).toBeNull();
+    expect(remoteWork.getAttribute("title")).toContain("memberList.status.working");
 
     const remoteBlock = rowFor("Remote Block")!;
     expect(remoteBlock.dataset.agentPresence).toBe("blocked");

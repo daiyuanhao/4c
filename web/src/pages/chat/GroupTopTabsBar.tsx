@@ -432,7 +432,7 @@ function GroupTopMemberTabView({
                     viewBox="0 0 24 24"
                     fill="none"
                     data-member-tab-dot="working"
-                    className="pointer-events-none absolute -inset-[3px] h-[24px] w-[24px] text-emerald-600/80 dark:text-emerald-400/80"
+                    className="pointer-events-none absolute -inset-[3px] h-[24px] w-[24px] animate-[spin_1.4s_linear_infinite] text-emerald-600/80 motion-reduce:animate-none dark:text-emerald-400/80"
                   >
                     <circle
                       cx="12"
@@ -450,7 +450,6 @@ function GroupTopMemberTabView({
                       strokeWidth="1.6"
                       strokeLinecap="round"
                       strokeDasharray="22 48"
-                      className="origin-center animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none"
                     />
                   </svg>
                 ) : null}
