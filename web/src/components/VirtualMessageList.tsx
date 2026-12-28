@@ -51,6 +51,7 @@ import { getReadingFocus, useReadingEngagement } from "./virtualMessageList/useR
 import { useMarginWheel } from "./virtualMessageList/useMarginWheel";
 import { useOpeningVeil } from "./virtualMessageList/useOpeningVeil";
 import { useMessageTailAutoFollow } from "./virtualMessageList/useMessageTailAutoFollow";
+import { pendingReplyView } from "../features/pendingReplies/model";
 import { usePendingReplyFollow } from "./virtualMessageList/usePendingReplyFollow";
 import { cacheMessageRowHeight } from "./virtualMessageList/rowHeightCache";
 import {
@@ -87,6 +88,7 @@ type VirtualMessageListInnerProps = VirtualMessageListProps & {
   skipOpeningVeil?: boolean;
 };
 
+const LIVE_TAIL_SETTLE_MS = 300;
 const HISTORY_TOP_TRIGGER_PX = 80;
 const HISTORY_TOP_REARM_PX = 240;
 
@@ -133,6 +135,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   onScrollButtonClick,
   chatUnreadCount,
   onScrollChange,
+  onLiveTailSettled,
   onContextReady,
   onReachedContextEnd,
   onLoadNewerContext,
@@ -1044,6 +1047,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     setPendingReplyRevealId("");
   }, [pendingReplyRevealId, rawOpenReplyTarget]);
 
+  const releaseLiveHistory = useRef<(() => void) | null>(null);
   const handleScroll = useCallback(() => {
     setUnscrollable(false);
     const currentEl = parentRef.current;
@@ -1174,6 +1178,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         onScrollChange?.(atBottom);
       }
 
+      if (atBottom) releaseLiveHistory.current?.();
       const isRestoringAnchor = anchorRestoration.isActive();
       if (!isRestoringAnchor) {
         const anchor = getAnchorSnapshot(curTop);
@@ -1641,6 +1646,58 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     displayMessages.length === 0 && isLoadingHistory,
     skipOpeningVeil,
   );
+  // Let an append reach the auto-follow and pending-reply handlers before
+  // dropping older rows. A saved snapshot or a requested scroll is not proof
+  // that the reader is already back at the live end.
+  const lastHistoryRelease = useRef(0);
+  const canSettleTail =
+    !!onLiveTailSettled &&
+    !opening &&
+    !isLoadingHistory &&
+    !contextWindow &&
+    !liveJumpActive &&
+    !directMemberId &&
+    !hasActiveFilters &&
+    !showScrollButton &&
+    displayMessages.length > 0;
+  useLayoutEffect(() => {
+    if (!canSettleTail || !onLiveTailSettled) return;
+    releaseLiveHistory.current = () => {
+      const el = parentRef.current;
+      const now = Date.now();
+      if (
+        now - lastHistoryRelease.current < LIVE_TAIL_SETTLE_MS ||
+        now - scrollIntentAtRef.current < LIVE_TAIL_SETTLE_MS ||
+        !el?.clientHeight ||
+        !didInitialScrollRef.current ||
+        initialScrollRafRef.current !== null ||
+        anchorRestoration.isActive() ||
+        prependCompensation.isCompensatingRef.current ||
+        isContainerResizingRef.current ||
+        followModeRef.current !== "follow" ||
+        !isAtBottomRef.current ||
+        !checkIsAtBottom()
+      )
+        return;
+      // The tail may still be waiting for status before its full form can take its place.
+      const tail = displayMessages.at(-1);
+      const reply = tail && !readOnly ? pendingReplyView(tail) : null;
+      if (reply?.state === "pending" || reply?.state === "unknown") return;
+      lastHistoryRelease.current = now;
+      onLiveTailSettled();
+    };
+    return () => {
+      releaseLiveHistory.current = null;
+    };
+  });
+  // A return to the bottom, or a short list, may stop emitting scroll events.
+  // Steady streams use the throttled scroll path above instead of waiting for silence.
+  useEffect(() => {
+    if (!canSettleTail || virtualizer.isScrolling) return;
+    const timer = window.setTimeout(() => releaseLiveHistory.current?.(), LIVE_TAIL_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [canSettleTail, displayMessages, virtualizer.isScrolling]);
+
   const scrollLatestLabel = t("scrollToBottom");
   const unreadDisplayCount = chatUnreadCount > 99 ? "99+" : String(chatUnreadCount);
   const unreadLabel =

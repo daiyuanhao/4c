@@ -152,15 +152,34 @@ it("deletes only after the user agrees", async () => {
     root.render(<ChetDeleteSettings onBusyChange={vi.fn()} chet={ops} onDeleted={onDeleted} />),
   );
   const remove = host.querySelector<HTMLButtonElement>("[data-chet-delete]")!;
-  const confirm = vi.fn(() => false);
-  vi.stubGlobal("confirm", confirm);
-  window.confirm = confirm;
   await act(async () => remove.click());
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(document.querySelector("[data-chet-delete-dialog]")).toBeNull();
   expect(api.deleteChet).not.toHaveBeenCalled();
-  confirm.mockReturnValue(true);
-  api.deleteChet.mockResolvedValue({ ok: true, result: { id: "ops", folder: ops.folder } });
   await act(async () => remove.click());
+  api.deleteChet.mockResolvedValue({ ok: false, error: { code: "chet_not_found" } });
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>("[data-chet-delete-confirm]")!.click(),
+  );
   expect(api.deleteChet).toHaveBeenCalledWith("ops");
   expect(onDeleted).toHaveBeenCalledOnce();
-  vi.unstubAllGlobals();
+  expect(useChetsStore.getState().chets).toEqual([]);
+});
+
+it("does not put a deleted Chet back when an earlier list request arrives late", async () => {
+  let release!: () => void;
+  api.fetchChets.mockReturnValueOnce(
+    new Promise((resolve) => {
+      release = () => resolve({ ok: true, result: { chets: [ops] } });
+    }),
+  );
+  const pending = useChetsStore.getState().refresh();
+  useChetsStore.getState().forget(ops.id);
+  release();
+  await pending;
+  expect(useChetsStore.getState().chets).toEqual([]);
 });

@@ -12,6 +12,7 @@ import {
 
 import {
   completeStreamingEventsForActorPatch,
+  reconcileStreamingMessagePatch,
   upsertStreamingEventPatch,
 } from "./groupStreamingReducers";
 
@@ -72,6 +73,29 @@ describe("group memory retention", () => {
     expect(buckets.g0).toBeUndefined();
     expect(buckets.g19.streamingEvents[0]._streaming).toBe(false);
     expect(buckets.g19.replySessionsByKey["actor:pending19"].phase).toBe("completed");
+  });
+
+  it("releases empty completed replies after the bounded session index rolls over", () => {
+    let old = { ...EMPTY_CHAT_BUCKET };
+    for (let i = 0; i < 81; i++) {
+      const streamId = `run-${i}`;
+      const message = reconcileStreamingMessagePatch(old, "old", "actor", {
+        pendingEventId: `request-${i}`,
+        streamId,
+        ts: "2026-12-01T00:00:00Z",
+        fullText: "",
+        eventText: "",
+        activities: [],
+        completed: true,
+        transientStream: false,
+      });
+      old = { ...old, ...message };
+      old = { ...old, ...completeStreamingEventsForActorPatch(old, "actor", streamId) };
+    }
+    expect(Object.keys(old.replySessionsByKey).length).toBeLessThan(old.streamingEvents.length);
+    let buckets: Record<string, GroupChatBucket> = { old };
+    for (let i = 0; i < 10; i++) buckets = ensureGroupChatBucket(buckets, `g${i}`);
+    expect(buckets.old).toBeUndefined();
   });
 
   it("retains pending and streaming reply sessions while evicting older conversations", () => {

@@ -1076,7 +1076,9 @@
       "delete": "Delete this Chet",
       "deleting": "Deleting…",
       "deleteHint": "Its folder and conversation are kept.",
-      "deleteConfirm": "Delete {{name}}? It stops and leaves the list.\nIts folder is kept: {{folder}}",
+      "deleteConfirm": "Delete “{{name}}”?",
+      "deleteDetails": "This stops the Chet, removes its uploaded attachments and private settings, and unlinks its groups. The conversation history and the folder below stay on the host.",
+      "deleteFailed": "Could not delete this Chet. Try again.",
       "nameTaken": "This name is already in use.",
       "limit": "You have reached the limit. Delete a Chet to add another.",
       "gone": "This Chet has been deleted."

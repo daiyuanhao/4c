@@ -20,16 +20,11 @@ export type ChetRowControls = {
   starting: boolean;
   stopping: boolean;
   restarting: boolean;
-  startingNewSession?: boolean;
   callEngaged: boolean;
-  restartRequired: boolean;
-  analystWorking: boolean;
   hasSession: boolean;
-  hasAnalyst: boolean;
   start: () => void;
   stop: () => void;
   restart: () => void;
-  newSession: () => void;
   edit: () => void;
 };
 
@@ -45,6 +40,7 @@ interface ChetsState {
   /** Live control actions exposed by each mounted Chet to the sidebar menu. */
   controls: Record<string, ChetRowControls>;
   refresh: () => Promise<void>;
+  forget: (id: string) => void;
   report: (id: string, summary: ChetSummary) => void;
   setActive: (active: boolean) => void;
   setControls: (key: string, controls: ChetRowControls) => void;
@@ -54,6 +50,20 @@ interface ChetsState {
 // Reads overlap; an earlier one that returns last must not undo a newer list.
 let requested = 0;
 let applied = 0;
+
+function applyList(state: ChetsState, chets: FurtherChet[]) {
+  const ids = new Set(chets.map((chet) => chet.id));
+  return {
+    chets,
+    loaded: true,
+    summaries: Object.fromEntries(Object.entries(state.summaries).filter(([id]) => ids.has(id))),
+    controls: Object.fromEntries(
+      Object.entries(state.controls).filter(
+        ([key]) => key === DEFAULT_CHET_CONTROL_KEY || ids.has(key),
+      ),
+    ),
+  };
+}
 
 export const useChetsStore = create<ChetsState>((set) => ({
   chets: [],
@@ -67,17 +77,17 @@ export const useChetsStore = create<ChetsState>((set) => ({
     if (!response.ok || read < applied) return;
     applied = read;
     const { chets } = response.result;
-    const ids = new Set(chets.map((chet) => chet.id));
-    set((state) => ({
-      chets,
-      loaded: true,
-      summaries: Object.fromEntries(Object.entries(state.summaries).filter(([id]) => ids.has(id))),
-      controls: Object.fromEntries(
-        Object.entries(state.controls).filter(
-          ([key]) => key === DEFAULT_CHET_CONTROL_KEY || ids.has(key),
-        ),
+    set((state) => applyList(state, chets));
+  },
+  forget: (id) => {
+    // A list requested before DELETE succeeded must not put the row back.
+    applied = ++requested;
+    set((state) =>
+      applyList(
+        state,
+        state.chets.filter((chet) => chet.id !== id),
       ),
-    }));
+    );
   },
   report: (id, summary) => set((state) => ({ summaries: { ...state.summaries, [id]: summary } })),
   setActive: (active) => set((state) => (state.active === active ? state : { active })),

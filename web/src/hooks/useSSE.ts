@@ -551,9 +551,12 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       const streamId = typeof data.stream_id === "string" ? data.stream_id.trim() : "";
       const pendingEventId = typeof data.event_id === "string" ? data.event_id.trim() : "";
       const pendingStreamId = pendingEventId ? `pending:${pendingEventId}:${actorId}` : "";
-      // Thinking deltas have their own stream, but cancellation only names the base turn.
-      const cancelledThought =
-        eventType === "headless.turn.cancelled" && streamId ? `${streamId}:thinking` : undefined;
+      const terminal =
+        eventType === "headless.turn.completed" ||
+        eventType === "headless.turn.failed" ||
+        eventType === "headless.turn.cancelled";
+      // All terminal events name the base stream, never the separate thinking stream.
+      const thinkingStreamId = terminal && streamId ? `${streamId}:thinking` : undefined;
       if (!actorId || !eventType) return;
       appendHeadlessEvent({ ...ev, _receivedAt: live ? Date.now() : undefined }, groupId);
 
@@ -588,11 +591,6 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
         }
         const eventTime = Date.parse(ev.ts || "");
         const stateTime = Date.parse(actor?.effective_working_updated_at || "");
-        const terminal = [
-          "headless.turn.completed",
-          "headless.turn.failed",
-          "headless.turn.cancelled",
-        ].includes(eventType);
         const activeTurn = actor?.effective_active_task_id;
         const stoppedWithoutTimestamp =
           actor.running === false && !actor.effective_working_updated_at;
@@ -613,7 +611,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
           const unsettledReply =
             reply?.actorId === actorId &&
             (reply.currentStreamId === streamId ||
-              (cancelledThought && reply.currentStreamId === cancelledThought)) &&
+              (thinkingStreamId && reply.currentStreamId === thinkingStreamId)) &&
             (reply.phase === "streaming" || reply.phase === "pending");
           const matchingOutput =
             terminal &&
@@ -625,14 +623,14 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
                   event.by === actorId &&
                   event._streaming &&
                   (outputStreamId === streamId ||
-                    (cancelledThought && outputStreamId === cancelledThought) ||
+                    (thinkingStreamId && outputStreamId === thinkingStreamId) ||
                     (pendingStreamId && outputStreamId === pendingStreamId))
                 );
               }) ||
               pendingHeadlessMessagesRef.current.get(`${groupId}:${streamId}`)?.actorId ===
                 actorId ||
-              (cancelledThought &&
-                pendingHeadlessMessagesRef.current.get(`${groupId}:${cancelledThought}`)
+              (thinkingStreamId &&
+                pendingHeadlessMessagesRef.current.get(`${groupId}:${thinkingStreamId}`)
                   ?.actorId === actorId) ||
               [...pendingHeadlessActivitiesRef.current.values()].some(
                 (entry) =>
@@ -776,24 +774,27 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       // A terminal turn retires its live output without claiming that the
       // provider process stopped. Cancellation is a deliberate interruption;
       // only a failed turn leaves the owned session in an error state.
-      if (
-        eventType === "headless.turn.completed" ||
-        eventType === "headless.turn.failed" ||
-        eventType === "headless.turn.cancelled"
-      ) {
+      if (terminal) {
         const failed = eventType === "headless.turn.failed";
         const turnId = typeof data.turn_id === "string" ? data.turn_id.trim() : "";
         const errorMessage = formatHeadlessErrorMessage(data.error);
         const terminalStreamId = streamId || undefined;
-        if (cancelledThought) {
-          flushPendingHeadlessMessages(groupId, actorId, cancelledThought);
-          completeStreamingEventsForActor(actorId, groupId, cancelledThought);
-          clearTransientStreamingEventsForActor(actorId, groupId, cancelledThought);
-        }
+        if (thinkingStreamId) flushPendingHeadlessMessages(groupId, actorId, thinkingStreamId);
         flushPendingHeadlessActivities(groupId, actorId, terminalStreamId);
         flushPendingHeadlessMessages(groupId, actorId, terminalStreamId);
+        // The final answer can still be buffered in this frame. Project both before
+        // deciding whether it supersedes the transient thinking row.
+        if (thinkingStreamId) {
+          completeStreamingEventsForActor(actorId, groupId, thinkingStreamId);
+          clearTransientStreamingEventsForActor(actorId, groupId, thinkingStreamId);
+        }
         clearPendingHeadlessBuffers(groupId, actorId, terminalStreamId);
-        completeStreamingEventsForActor(actorId, groupId, terminalStreamId);
+        completeStreamingEventsForActor(
+          actorId,
+          groupId,
+          terminalStreamId,
+          eventType === "headless.turn.completed",
+        );
         clearTransientStreamingEventsForActor(actorId, groupId, terminalStreamId);
         updateHeadlessActorRuntime({
           id: actorId,

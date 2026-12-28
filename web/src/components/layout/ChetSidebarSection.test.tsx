@@ -11,6 +11,12 @@ import { chetConversationStub } from "../../features/chet/chetTestSupport";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+const { deleteChet } = vi.hoisted(() => ({ deleteChet: vi.fn() }));
+vi.mock("../../services/api/chets", async (original) => ({
+  ...(await original<typeof import("../../services/api/chets")>()),
+  deleteChet,
+}));
+
 import { ChetSidebarSection } from "./ChetSidebarSection";
 
 const ops: FurtherChet = {
@@ -26,6 +32,7 @@ let root: Root;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  deleteChet.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -85,14 +92,10 @@ describe("ChetSidebarSection", () => {
           stopping: false,
           restarting: false,
           callEngaged: false,
-          restartRequired: false,
-          analystWorking: false,
           hasSession: false,
-          hasAnalyst: false,
           start: startOps,
           stop: vi.fn(),
           restart: vi.fn(),
-          newSession: vi.fn(),
           edit: editOps,
         },
       },
@@ -140,6 +143,63 @@ describe("ChetSidebarSection", () => {
     expect(editOps).toHaveBeenCalledOnce();
   });
 
+  it("confirms a specific added Chet in the app, keeps it on failure, and only deletes it once", async () => {
+    const other = { ...ops, id: "other", name: "Other" };
+    const voice = makeVoice({ chetPanelOpen: true, openFurtherId: other.id });
+    useChetsStore.setState({ chets: [ops, other] });
+    function List() {
+      const furtherChets = useChetsStore((state) => state.chets);
+      return (
+        <ChetSidebarSection
+          voice={{ ...voice, furtherChets }}
+          isCollapsed={false}
+          isDark
+          onSelectChet={vi.fn()}
+        />
+      );
+    }
+    await act(async () => root.render(<List />));
+    const row = (id: string) => host.querySelector(`[data-sidebar-chet-id="${id}"]`);
+    expect(row("default")!.querySelector('[aria-haspopup="menu"]')).toBeNull();
+    const pressDelete = async () => {
+      await act(async () =>
+        row("ops")!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click(),
+      );
+      const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+        (b) => b.textContent === "common:delete",
+      )!;
+      await act(async () => item.click());
+    };
+    const confirm = () => document.querySelector<HTMLButtonElement>("[data-chet-delete-confirm]")!;
+    await pressDelete();
+    expect(document.querySelector("[data-chet-delete-dialog]")?.textContent).toContain(ops.folder);
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-chet-delete-cancel]")!.click(),
+    );
+    expect(deleteChet).not.toHaveBeenCalled();
+    await pressDelete();
+    deleteChet.mockResolvedValueOnce({ ok: false, error: { code: "chet_remove_failed" } });
+    await act(async () => confirm().click());
+    expect(document.querySelector("[data-chet-delete-dialog] [role=alert]")).not.toBeNull();
+    expect(row("ops")).not.toBeNull();
+    let finish!: () => void;
+    deleteChet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ ok: true, result: { id: "ops", folder: ops.folder } });
+      }),
+    );
+    await act(async () => {
+      confirm().click();
+      confirm().click();
+    });
+    expect(confirm().disabled).toBe(true);
+    expect(deleteChet.mock.calls).toEqual([["ops"], ["ops"]]);
+    await act(async () => finish());
+    expect(row("ops")).toBeNull();
+    expect(row("other")?.querySelector('[aria-current="page"]')).not.toBeNull();
+    expect(voice.closeDetails).not.toHaveBeenCalled();
+  });
+
   it("hides create button and extra Chets when user cannot manage multiple Chets", async () => {
     await act(async () =>
       root.render(
@@ -179,14 +239,10 @@ describe("ChetSidebarSection", () => {
           stopping: false,
           restarting: false,
           callEngaged: false,
-          restartRequired: false,
-          analystWorking: false,
           hasSession: true,
-          hasAnalyst: true,
           start: vi.fn(),
           stop: vi.fn(),
           restart: vi.fn(),
-          newSession: vi.fn(),
           edit: vi.fn(),
         },
       },

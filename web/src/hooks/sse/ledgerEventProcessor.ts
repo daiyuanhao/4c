@@ -306,7 +306,20 @@ export function processLedgerEvent(
   if (isChatMessageEvent(nextEvent)) {
     const data = nextEvent.data as ChatMessageData;
     const streamId = String(data?.stream_id || "").trim();
-    if (streamId) deps.removeStreamingEvent(streamId, groupId);
+    if (streamId) {
+      // A durable row can beat the terminal signal. Keep bound replies for
+      // the preview/turn reconciler; a foreign sender never retires our row.
+      const stream = bucket?.streamingEvents?.find(
+        (row) => (row.data as ChatMessageData)?.stream_id === streamId,
+      );
+      const live = stream?.data as ChatMessageData | undefined;
+      if (
+        !stream ||
+        (stream.by === nextEvent.by && !live?.pending_event_id && !live?.activities?.length)
+      ) {
+        deps.removeStreamingEvent(streamId, groupId);
+      }
+    }
 
     const clientId = String(data?.client_id || "").trim();
     const canonicalEventId = String(nextEvent.id || "").trim();

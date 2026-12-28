@@ -72,15 +72,6 @@ export function ChetWorkspaceSlot({
     })();
   }, [chet, controller.analyst?.phase, name]);
 
-  const handleNewSession = useCallback(() => {
-    void (async () => {
-      await i18n.loadNamespaces("modals");
-      if (window.confirm(i18n.t("modals:codexVoiceNewAnalystConfirm"))) {
-        void controller.startNewAnalyst();
-      }
-    })();
-  }, [controller]);
-
   const handleStart = useCallback(() => {
     void chet.startChet();
   }, [chet]);
@@ -89,11 +80,8 @@ export function ChetWorkspaceSlot({
     void chet.stopChet();
   }, [chet]);
 
-  const startingNewSession = Boolean(controller.startingNewAnalyst);
-  const lifecycleBusy = chet.lifecycleAction !== null || startingNewSession;
+  const lifecycleBusy = chet.lifecycleAction !== null || Boolean(controller.startingNewAnalyst);
   const hasSession = Boolean(chet.status?.generation);
-  const hasAnalyst = Boolean(controller.analyst);
-  const restartRequired = Boolean(chet.status?.restart_required);
 
   // 仅在未挂载完整 ChetWorkspace 时由此轻量槽维护侧边栏菜单句柄；
   // 激活后由 ChetWorkspace 接管（且内置编辑弹窗），切离后再恢复注册。
@@ -105,36 +93,26 @@ export function ChetWorkspaceSlot({
       starting: chet.lifecycleAction === "start",
       stopping: chet.lifecycleAction === "stop",
       restarting: chet.lifecycleAction === "restart",
-      startingNewSession,
       callEngaged: controller.isEngaged,
-      restartRequired,
-      analystWorking: controller.analystWorking,
       hasSession,
-      hasAnalyst,
       start: handleStart,
       stop: handleStop,
       restart: handleRestart,
-      newSession: handleNewSession,
       edit: openEditor,
     });
   }, [
     chet.lifecycle,
     chet.lifecycleAction,
     controlKey,
-    controller.analystWorking,
     controller.isEngaged,
-    handleNewSession,
     handleRestart,
     handleStart,
     handleStop,
-    hasAnalyst,
     hasSession,
     isActive,
     lifecycleBusy,
     openEditor,
-    restartRequired,
     setControls,
-    startingNewSession,
   ]);
 
   useEffect(() => () => clearControls(controlKey), [clearControls, controlKey]);

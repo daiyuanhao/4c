@@ -58,6 +58,7 @@ export interface GroupState {
     groupId?: string,
   ) => void;
   appendEvent: (event: LedgerEvent, groupId?: string) => void;
+  trimLiveHistory: (groupId: string) => void;
   appendHeadlessEvent: (event: HeadlessStreamEvent, groupId?: string) => void;
   upsertStreamingEvent: (event: LedgerEvent, groupId?: string) => void;
   upsertStreamingText: (streamId: string, text: string, groupId?: string) => void;
@@ -99,7 +100,12 @@ export interface GroupState {
     phase?: string;
     groupId?: string;
   }) => void;
-  completeStreamingEventsForActor: (actorId: string, groupId?: string, streamId?: string) => void;
+  completeStreamingEventsForActor: (
+    actorId: string,
+    groupId?: string,
+    streamId?: string,
+    successfulTurn?: boolean,
+  ) => void;
   clearStreamingEventsForActor: (actorId: string, groupId?: string, streamId?: string) => void;
   clearEmptyStreamingEventsForActor: (actorId: string, groupId?: string, streamId?: string) => void;
   clearTransientStreamingEventsForActor: (

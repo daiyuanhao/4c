@@ -549,3 +549,92 @@ it("marks a message whose whole row it shows once the view has its place, not on
   await act(async () => root.render(<div />));
   expect(highlightRef.current).toBeNull();
 });
+
+it("releases live history only after a visible plain conversation settles back at its bottom", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const settled = vi.fn();
+    const values = { ...props(), initialScrollAnchorId: undefined, onLiveTailSettled: settled };
+    const render = async (extra: Partial<VirtualMessageListProps> = {}) => {
+      await act(async () => root.render(<VirtualMessageList {...values} {...extra} />));
+      await act(async () => {
+        for (let frame = 0; frame < 8; frame++) flushFrames();
+      });
+    };
+    const idle = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+    await render();
+    expect(settled).not.toHaveBeenCalled();
+    const log = host.querySelector<HTMLElement>('[role="log"]')!;
+    log.scrollTop = 300;
+    await idle();
+    expect(settled).not.toHaveBeenCalled();
+
+    log.scrollTop = 600;
+    for (const blocked of [
+      { isLoadingHistory: true },
+      { contextWindow: true },
+      { liveJumpActive: true },
+      { hasActiveFilters: true },
+      { directMemberId: "agent" },
+      { showScrollButton: true },
+    ]) {
+      await render(blocked);
+      await idle();
+      expect(settled).not.toHaveBeenCalled();
+    }
+    await render({
+      messages: [
+        ...values.messages,
+        {
+          id: "request",
+          kind: "chat.message",
+          by: "agent",
+          data: { to: ["user"], message_mode: "request_reply", text: "Question" },
+        },
+      ],
+    });
+    await idle();
+    expect(settled).not.toHaveBeenCalled();
+    await render();
+    await idle();
+    expect(settled).toHaveBeenCalledTimes(1);
+    await render();
+    await idle();
+    expect(settled).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("coalesces continuous auto-follow without waiting for the stream to stop", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const settled = vi.fn();
+    const values = { ...props(), initialScrollAnchorId: undefined, onLiveTailSettled: settled };
+    await act(async () => root.render(<VirtualMessageList {...values} />));
+    await act(async () => {
+      for (let frame = 0; frame < 8; frame++) flushFrames();
+    });
+    const log = host.querySelector<HTMLElement>('[role="log"]')!;
+    for (let i = 0; i < 12; i++) {
+      values.messages = [
+        ...values.messages,
+        { id: "tail" + i, kind: "chat.message", by: "agent", data: { text: "test" } },
+      ];
+      await act(async () => root.render(<VirtualMessageList {...values} />));
+      await act(async () => {
+        log.scrollTop = 600;
+        log.dispatchEvent(new Event("scroll"));
+        flushFrames();
+        await vi.advanceTimersByTimeAsync(60);
+      });
+    }
+    expect(settled.mock.calls.length).toBeGreaterThan(1);
+    expect(settled.mock.calls.length).toBeLessThanOrEqual(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

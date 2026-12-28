@@ -71,9 +71,17 @@ import { useChatTab } from "../../hooks/useChatTab";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
-import { type ChatScrollSnapshot, getChatSession } from "../../stores/useUIStore";
+import {
+  type ChatScrollSnapshot,
+  getChatSession,
+  groupMessagesVisible,
+} from "../../stores/useUIStore";
 import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
-import { selectChatBucketState, type ChatWindowMode } from "../../stores/groupStoreCore";
+import {
+  MAX_UI_EVENTS,
+  selectChatBucketState,
+  type ChatWindowMode,
+} from "../../stores/groupStoreCore";
 import { externalMessageNavigationCount } from "../../stores/chatMessageNavigation";
 import { findPresentationSlot } from "../../utils/presentation";
 import { buildPresentationRefForSlot } from "../../utils/presentationRefs";
@@ -576,6 +584,11 @@ export function ChatTab({
       if (!bucket) return undefined;
       return {
         events: bucket.events,
+        canTrimHistory:
+          bucket.hasLoadedTail &&
+          bucket.events.length > MAX_UI_EVENTS &&
+          !bucket.chatWindowPending &&
+          !bucket.isChatWindowLoading,
         chatWindow: bucket.chatWindow,
         latestActorPreviewByActorId: bucket.latestActorPreviewByActorId,
         previewSessionsByActorId: bucket.previewSessionsByActorId,
@@ -1393,6 +1406,20 @@ export function ChatTab({
     pending && selectedGroupId ? pendingIndicator(pending.summaries[selectedGroupId]) : null;
   const hasWaitingReplies = (waiting?.count ?? 0) > 0;
   const hasChatFilter = chatFilter !== "all" || chatSenderFilter.length > 0 || taskView !== null;
+  const trimLiveHistory = useCallback(() => {
+    if (groupMessagesVisible(selectedGroupId, useUIStore.getState())) {
+      useGroupStore.getState().trimLiveHistory(selectedGroupId);
+    }
+  }, [selectedGroupId]);
+  const allowHistoryTrim =
+    liveWorkBucket?.canTrimHistory &&
+    groupActivelyDelivering &&
+    displayedView === "messages" &&
+    !storedActiveMemberId &&
+    !hasChatFilter &&
+    !chatCovered &&
+    !showSearch &&
+    inlineReplyEditor === null;
   // A window hides the task's conversation it was opened over; its way back returns there.
   const taskUnderWindow = useTaskView(selectedGroupId);
   const windowReturnKeepsPlace = hasChatFilter || (!!chatWindowProps && taskUnderWindow !== null);
@@ -2126,6 +2153,7 @@ export function ChatTab({
                               sendScrollRequest={sendScrollRequest}
                               onSendScrollRequestConsumed={consumeSendScrollRequest}
                               onScrollChange={handleScrollChange}
+                              onLiveTailSettled={allowHistoryTrim ? trimLiveHistory : undefined}
                               onContextReady={onContextReady}
                               onReachedContextEnd={onReachedContextEnd}
                               onLoadNewerContext={onLoadNewerContext}

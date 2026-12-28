@@ -1,10 +1,21 @@
-/* With a pointer, a message's actions show beside its head on hover or keyboard focus, in the
-   free space after the time, or before your name on your own messages (lcd.css places them):
-   nothing is reserved for them, so showing them moves nothing and a short message stays as
-   wide as its text. A column narrower than 28rem, beside a side panel or at a large text size,
-   and touch have no bar: every action is in the ⋮ that ends the message's head (lcd.css). */
+/* The footer uses a single menu when the column cannot fit the inline actions. */
 .message-actions-inline {
   display: none;
+}
+
+/* Keep the same actions as desktop visible without hover. Filtered views
+   already have a persistent "Show in chat" button next to the time. */
+@media (pointer: coarse), (hover: none) {
+  @container messages (width >= 240px) {
+    .message-actions-menu,
+    .message-actions-inline [data-show-in-chat] {
+      display: none;
+    }
+
+    .message-actions-inline {
+      display: flex;
+    }
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

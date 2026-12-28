@@ -897,6 +897,125 @@ describe("useGroupStore actors fetch policy", () => {
     expect(bucket?.isChatWindowLoading).toBe(false);
   });
 
+  it("trims only a confirmed live tail, then pages back from its first message without duplicates", async () => {
+    const { MAX_UI_EVENTS: limit, EMPTY_CHAT_BUCKET } = groupStoreCore;
+    const events = Array.from({ length: limit + 2 }, (_, i) => ({
+      id: "m" + i,
+      kind: "chat.message",
+      by: "user",
+      data: { text: "body" + i },
+    }));
+    const bucket = () => useGroupStore.getState().chatByGroup.g!;
+    const store = useGroupStore.getState();
+    const loaded = { ...EMPTY_CHAT_BUCKET, events, hasLoadedTail: true };
+    useGroupStore.setState({ selectedGroupId: "elsewhere", chatByGroup: { g: loaded } });
+    store.trimLiveHistory("g");
+    expect(bucket().events).toBe(events);
+    for (const held of [
+      { isLoadingHistory: true },
+      { isChatWindowLoading: true },
+      { hasLoadedTail: false },
+      { chatWindowPending: { requestId: 1, centerEventId: "m2", local: true } },
+      {
+        chatWindow: {
+          groupId: "g",
+          centerEventId: "m2",
+          centerIndex: 2,
+          events,
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        },
+      },
+    ]) {
+      useGroupStore.setState({ selectedGroupId: "g", chatByGroup: { g: { ...loaded, ...held } } });
+      store.trimLiveHistory("g");
+      expect(bucket().events).toBe(events);
+    }
+    for (const pinned of [0, 2]) {
+      const local = events.slice();
+      local[pinned] = { ...local[pinned], id: "local:pending" };
+      useGroupStore.setState({ chatByGroup: { g: { ...loaded, events: local } } });
+      store.trimLiveHistory("g");
+      expect(bucket().events).toBe(local);
+    }
+    useGroupStore.setState({ chatByGroup: { g: loaded } });
+    store.appendEvent(
+      { id: "newest", kind: "chat.message", by: "user", data: { text: "latest" } },
+      "g",
+    );
+    expect(bucket().events).toHaveLength(limit + 3);
+    store.trimLiveHistory("g");
+    expect(bucket().events).toHaveLength(limit);
+    expect(bucket().events.at(-1)?.id).toBe("newest");
+    expect(bucket().hasMoreHistory).toBe(true);
+    expect(groupStoreCore.getCachedGroupView("g")?.events).toHaveLength(limit);
+    vi.mocked(api.fetchOlderMessages).mockResolvedValueOnce({
+      ok: true,
+      result: { events: events.slice(0, 4), has_more: false, count: 4 },
+    } as Awaited<ReturnType<typeof api.fetchOlderMessages>>);
+    await store.loadMoreHistory("g");
+    expect(api.fetchOlderMessages).toHaveBeenCalledWith("g", "m3", 50);
+    expect(bucket().events.map((e) => e.id)).toEqual([...events.map((e) => e.id), "newest"]);
+    expect(bucket().hasMoreHistory).toBe(false);
+  });
+
+  it("keeps six recent previews and releases only older, identical text with a successful turn and a durable reply", () => {
+    useGroupStore.setState({ selectedGroupId: "g", chatByGroup: {} });
+    const store = useGroupStore.getState();
+    const bucket = () => useGroupStore.getState().chatByGroup.g!;
+    function message(i: number, activity = false) {
+      store.reconcileStreamingMessage({
+        actorId: "a",
+        groupId: "g",
+        pendingEventId: "p" + i,
+        streamId: "run:" + i,
+        ts: new Date(1700000000000 + i).toISOString(),
+        eventText: "reply" + i,
+        fullText: "reply" + i,
+        transientStream: false,
+        completed: true,
+        activities: activity
+          ? [{ id: "cmd", kind: "command", status: "started", summary: "running" }]
+          : [],
+      });
+    }
+    function reply(i: number, data = {}, by = "a") {
+      store.appendEvent(
+        {
+          id: "posted" + i,
+          kind: "chat.message",
+          by,
+          group_id: "g",
+          ts: new Date(1700000000000 + i).toISOString(),
+          data: { reply_to: "p" + i, text: "reply" + i, ...data },
+        },
+        "g",
+      );
+    }
+    for (let i = 0; i < 14; i++) {
+      message(i, i === 2);
+      if (i !== 3) store.completeStreamingEventsForActor("a", "g", "run:" + i, true);
+      if (i === 0) reply(i, { client_id: "acp-bridge:run:0", reply_to: "later" });
+      else if (i === 1) reply(i, { text: "different" });
+      else if (i === 4) reply(i, {}, "b");
+      else if (i === 5) reply(i, { client_id: "acp-bridge:run:another" });
+      else if (i === 6) continue;
+      else reply(i);
+    }
+    // The old reply arrived after its preview fell off the list.
+    reply(6);
+    expect(bucket().events).toHaveLength(14);
+    expect(bucket().previewSessionsByActorId.a).toHaveLength(6);
+    expect(bucket().latestActorTextByActorId.a).toBe("reply13");
+    expect(Object.keys(bucket().streamingTextByStreamId)).toEqual(
+      [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13].map((i) => "run:" + i),
+    );
+    expect(bucket().streamingActivitiesByStreamId["run:2"]).toHaveLength(1);
+    expect(bucket().replySessionKeyByStreamId["run:0"]).toBeUndefined();
+    store.completeStreamingEventsForActor("a", "g", "run:3", true);
+    expect(bucket().streamingTextByStreamId["run:3"]).toBeUndefined();
+  });
+
   it("loadMoreHistory projects cross-group receipts before prepending older messages", async () => {
     useGroupStore.setState({
       selectedGroupId: "g-demo",

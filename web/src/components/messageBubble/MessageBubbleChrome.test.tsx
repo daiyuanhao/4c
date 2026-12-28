@@ -12,7 +12,7 @@ import { MessageActions } from "./MessageActions";
 import type { MessageActionsProps } from "./MessageActions";
 import { MessageFooter } from "./MessageBubbleChrome";
 
-/** The pointer bar and the touch menu, both as a message renders them. */
+/** The primary actions and narrow-column fallback, both as a message renders them. */
 function BothParts(props: Omit<MessageActionsProps, "part">) {
   return (
     <>
@@ -376,7 +376,7 @@ describe("message chrome", () => {
       expect(open).toHaveBeenCalledWith("event-1");
       const bar = host.querySelectorAll<HTMLButtonElement>("[data-message-actions-inline] button");
       expect(bar[0]?.textContent).toBe("showInConversation");
-      // lcd.css hides one of the two by the column's width, through these marks.
+      // The input device and column width determine which copy is shown.
       expect(bar[0].hasAttribute("data-show-in-chat")).toBe(true);
       expect(host.querySelector("[data-lcd-show-in-chat]")).not.toBeNull();
       await act(async () => bar[0].click());
@@ -416,7 +416,7 @@ describe("message chrome", () => {
     }
   });
 
-  it("keeps Reply and Forward on the bar, the rest in its menu, and all in the touch menu", async () => {
+  it("keeps Reply, Forward and Copy on the bar and all actions in the narrow-column menu", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -459,10 +459,18 @@ describe("message chrome", () => {
       const bar = Array.from(
         host.querySelectorAll<HTMLButtonElement>("[data-message-actions-inline] button"),
       );
+      expect(bar.map((button) => button.getAttribute("aria-label") || button.textContent)).toEqual([
+        "reply",
+        "relay",
+        "copyText",
+        "messageActions",
+      ]);
       await act(async () => bar[0].click());
       await act(async () => bar[1].click());
+      await act(async () => bar[2].click());
       expect(reply).toHaveBeenCalledOnce();
       expect(relay).toHaveBeenCalledWith(event);
+      expect(copy).toHaveBeenCalledOnce();
 
       const more = host.querySelector<HTMLButtonElement>(
         '[data-message-actions-inline] button[aria-label="messageActions"]',
@@ -562,7 +570,7 @@ describe("message chrome", () => {
       await act(async () => more().click());
       await settle();
 
-      // The touch menu lists it with the rest.
+      // The narrow-column menu lists it with the rest.
       const touch = host.querySelector<HTMLButtonElement>(".message-actions-menu button")!;
       await act(async () => touch.click());
       expect(menuItems().map((item) => item.textContent)).toEqual([

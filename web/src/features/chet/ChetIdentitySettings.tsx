@@ -7,8 +7,9 @@ import {
 } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { deleteChet, renameChet, type FurtherChet } from "../../services/api/chets";
+import { renameChet, type FurtherChet } from "../../services/api/chets";
 import { useChetsStore } from "../../stores/useChetsStore";
+import { ChetDeleteDialog } from "./ChetDeleteDialog";
 import { CHET_NAME_MAX, chetManageErrorText } from "./chetErrors";
 
 /** The name and folder of a Chet the user added. */
@@ -102,50 +103,20 @@ export function ChetDeleteSettings({
   onDeleted: () => void;
 }) {
   const { t } = useTranslation(["modals", "common"]);
-  const refresh = useChetsStore((state) => state.refresh);
-  const [busy, setBusyState] = useState(false);
-  const setBusy = (next: boolean) => {
-    setBusyState(next);
-    onBusyChange(next);
-  };
-  const [error, setError] = useState("");
-  const remove = async () => {
-    if (busy) return;
-    if (
-      !window.confirm(
-        t("modals:chet.manage.deleteConfirm", { name: chet.name, folder: chet.folder }),
-      )
-    )
-      return;
-    setBusy(true);
-    setError("");
-    const response = await deleteChet(chet.id);
-    if (response.ok || response.error.code === "chet_not_found") {
-      onBusyChange(false);
-      onDeleted();
-      await refresh();
-      return;
-    }
-    setError(chetManageErrorText(t, response.error));
-    setBusy(false);
+  const [confirming, setConfirming] = useState(false);
+  const setOpen = (open: boolean) => {
+    setConfirming(open);
+    onBusyChange(open);
   };
   return (
     <SettingsCard>
       <SettingsRow label={t("modals:chet.manage.delete")} help={t("modals:chet.manage.deleteHint")}>
-        <Button
-          type="button"
-          variant="destructive"
-          disabled={busy}
-          onClick={() => void remove()}
-          data-chet-delete
-        >
-          {busy ? t("modals:chet.manage.deleting") : t("common:delete")}
+        <Button type="button" variant="destructive" onClick={() => setOpen(true)} data-chet-delete>
+          {t("common:delete")}
         </Button>
       </SettingsRow>
-      {error ? (
-        <SettingsNotice tone="error" className="my-3">
-          {error}
-        </SettingsNotice>
+      {confirming ? (
+        <ChetDeleteDialog chet={chet} onClose={() => setOpen(false)} onDeleted={onDeleted} />
       ) : null}
     </SettingsCard>
   );

@@ -62,6 +62,8 @@ export interface VirtualMessageListProps {
   onScrollButtonClick: () => void;
   chatUnreadCount: number;
   onScrollChange?: (isAtBottom: boolean) => void;
+  /** Requested only while the live ledger has excess history. */
+  onLiveTailSettled?: () => void;
   /** A context's target can be shown in live chat after its initial positioning. */
   onContextReady?: () => void;
   /** The current live view was opened on an explicit message. */

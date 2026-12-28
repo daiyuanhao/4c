@@ -90,6 +90,13 @@ describe("ACP user decisions", () => {
     expect(onRespond).toHaveBeenCalledExactlyOnceWith("tool", false);
     expect(onInteract).not.toHaveBeenCalled();
   });
+  it("shows a command unescaped and keeps its other fields visible", async () => {
+    const details = { command: 'echo "a"\nls', description: "List", dangerous: true };
+    await render([{ request_id: "tool", kind: "permission", title: "Bash", details }]);
+    expect(host.querySelector("pre")?.textContent).toBe('echo "a"\nls');
+    expect(host.textContent).toContain("List");
+    expect(host.textContent).toContain("dangerous: true");
+  });
   it("requires explicit choices for every question and preserves multiple selections", async () => {
     await render([request]);
     const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;

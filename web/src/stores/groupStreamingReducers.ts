@@ -1,4 +1,5 @@
-import type { LedgerEvent, StreamingActivity } from "../types";
+import type { ChatMessageData, LedgerEvent, StreamingActivity } from "../types";
+import type { GroupChatBucket } from "./groupStoreCore";
 import {
   type StreamingReplySession,
   dedupeStreamingActivities,
@@ -391,6 +392,77 @@ export function upsertStreamingActivityPatch(
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
     replySessionsByKey: nextReplySessionsByKey,
     replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
+  };
+}
+
+/** Retire only redundant final text. The preview index owns the recent turns.
+ * Ledger and headless events arrive independently, so check both arrival orders. */
+export function releaseConfirmedCopies(
+  bucket: GroupChatBucket,
+  actorId: string,
+  groupId: string,
+): StreamingChatBucketPatch | null {
+  const recent = bucket.previewSessionsByActorId?.[actorId] ?? [];
+  if (!recent.length || bucket.streamingEvents.length <= recent.length) return null;
+  const protectedSources = new Set(recent.map((session) => session.pendingEventId));
+  const candidates = new Map<string, string>();
+  const uniqueBySource = new Map<string, string | null>();
+  for (const row of bucket.streamingEvents) {
+    if (row.by !== actorId || row.group_id !== groupId) continue;
+    const data = row.data as ChatMessageData & {
+      _completed_turn_stream?: string;
+      transient_stream?: boolean;
+    };
+    const id = data?.stream_id;
+    const source = data?.pending_event_id;
+    if (!id || !source || protectedSources.has(source)) continue;
+    uniqueBySource.set(source, uniqueBySource.has(source) ? null : id);
+    if (
+      row._streaming ||
+      data._completed_turn_stream !== id ||
+      data.pending_placeholder ||
+      data.transient_stream ||
+      data.activities?.length ||
+      bucket.streamingActivitiesByStreamId[id]?.length ||
+      data.attachments?.length ||
+      data.refs?.length
+    )
+      continue;
+    const text = bucket.streamingTextByStreamId[id];
+    if (text && text === data.text) candidates.set(id, text);
+  }
+  if (!candidates.size) return null;
+
+  const remove = new Set<string>();
+  for (let i = bucket.events.length - 1; i >= 0 && remove.size < candidates.size; i--) {
+    const event = bucket.events[i];
+    if (
+      event.by !== actorId ||
+      event.kind !== "chat.message" ||
+      event._streaming ||
+      !event.id ||
+      event.group_id !== groupId
+    )
+      continue;
+    const data = event.data as ChatMessageData;
+    if (!data?.text || data.src_group_id || data.src_instance_id) continue;
+    // A merged turn may reply to a later user input. Its complete bridge ID
+    // still identifies the original stream. Unrelated client IDs are not evidence.
+    const client = typeof data.client_id === "string" ? data.client_id : "";
+    const bridge = client.startsWith("acp-bridge:") ? client.slice("acp-bridge:".length) : "";
+    if (bridge && data.stream_id && data.stream_id !== bridge) continue;
+    const id =
+      bridge ||
+      data.stream_id ||
+      (!client && uniqueBySource.get(data.pending_event_id || data.reply_to || ""));
+    if (id && candidates.get(id) === data.text) remove.add(id);
+  }
+  if (!remove.size) return null;
+  return {
+    streamingEvents: bucket.streamingEvents.filter(
+      (row) => row.by !== actorId || !remove.has((row.data as ChatMessageData)?.stream_id || ""),
+    ),
+    ...removeStreamBindings(bucket, [...remove]),
   };
 }
 
@@ -949,6 +1021,7 @@ export function completeStreamingEventsForActorPatch(
   bucket: StreamingChatBucket,
   actorId: string,
   streamId?: string,
+  successfulTurn = false,
 ): StreamingChatBucketPatch | null {
   const targetActorId = String(actorId || "").trim();
   if (!targetActorId) return null;
@@ -991,9 +1064,22 @@ export function completeStreamingEventsForActorPatch(
         phase: "completed",
       }));
     }
-    if (!item._streaming) return item;
+    // A message can end empty before its turn ends. Retire its exact placeholder
+    // too, or it will look live again once the reply session is evicted.
+    // message.completed can precede more tool calls. Only an exact successful turn
+    // may retire its text after a matching durable reply has been received.
+    const finished = successfulTurn && !!streamId;
+    if (!finished && !item._streaming && (!streamId || !data.pending_placeholder)) return item;
     changed = true;
-    return { ...item, _streaming: false, data: { ...data, pending_placeholder: false } };
+    return {
+      ...item,
+      _streaming: false,
+      data: {
+        ...data,
+        pending_placeholder: false,
+        ...(finished ? { _completed_turn_stream: streamId } : {}),
+      },
+    };
   });
   if (!changed) return null;
   return {

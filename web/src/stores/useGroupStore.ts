@@ -8,7 +8,11 @@ import type {
   HeadlessStreamEvent,
   LedgerEvent,
 } from "../types";
-import { normalizeReplySessionTimestamp, upsertReplySession } from "./chatStreamingSessions";
+import {
+  normalizeReplySessionTimestamp,
+  replySessionKey,
+  upsertReplySession,
+} from "./chatStreamingSessions";
 import { readActorUsageLimits, sameActorUsageLimits } from "../utils/actorUsageLimits";
 import { notifyGlobalUsageMaybeUpdated } from "../features/usageBar/useGlobalUsageLimits";
 import { syncRuntimeCatalog } from "../utils/runtimeCapabilities";
@@ -20,6 +24,7 @@ import {
   getGroupChatBucket,
   GroupChatBucket,
   HEADLESS_RAW_EVENT_LIMIT,
+  MAX_UI_EVENTS,
   loadArchivedGroupIds,
   loadGroupOrder,
   loadSelectedGroupId,
@@ -52,6 +57,7 @@ import {
   clearStreamingPlaceholderPatch,
   clearTransientStreamingEventsForActorPatch,
   completeStreamingEventsForActorPatch,
+  releaseConfirmedCopies,
   promoteStreamingEventToStreamPatch,
   promoteStreamingEventsByPrefixPatch,
   reconcileStreamingMessagePatch,
@@ -384,6 +390,39 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       (state) =>
         buildChatBucketPatch(state, resolveChatGroupId(state, groupId), { chatWindow }) ?? state,
     ),
+  // Only the live list can tell when the reader is safely following its tail.
+  // Never cap setEvents/loadMoreHistory: those can be placing an older page.
+  trimLiveHistory: (groupId) =>
+    set((state) => {
+      if (!groupId || state.selectedGroupId !== groupId) return state;
+      const bucket = state.chatByGroup[groupId];
+      if (
+        !bucket ||
+        !bucket.hasLoadedTail ||
+        bucket.events.length <= MAX_UI_EVENTS ||
+        bucket.isLoadingHistory ||
+        bucket.isChatWindowLoading ||
+        bucket.chatWindow ||
+        bucket.chatWindowPending
+      )
+        return state;
+      // Only persisted messages can be paged back. Outbox entries and live replies
+      // normally reside outside this list, but a pending row must never be discarded.
+      const durable = (row: LedgerEvent) =>
+        row.id?.trim() &&
+        !row._streaming &&
+        !row.id.startsWith("local:") &&
+        !row.id.startsWith("stream:");
+      for (let i = 0; i < bucket.events.length - MAX_UI_EVENTS; i++) {
+        const row = bucket.events[i];
+        if (row.kind === "chat.message" && !durable(row)) return state;
+      }
+      const events = bucket.events.slice(-MAX_UI_EVENTS);
+      // fetchOlderMessages needs a real chat ID, even in a long burst of receipts.
+      const first = events.find((event) => event.kind === "chat.message");
+      if (!first || !durable(first)) return state;
+      return buildChatBucketPatch(state, groupId, { events, hasMoreHistory: true }) ?? state;
+    }),
   appendEvent: (event, groupId) =>
     set((state) => {
       const gid = resolveChatGroupId(state, groupId);
@@ -438,13 +477,18 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         const pendingEventId = String(data.pending_event_id || data.reply_to || "").trim();
         const actorId = String(event.by || "").trim();
         if (pendingEventId && actorId) {
+          const streamId = String(data.stream_id || "").trim();
+          const bound = streamId && bucket.replySessionKeyByStreamId[streamId];
           const { replySessionsByKey, replySessionKeyByStreamId } = upsertReplySession(
             bucket.replySessionsByKey,
             bucket.replySessionKeyByStreamId,
             {
               pendingEventId,
               actorId,
-              streamId: String(data.stream_id || "").trim() || undefined,
+              streamId:
+                bound && bound !== replySessionKey(actorId, pendingEventId)
+                  ? undefined
+                  : streamId || undefined,
               phase: "completed",
               canonicalEventId: String(event.id || "").trim() || undefined,
               updatedAt: normalizeReplySessionTimestamp(String(event.ts || "")),
@@ -453,6 +497,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
           patch.replySessionsByKey = replySessionsByKey;
           patch.replySessionKeyByStreamId = replySessionKeyByStreamId;
         }
+        if (actorId)
+          Object.assign(patch, releaseConfirmedCopies({ ...bucket, ...patch }, actorId, gid));
       }
       return buildChatBucketPatch(state, gid, patch) ?? state;
     }),
@@ -594,13 +640,16 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       if (!patch) return state;
       return buildChatBucketPatch(state, gid, patch) ?? state;
     }),
-  completeStreamingEventsForActor: (actorId, groupId, streamId) =>
+  completeStreamingEventsForActor: (actorId, groupId, streamId, successfulTurn) =>
     set((state) => {
       const gid = resolveChatGroupId(state, groupId);
       if (!gid) return state;
       const bucket = getGroupChatBucket(state.chatByGroup, gid);
-      const patch = completeStreamingEventsForActorPatch(bucket, actorId, streamId);
+      const patch = completeStreamingEventsForActorPatch(bucket, actorId, streamId, successfulTurn);
       if (!patch) return state;
+      if (successfulTurn && streamId) {
+        Object.assign(patch, releaseConfirmedCopies({ ...bucket, ...patch }, actorId, gid));
+      }
       return buildChatBucketPatch(state, gid, patch) ?? state;
     }),
   clearStreamingEventsForActor: (actorId, groupId, streamId) =>

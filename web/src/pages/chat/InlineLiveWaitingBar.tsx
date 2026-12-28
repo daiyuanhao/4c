@@ -229,7 +229,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
       <div className="chat-reading-width relative flex min-w-0 flex-col items-start gap-1.5 pr-12">
         {/* 结构化等待态若弹出权限审批卡片，向上悬浮承接且平时占 0px */}
         {structuredWaitingIds.length > 0 ? (
-          <div className="pointer-events-auto w-full max-w-xl empty:hidden">
+          <div className="pointer-events-auto w-full max-w-xl drop-shadow-lg empty:hidden">
             {structuredWaitingIds.map((actorId) => (
               <ActorAcpControls
                 key={actorId}

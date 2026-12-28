@@ -132,12 +132,6 @@ export function ChetWorkspace({
   const restart = useChetRestart(controller, chet);
   const openEditor = useCallback(() => setEditing(true), []);
 
-  const handleNewSession = useCallback(() => {
-    if (window.confirm(t("modals:codexVoiceNewAnalystConfirm"))) {
-      void controller.startNewAnalyst();
-    }
-  }, [controller, t]);
-
   const handleStart = useCallback(() => {
     void chet.startChet();
   }, [chet]);
@@ -147,11 +141,8 @@ export function ChetWorkspace({
   }, [chet]);
 
   // Register control handles for the sidebar menu so this Chet can be edited or controlled from any view.
-  const startingNewSession = Boolean(controller.startingNewAnalyst);
-  const lifecycleBusy = chet.lifecycleAction !== null || startingNewSession;
+  const lifecycleBusy = chet.lifecycleAction !== null || Boolean(controller.startingNewAnalyst);
   const hasSession = Boolean(chet.status?.generation);
-  const hasAnalyst = Boolean(controller.analyst);
-  const restartRequired = Boolean(chet.status?.restart_required);
   useEffect(() => {
     setControls(controlKey, {
       lifecycle: chet.lifecycle,
@@ -159,35 +150,25 @@ export function ChetWorkspace({
       starting: chet.lifecycleAction === "start",
       stopping: chet.lifecycleAction === "stop",
       restarting: chet.lifecycleAction === "restart",
-      startingNewSession,
       callEngaged: controller.isEngaged,
-      restartRequired,
-      analystWorking: controller.analystWorking,
       hasSession,
-      hasAnalyst,
       start: handleStart,
       stop: handleStop,
       restart,
-      newSession: handleNewSession,
       edit: openEditor,
     });
   }, [
     chet.lifecycle,
     chet.lifecycleAction,
     controlKey,
-    controller.analystWorking,
     controller.isEngaged,
-    handleNewSession,
     handleStart,
     handleStop,
-    hasAnalyst,
     hasSession,
     lifecycleBusy,
     openEditor,
     restart,
-    restartRequired,
     setControls,
-    startingNewSession,
   ]);
 
   useEffect(() => () => clearControls(controlKey), [clearControls, controlKey]);
@@ -810,10 +791,7 @@ export function ChetWorkspace({
         status={chet.status}
         onActiveChange={onSettingsActiveChange}
         onClose={() => setEditing(false)}
-        onDeleted={() => {
-          setEditing(false);
-          if (isActive) onLeave();
-        }}
+        onDeleted={() => setEditing(false)}
       />
       <ProcessRecoveryDialog
         isOpen={recoveryOwners !== null}

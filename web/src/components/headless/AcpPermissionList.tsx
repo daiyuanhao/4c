@@ -38,7 +38,7 @@ export function AcpPermissionList({
         ) : (
           <div
             key={request.request_id}
-            className="rounded-lg border border-amber-500/25 p-3 text-sm"
+            className="rounded-lg border border-amber-500/25 bg-[var(--color-bg-elevated)] p-3 text-sm"
           >
             <p className="text-xs text-[var(--color-text-muted)]">
               {t(request.choices ? "acpControls.question" : "acpControls.permission")}
@@ -52,13 +52,7 @@ export function AcpPermissionList({
             >
               {request.title || request.kind}
             </p>
-            {request.details != null && (
-              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">
-                {typeof request.details === "string"
-                  ? request.details
-                  : JSON.stringify(request.details, null, 2)}
-              </pre>
-            )}
+            <PermissionDetails details={request.details} />
             <div className="mt-2 flex flex-wrap gap-2">
               {request.choices ? (
                 request.choices.map((label, index) => (
@@ -101,6 +95,40 @@ export function AcpPermissionList({
   );
 }
 
+/** Shows a command as it will run instead of as escaped JSON; every other field stays visible. */
+function PermissionDetails({ details }: { details: unknown }) {
+  if (details == null) return null;
+  const block = "mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs";
+  const fields =
+    typeof details === "object" && !Array.isArray(details)
+      ? (details as Record<string, unknown>)
+      : null;
+  if (typeof fields?.command !== "string")
+    return (
+      <pre className={block}>
+        {typeof details === "string" ? details : JSON.stringify(details, null, 2)}
+      </pre>
+    );
+  const { command, description, ...rest } = fields;
+  return (
+    <>
+      {description != null && (
+        <p className="mt-1 break-words text-[var(--color-text-secondary)]">
+          {typeof description === "string" ? description : JSON.stringify(description)}
+        </p>
+      )}
+      <pre className={block}>{command as string}</pre>
+      {Object.keys(rest).length > 0 && (
+        <p className="mt-1 break-all text-xs text-[var(--color-text-muted)]">
+          {Object.entries(rest)
+            .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+            .join(" · ")}
+        </p>
+      )}
+    </>
+  );
+}
+
 function PiInteraction({
   request,
   disabled,
@@ -116,7 +144,7 @@ function PiInteraction({
   const [value, setValue] = useState(request.kind === "pi_select" ? "" : request.prefill || "");
   const [selected, setSelected] = useState(false);
   return (
-    <div className="rounded-lg border border-amber-500/25 p-3 text-sm">
+    <div className="rounded-lg border border-amber-500/25 bg-[var(--color-bg-elevated)] p-3 text-sm">
       <p className="break-words font-medium">{request.title}</p>
       {request.message && <p className="mt-2 whitespace-pre-wrap break-words">{request.message}</p>}
       {request.kind === "pi_confirm" ? (
@@ -223,7 +251,7 @@ function UserInteraction({
   const reply = (outcome: "accepted" | "rejected" | "skipped" | "cancelled") =>
     onRespond(request.request_id, { outcome: { outcome } });
   return (
-    <div className="rounded-lg border border-amber-500/25 p-3 text-sm">
+    <div className="rounded-lg border border-amber-500/25 bg-[var(--color-bg-elevated)] p-3 text-sm">
       <p className="text-xs text-[var(--color-text-muted)]">
         {t(request.kind === "question" ? "acpControls.question" : "acpControls.plan")}
       </p>

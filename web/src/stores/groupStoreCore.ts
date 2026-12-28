@@ -725,6 +725,14 @@ function deriveHeadlessPreviewIndex(
       const leftTs = String(left.updatedAt || "").trim();
       const rightTs = String(right.updatedAt || "").trim();
       if (leftTs && rightTs && leftTs !== rightTs) return leftTs.localeCompare(rightTs);
+      // A final reply and its thinking deltas can share one timestamp. Do not
+      // let the ":thinking" suffix put the retired block after the answer.
+      if (
+        leftTs === rightTs &&
+        (left.streamPhase === "thinking") !== (right.streamPhase === "thinking")
+      ) {
+        return left.streamPhase === "thinking" ? -1 : 1;
+      }
       return String(left.id || "").localeCompare(String(right.id || ""));
     });
   };

@@ -1,6 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertIcon, EditIcon, PlayIcon, PlusIcon, RefreshIcon, StopIcon } from "../Icons";
+import {
+  AlertIcon,
+  GroupDeleteIcon,
+  EditIcon,
+  PlayIcon,
+  PlusIcon,
+  RefreshIcon,
+  StopIcon,
+} from "../Icons";
 import { IconButton } from "../ui/icon-button";
 import { ChetHead } from "../../features/chet/ChetHead";
 
@@ -10,6 +18,7 @@ const ChetCreateDialog = lazy(() =>
   })),
 );
 import { chetDim, chetDimTipKey } from "../../features/chet/chetLifecycle";
+import { ChetDeleteDialog } from "../../features/chet/ChetDeleteDialog";
 import { useChetAttention } from "../../features/chet/useChetAttention";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import {
@@ -49,6 +58,9 @@ export function ChetSidebarSection({
 }) {
   const { t } = useTranslation(["layout", "modals", "actors"]);
   const [creating, setCreating] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const deleting =
+    voice.canManageChets && voice.furtherChets.find((entry) => entry.id === deleteId);
   const summaries = useChetsStore((state) => state.summaries);
   const controlsMap = useChetsStore((state) => state.controls);
   const unattended = useUnattendedStore((state) => state.unattended?.enabled === true);
@@ -82,6 +94,7 @@ export function ChetSidebarSection({
     unattended: boolean;
     controls?: ChetRowControls;
     active: boolean;
+    onDelete?: () => void;
   }> = [
     {
       key: DEFAULT_CHET_CONTROL_KEY,
@@ -100,6 +113,7 @@ export function ChetSidebarSection({
       unattended: false,
       controls: controlsMap[chet.id],
       active: voice.chetPanelOpen && voice.openFurtherId === chet.id,
+      onDelete: voice.canManageChets ? () => setDeleteId(chet.id) : undefined,
     })),
   ];
 
@@ -146,10 +160,14 @@ export function ChetSidebarSection({
             isActive={row.active}
             isCollapsed={isCollapsed}
             onSelect={() => onSelectChet(row.id)}
+            onDelete={row.onDelete}
           />
         ))}
       </div>
 
+      {deleting ? (
+        <ChetDeleteDialog key={deleting.id} chet={deleting} onClose={() => setDeleteId(null)} />
+      ) : null}
       {creating ? (
         <Suspense fallback={null}>
           <ChetCreateDialog
@@ -176,6 +194,7 @@ function ChetSidebarItem({
   isActive,
   isCollapsed,
   onSelect,
+  onDelete,
 }: {
   chetKey: string;
   name: string;
@@ -185,6 +204,8 @@ function ChetSidebarItem({
   isActive: boolean;
   isCollapsed: boolean;
   onSelect: () => void;
+  /** Only a Chet the user added can be deleted. */
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation(["layout", "modals", "actors"]);
 
@@ -217,21 +238,6 @@ function ChetSidebarItem({
           onClick: controls.restart,
         });
       }
-      if (controls.hasAnalyst) {
-        actions.push({
-          label: controls.startingNewSession
-            ? t("modals:chet.startingNewSession")
-            : t("actors:newSession"),
-          icon: <PlusIcon size={15} />,
-          disabled:
-            controls.busy ||
-            controls.callEngaged ||
-            controls.analystWorking ||
-            controls.restartRequired,
-          section: "run",
-          onClick: controls.newSession,
-        });
-      }
       actions.push({
         label: t("actors:quit"),
         icon: <StopIcon size={15} />,
@@ -245,6 +251,15 @@ function ChetSidebarItem({
       icon: <EditIcon size={15} />,
       section: "edit",
       onClick: controls.edit,
+    });
+  }
+  if (onDelete) {
+    actions.push({
+      label: t("common:delete"),
+      icon: <GroupDeleteIcon size={15} />,
+      tone: "danger",
+      section: "danger",
+      onClick: onDelete,
     });
   }
 

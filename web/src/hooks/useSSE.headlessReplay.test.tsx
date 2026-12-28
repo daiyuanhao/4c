@@ -544,6 +544,7 @@ it.each([undefined, "pending-request"])(
 it.each([
   { outcome: "cancelled", output: "transient" },
   { outcome: "cancelled", output: "thinking" },
+  { outcome: "completed", output: "thinking" },
   { outcome: "completed", output: "transient" },
   { outcome: "cancelled", output: "placeholder" },
 ] as const)(
@@ -609,6 +610,20 @@ it.each([
             },
           });
           await new Promise((resolve) => window.requestAnimationFrame(resolve));
+          if (outcome === "completed") {
+            // The provider closes the base turn, never its separate thinking stream.
+            stream.emit("headless", {
+              ...cancelled,
+              id: "answer",
+              type: "headless.message.delta",
+              data: { ...cancelled.data, delta: "Final answer" },
+            });
+            stream.emit("headless", {
+              ...cancelled,
+              id: "end",
+              type: "headless.message.completed",
+            });
+          }
         } else if (output === "transient") {
           stream.emit("headless", {
             ...cancelled,
@@ -639,6 +654,35 @@ it.each([
       } else if (output === "thinking") {
         expect(bucket().replySessionsByKey["acp:first-request"].phase).toBe("completed");
         expect(bucket().streamingEvents.some((row) => row._streaming)).toBe(false);
+        if (outcome === "completed") {
+          expect(bucket().streamingTextByStreamId).toEqual({
+            "generation:acp-turn": "Final answer",
+          });
+          const ledger = sources.find((source) => source.url.includes("/ledger/stream"))!;
+          // Explicit IDs must neither evict another member's stream nor erase the latest preview.
+          for (const by of ["another", "acp"]) {
+            await act(async () =>
+              ledger.emit("ledger", {
+                kind: "chat.message",
+                id: "reply-" + by,
+                group_id: "g",
+                by,
+                ts: cancelled.ts,
+                data: {
+                  text: "Final answer",
+                  stream_id: "generation:acp-turn",
+                  reply_to: "first-request",
+                  to: ["user"],
+                },
+              }),
+            );
+            expect(bucket().replySessionKeyByStreamId["generation:acp-turn"]).toBe(
+              "acp:first-request",
+            );
+            expect(bucket().streamingEvents).toHaveLength(1);
+            expect(bucket().latestActorPreviewByActorId.acp.latestText).toBe("Final answer");
+          }
+        }
       } else {
         expect(bucket().replySessionsByKey["acp:first-request"].phase).toBe("completed");
         expect(bucket().replySessionsByKey["acp:next-request"].phase).toBe("pending");

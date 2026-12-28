@@ -6,6 +6,7 @@ import {
   buildInlineLiveTurnModel,
   filterInlineLiveTurnModelForMember,
   formatElapsedSeconds,
+  stripSilentReplyMarkers,
 } from "./inlineLiveTurnModel";
 
 function makeActor(overrides: Partial<Actor> & { id: string }): Actor {
@@ -283,6 +284,16 @@ describe("inlineLiveTurnModel", () => {
     const start = Date.parse("2026-12-24T08:00:00Z");
     expect(formatElapsedSeconds(start, start + 12_000)).toBe("12s");
     expect(formatElapsedSeconds(start, start + 75_000)).toBe("1m 15s");
+  });
+
+  it("hides silent-turn markers, even half streamed, but keeps a mention in a sentence", () => {
+    expect(stripSilentReplyMarkers("[NO_REPLY]\n[NO_REPLY]\n\n`[no_reply]`")).toBe("");
+    expect(stripSilentReplyMarkers("[NO_REPLY]\n[NO_RE")).toBe("");
+    expect(stripSilentReplyMarkers("[NO_REPLY][NO_REPLY]Done")).toBe("Done");
+    expect(stripSilentReplyMarkers("Done\n[NO_REPLY]")).toBe("Done");
+    expect(stripSilentReplyMarkers("Print [NO_REPLY] to stay quiet")).toBe(
+      "Print [NO_REPLY] to stay quiet",
+    );
   });
 
   it("drops previous-turn preview sessions and suppresses internal MCP housekeeping chatter", () => {

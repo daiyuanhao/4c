@@ -1076,7 +1076,9 @@
       "delete": "删除这个 Chet",
       "deleting": "正在删除…",
       "deleteHint": "文件夹和对话会保留。",
-      "deleteConfirm": "删除 {{name}}？它会停止运行并从列表移除。\n文件夹会保留：{{folder}}",
+      "deleteConfirm": "删除「{{name}}」？",
+      "deleteDetails": "它将停止运行。上传的附件和私有设置会被清除，工作组关联会解除。对话记录和以下文件夹会保留。",
+      "deleteFailed": "暂时无法删除，请重试。",
       "nameTaken": "这个名字已经在用。",
       "limit": "Chet 数量已达上限，删掉一个再新建。",
       "gone": "这个 Chet 已经被删除。"

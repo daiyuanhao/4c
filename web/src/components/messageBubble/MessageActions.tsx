@@ -24,14 +24,14 @@ export interface MessageActionsProps {
   onTogglePin?: () => void;
   /** Opens the recipient list where the message's footer offers no way to it. */
   onShowRecipients?: () => void;
-  /** The footer shows the bar on hover or focus, and a single menu on touch or narrow screens. */
+  /** The footer shares the same bar on desktop and touch, with a menu for narrow columns. */
   part: "bar" | "menu";
 }
 
 type MessageAction = { key: string; label: string; run: () => void };
 type MenuSection = { key: string; actions: MessageAction[] };
 
-// Touch and narrow columns put the inline actions at the top of the overflow menu.
+// The narrow-column fallback puts the inline actions first in the menu.
 export function MessageActions(props: MessageActionsProps) {
   const { t } = useTranslation("chat");
   if (props.readOnly) return null;
@@ -72,13 +72,13 @@ export function MessageActions(props: MessageActionsProps) {
   const more = { key: "more", actions: overflow };
   const align = props.event.by === "user" ? "end" : "start";
   if (props.part === "menu") {
-    const touchMenu = [{ key: "main", actions: primary }, more].filter(
+    const compactMenu = [{ key: "main", actions: primary }, more].filter(
       (section) => section.actions.length > 0,
     );
-    if (!touchMenu.length) return null;
+    if (!compactMenu.length) return null;
     return (
       <div className="message-actions-menu">
-        <MessageActionMenu sections={touchMenu} align={align} label={t("messageActions")}>
+        <MessageActionMenu sections={compactMenu} align={align} label={t("messageActions")}>
           <Button
             variant="ghost"
             size="sm"
