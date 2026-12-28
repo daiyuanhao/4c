@@ -33,7 +33,7 @@ type MenuSection = { key: string; actions: MessageAction[] };
 
 // The narrow-column fallback puts the inline actions first in the menu.
 export function MessageActions(props: MessageActionsProps) {
-  const { t } = useTranslation("chat");
+  const { t } = useTranslation(["chat", "common"]);
   if (props.readOnly) return null;
   const primary: MessageAction[] = [];
   const show: MessageAction | null =
@@ -104,7 +104,7 @@ export function MessageActions(props: MessageActionsProps) {
           key={action.key}
           variant="ghost"
           size="sm"
-          className="min-h-7 rounded-lg px-2 py-1 text-xs duration-150"
+          className="min-h-7 gap-1 rounded-lg px-2 py-1 text-xs duration-150"
           data-show-in-chat={action === show || undefined}
           data-message-action-key={action.key}
           aria-label={action.key === "copy" ? action.label : undefined}
@@ -116,13 +116,16 @@ export function MessageActions(props: MessageActionsProps) {
           onClick={action.run}
         >
           {action.key === "copy" ? (
-            <CopyIcon size={14} aria-hidden="true" />
+            <>
+              <CopyIcon size={13} aria-hidden="true" />
+              <span data-action-label="copy">{t("common:copy", { defaultValue: "Copy" })}</span>
+            </>
           ) : (
             <>
               {action.key === "reply" ? (
-                <ReplyIcon data-action-preview-icon="" size={14} aria-hidden="true" />
+                <ReplyIcon data-action-preview-icon="" size={13} aria-hidden="true" />
               ) : action.key === "relay" ? (
-                <ForwardIcon data-action-preview-icon="" size={14} aria-hidden="true" />
+                <ForwardIcon data-action-preview-icon="" size={13} aria-hidden="true" />
               ) : null}
               <span data-action-label={action.key}>{action.label}</span>
             </>
