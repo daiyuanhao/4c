@@ -620,6 +620,10 @@ fn build_main_window(app: &AppHandle, state: &AppState) -> tauri::Result<Webview
         .min_inner_size(900.0, 620.0)
         .resizable(true)
         .on_navigation(move |url| {
+            if url.as_str() == window_chrome::HOST_MENU_URL {
+                app_menu::popup_hosts_menu(&opener_app, MAIN_WINDOW_LABEL);
+                return false;
+            }
             if is_allowed_in_app_url(url, nav_state.sidecar.active_base_url().as_deref()) {
                 return true;
             }

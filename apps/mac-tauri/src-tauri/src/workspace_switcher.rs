@@ -567,6 +567,7 @@ fn build_remote_host_window(
 
     let toast_pending = AtomicBool::new(!detached);
     let toast_label = target.label.clone();
+    let menu_label = label.to_owned();
 
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title(title)
@@ -575,6 +576,10 @@ fn build_remote_host_window(
         .resizable(true)
         .visible(false)
         .on_navigation(move |nav_url| {
+            if nav_url.as_str() == window_chrome::HOST_MENU_URL {
+                crate::app_menu::popup_hosts_menu(&opener_app, &menu_label);
+                return false;
+            }
             if is_allowed_host_url(nav_url, &allowed_origins) {
                 return true;
             }

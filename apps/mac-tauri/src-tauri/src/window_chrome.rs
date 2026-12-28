@@ -12,6 +12,9 @@ pub(crate) const TRAFFIC_LIGHT_X: f64 = 14.0;
 #[cfg(target_os = "macos")]
 pub(crate) const TRAFFIC_LIGHT_Y: f64 = 24.0;
 
+/// 点左上角名称时，页面请求打开主机菜单所用的地址。只触发原生菜单，不向页面返回任何主机信息。
+pub(crate) const HOST_MENU_URL: &str = "cccc-shell://hosts";
+
 /// 注入主 WebView 的 macOS 桌面壳融合脚本（幂等、防重、零外部依赖）。
 #[cfg(target_os = "macos")]
 pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
@@ -56,6 +59,40 @@ pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
       :root[data-desktop-shell="macos"] aside.glass-sidebar [data-brand-name] {
         font-size: 13px !important;
         letter-spacing: -0.02em;
+      }
+
+      /* 名称即主机菜单入口 */
+      :root[data-desktop-shell="macos"] aside.glass-sidebar [data-host-menu] {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: fit-content;
+        max-width: 100%;
+        margin-left: -6px;
+        padding: 3px 6px;
+        border-radius: 6px;
+        cursor: default;
+        transition: background-color 120ms ease-out;
+      }
+
+      :root[data-desktop-shell="macos"] aside.glass-sidebar [data-host-menu]::after {
+        content: "";
+        flex: none;
+        width: 5px;
+        height: 5px;
+        margin: -3px 2px 0 3px;
+        border: solid currentColor;
+        border-width: 0 1.25px 1.25px 0;
+        transform: rotate(45deg);
+        opacity: 0.5;
+      }
+
+      :root[data-desktop-shell="macos"] aside.glass-sidebar [data-host-menu]:hover {
+        background: var(--glass-tab-bg-hover, rgba(127, 127, 127, 0.14));
+      }
+
+      :root[data-desktop-shell="macos"] aside.glass-sidebar [data-host-menu]:focus-visible {
+        outline: 2px solid var(--color-border-focus, currentColor);
       }
 
       /* 折叠态宽度扩至 86px（左右各约 14px 呼吸留白），红黄绿稳居中不越过竖线 */
@@ -109,7 +146,29 @@ pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
         node.setAttribute("data-tauri-drag-region", "deep");
       }
     }
+    const brand = document.querySelector("aside.glass-sidebar [data-brand-name]");
+    if (brand && !brand.hasAttribute("data-host-menu")) {
+      // role 同时让顶栏拖拽避开这里
+      brand.setAttribute("data-host-menu", "");
+      brand.setAttribute("role", "button");
+      brand.setAttribute("tabindex", "0");
+      brand.setAttribute("aria-haspopup", "menu");
+    }
   }
+
+  const hostMenuTarget = (event) =>
+    event.target instanceof Element ? event.target.closest("[data-host-menu]") : null;
+  const openHostMenu = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.location.href = "cccc-shell://hosts";
+  };
+  document.addEventListener("click", (event) => {
+    if (hostMenuTarget(event)) openHostMenu(event);
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && hostMenuTarget(event)) openHostMenu(event);
+  }, true);
 
   let scheduled = false;
   function scheduleSync() {
