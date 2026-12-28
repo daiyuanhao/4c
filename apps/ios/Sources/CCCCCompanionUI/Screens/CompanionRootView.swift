@@ -335,26 +335,31 @@ public struct CompanionRootView: View {
                     .allowsHitTesting(isCapsuleExpanded)
                     .accessibilityHidden(true)
 
-                PageCapsule(
-                    page: $page,
-                    isExpanded: $isCapsuleExpanded,
-                    store: store,
-                    activeHostId: activeWebHostId,
-                    onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
-                    onOpenHosts: { isShowingHosts = true }
-                ) {
-                    WebWorkspaceMenuItems(
-                        store: store,
-                        appearance: appearance,
-                        session: webSession,
-                        activeHostId: activeWebHostId,
-                        listsHosts: false,
-                        onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
-                        onOpenHosts: { isShowingHosts = true },
-                        onOpenPairing: { pairingSession = PairingSheetSession(initialPayload: nil) }
-                    )
+                // 键盘出现时整个移除，不只设透明，避免从半透明的键盘工具条后面透出影子
+                ZStack {
+                    if !keyboard.isVisible {
+                        PageCapsule(
+                            page: $page,
+                            isExpanded: $isCapsuleExpanded,
+                            store: store,
+                            activeHostId: activeWebHostId,
+                            onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
+                            onOpenHosts: { isShowingHosts = true }
+                        ) {
+                            WebWorkspaceMenuItems(
+                                store: store,
+                                appearance: appearance,
+                                session: webSession,
+                                activeHostId: activeWebHostId,
+                                listsHosts: false,
+                                onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
+                                onOpenHosts: { isShowingHosts = true },
+                                onOpenPairing: { pairingSession = PairingSheetSession(initialPayload: nil) }
+                            )
+                        }
+                        .transition(.opacity)
+                    }
                 }
-                .opacity(keyboard.isVisible ? 0 : 1)
                 .animation(CompanionMotion.quick, value: keyboard.isVisible)
                 .offset(y: PageCapsuleMetrics.height - capsuleClearance)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
