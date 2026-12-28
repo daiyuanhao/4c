@@ -1190,10 +1190,15 @@ export function updateObligationAtIndex(
       // A later receipt without a code clears the earlier one.
       updated.delivery_reason_code = patch.deliveryReasonCode;
       updated.delivery_evidence = patch.deliveryEvidence;
+      // Queued work is claimed again before each attempt. It stays queued on
+      // screen until the attempt settles, so the row does not blink.
+      const retryingBusy =
+        patch.deliveryState === "claimed" && previous.waiting_reason === "actor_busy";
       updated.waiting_reason =
-        patch.waitingReason === "not_submitted" &&
-        previous.waiting_reason &&
-        previous.waiting_reason !== "not_submitted"
+        retryingBusy ||
+        (patch.waitingReason === "not_submitted" &&
+          previous.waiting_reason &&
+          previous.waiting_reason !== "not_submitted")
           ? previous.waiting_reason
           : patch.waitingReason;
     }

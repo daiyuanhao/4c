@@ -291,7 +291,10 @@ function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean
     !deliveryProblem(event._web_model_delivery_status?.state) &&
     !deliveryProblem(delivery?.state) &&
     !Object.values(event._obligation_status ?? {}).some(
-      (status) => status.reply_requested || deliveryProblem(status.delivery_state),
+      // Queued behind a busy member is ordinary waiting, not a failure.
+      (status) =>
+        status.reply_requested ||
+        (status.waiting_reason !== "actor_busy" && deliveryProblem(status.delivery_state)),
     )
   );
 }

@@ -314,9 +314,11 @@ pub(super) fn process_batch_tracked(
                 jobs,
             )
         };
+        // A member kept across an upgrade has no target, but its live state
+        // still says that it is busy. Without this each retry claims again.
         let blocked = match &target {
             Some(target) => target.observe(waiting),
-            None => !crate::session_owner::enabled(&job.home) && waiting(),
+            None => waiting(),
         };
         if blocked && pause_unsubmitted(jobs, &current_group, &current_actor) {
             return BatchOutcome::RetryBusy;

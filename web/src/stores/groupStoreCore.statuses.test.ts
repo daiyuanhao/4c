@@ -186,6 +186,18 @@ it("updates delivery evidence and waiting reasons from SSE receipts without stal
   });
   expect(afterActorBusy.next[0]._obligation_status?.worker?.waiting_reason).toBe("actor_busy");
 
+  // The next attempt keeps it queued until that attempt settles.
+  const reclaimed = updateObligationAtIndex(afterActorBusy.next, 0, {
+    actorId: "worker",
+    deliveryState: "claimed",
+  });
+  expect(reclaimed.next[0]._obligation_status?.worker.waiting_reason).toBe("actor_busy");
+  const delivered = updateObligationAtIndex(reclaimed.next, 0, {
+    actorId: "worker",
+    deliveryState: "accepted",
+  });
+  expect(delivered.next[0]._obligation_status?.worker.waiting_reason).toBeUndefined();
+
   // Authoritative backend snapshot overrides the local SSE not_submitted fallback (e.g. group_paused).
   const pausedSnapshot = mergeLedgerEventStatuses(afterRetryable.next, {
     request: {

@@ -442,6 +442,30 @@ describe("chatInternalChatter", () => {
     expect(collapseInternalAgentChatter(events, { enabled: true })).toEqual(events);
   });
 
+  it("keeps a fold steady while its message waits for a busy member and is tried again", () => {
+    const rows = (state: string, waiting_reason?: string) =>
+      collapseInternalAgentChatter(
+        [
+          msg("a", "agent", ["peer"]),
+          msg("b", "agent", ["peer"], {
+            _obligation_status: {
+              peer: {
+                read: false,
+                replied: false,
+                reply_requested: false,
+                delivery_state: state,
+                waiting_reason,
+              },
+            } as LedgerEvent["_obligation_status"],
+          }),
+        ],
+        { enabled: true },
+      ).map((row) => row.id);
+    expect(rows("failed", "actor_busy")).toEqual(["chatter:a"]);
+    expect(rows("claimed", "actor_busy")).toEqual(["chatter:a"]);
+    expect(rows("failed")).toEqual(["a", "b"]);
+  });
+
   it("formats sender-to-recipient directions clearly for single, multi-recipient, fan-in, and two-way chatter", () => {
     const names = new Map([
       ["claude-1", "dev"],
