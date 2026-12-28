@@ -123,10 +123,11 @@ const CONFLICTS: [Conflict; 5] = [
 ];
 
 /// What the user can do after a refused start.
-const NEXT: &str = "Change the setting back, then start the member again to try resuming the saved conversation. Or choose New session to start over with the new settings.";
+const NEXT: &str =
+    "Restore the previous settings and restart, or choose New session to start over.";
 
 /// What the user can do after a refused runtime switch.
-const SWITCH_NEXT: &str = "The runtime was not switched. Change the setting back and switch again to try resuming that conversation, or switch without starting (--no-start), then choose New session to start over.";
+const SWITCH_NEXT: &str = "The runtime was not switched. Restore the previous settings and retry. To start over, switch without starting (--no-start), then choose New session.";
 
 impl Conflict {
     /// The error code of a start this decision refuses.
@@ -156,9 +157,7 @@ impl Conflict {
             Self::Address => {
                 "The provider or endpoint changed since the saved conversation. Resuming could send that conversation to the new service."
             }
-            Self::Settings => {
-                "Launch settings changed in a way CCCC cannot confirm for the saved conversation."
-            }
+            Self::Settings => "Cannot resume this chat with the current launch settings.",
             Self::UnconfirmedModel => {
                 "The model or reasoning setting changed, and this runtime cannot confirm it before delivery."
             }

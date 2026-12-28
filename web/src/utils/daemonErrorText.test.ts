@@ -40,6 +40,19 @@ describe("formatDaemonError", () => {
     const suffix = (code: string) => (lang === "en" ? `(${code})` : `（${code}）`);
 
     const examples = [
+      {
+        error: {
+          code: "resume_settings_changed",
+          message: "raw daemon text",
+          details: { reason: "resume_settings" },
+        },
+        visible: [
+          i18n.t("common:resumeRefused.reasons.resume_settings"),
+          i18n.t("common:resumeRefused.next"),
+          i18n.t("actors:newSession"),
+        ],
+        hidden: ["raw daemon text", "resumeRefused.", i18n.t("common:resumeRefused.stopped")],
+      },
       ...MAPPED_CODES.map((code) => ({
         error: { code, message: "raw daemon text" },
         visible: [suffix(code)],

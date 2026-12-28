@@ -6854,6 +6854,11 @@ succeeds, the error retains its code and reason and includes
    settings and relevant host selectors, excluding unrelated shell state.
    A change only to a program location or `PATH` does not select a new
    conversation. Claude's job binding checks still apply.
+   For a managed Codex receipt with separate settings, the bare command
+   and the Web and CLI presets are equivalent when they differ only in
+   spelling out the managed live search and disabled startup update check.
+   Custom arguments and member environment changes still require an exact
+   match. Model and reasoning changes follow the confirmation rule below.
    A managed OpenCode V2 Actor can also resume when the only change is
    adding or removing a standalone `--auto` switch. Both the previous
    command and its other launch settings MUST be verified against the

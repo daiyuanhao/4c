@@ -686,6 +686,11 @@ Codex can also apply a change to `model_reasoning_effort`, and Pi to
 leave the old choice in effect, so CCCC stops and asks you to decide.
 Kilo agents use `/models` in Kilo's own terminal.
 
+When switching back to Codex, the plain `codex` command and the Web and CLI
+presets use the same managed defaults for search and startup update checks.
+You can resume the saved conversation with any of these presets. Custom
+settings, accounts and endpoints are still checked.
+
 Claude Code stores launch options in its background job. To change models,
 CCCC verifies that the job belongs to this agent, has stopped, has no
 worktree and has no remaining work. It can then remove the job record and

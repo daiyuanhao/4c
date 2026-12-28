@@ -76,7 +76,7 @@ impl<'a> CodexLaunch<'a> {
         self
     }
 
-    fn parts(&self) -> Parts {
+    fn parts(&self, saved: Option<&Parts>) -> Parts {
         let split = Split::of(self.arguments);
         let effective = |key: &str| {
             self.environment
@@ -92,15 +92,47 @@ impl<'a> CodexLaunch<'a> {
                 && !STORAGE_ENVIRONMENT.contains(&key.as_str())
                 && !ADDRESS_ENVIRONMENT.contains(&key.as_str())
         });
+        let settings = settings_fingerprint(&split.settings, &member, saved);
         Parts {
             model: split.model,
             effort: split.effort,
             workspace: workspace_path(self.cwd),
             storage: codex_identity_fingerprint(self.server, self.environment),
             address: decision::digest(&(split.address, address_environment)),
-            settings: decision::digest(&(split.settings, member)),
+            settings,
         }
     }
+}
+
+/// The bare command, Web preset and CLI preset spell the same managed
+/// app-server defaults differently. `codex_prefixes` always disables startup
+/// update checks and supplies live search when the member omits `--search`.
+/// Keep writing the exact original representation. On resume, compare only
+/// these complete presets with the same member environment. Never remove
+/// individual flags from a custom command or discard conflicting overrides.
+fn settings_fingerprint(
+    settings: &[String],
+    member: &BTreeMap<String, String>,
+    saved: Option<&Parts>,
+) -> String {
+    const PRESETS: &[&[&str]] = &[
+        &[],
+        &["--search"],
+        &["-c check_for_update_on_startup=false", "--search"],
+    ];
+    let exact = decision::digest(&(settings, member));
+    let Some(saved) = saved else {
+        return exact;
+    };
+    if saved.settings == exact || !PRESETS.iter().any(|preset| settings == *preset) {
+        return exact;
+    }
+    PRESETS
+        .iter()
+        .filter(|preset| settings != **preset)
+        .map(|preset| decision::digest(&(preset, member)))
+        .find(|candidate| candidate == &saved.settings)
+        .unwrap_or(exact)
 }
 
 /// A Codex command's arguments by what they decide.
@@ -242,7 +274,7 @@ pub(super) fn precheck(document: &Map<String, Value>, launch: &CodexLaunch) -> O
     if document.contains_key(Parts::KEY) || !launch.server.is_empty() {
         return decide(document, launch).err();
     }
-    let current = launch.parts();
+    let current = launch.parts(None);
     if string(document, "workspace_path") != current.workspace {
         return Some(Conflict::Workspace);
     }
@@ -252,8 +284,9 @@ pub(super) fn precheck(document: &Map<String, Value>, launch: &CodexLaunch) -> O
 /// What resuming the saved thread needs: nothing, a change to apply and
 /// confirm, or a refusal before anything is sent.
 fn decide(document: &Map<String, Value>, launch: &CodexLaunch) -> Result<Option<Change>, Conflict> {
-    let current = launch.parts();
-    if let Some(saved) = Parts::from_receipt(document) {
+    let saved = Parts::from_receipt(document);
+    let current = launch.parts(saved.as_ref());
+    if let Some(saved) = saved {
         return decision::compare(&saved, &current, APPLIES);
     }
     // Damaged parts never fall back to the wider legacy comparison.
@@ -379,7 +412,7 @@ pub fn record_codex_app_thread(
         ("failure_count".into(), json!(0)),
         ("updated_at".into(), json!(utc_now())),
     ]);
-    launch.parts().insert_into(&mut document);
+    launch.parts(None).insert_into(&mut document);
     paths::write_recorded(home, group_id, actor_id, RUNTIME, document)
 }
 
@@ -526,6 +559,129 @@ mod tests {
             prepare(&home, &group_id, &launch)
                 .expect("prepare")
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn codex_preset_and_effort_resume_the_original_thread_after_a_runtime_switch() {
+        use crate::ops::codex_voice_analyst::{codex_app_server_command, codex_member_arguments};
+
+        let (_temp, home, group_id, cwd) = fixture();
+        record(&home, &group_id, &cwd, &Command::new(&[]));
+        let mut configured = cccc_runtime::default_command(RUNTIME);
+        configured.extend(["-c".into(), "model_reasoning_effort=high".into()]);
+        let arguments = codex_member_arguments(&configured).expect("Codex preset");
+        let environment = storage("/tmp/codex-a");
+        let document = paths::read(&home, &group_id, "peer1", RUNTIME)
+            .expect("read")
+            .expect("record");
+        let before_start = CodexLaunch::new(&cwd, &[], &arguments, &environment);
+        assert_eq!(precheck(&document, &before_start), None);
+        let executable = std::env::current_exe().expect("test executable");
+        let server = codex_app_server_command(&configured, &environment, Some(&executable))
+            .expect("app-server command");
+        let launch = CodexLaunch::new(&cwd, &server, &arguments, &environment);
+        let attempt = prepare(&home, &group_id, &launch)
+            .expect("prepare")
+            .expect("resume");
+        assert_eq!(attempt.session_id, "thread-1");
+        let change = attempt.change.expect("confirm new effort");
+        assert_eq!(change.target_effort, "high");
+        let reply =
+            |thread: &str, effort: &str| json!({"thread":{"id":thread}, "reasoningEffort":effort});
+        assert!(confirm(&change, "thread-1", &reply("thread-1", "high")).is_ok());
+        assert!(confirm(&change, "thread-1", &reply("thread-2", "high")).is_err());
+        assert!(confirm(&change, "thread-1", &reply("thread-1", "low")).is_err());
+    }
+
+    #[test]
+    fn equivalent_codex_presets_match_in_both_directions_without_rewriting_receipts() {
+        let (_temp, home, group_id, cwd) = fixture();
+        let environment = storage("/tmp/codex-a");
+        let presets = [
+            Command::new(&[]),
+            Command::new(&["--search"]),
+            Command::new(&["-c", "check_for_update_on_startup=false", "--search"]),
+        ];
+        for from in &presets {
+            record(&home, &group_id, &cwd, from);
+            let saved = paths::read(&home, &group_id, "peer1", RUNTIME)
+                .expect("read")
+                .expect("record");
+            let original = Split::of(&from.arguments);
+            assert_eq!(
+                saved["parts"]["settings"],
+                decision::digest(&(original.settings, &NO_ENVIRONMENT))
+            );
+            for to in &presets {
+                let launch = to.launch(&cwd, &environment);
+                assert_eq!(decide(&saved, &launch), Ok(None));
+            }
+            assert_eq!(
+                paths::read(&home, &group_id, "peer1", RUNTIME).expect("read"),
+                Some(saved)
+            );
+        }
+    }
+
+    #[test]
+    fn matching_preset_never_hides_other_launch_changes() {
+        let (_temp, home, group_id, cwd) = fixture();
+        let environment = storage("/tmp/codex-a");
+        record(&home, &group_id, &cwd, &Command::new(&[]));
+        for args in [
+            &["-c", "check_for_update_on_startup=true", "--search"][..],
+            &["-c", "web_search=\"disabled\""],
+            &["-c", "custom=true", "--search"],
+            &["--search", "--search"],
+            &[
+                "--search",
+                "-c",
+                "model_reasoning_effort=low",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
+        ] {
+            let other = Command::new(args);
+            assert_eq!(
+                refusal(prepare(&home, &group_id, &other.launch(&cwd, &environment))),
+                Conflict::Settings
+            );
+        }
+        let preset = Command::new(&["--search"]);
+        let member = BTreeMap::from([("RUST_LOG".into(), "debug".into())]);
+        assert_eq!(
+            refusal(prepare(
+                &home,
+                &group_id,
+                &preset
+                    .launch(&cwd, &environment)
+                    .with_member_environment(&member),
+            )),
+            Conflict::Settings
+        );
+        let other_provider = Command::new(&["--search", "--profile", "other"]);
+        assert_eq!(
+            refusal(prepare(
+                &home,
+                &group_id,
+                &other_provider.launch(&cwd, &environment)
+            )),
+            Conflict::Address
+        );
+        record(
+            &home,
+            &group_id,
+            &cwd,
+            &Command::new(&["-c", "model_reasoning_effort=high"]),
+        );
+        assert_eq!(
+            refusal(prepare(
+                &home,
+                &group_id,
+                &preset.launch(&cwd, &environment)
+            )),
+            Conflict::Settings
         );
     }
 
