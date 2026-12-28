@@ -1,5 +1,12 @@
 import type { ChatMessageData, LedgerEvent, Task } from "../../types";
-import { groupUpdates, updateDetailKey, updateFoldKey } from "../../utils/timelineUpdates";
+import {
+  groupUpdates,
+  updateDetailKey,
+  updateFoldKey,
+  updateGroupKey,
+  type UpdateKind,
+} from "../../utils/timelineUpdates";
+import { getTaskMessageRefs } from "../../utils/taskRefs";
 import { CHET_PRINCIPAL, CHET_SELECTOR } from "../../utils/chetIdentity";
 import { projectMessageMode } from "../../utils/crossGroupRecipients";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
@@ -57,6 +64,7 @@ function isCrossGroupAgentEvent(event: LedgerEvent, data: ChatMessageData): bool
   const sender = String(event.by || "").trim();
   return (
     sender.includes("::") ||
+    INTERNAL_SOURCE_PLATFORMS.has(String(data.source_platform || "").trim()) ||
     isInboundCopy(event) ||
     isCrossInstanceInboundMessage(sender, data) ||
     isConnectMessage(data) ||
@@ -193,6 +201,58 @@ function progressOnly(event: LedgerEvent): boolean {
   return (event.data as ChatMessageData | undefined)?.progress_only === true;
 }
 
+export function chatterKind(event: LedgerEvent): UpdateKind {
+  if (progressOnly(event)) return "progress";
+  return projectMessageMode(event.data as ChatMessageData) === "mail" ? "mail" : "send";
+}
+
+function chatterKey(event: LedgerEvent): string | undefined {
+  const data = event.data as ChatMessageData;
+  const kind = chatterKind(event);
+  const tasks = getTaskMessageRefs(data.refs).map((ref) => String(ref.task_id));
+  if (!isCrossGroupAgentEvent(event, data)) {
+    return updateGroupKey(
+      kind,
+      [event.group_id, data.sg ? "shared" : "local", data.sg?.wire_group],
+      tasks,
+      data.text ?? "",
+    );
+  }
+  // A cross-Group exchange can change direction. Keep both sides together
+  // only for the same remote Group. Task references belong to the authoring Group.
+  const inbound =
+    isInboundCopy(event) ||
+    isCrossInstanceInboundMessage(event.by, data) ||
+    !!event.by?.includes("::");
+  const route = data.connect_message;
+  const peer = inbound ? route?.source : route?.target;
+  const instance = data.src_instance_id || data.dst_instance_id || peer?.instance_id;
+  const remote =
+    data.src_group_id ||
+    data.dst_group_id ||
+    peer?.group_id ||
+    (event.by?.includes("::") ? event.by.split("::")[0] : undefined);
+  const connect =
+    instance ||
+    route ||
+    data.source_platform === "cccc_connect" ||
+    event.by?.startsWith("connect:");
+  // Incomplete legacy routes cannot establish that two updates came from the same place.
+  if (!remote || (connect && !instance)) return;
+  return updateGroupKey(
+    kind,
+    [
+      event.group_id,
+      connect ? "connect" : "cross",
+      instance,
+      remote,
+      tasks.length && inbound ? "remote" : "local",
+    ],
+    tasks,
+    data.text ?? "",
+  );
+}
+
 function deliveryProblem(state?: string) {
   return state === "failed" || state === "ambiguous" || state === "unconfirmed";
 }
@@ -281,7 +341,7 @@ export function collapseInternalAgentChatter(
       }
       return rows;
     },
-    (a, b) => progressOnly(a) === progressOnly(b),
+    chatterKey,
   );
 }
 

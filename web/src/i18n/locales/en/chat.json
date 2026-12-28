@@ -1374,7 +1374,11 @@
     "truncated": "Only the most recent messages are shown.",
     "contextIncomplete": "Some earlier context is not loaded."
   },
-  "timelineUpdates": { "count": "{{count}} updates" },
+  "timelineUpdates": {
+    "send": "{{count}} messages",
+    "mail": "{{count}} mail items",
+    "progress": "{{count}} progress updates"
+  },
   "internalChatter": {
     "collapsed": "{{participants}} · {{count}} internal updates",
     "collapsedCrossGroup": "{{participants}} · {{count}} cross-group updates",

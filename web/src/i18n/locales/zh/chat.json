@@ -1374,7 +1374,11 @@
     "truncated": "只显示最近的一部分消息。",
     "contextIncomplete": "部分更早的上下文未加载。"
   },
-  "timelineUpdates": { "count": "{{count}} 条更新" },
+  "timelineUpdates": {
+    "send": "{{count}} 条消息",
+    "mail": "{{count}} 封邮件",
+    "progress": "{{count}} 条进度"
+  },
   "internalChatter": {
     "collapsed": "{{participants}} · 内部协作 {{count}} 条",
     "collapsedCrossGroup": "{{participants}} · 跨群协作 {{count}} 条",

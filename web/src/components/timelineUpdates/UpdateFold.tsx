@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRightIcon } from "../Icons";
 import { classNames } from "../../utils/classNames";
+import type { UpdateKind } from "../../utils/timelineUpdates";
 
 export type ToggleUpdate = (key: string, open: boolean) => void;
 
@@ -67,16 +68,23 @@ function SenderTile({ name }: { name: string }) {
 
 export function UpdateFoldHeader({
   foldKey,
+  kind = "send",
   count,
   open,
   onToggle,
   senders,
   preview,
   title,
-}: Head & { foldKey: string; open: boolean; onToggle: ToggleUpdate; title?: string }) {
+}: Head & {
+  foldKey: string;
+  kind?: UpdateKind;
+  open: boolean;
+  onToggle: ToggleUpdate;
+  title?: string;
+}) {
   const { t } = useTranslation("chat");
   const head = useUpdateHead({ count, preview, senders });
-  const countLabel = t("timelineUpdates.count", { count: head.count });
+  const countLabel = t(`timelineUpdates.${kind}`, { count: head.count });
   return (
     <button
       type="button"

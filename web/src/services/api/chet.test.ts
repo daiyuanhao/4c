@@ -130,7 +130,13 @@ it("reads a Group message's records and how its Group shows it, unreadable as un
     ok: true,
     result: {
       records: [groupInput, dispatch],
-      sources: { gi: shown, gone: { status: "unavailable" }, odd: { status: "available" } },
+      sources: {
+        gi: shown,
+        linked: { ...shown, task_ids: ["T7"] },
+        malformed: { ...shown, task_ids: [true] },
+        gone: { status: "unavailable" },
+        odd: { status: "available" },
+      },
     },
   });
   expect(await fetchChetInput("gi")).toEqual({
@@ -139,6 +145,8 @@ it("reads a Group message's records and how its Group shows it, unreadable as un
       records: [groupInput, dispatch],
       sources: new Map<string, unknown>([
         ["gi", shown],
+        ["linked", { ...shown, task_ids: ["T7"] }],
+        ["malformed", { status: "unavailable" }],
         ["gone", { status: "unavailable" }],
         ["odd", { status: "unavailable" }],
       ]),

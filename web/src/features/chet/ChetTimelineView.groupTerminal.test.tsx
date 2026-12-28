@@ -180,14 +180,14 @@ it("shows a single progress line that can open its Group but never offers a send
   expect(host.querySelector("button")).toBeNull();
 });
 
-function progressItem(id: string, minute: number): ChetProgressItem {
+function progressItem(id: string, minute: number, tasks: string[] = []): ChetProgressItem {
   const createdAt = `2026-12-08T12:0${minute}:00Z`;
   return {
     kind: "progress",
     id,
     createdAt,
     input: {
-      group_id: "group-" + id,
+      group_id: "design",
       group_generation: "gen",
       event_id: "event-" + id,
       sender: { kind: "actor", actor_id: id },
@@ -196,6 +196,7 @@ function progressItem(id: string, minute: number): ChetProgressItem {
     message: {
       ...available,
       sender_title: id,
+      task_ids: tasks,
       sent_at: createdAt,
       text: "Step " + id + "\nDetails for " + id,
     },
@@ -220,7 +221,7 @@ it("folds only adjacent progress and keeps disclosure across appends and older h
     (button) => button.textContent === "chet.openInGroup",
   );
   act(() => link!.click());
-  expect(open).toHaveBeenCalledWith("group-b", "event-b");
+  expect(open).toHaveBeenCalledWith("design", "event-b");
   render([progressItem("older", 0), a, b, c], undefined, false, open);
   expect(host.querySelector("[data-update-fold]")).toBe(head);
   expect(host.querySelectorAll("[data-chet-progress]")).toHaveLength(4);
@@ -235,6 +236,31 @@ it("folds only adjacent progress and keeps disclosure across appends and older h
   render([a, answered("normal"), b], undefined, false, open);
   expect(host.querySelector("[data-update-fold]")).toBeNull();
   expect(host.querySelectorAll("[data-chet-progress]")).toHaveLength(2);
+});
+
+it("only folds progress for the same source Group, generation and task set", () => {
+  const a = progressItem("a", 1, ["T2", "T3"]);
+  const b = progressItem("b", 2, ["T3", "T2"]);
+  for (const boundary of [
+    progressItem("p", 2, ["T3"]),
+    progressItem("q", 2),
+    { ...b, input: { ...b.input, group_id: "other" } },
+    { ...b, input: { ...b.input, group_generation: "new" } },
+    { ...b, message: { ...available, reply_requested: true, task_ids: ["T2", "T3"] } },
+    { ...b, message: { ...available, message_mode: "request_reply", task_ids: ["T2", "T3"] } },
+  ]) {
+    render([a, boundary, progressItem("c", 3, ["T2", "T3"])]);
+    expect(host.querySelector("[data-update-fold]")).toBeNull();
+    expect(host.querySelectorAll("[data-chet-progress]")).toHaveLength(3);
+  }
+  render([a, b, progressItem("c", 3, ["T4"]), progressItem("d", 4, ["T4"])]);
+  expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(2);
+  act(() => host.querySelector<HTMLButtonElement>("[data-update-fold]")!.click());
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-chet-progress]")].map(
+      (n) => n.dataset.chetProgress,
+    ),
+  ).toEqual(["a", "b"]);
 });
 
 it("keeps a briefing in its chronological position and inaccessible sources passive", () => {
@@ -262,7 +288,7 @@ it("keeps a briefing in its chronological position and inaccessible sources pass
     ),
   ).toEqual(["a", "report", "b"]);
   render([a, b], undefined, false, vi.fn());
-  act(() => host.querySelector<HTMLButtonElement>("[data-update-fold]")!.click());
+  expect(host.querySelector("[data-update-fold]")).toBeNull();
   expect(host.querySelector('[data-chet-progress="b"] button')).toBeNull();
   expect(host.querySelector('[data-chet-progress="b"]')?.textContent).toContain(
     "chet.groupMessageUnavailable",

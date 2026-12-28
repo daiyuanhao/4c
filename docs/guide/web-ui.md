@@ -342,8 +342,11 @@ messages, searching or following a link keeps your place. A confirmed reply can 
 its temporary text once the turn has finished and the reply has left the member’s
 recent previews. This does not remove messages from the group’s history.
 
-With **Fold internal agent chatter** on, two or more consecutive internal updates
-share a row in **Messages**. The row shows the count and the latest preview.
+With **Fold internal agent chatter** on, consecutive internal updates share
+a row when they have the same source, delivery mode and task links. Mail,
+direct sends and progress updates stay separate. Updates from different
+members can share a row. When updates have no task links, mentioning different
+task IDs also keeps them separate. The row shows the count and the latest preview.
 Open it to see the senders, then open an update to read and act on the original
 message. A link to a folded message opens it for you. Messages to you, requests
 for replies and failed deliveries stay visible. Filtering the list shows the
@@ -867,8 +870,11 @@ PDF the reader cannot open, **Copy URL/path** copies its URL or workspace path.
 
 Members can mark a routine update to Chet as progress only. Chet receives it
 when it next handles a request. A single update links directly to its Group.
-Consecutive progress updates share one row, even across Groups. Open the row
-and select an update to see its details and the link to the original message.
+Consecutive progress updates from the same Group share one row when they
+link to the same tasks. Unlinked updates follow the same rule as Group
+messages for task IDs in the text. An unavailable source stays
+on its own. Open a row and select an update to see its details and the link
+to the original message.
 A reply, question or briefing starts a new section. Send results, blockers
 and questions normally so Chet can act on them right away.
 

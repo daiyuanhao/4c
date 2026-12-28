@@ -5,6 +5,7 @@ import type { ChatMessageData, LedgerEvent, Task } from "../../types";
 import { UpdateFoldHeader, UpdateMember, type ToggleUpdate } from "../timelineUpdates/UpdateFold";
 import {
   chatterSender,
+  chatterKind,
   cleanSnippetText,
   formatInternalChatterParticipants,
   formatInternalChatterTooltip,
@@ -52,6 +53,7 @@ export function InternalChatterRow({
       <div data-internal-chatter-group={group.groupId}>
         <UpdateFoldHeader
           foldKey={group.groupId}
+          kind={chatterKind(latest)}
           count={group.events.length}
           open={group.open}
           onToggle={onToggle}

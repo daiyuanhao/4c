@@ -1374,7 +1374,11 @@
     "truncated": "最近のメッセージのみ表示しています。",
     "contextIncomplete": "以前の文脈の一部は読み込まれていません。"
   },
-  "timelineUpdates": { "count": "{{count}} 件の更新" },
+  "timelineUpdates": {
+    "send": "{{count}} 件のメッセージ",
+    "mail": "{{count}} 件のメール",
+    "progress": "{{count}} 件の進捗"
+  },
   "internalChatter": {
     "collapsed": "{{participants}} · 内部連携 {{count}} 件",
     "collapsedCrossGroup": "{{participants}} · グループ間連携 {{count}} 件",

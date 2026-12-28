@@ -97,6 +97,8 @@ export type ChetGroupSource =
       reply_requested?: boolean;
       /** Optional delivery mode from the Group ledger (`send`, `request_reply`, `mail`). */
       message_mode?: string;
+      /** Explicit task links on a readable progress update, scoped to the source Group. */
+      task_ids?: string[];
       /** Chet's reply to the sender that this Group's ledger shows, if any. */
       reply_event_id: string | null;
     }
@@ -371,6 +373,7 @@ function isGroupSource(value: unknown): value is ChetGroupSource {
     (value.copy === undefined || typeof value.copy === "boolean") &&
     (value.reply_requested === undefined || typeof value.reply_requested === "boolean") &&
     (value.message_mode === undefined || isString(value.message_mode)) &&
+    (value.task_ids === undefined || isStringArray(value.task_ids)) &&
     (value.reply_event_id === null || isString(value.reply_event_id))
   );
 }

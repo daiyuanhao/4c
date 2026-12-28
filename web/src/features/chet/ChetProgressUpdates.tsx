@@ -149,6 +149,7 @@ export function ChetProgressUpdates({
     <div className="min-w-0">
       <UpdateFoldHeader
         foldKey={foldKey}
+        kind="progress"
         count={updates.length}
         open={open}
         onToggle={onToggle}

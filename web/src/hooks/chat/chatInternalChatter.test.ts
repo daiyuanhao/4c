@@ -194,6 +194,7 @@ describe("chatInternalChatter", () => {
         dataExtra: {
           sender_title: "木木",
           text: "阶段 1 已通，待发 tools/list schema",
+          refs: [{ kind: "task_ref", task_id: "T007" }],
           sg: { author: "mumudemacb", seq: 2, wire_group: "g_shared" },
         },
       }),
@@ -229,6 +230,7 @@ describe("chatInternalChatter", () => {
       msg("c1", "waterbang", ["user"], {
         dataExtra: {
           dst_group_id: "g_dispatch",
+          dst_instance_id: "inst-2",
           dst_group_title: "Dispatch",
           dst_to: ["tibo"],
           dst_message_mode: "mail",
@@ -237,6 +239,7 @@ describe("chatInternalChatter", () => {
       }),
       msg("c2", "connect:12D3KooW", ["waterbang"], {
         dataExtra: {
+          message_mode: "mail",
           source_platform: "cccc_connect",
           source_user_id: "tibo",
           src_instance_id: "inst-2",
@@ -252,6 +255,99 @@ describe("chatInternalChatter", () => {
     const meta = collapsed[0]._chatterGroup!;
     expect(meta.hasCrossGroup).toBe(true);
     expect(formatInternalChatterParticipants(meta, new Map())).toBe("waterbang ↔ Dispatch · tibo");
+  });
+
+  it("separates delivery modes, local, shared, cross-Group and Connect traffic in place", () => {
+    const local = { message_mode: "send" };
+    const remote = {
+      dst_group_id: "other",
+      dst_to: ["reviewer"],
+      message_mode: "send",
+      dst_message_mode: "mail",
+    };
+    const connect = { ...remote, dst_instance_id: "host-1" };
+    const entries = [
+      local,
+      { message_mode: "mail" },
+      local,
+      { sg: { wire_group: "room-1" } },
+      { sg: { wire_group: "room-2" } },
+      remote,
+      { ...remote, dst_message_mode: "send" },
+      { ...remote, dst_group_id: "another" },
+      connect,
+      { ...connect, dst_instance_id: "host-2" },
+      connect,
+    ].map((dataExtra, i) => msg(String(i), "agent", ["peer"], { dataExtra }));
+    expect(collapseInternalAgentChatter(entries, { enabled: true })).toEqual(entries);
+    const rows = collapseInternalAgentChatter(
+      [
+        msg("1", "dev", ["peer"], { dataExtra: remote }),
+        msg("2", "design", ["peer"], { dataExtra: remote }),
+      ],
+      { enabled: true },
+    );
+    expect(rows.map((row) => row.id)).toEqual(["chatter:1"]);
+  });
+
+  it("leaves incomplete Connect sources separate even when they share a display name", () => {
+    const foreign = { source_platform: "cccc_connect", source_user_id: "dev" };
+    const messages = [
+      msg("a", "dev", ["lead"]),
+      msg("b", "dev", ["lead"], { dataExtra: foreign }),
+      msg("c", "dev", ["lead"], { dataExtra: foreign }),
+    ];
+    expect(collapseInternalAgentChatter(messages, { enabled: true })).toEqual(messages);
+  });
+
+  it("matches the exact task set across senders without absorbing unrelated or untagged updates", () => {
+    const update = (id: string, ...ids: string[]) =>
+      msg(id, "agent-" + id, ["lead"], {
+        dataExtra: {
+          text: "Same preview",
+          refs: ids.map((task_id) => ({ kind: "task_ref", task_id })),
+        },
+      });
+    const events = [
+      update("a", "T1"),
+      update("b", "T2"),
+      update("c", "T1"),
+      update("d"),
+      update("e"),
+      update("f", "T1", "T2"),
+      update("g", "T2", "T1", "T2"),
+      update("h", "T2"),
+      update("i", "T2"),
+    ];
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual([
+      "a",
+      "b",
+      "c",
+      "chatter:d",
+      "chatter:f",
+      "chatter:h",
+    ]);
+    expect(findChatterGroupIdForEvent(rows, "g")).toBe("chatter:f");
+    expect(rows[4]._chatterGroup?.events).toEqual(events.slice(5, 7));
+  });
+
+  it("splits unlinked task mentions and gives structured references precedence", () => {
+    const entry = (id: string, text: string, task?: string) =>
+      msg(id, "dev", ["lead"], {
+        dataExtra: { text, refs: task ? [{ kind: "task_ref", task_id: task }] : [] },
+      });
+    const events = [
+      entry("a", "T21 is ready"),
+      entry("b", "T22 is ready"),
+      entry("c", "T22 is ready", "T22"),
+      entry("d", "checked T23 as well", "T22"),
+    ];
+    expect(collapseInternalAgentChatter(events, { enabled: true }).map((row) => row.id)).toEqual([
+      "a",
+      "b",
+      "chatter:c",
+    ]);
   });
 
   it("collapses contiguous internal segments into single placeholder rows and preserves surrounding user messages", () => {

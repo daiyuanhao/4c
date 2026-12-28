@@ -4,7 +4,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { useUpdateDisclosure } from "../../components/timelineUpdates/useUpdateDisclosure";
 import type { ToggleUpdate } from "../../components/timelineUpdates/UpdateFold";
-import { groupUpdates, updateDetailKey, updateFoldKey } from "../../utils/timelineUpdates";
+import {
+  groupUpdates,
+  updateDetailKey,
+  updateFoldKey,
+  updateGroupKey,
+} from "../../utils/timelineUpdates";
 import { useUIStore } from "../../stores";
 import type { ChetLiveTurn } from "../../services/api/chet";
 import type { ChetBriefing, ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
@@ -40,6 +45,22 @@ type TimelineRow =
   | { kind: "entry"; item: ChetTimelineItem }
   | { kind: "voice"; turns: ChetTranscriptItem[] }
   | { kind: "briefing"; entry: TimelineBriefingEntry };
+
+function progressKey({ input, message }: ChetProgressItem): string | undefined {
+  if (
+    message?.status !== "available" ||
+    message.reply_requested ||
+    message.copy ||
+    (message.message_mode && message.message_mode !== "send")
+  )
+    return;
+  return updateGroupKey(
+    "progress",
+    [input.group_id, input.group_generation],
+    message.task_ids ?? [],
+    message.text,
+  );
+}
 
 /** Groups each run of Chet's adjacent voice turns from one call into a single row. */
 function timelineRows(items: readonly ChetTimelineItem[]): TimelineRow[] {
@@ -232,6 +253,7 @@ export function ChetTimeline({
         ),
       },
     ],
+    progressKey,
   );
   const toggleUpdate: ToggleUpdate = (key, open) => {
     if (open) followRef.current = false;

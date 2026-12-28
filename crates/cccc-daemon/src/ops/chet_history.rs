@@ -225,7 +225,7 @@ fn sources(home: &HomeLayout, records: &[chet_history::Record]) -> Map<String, V
                     while !text.is_char_boundary(end) {
                         end -= 1;
                     }
-                    Some((id.clone(), json!({
+                    let mut source = json!({
                         "status":"available",
                         "group_title":group.title,
                         "sender_title":event.data.get("sender_title").and_then(Value::as_str).unwrap_or(""),
@@ -238,7 +238,19 @@ fn sources(home: &HomeLayout, records: &[chet_history::Record]) -> Map<String, V
                         "reply_requested":event.data.get("message_mode").and_then(Value::as_str)
                             == Some("request_reply"),
                         "reply_event_id":replies.get(input.event_id.as_str()).copied(),
-                    })))
+                    });
+                    // Only a readable progress source can contribute to a timeline fold.
+                    // Project task IDs, never task contents or unrelated references.
+                    if chet_history::is_progress(event) {
+                        let ids = event.data.get("refs").and_then(Value::as_array)
+                            .into_iter().flatten()
+                            .filter(|r| r["kind"] == "task_ref" && r["hidden"] != true)
+                            .filter_map(|r| r["task_id"].as_str().map(str::trim))
+                            .filter(|id| cccc_core::context::is_task_id(id))
+                            .collect::<std::collections::BTreeSet<_>>();
+                        source["task_ids"] = json!(ids);
+                    }
+                    Some((id.clone(), source))
                 })
                 .collect::<Vec<_>>()
         });
@@ -894,7 +906,10 @@ mod tests {
                 &home,
                 "send",
                 json!({"group_id":group.group_id,"by":"worker","to":[target],
-                "text":"status?", "message_mode":mode,"progress_only":flag}),
+                "text":"status?", "message_mode":mode,"progress_only":flag,
+                "refs":[{"kind":"task_ref","task_id":"T12","title":"not for the preview"},
+                        {"kind":"task_ref","task_id":"T12"},
+                        {"kind":"task_ref","task_id":"T14","hidden":true}]}),
             )
         };
         assert!(!send("send", json!("true"), "@chet").ok);
@@ -931,6 +946,14 @@ mod tests {
                 json!({"by":"user","limit":1,"resolve_sources":true}),
             );
             assert_eq!(view.result["records"][0]["progress_only"] == true, quiet);
+            let source = &view.result["sources"][registered.result["id"].as_str().expect("id")];
+            assert_eq!(source["status"], "available");
+            if quiet {
+                assert_eq!(source["task_ids"], json!(["T12"]));
+            } else {
+                assert!(source.get("task_ids").is_none());
+            }
+            assert!(source.get("refs").is_none());
             let claimed = call(
                 &home,
                 "chet_history_claim_group_input",
