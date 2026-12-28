@@ -117,7 +117,7 @@ fn probe_identity(host: &str, port: u16, expected_runtime_id: &str, proof_key: &
     else {
         return false;
     };
-    let challenge = uuid::Uuid::new_v4().simple().to_string();
+    let challenge = web_runtime_proof::challenge();
     let host = if host.starts_with('[') && host.ends_with(']') {
         host.to_owned()
     } else if host.contains(':') {

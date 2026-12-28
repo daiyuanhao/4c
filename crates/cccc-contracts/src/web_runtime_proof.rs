@@ -4,6 +4,11 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// A new readiness probe must not accept a reply from an older request.
+pub fn challenge() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 pub fn sign(proof_key: &str, challenge: &str) -> Option<String> {
     if proof_key.is_empty() || challenge.is_empty() {
         return None;

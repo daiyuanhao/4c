@@ -12,8 +12,13 @@ On an Apple Silicon Mac you can use the desktop app. On macOS, Linux and Windows
    shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
    ```
 
-2. Drag **4C.app** to **Applications** and open it. The app first looks for a local 4C server, usually on port `8848`. If it finds none, it starts a bundled server with a separate data folder. To keep using your browser's groups, start your usual server before opening the app.
+2. Drag **4C.app** to **Applications** and open it. For the v0.5.1 DMG, start your usual server first if you want to use your existing browser groups.
 3. [Create your first group](./web#_2-create-a-group) or add another server from **主机 → 添加 CCCC 主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts. Choose **管理主机… → 新窗口** to view two hosts side by side.
+
+The current source build starts the same local backend as the CLI when needed. Both use
+`~/.cccc` unless you set `CCCC_HOME`. Quitting the app leaves that backend running.
+To open groups from the previous isolated desktop folder, choose **本机后台 → 独立空间（旧版数据）**
+in the menu bar. The app keeps the two folders separate.
 
 ## Choose Your Approach
 

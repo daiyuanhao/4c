@@ -2,7 +2,7 @@
 //!
 //! 设计原则：
 //! - 外部 daemon 探测只读读取 `<CCCC_HOME>/daemon/web_runtime.json` 与环境变量，不修改外部目录。
-//! - 内置托管 sidecar 默认使用独立应用目录与隔离端口段（18848..=18898），避免干扰生产 `~/.cccc` 的 8848 实例。
+//! - 自动模式沿用 CLI 的本机目录。仅在用户选择独立空间后使用桌面版旧目录与隔离端口。
 
 use std::collections::BTreeMap;
 use std::env;
@@ -23,7 +23,7 @@ pub const DEFAULT_WAKE_SHORTCUT: &str = "CommandOrControl+Shift+C";
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DaemonMode {
-    /// 优先绑定已运行的外部 daemon；未运行则启动内置隔离 sidecar。
+    /// 复用命令行的本机后台，没有运行时启动同一份服务。
     #[default]
     Auto,
     /// 仅连接外部 daemon（兼容 CLI / PWA / 远端），绝不拉起或停止 daemon。
@@ -35,9 +35,9 @@ pub enum DaemonMode {
 impl DaemonMode {
     pub fn as_label(self) -> &'static str {
         match self {
-            Self::Auto => "自动（优先外部，离线启动内置）",
-            Self::External => "外部 Daemon",
-            Self::ManagedSidecar => "内置 Sidecar（隔离）",
+            Self::Auto => "自动（与命令行共用）",
+            Self::External => "仅连接已有后台",
+            Self::ManagedSidecar => "独立空间（旧版数据）",
         }
     }
 }
@@ -114,6 +114,7 @@ pub struct ShellConfig {
     pub persisted: PersistedShellConfig,
     pub config_path: PathBuf,
     pub client_db_path: PathBuf,
+    pub local_home: Option<PathBuf>,
     pub managed_home: PathBuf,
     pub logs_dir: PathBuf,
     pub sidecar_log_path: PathBuf,
@@ -174,6 +175,7 @@ impl ShellConfig {
             persisted,
             config_path,
             client_db_path,
+            local_home: resolve_external_cccc_home(),
             managed_home,
             logs_dir,
             sidecar_log_path,
@@ -226,12 +228,13 @@ impl ShellConfig {
                     base_url: normalized,
                     version: None,
                 });
+                return candidates;
             }
         }
 
         // 2. 只读解析 `<CCCC_HOME>/daemon/web_runtime.json`
-        if let Some(live) = read_external_web_runtime() {
-            push_unique(live);
+        if let Some(live) = self.local_home.as_deref().and_then(read_web_runtime) {
+            push_unique(live.endpoint);
         }
 
         // 3. 环境变量 CCCC_WEB_HOST / CCCC_WEB_PORT 或默认 127.0.0.1:8848
@@ -271,35 +274,48 @@ fn resolve_macos_app_dirs() -> (PathBuf, PathBuf) {
     (fallback.join("support"), fallback.join("logs"))
 }
 
-/// 只读读取外部 daemon 写入的 `web_runtime.json`（不创建或修改任何文件）。
-fn read_external_web_runtime() -> Option<ExternalCandidate> {
-    let cccc_home = resolve_external_cccc_home()?;
-    let runtime_path = cccc_home.join("daemon").join("web_runtime.json");
-    let bytes = fs::read(runtime_path).ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let raw_host = value.get("host")?.as_str()?;
-    let port = u16::try_from(value.get("port")?.as_u64()?).ok()?;
-    if port == 0 {
-        return None;
-    }
-    let host = normalize_bind_host(raw_host)?;
-    let version = value
-        .get("version")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .map(str::to_owned);
-    Some(ExternalCandidate {
-        base_url: format_http_origin(&host, port),
-        version,
+/// Local proof material must never be included in the shell status, logs or WebView.
+pub(crate) struct WebRuntime {
+    pub endpoint: ExternalCandidate,
+    pub runtime_id: String,
+    pub proof_key: String,
+}
+
+pub(crate) fn read_web_runtime(home: &Path) -> Option<WebRuntime> {
+    let bytes = fs::read(home.join("daemon/web_runtime.json")).ok()?;
+    let runtime: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let port = u16::try_from(runtime["port"].as_u64()?)
+        .ok()
+        .filter(|p| *p > 0)?;
+    let host = normalize_bind_host(runtime["host"].as_str()?)?;
+    Some(WebRuntime {
+        endpoint: ExternalCandidate {
+            base_url: format_http_origin(&host, port),
+            version: runtime["version"].as_str().map(str::to_owned),
+        },
+        runtime_id: runtime["runtime_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        proof_key: runtime["runtime_proof_key"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
     })
 }
 
 fn resolve_external_cccc_home() -> Option<PathBuf> {
-    if let Some(raw) = env::var_os("CCCC_HOME").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(raw));
-    }
-    BaseDirs::new().map(|base| base.home_dir().join(".cccc"))
+    let user_home = BaseDirs::new()?.home_dir().to_owned();
+    let configured = env::var_os("CCCC_HOME")
+        .filter(|v| !v.is_empty() && v != "$CCCC_HOME" && v != "${env:CCCC_HOME}");
+    let path = configured
+        .map(PathBuf::from)
+        .unwrap_or_else(|| user_home.join(".cccc"));
+    let expanded = match path.strip_prefix("~") {
+        Ok(rest) => user_home.join(rest),
+        Err(_) => path,
+    };
+    std::path::absolute(expanded).ok()
 }
 
 fn parse_env_port(key: &str) -> Option<u16> {
@@ -313,7 +329,8 @@ fn parse_env_port(key: &str) -> Option<u16> {
 pub fn normalize_bind_host(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_start_matches('[').trim_end_matches(']');
     let host = match trimmed {
-        "" | "0.0.0.0" | "::" | "localhost" => DEFAULT_WEB_HOST,
+        "" | "0.0.0.0" | "localhost" => DEFAULT_WEB_HOST,
+        "::" => "::1",
         other => other,
     };
     if host

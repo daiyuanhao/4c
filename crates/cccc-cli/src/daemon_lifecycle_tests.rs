@@ -38,6 +38,7 @@ async fn run_daemon_case_in_child(test: &str) -> bool {
         tokio::process::Command::new(std::env::current_exe().expect("test executable"));
     command
         .args(["--exact", test, "--nocapture"])
+        .stdin(std::process::Stdio::null())
         .env_clear()
         .env(ISOLATED_DAEMON_CASE, test)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -506,6 +507,34 @@ fn old_daemon(op: &str, _args: &serde_json::Map<String, serde_json::Value>) -> D
             "code":"unknown_op","message":format!("unknown operation: {op}"),"details":{}}}))
         .expect("unknown op"),
     }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_desktop_launch_cannot_replace_an_incompatible_daemon() {
+    if run_daemon_case_in_child(
+        "daemon_lifecycle::tests::a_desktop_launch_cannot_replace_an_incompatible_daemon",
+    )
+    .await
+    {
+        return;
+    }
+    let (_temp, home) = home();
+    let _held = hold_daemon_lock(&home);
+    let seen = fake_daemon(&home, |_, _| {
+        compatible_ping(json!({"implementation":"legacy"}))
+    });
+    let client = DaemonClient::new(home.clone());
+    let error = resolve_slot(&home, &client)
+        .await
+        .expect_err("refuse takeover");
+    assert!(error.to_string().contains("incompatible"));
+    assert!(
+        seen.lock()
+            .expect("requests")
+            .iter()
+            .all(|(op, _)| op == "ping")
+    );
 }
 
 /// The first migration: a new CLI meets the old daemon. Asking to keep agents must not

@@ -1,9 +1,7 @@
-//! Daemon 生命周期管理：支持绑定外部已有 daemon，也支持托管隔离的内置 sidecar。
-//!
-//! 核心约束：
-//! - 外部 daemon 仅做探活与读写通信，绝不终止或覆盖其配置。
-//! - 托管 sidecar 默认使用独立 `CCCC_HOME` 与自动挑选的空闲端口（18848..=18898），
-//!   不触碰生产 `~/.cccc` 的 8848 实例。
+//! 默认与命令行共用本机后台。桌面退出只停止明确选择的旧版独立实例。
+//! 共用后台由 CLI 管理目录、端口、单实例锁和退出，桌面只负责启动及连接。
+
+mod local;
 
 use std::env;
 use std::fs::{self, File};
@@ -64,6 +62,8 @@ struct ManagedProcess {
 }
 
 struct ManagerInner {
+    // Retain the child only to reap it. Never signal this process on mode switch or quit.
+    local: Option<Child>,
     managed: Option<ManagedProcess>,
     status: DaemonStatus,
     resource_dir: Option<PathBuf>,
@@ -76,6 +76,7 @@ pub struct SidecarManager {
     config: Arc<Mutex<ShellConfig>>,
     inner: Arc<Mutex<ManagerInner>>,
     http: Client,
+    transition: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl SidecarManager {
@@ -109,13 +110,16 @@ impl SidecarManager {
         };
         let http = Client::builder()
             .timeout(PROBE_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .build()
             .unwrap_or_else(|_| Client::new());
 
         Self {
             config,
+            transition: Arc::default(),
             inner: Arc::new(Mutex::new(ManagerInner {
+                local: None,
                 managed: None,
                 status,
                 resource_dir,
@@ -150,35 +154,28 @@ impl SidecarManager {
         Ok(logs_dir)
     }
 
-    /// 按当前策略确保 daemon 可用：
-    /// - `External`：仅探测外部 daemon；
-    /// - `ManagedSidecar`：复用或拉起隔离的内置 sidecar；
-    /// - `Auto`：先探测外部 daemon，若未在线则拉起内置 sidecar。
+    /// Serialize startup, reconnects and mode changes. Never hold the status lock over I/O.
     pub async fn ensure_ready(&self) -> DaemonStatus {
-        let (mode, external_candidates) = {
-            let cfg = self.lock_config();
-            (cfg.persisted.mode, cfg.external_candidates())
-        };
+        let _guard = self.transition.lock().await;
+        self.connect().await
+    }
 
-        match mode {
-            DaemonMode::External => {
-                // 切到外部模式时停止本壳托管进程，避免双实例占用资源
-                self.stop_managed();
-                self.probe_external_or_disconnect(&external_candidates)
-                    .await
-            }
-            DaemonMode::ManagedSidecar => self.ensure_managed_running().await,
-            DaemonMode::Auto => {
-                // 如果已托管着健康运行中的内置 sidecar，优先保活；否则先探测外部 daemon
-                if let Some(status) = self.check_existing_managed().await {
-                    return status;
-                }
-                if let Some(status) = self.try_connect_external(&external_candidates).await {
-                    return status;
-                }
-                self.ensure_managed_running().await
-            }
+    async fn connect(&self) -> DaemonStatus {
+        let (mode, custom) = self.mode();
+        if mode == DaemonMode::ManagedSidecar {
+            return self.ensure_managed_running().await;
         }
+        self.stop_managed();
+        if mode == DaemonMode::Auto && !custom {
+            return self.connect_local(true).await;
+        }
+        let candidates = self.lock_config().external_candidates();
+        self.probe_external_or_disconnect(&candidates).await
+    }
+
+    fn mode(&self) -> (DaemonMode, bool) {
+        let cfg = self.lock_config();
+        (cfg.persisted.mode, cfg.persisted.external_url.is_some())
     }
 
     /// 切换运行模式并立即重连，同时持久化用户选择。
@@ -187,6 +184,7 @@ impl SidecarManager {
         mode: DaemonMode,
         external_url: Option<String>,
     ) -> Result<DaemonStatus, String> {
+        let _guard = self.transition.lock().await;
         {
             let mut cfg = self.lock_config();
             cfg.persisted.mode = mode;
@@ -205,19 +203,20 @@ impl SidecarManager {
             guard.status.mode = mode;
             guard.status.last_error = None;
         }
-        Ok(self.ensure_ready().await)
+        Ok(self.connect().await)
     }
 
-    /// 重启本壳托管的内置 sidecar（外部 daemon 模式下不执行破坏性操作）。
+    /// Only the isolated instance belongs to the shell. In Auto this action reconnects.
     pub async fn restart_managed(&self) -> Result<DaemonStatus, String> {
-        let mode = self.lock_config().persisted.mode;
-        if mode == DaemonMode::External {
-            return Err(
-                "当前为外部 Daemon 模式，为避免影响外部会话，不直接重启外部进程。".to_owned(),
-            );
+        let _guard = self.transition.lock().await;
+        match self.mode().0 {
+            DaemonMode::External => Err("仅连接模式不能重启外部后台。".to_owned()),
+            DaemonMode::Auto => Ok(self.connect().await),
+            DaemonMode::ManagedSidecar => {
+                self.stop_managed();
+                Ok(self.ensure_managed_running().await)
+            }
         }
-        self.stop_managed();
-        Ok(self.ensure_managed_running().await)
     }
 
     /// 仅停止本壳自己拉起的 sidecar 子进程，绝不影响外部 daemon。
@@ -237,6 +236,12 @@ impl SidecarManager {
 
     /// 轻量健康刷新：供后台定时循环检查当前连接是否依然存活。
     pub async fn refresh_health(&self) -> DaemonStatus {
+        let _guard = self.transition.lock().await;
+        self.reap_local();
+        if self.mode() == (DaemonMode::Auto, false) {
+            // An update may rebind the port. Never start a second backend on a health tick.
+            return self.connect_local(false).await;
+        }
         let snapshot = self.status();
         if let Some(base_url) = snapshot.base_url.as_deref()
             && let Some(probe) = self.probe_daemon(base_url).await
@@ -263,7 +268,7 @@ impl SidecarManager {
             return guard.status.clone();
         }
         // 连接断开后自动走一次策略恢复
-        self.ensure_ready().await
+        self.connect().await
     }
 
     async fn check_existing_managed(&self) -> Option<DaemonStatus> {
@@ -300,18 +305,26 @@ impl SidecarManager {
     ) -> Option<DaemonStatus> {
         for cand in candidates {
             if let Some(probe) = self.probe_daemon(&cand.base_url).await {
-                let mut guard = self.lock();
-                guard.status.connection = ConnectionState::ConnectedExternal;
-                guard.status.base_url = Some(cand.base_url.clone());
-                guard.status.web_ui_url = Some(web_ui_url_for(&cand.base_url));
-                guard.status.version = probe.version.or_else(|| cand.version.clone());
-                guard.status.managed_pid = None;
-                guard.status.managed_port = None;
-                guard.status.last_error = None;
-                return Some(guard.status.clone());
+                return Some(self.connected(cand, probe.version));
             }
         }
         None
+    }
+
+    fn connected(
+        &self,
+        endpoint: &crate::config::ExternalCandidate,
+        version: Option<String>,
+    ) -> DaemonStatus {
+        let mut guard = self.lock();
+        guard.status.connection = ConnectionState::ConnectedExternal;
+        guard.status.base_url = Some(endpoint.base_url.clone());
+        guard.status.web_ui_url = Some(web_ui_url_for(&endpoint.base_url));
+        guard.status.version = version.or_else(|| endpoint.version.clone());
+        guard.status.managed_pid = None;
+        guard.status.managed_port = None;
+        guard.status.last_error = None;
+        guard.status.clone()
     }
 
     async fn probe_external_or_disconnect(
@@ -332,7 +345,7 @@ impl SidecarManager {
         guard.status.web_ui_url = None;
         guard.status.version = None;
         guard.status.last_error = Some(format!(
-            "未检测到运行中的外部 4C daemon（已探测：{tried}）。请先运行 `cccc` 或切换到内置 Sidecar 模式。"
+            "未连接到后台（已探测：{tried}）。请检查主机地址，或选择自动模式。"
         ));
         guard.status.clone()
     }
@@ -680,26 +693,127 @@ mod tests {
     use super::*;
     use crate::config::PersistedShellConfig;
 
-    #[tokio::test]
-    async fn shared_config_prevents_mode_and_preference_saves_from_overwriting_each_other() {
+    fn fixture() -> (PathBuf, SidecarManager) {
         let dir = env::temp_dir().join(format!(
-            "cccc-mac-tauri-config-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
+            "4c-home-{}",
+            cccc_contracts::web_runtime_proof::challenge()
         ));
-        let config_path = dir.join("shell-config.json");
-        let shared = Arc::new(Mutex::new(ShellConfig {
+        let config = Arc::new(Mutex::new(ShellConfig {
             persisted: PersistedShellConfig::default(),
-            config_path: config_path.clone(),
+            config_path: dir.join("shell-config.json"),
             client_db_path: dir.join("client.sqlite3"),
-            managed_home: dir.join("home"),
+            local_home: Some(dir.join("local")),
+            managed_home: dir.join("legacy"),
             logs_dir: dir.join("logs"),
             sidecar_log_path: dir.join("logs/sidecar.log"),
         }));
-        let manager = SidecarManager::new(Arc::clone(&shared), None);
+        let manager = SidecarManager::new(config, None);
+        // No test may launch a program found on the developer's machine.
+        manager.lock().status.sidecar_path = None;
+        (dir, manager)
+    }
+
+    #[test]
+    fn local_start_uses_cli_home_and_leaves_the_binding_to_the_cli() {
+        let (dir, manager) = fixture();
+        fs::create_dir_all(&dir).expect("fixture");
+        let home = dir.join("local");
+        let probe = dir.join("launch");
+        // Write only non-sensitive arguments to the private fixture log.
+        fs::write(
+            &probe,
+            r#"#!/bin/sh
+printf '%s\n' "$CCCC_HOME" "$@"
+"#,
+        )
+        .expect("launcher");
+        fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).expect("mode");
+        let log = dir.join("logs/local.log");
+        let mut child = local::start(&probe, &home, &log).expect("start");
+        assert!(child.wait().expect("wait").success());
+        let output = fs::read_to_string(log).expect("log");
+        assert_eq!(output, format!("{}\n--headless\n", home.display()));
+        assert!(!home.exists());
+        assert!(!manager.lock_config().managed_home.exists());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[tokio::test]
+    async fn only_the_current_homes_verified_host_can_be_reused() {
+        use cccc_contracts::web_runtime_proof;
+        use std::io::{BufRead, BufReader, Write};
+
+        let (dir, manager) = fixture();
+        let daemon = dir.join("local/daemon");
+        fs::create_dir_all(&daemon).expect("fixture");
+        let legacy = dir.join("legacy");
+        fs::create_dir_all(&legacy).expect("private space");
+        fs::write(legacy.join("draft"), "keep").expect("existing draft");
+        let proof_key = web_runtime_proof::challenge();
+        for matches_home in [true, false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("address").port();
+            let runtime = serde_json::json!({
+                "runtime_id": "live", "runtime_proof_key": proof_key,
+                "host": "0.0.0.0", "port": port,
+            });
+            fs::write(daemon.join("web_runtime.json"), runtime.to_string()).expect("receipt");
+            let key = if matches_home {
+                proof_key.clone()
+            } else {
+                web_runtime_proof::challenge()
+            };
+            let host = std::thread::spawn(move || {
+                let (mut conn, _) = listener.accept().expect("probe");
+                let mut line = String::new();
+                BufReader::new(&conn)
+                    .read_line(&mut line)
+                    .expect("read request");
+                let challenge = line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|s| s.strip_prefix("/api/v1/ready?challenge="))
+                    .expect("challenge");
+                let response = serde_json::json!({"ok":true,"result":{
+                    "web":"ready", "runtime_id":"live",
+                    "proof":web_runtime_proof::sign(&key,challenge)
+                }})
+                .to_string();
+                write!(
+                    conn,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .expect("reply");
+            });
+            let status = if manager.status().base_url.is_none() && matches_home {
+                manager.ensure_ready().await
+            } else {
+                manager.refresh_health().await
+            };
+            host.join().expect("host");
+            if matches_home {
+                assert_eq!(status.connection, ConnectionState::ConnectedExternal);
+                assert_eq!(status.base_url, Some(format!("http://127.0.0.1:{port}")));
+            } else {
+                assert_eq!(status.connection, ConnectionState::Disconnected);
+                assert!(status.base_url.is_none());
+            }
+            assert!(status.managed_pid.is_none());
+        }
+        assert_eq!(
+            fs::read_to_string(legacy.join("draft")).expect("draft"),
+            "keep"
+        );
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[tokio::test]
+    async fn shared_config_prevents_mode_and_preference_saves_from_overwriting_each_other() {
+        let (dir, manager) = fixture();
+        let shared = manager.config.clone();
+        let config_path = dir.join("shell-config.json");
 
         // 1. Switch mode through SidecarManager -> persists `External`.
         let _ = manager

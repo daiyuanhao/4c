@@ -134,6 +134,18 @@ async fn run() -> Result<()> {
     let client = DaemonClient::new(home.clone());
     match cli.command {
         None => {
+            // A normal second launch on Mac should not offer to stop the desktop's
+            // backend. Explicit Web launches and host/port changes keep their own flow.
+            #[cfg(target_os = "macos")]
+            if !cli.headless
+                && cli.host.is_none()
+                && cli.port.is_none()
+                && let Some((host, port)) = cccc_daemon::live_web_binding(&home)
+            {
+                let url = web_endpoint::format(&host, port);
+                println!("CCCC is already running at {url}/ui/");
+                return Ok(());
+            }
             let terminal = web_host::use_terminal_interface(
                 !cli.headless,
                 std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),

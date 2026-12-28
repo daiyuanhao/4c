@@ -30,6 +30,20 @@ async fn cli_override_is_replaced_by_saved_binding_when_apply_is_requested() {
         .as_str()
         .expect("initial runtime id")
         .to_owned();
+    #[cfg(target_os = "macos")]
+    {
+        // An ordinary launch joins the existing desktop host instead of taking it over.
+        let report = tokio::process::Command::new(env!("CARGO_BIN_EXE_cccc"))
+            .env("CCCC_HOME", home.root())
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .expect("second launch");
+        assert!(report.status.success());
+        assert!(String::from_utf8_lossy(&report.stdout).contains(&format!(":{live_port}/ui/")));
+        assert!(child.try_wait().expect("original process").is_none());
+    }
     let desired_port = free_port().await;
 
     let configured = request(

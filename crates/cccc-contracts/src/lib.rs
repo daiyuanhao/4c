@@ -25,6 +25,7 @@ pub mod session_node;
 pub mod task_source;
 pub mod voice_notifications;
 pub mod voice_secretary;
+pub mod web_runtime_proof;
 
 pub use actor::{
     ACTOR_AVATAR_COLORS, Actor, ActorAvatarBadge, ActorRole, ActorRuntime, ActorSubmit, GroupState,

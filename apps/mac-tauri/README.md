@@ -5,17 +5,27 @@
 ## 核心能力
 
 - **前端零复制复用**：开发模式热连 Vite（`http://127.0.0.1:5555/ui/`），生产打包直接内嵌 `../../../web/dist` 并在 daemon 就绪后平滑载入同源 Web UI。
-- **双模式 Daemon 生命周期管理（`src/sidecar.rs`）**：
-  - `auto`（默认）：优先探测并附着外部已运行的 `cccc` daemon（只读解析 `<CCCC_HOME>/daemon/web_runtime.json` 或 `CCCC_WEB_PORT` / `8848`），未检测到时再启动隔离的内置 sidecar；
-  - `external`：仅连接外部 daemon（兼容 CLI / PWA / 远端），绝不拉起或停止外部进程；
-  - `managed_sidecar`：使用应用独立数据目录（`~/Library/Application Support/ai.dweb.4c.mac/cccc-home`）与隔离端口段（`18848..=18898`，端口冲突自动顺延）托管 `cccc --headless`，绝不触碰真实 `~/.cccc` 的 8848 实例。
+- **本机后台**（菜单栏 → 本机后台）
+  - **自动（与命令行共用）**（默认，`auto`）。使用与 CLI 相同的 `CCCC_HOME`，默认是 `~/.cccc`。4C 先验证这个目录登记的后台。未运行时，应用会调用随附的 `cccc --headless`，由 CLI 读取保存的监听设置和端口，通常为 `127.0.0.1:8848`。无需预先打开终端。
+  - **仅连接已有后台**（`external`）。只连接，不启动或停止后台。显式设置了 `CCCC_DESKTOP_URL` 时，自动模式和仅连接模式都使用指定地址。地址离线时不会切到另一个实例。
+  - **独立空间（旧版数据）**（`managed_sidecar`）。打开旧版桌面应用的独立目录 `~/Library/Application Support/ai.dweb.4c.mac/cccc-home`，沿用隔离端口段 `18848–18898`。两套目录各自保留，不会自动合并。离开独立模式或退出应用时，只会停止应用托管的独立后台。
 - **菜单栏（`src/tray.rs`）+ 全局唤醒快捷键（`src/shortcut.rs`）+ 原生通知（`src/notifications.rs`）**：
-  - 菜单栏实时显示 `needs-you` 待处理计数、状态摘要、模式切换、重启内置 sidecar、打开日志目录、检查更新与退出；
+  - 菜单栏实时显示 `needs-you` 待处理计数、状态摘要、模式切换、重新连接后台或重启独立后台、打开日志目录、检查更新与退出；
   - 默认全局唤醒快捷键 `⌘⇧C`（可通过 `CCCC_TAURI_SHORTCUT` 覆盖）；
+  - 启动时立即检查后台、读取待办并同步主机角标。随后每 15 秒检查连接，每 30 秒刷新待办，有实时事件时立即刷新。
   - 订阅 `/api/v1/events/stream`（SSE）并结合兜底轮询，对新增的 `waiting-approval` 与 `waiting-reply` 发送去重系统通知。
 - **桥接层（`src/client_bridge.rs`、`src/secure_store.rs`）**：
   - 直接以路径依赖接入共享 `crates/cccc-client-core`（关闭 `mobile` feature，零 UniFFI 开销），统一承载多 Host 配对（`pair_remote_host`）、macOS Keychain Ed25519 私钥存储、401 校时、SQLite 本地缓存、离线幂等动作队列（`submit_remote_action`）与 `mark_remote_read`；
   - 同时保留本机免配对回环 sidecar / 外部 daemon 的直连探测、SSE 唤醒与 WebView 导航体验，并按 `host_id` 自动去重聚合本机与远端 `needs-you` 快照。
+
+## 在本机共用工作组
+
+以上自动启动行为适用于当前源码构建。v0.5.1 的已发布安装包在找不到后台时仍会打开独立空间。
+
+- 先开桌面应用后，在命令行运行 `cccc groups` 可以查看同一批工作组。新版 macOS CLI 直接运行 `cccc` 时，如果已确认同一目录的后台正在运行，会显示网页地址并退出。
+- 关闭窗口或退出 4C 不会停止共用后台。要停止它，在使用同一数据目录的命令行执行 `cccc daemon stop`。后台升级或断线时，桌面应用等待原后台恢复并跟随新的端口。需要手动启动时可重新打开应用，或选择「重新连接后台」。
+- 若 CLI 设置了自定义 `CCCC_HOME`，请确保桌面应用也使用该目录。Finder 不会读取终端临时设置的环境变量。端口被其他实例占用时，应用不会把它当成当前工作区。可在「打开日志目录」中查看 `local.log`。
+- 桌面启动时使用 CLI 的单实例锁。连接前通过现有 Web 就绪接口验证当前运行实例。独立空间仅供明确选用，自动模式不会在连接失败后打开空白的独立工作组列表。
 
 ## 在多台 CCCC 之间切换
 
@@ -40,7 +50,7 @@
 
 更新卡片是 4C 自己的小窗口（`src/updater/card.rs`），网页不能触发上面的按钮。透明圆角需要 `macOSPrivateApi`，因此这个应用只走 DMG 分发，不能上架 Mac App Store。
 
-更新 4C 时只重启 4C。内置服务有智能体在工作时，可选「空闲后更新」，等待期间可从菜单取消。无法确认状态时不会停止内置服务。独立运行的 CCCC 和远端主机不随应用重启。4C 会尝试回到原主机和工作组，登录过期的主机仍需重新登录。
+更新 4C 时只重启 4C。独立空间有智能体在工作时，可选「空闲后更新」，等待期间可从菜单取消。无法确认状态时不会停止内置服务。与命令行共用的 CCCC 和远端主机不随应用重启。4C 会尝试回到原主机和工作组，登录过期的主机仍需重新登录。
 
 ## 本地开发与校验
 
@@ -60,6 +70,7 @@ cargo tauri dev
 
 | 变量 | 说明 |
 | --- | --- |
+| `CCCC_HOME` | 与命令行共用的数据目录，默认 `~/.cccc` |
 | `CCCC_TAURI_MODE` | `auto` / `external` / `managed_sidecar` |
 | `CCCC_DESKTOP_URL` | 自定义外部 daemon 地址（如 `http://127.0.0.1:8848`） |
 | `CCCC_TAURI_HOME` | 覆盖内置 sidecar 隔离数据目录 |

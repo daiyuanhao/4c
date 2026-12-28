@@ -53,6 +53,13 @@ pub(crate) async fn resolve_slot(home: &HomeLayout, client: &DaemonClient) -> Re
             })
         }
         Some(_) => {
+            // A desktop background launch has no operator to authorize a takeover.
+            #[cfg(target_os = "macos")]
+            if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                anyhow::bail!(
+                    "An incompatible CCCC daemon is running. Stop it explicitly before starting this version."
+                );
+            }
             replace(client, home).await?;
             Ok(DaemonSlot::Vacant)
         }

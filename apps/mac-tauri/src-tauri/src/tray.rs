@@ -328,7 +328,7 @@ fn build_tray_menu(
     )?;
     let mode_submenu = Submenu::with_items(
         app,
-        "切换 Daemon 模式",
+        "本机后台",
         true,
         &[&mode_auto_item, &mode_external_item, &mode_managed_item],
     )?;
@@ -378,7 +378,10 @@ fn build_tray_menu(
     let restart_item = MenuItem::with_id(
         app,
         MENU_RESTART_DAEMON,
-        "重启内置 Sidecar",
+        match status.mode {
+            DaemonMode::ManagedSidecar => "重启独立后台",
+            _ => "重新连接后台",
+        },
         status.mode != DaemonMode::External,
         None::<&str>,
     )?;
@@ -469,11 +472,11 @@ fn daemon_status_text(status: &DaemonStatus) -> String {
         })
         .unwrap_or("未连接");
     match status.connection {
-        ConnectionState::ConnectedExternal => format!("状态：已连接外部（{addr}）"),
-        ConnectionState::RunningManaged => format!("状态：内置运行中（{addr}）"),
-        ConnectionState::Starting => "状态：正在启动内置 Sidecar…".to_owned(),
-        ConnectionState::Disconnected => "状态：Daemon 未连接".to_owned(),
-        ConnectionState::Error => "状态：Daemon 启动异常（可查看日志）".to_owned(),
+        ConnectionState::ConnectedExternal => format!("状态：已连接（{addr}）"),
+        ConnectionState::RunningManaged => format!("状态：独立空间（{addr}）"),
+        ConnectionState::Starting => "状态：正在启动后台…".to_owned(),
+        ConnectionState::Disconnected => "状态：后台未连接".to_owned(),
+        ConnectionState::Error => "状态：后台启动失败（可查看日志）".to_owned(),
     }
 }
 

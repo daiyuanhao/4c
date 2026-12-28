@@ -34,6 +34,7 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Notify, broadcast::error::RecvError};
+use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at};
 
 use crate::app_menu::AppMenuController;
 use crate::client_bridge::{
@@ -595,6 +596,17 @@ pub fn run() {
         RunEvent::Reopen { .. } => {
             let state = app_handle.state::<AppState>();
             workspace_switcher::show_and_focus_active(app_handle, &state);
+            // The user may have stopped the CLI since the last health tick.
+            // Re-probe on a deliberate reopen, never restart an isolated session.
+            if state.sidecar.status().mode == DaemonMode::Auto {
+                let app = app_handle.clone();
+                let state = state.inner().clone();
+                tauri::async_runtime::spawn(async move {
+                    let status = state.sidecar.ensure_ready().await;
+                    apply_daemon_status(&app, &state, &status);
+                    state.refresh_notify.notify_one();
+                });
+            }
         }
         RunEvent::ExitRequested { .. } => {
             let state = app_handle.state::<AppState>();
@@ -770,6 +782,12 @@ fn spawn_mode_switch(app: AppHandle, state: AppState, mode: DaemonMode) {
     });
 }
 
+fn fallback_interval(start: Instant, period: Duration) -> Interval {
+    let mut interval = interval_at(start + period, period);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    interval
+}
+
 fn spawn_background_loops(app: AppHandle, state: AppState) {
     // 1. 启动共享 ClientCore 多 Host 实时同步，并转发 CoreEvent 唤醒聚合刷新
     let core_app = app.clone();
@@ -808,10 +826,12 @@ fn spawn_background_loops(app: AppHandle, state: AppState) {
         updater::start(poll_app.clone());
         let _ = refresh_needs_you_once(&poll_app, &poll_state).await;
 
-        let mut health_tick = tokio::time::interval(HEALTH_POLL_INTERVAL);
-        health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut needs_tick = tokio::time::interval(NEEDS_YOU_POLL_INTERVAL);
-        needs_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Startup already read health and pending items. Keep the first badge sync
+        // and leave any real event that arrived during startup queued on Notify.
+        workspace_switcher::sync_custom_badges(&poll_app, &poll_state);
+        let start = Instant::now();
+        let mut health_tick = fallback_interval(start, HEALTH_POLL_INTERVAL);
+        let mut needs_tick = fallback_interval(start, NEEDS_YOU_POLL_INTERVAL);
 
         loop {
             if poll_state.quitting.load(Ordering::SeqCst) {
@@ -970,7 +990,22 @@ fn append_pending_view_query(base_url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::append_pending_view_query;
+    use super::{
+        HEALTH_POLL_INTERVAL, Instant, MissedTickBehavior, NEEDS_YOU_POLL_INTERVAL,
+        append_pending_view_query, fallback_interval,
+    };
+
+    #[tokio::test]
+    async fn fallback_polls_first_tick_one_period_after_startup() {
+        // Place the first deadline at now so no wall-clock delay is needed.
+        let deadline = Instant::now();
+        for period in [HEALTH_POLL_INTERVAL, NEEDS_YOU_POLL_INTERVAL] {
+            let mut tick = fallback_interval(deadline - period, period);
+            assert_eq!(tick.tick().await, deadline);
+            assert_eq!(tick.period(), period);
+            assert_eq!(tick.missed_tick_behavior(), MissedTickBehavior::Skip);
+        }
+    }
 
     #[test]
     fn appends_pending_view_query_without_duplicating_existing_view_param() {

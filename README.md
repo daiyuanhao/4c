@@ -31,7 +31,7 @@ Apple Silicon · macOS 13+ · Developer ID signed · Apple notarized
 
 Open the [DMG][dmg], drag **4C.app** to **Applications**, then open it. If you use v0.5.0, install this DMG once to receive future signed updates in the app.
 
-By default, 4C looks for a running local server first, usually on port `8848`. If it finds none, it starts its bundled server with a separate data folder. To see the same groups as in your browser, start your usual server before opening the app.
+The current source build shares the local backend and groups with the CLI. Open the app to start it automatically. To see groups created in the old desktop space, choose **本机后台 → 独立空间（旧版数据）** in the menu bar. With the v0.5.1 DMG, start your usual server before opening the app to share its groups.
 
 Add a computer from **主机 → 添加 CCCC 主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2`–`⌘9` for other hosts. Choose **管理主机… → 新窗口** to work side by side. [Mac guide][mac-guide]
 

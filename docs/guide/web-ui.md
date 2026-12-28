@@ -12,7 +12,10 @@ cccc
 
 Open http://127.0.0.1:8848/ in your browser.
 
-`cccc` is the single owner of the default local app session: it starts the daemon and Web together, and pressing `Ctrl+C` stops both together. If another `cccc` session is already running for the same `CCCC_HOME`, a second `cccc` command will refuse to start instead of silently sharing the old daemon.
+When `cccc` starts the Web UI and daemon together in a terminal, pressing `Ctrl+C` stops both.
+On macOS, the current desktop build shares this backend. If the same `CCCC_HOME` already has
+a verified Web host, running the current macOS CLI without arguments prints its address and exits.
+Closing the app leaves the shared backend running. Use `cccc daemon stop` to stop it.
 
 If the Web server and its daemon report different versions, a dismissible notice
 shows both and says that some features may not work. A difference does not by
@@ -114,18 +117,19 @@ use the full width. Space inside a message is reduced so that it reads apart fro
 between messages, and a Markdown rule inside a message is a short mark in the text column.
 Images and files sent with a message follow its text with no rule between them, and the sender's
 insight follows both. Messages have no background, and pointing at one changes only its actions.
-Sender, recipients, Mail mode and time share a compact header; delivery failures and reply/read
-status stay visible. On a phone, the sender, time and actions sit above the route, the message
-uses the available width, and the sender's insight is set apart below it.
+Sender, recipients, Mail mode and time share a compact header. Delivery failures and reply/read
+status stay visible. On a phone, the message uses the available width and the sender's insight
+is set apart below it.
 For a message you sent to a local agent, select its status below the text
 when shown, or choose **Show recipient status** in **More**. A successful delivery means
 the agent's Runtime accepted the message. The agent may still be working
 on an earlier request.
 A reply shows up to two lines of the message it answers; clicking or tapping that
-quote, or pressing Enter on it, opens the original message. Hover over a message
-or focus it with the keyboard to see **Reply**, **Forward** and the copy icon.
-Open **More** for **Pin message** and **Copy link**. On touch screens and in
-narrow message columns, **More** lists all available actions.
+quote, or pressing Enter on it, opens the original message. On touch screens,
+**Reply**, **Forward** and the copy icon appear below the message. On desktop,
+hover over the message or focus it with the keyboard to see the same actions.
+Open **More** for **Pin message** and **Copy link**. When the column is too
+narrow for the action bar, **More** lists all available actions.
 Read-only views retain status information without exposing these actions. The composer groups recipients, text and tools into one surface.
 
 When you reply through CCCC Connect, the composer shows the remote Group and
@@ -331,6 +335,12 @@ In **Messages**, a follow-up can join a turn that's already running. Its waiting
 indicator leaves the current tool steps visible. A progress note in chat also
 keeps those steps open until the turn finishes. The timer starts at the first
 visible event and carries on as new steps arrive.
+
+When you follow the latest messages in an unfiltered group chat, 4C can release older
+pages from memory after the list settles. Scroll up to load them again. Reading older
+messages, searching or following a link keeps your place. A confirmed reply can replace
+its temporary text once the turn has finished and the reply has left the member’s
+recent previews. This does not remove messages from the group’s history.
 
 With **Fold internal agent chatter** on, two or more consecutive internal updates
 share a row in **Messages**. The row shows the count and the latest preview.
@@ -915,13 +925,13 @@ Chet reads them at the start of a session. After editing them yourself, use **Ne
 
 #### More than one Chet
 
-Click Chet's name at the top of its panel and choose **New Chet**, or open **New / Join** above the Groups and
-choose **Chet**. Give it a name and a runtime; it needs no project directory. It starts when you first
-open it.
-Each one has its own folder in `~/.cccc/chets/`, runtime, conversation, and start and stop. With
-several, Chet in the sidebar opens the list; its mark covers all of them. Rename or delete one from
-**Edit** in its Activity. Deleting stops it and keeps its folder and conversation. Only administrators
-can see and manage them.
+Administrators can add a Chet with **+** next to **Chet** in the sidebar. Give it a name
+and a runtime. It has its own folder in `~/.cccc/chets/` and starts when you first open it.
+
+Open **⋯** beside a Chet you added to edit it or choose **Delete**. Check the name and
+folder before confirming. Deletion stops that Chet, removes its uploaded attachments and
+private settings, and unlinks its Groups. The folder and conversation records stay on the
+host. You can also delete it from its settings. The default Chet cannot be deleted.
 
 For now, voice, Unattended, `@chet` in Groups and private IM chats reach the first Chet only.
 
