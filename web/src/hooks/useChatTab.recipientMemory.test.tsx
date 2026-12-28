@@ -21,6 +21,7 @@ vi.mock("../services/api", () => ({
   sendCrossGroupMessage: vi.fn(),
   replyMessage: vi.fn(),
 }));
+vi.mock("../services/api/groups", () => ({ fetchGroup: vi.fn(async () => ({ ok: false })) }));
 vi.mock("./useSlashCommandState", () => ({
   useSlashCommandState: () => ({ items: [], loading: false }),
 }));
