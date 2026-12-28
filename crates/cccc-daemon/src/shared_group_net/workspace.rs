@@ -29,6 +29,14 @@ mod merges;
 
 /// How long a folder has to stay unchanged before its edits are shared.
 const QUIET: Duration = Duration::from_secs(5);
+/// How long to leave a folder alone after one, two, and more passes in a row without anything
+/// to do. Reading every file of every folder each round costs more than all the chat. An edit
+/// made without a message is then noticed at most this much later.
+const IDLE: [Duration; 3] = [
+    Duration::ZERO,
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+];
 /// Raw bytes per answer. Base64 and JSON keep it well below the frame limit.
 const PAGE: usize = 4 * 1024 * 1024;
 const MAX_HASHES: usize = 512;
@@ -138,6 +146,57 @@ fn slot(home: &HomeLayout, group_id: &str) -> Arc<Mutex<Slot>> {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// How often the background looks at the folders of one Group.
+#[derive(Default)]
+struct Pace {
+    idle: usize,
+    due: Option<Instant>,
+    /// Counts calls of `attend`, so a pass that was already running cannot undo one.
+    attended: u64,
+}
+
+fn pace<T>(home: &HomeLayout, group_id: &str, use_pace: impl FnOnce(&mut Pace) -> T) -> T {
+    static PACES: OnceLock<Mutex<BTreeMap<Key, Pace>>> = OnceLock::new();
+    let mut paces = lock(PACES.get_or_init(Default::default));
+    use_pace(
+        paces
+            .entry((home.root().to_path_buf(), group_id.to_owned()))
+            .or_default(),
+    )
+}
+
+impl Pace {
+    /// Which `attend` calls a pass that starts now has seen. `None` while it is too early.
+    fn start(&self, now: Instant) -> Option<u64> {
+        self.due
+            .is_none_or(|due| due <= now)
+            .then_some(self.attended)
+    }
+
+    fn finish(&mut self, started: u64, idle: bool, now: Instant) {
+        if self.attended != started {
+            return;
+        }
+        if idle {
+            self.due = Some(now + IDLE[self.idle.min(IDLE.len() - 1)]);
+            self.idle += 1;
+        } else {
+            (self.idle, self.due) = (0, None);
+        }
+    }
+
+    fn attend(&mut self) {
+        (self.idle, self.due) = (0, None);
+        self.attended += 1;
+    }
+}
+
+/// Something happens in this Group's folders, or somebody looks at them: the next round
+/// updates them again.
+pub(crate) fn attend(home: &HomeLayout, group_id: &str) {
+    pace(home, group_id, Pace::attend);
 }
 
 fn root(home: &HomeLayout, group_id: &str) -> PathBuf {
@@ -371,7 +430,9 @@ fn add(
         root: folder,
         base_heads: base,
     });
-    write_secret_json(&path, &list)
+    write_secret_json(&path, &list)?;
+    attend(home, group_id);
+    Ok(())
 }
 
 #[must_use]
@@ -462,6 +523,7 @@ pub fn open_agent_folder(
         ready(home, group_id)?;
         add_folder(home, group_id, agent, folder)?;
     }
+    attend(home, group_id);
     let reports = update_folders(home, group_id, QUIET, None)?;
     match reports.into_iter().find(|(name, _)| name == agent) {
         Some((_, Err(error))) => Err(other(error)),
@@ -563,8 +625,9 @@ pub(super) fn update_folders(
             let report = checkout::step(store, &identity, &author, item, watch, &options);
             reports.push((item.agent.clone(), report.map_err(|e| e.to_string())));
         }
-        store.persist()?;
         if list != before {
+            // The saves that the list names come first.
+            store.persist()?;
             write_secret_json(&path, &list)?;
         }
         Ok(reports)
@@ -575,6 +638,7 @@ pub(super) fn update_folders(
 
 /// What the person sees: each folder, why one is waiting, and open conflicts.
 pub fn folder_status(home: &HomeLayout, group_id: &str) -> io::Result<serde_json::Value> {
+    attend(home, group_id);
     if !has_folder(home, group_id) {
         return Ok(serde_json::json!({
             "started": false, "folders": [], "to_update": members_to_update(home, group_id)?,
@@ -684,6 +748,7 @@ pub fn decide_deletions(
         // Look again, so the status is right at once.
         update_folders(home, group_id, QUIET, None)?;
     }
+    attend(home, group_id);
     wake(home);
     Ok(())
 }
@@ -820,6 +885,7 @@ pub fn folder_restore(
         history::restore(store, &identity, &author, id, path, to, now).map_err(other)
     })?;
     update_folders(home, group_id, QUIET, None)?;
+    attend(home, group_id);
     wake(home);
     Ok(files)
 }
@@ -863,46 +929,73 @@ pub fn resolve_conflict(
         resolve::resolve(store, &identity, &author, id, seen, keep).map_err(other)
     })?;
     update_folders(home, group_id, QUIET, None)?;
+    attend(home, group_id);
     wake(home);
     Ok(())
 }
 
-/// Background pass for one Group. Never more than one at a time.
+/// Background pass for one Group. Never more than one at a time, and rarer while idle.
 pub(super) fn spawn_update(home: &HomeLayout, group_id: &str) {
     if !has_folder(home, group_id) {
         return;
     }
+    let Some(started) = pace(home, group_id, |pace| pace.start(Instant::now())) else {
+        return;
+    };
     let Some(running) = Running::start(home, group_id, None) else {
         return;
     };
     let (home, group_id) = (home.clone(), group_id.to_owned());
     tokio::task::spawn_blocking(move || {
         let _running = running;
-        match update_folders(&home, &group_id, QUIET, None) {
-            Ok(reports) => {
-                if reports
-                    .iter()
-                    .any(|(_, r)| r.as_ref().is_ok_and(|r| r.saved.is_some()))
-                {
-                    wake(&home);
-                }
-                for (agent, report) in reports {
-                    if let Err(error) = report {
-                        tracing::warn!(group_id, agent, error, "could not update a shared folder");
-                    }
-                }
+        let idle = background_pass(&home, &group_id);
+        pace(&home, &group_id, |pace| {
+            pace.finish(started, idle, Instant::now());
+        });
+    });
+}
+
+/// Returns whether there was nothing to do, and nothing to wait for.
+fn background_pass(home: &HomeLayout, group_id: &str) -> bool {
+    let reports = match update_folders(home, group_id, QUIET, None) {
+        Ok(reports) => reports,
+        Err(error) => {
+            tracing::warn!(%error, group_id, "could not update the shared folder");
+            return false;
+        }
+    };
+    if reports
+        .iter()
+        .any(|(_, r)| r.as_ref().is_ok_and(|r| r.saved.is_some()))
+    {
+        wake(home);
+    }
+    let mut idle = true;
+    for (agent, report) in reports {
+        match report {
+            Ok(report) => {
+                idle &= report.step == Step::Current
+                    && report.saved.is_none()
+                    && report.updated.is_empty();
             }
             Err(error) => {
-                tracing::warn!(%error, group_id, "could not update the shared folder");
-                return;
+                idle = false;
+                tracing::warn!(group_id, agent, error, "could not update a shared folder");
             }
         }
-        match merges::run(&home, &group_id, merges::TURN, QUIET, merges::look) {
-            Ok(false) => {}
-            Ok(true) => wake(&home),
-            Err(error) => tracing::warn!(%error, group_id, "could not have a conflict merged"),
+    }
+    match merges::run(home, group_id, merges::TURN, QUIET, merges::look) {
+        // Agents that merge a file are followed closely.
+        Ok(false) => idle && !merges::any(home, group_id),
+        Ok(true) => {
+            wake(home);
+            false
         }
-    });
+        Err(error) => {
+            tracing::warn!(%error, group_id, "could not have a conflict merged");
+            false
+        }
+    }
 }
 
 type Lane = (PathBuf, String, Option<[u8; 32]>);
@@ -1057,7 +1150,10 @@ pub(super) fn spawn_pull(
             lock(pulled()).insert(lane.clone(), started);
         }
         match result {
-            Ok(true) => wake(&home),
+            Ok(true) => {
+                attend(&home, &group_id);
+                wake(&home);
+            }
             Ok(false) if has_folder(&home, &group_id) => {}
             Ok(false) => {
                 lock(wait).insert(lane, Instant::now() + RETRY);

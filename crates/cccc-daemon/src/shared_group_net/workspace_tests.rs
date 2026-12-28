@@ -88,6 +88,29 @@ async fn settle(group: &str, members: &[&Member]) {
     }
 }
 
+#[test]
+fn an_idle_folder_is_read_less_often_until_something_happens() {
+    let at = Instant::now();
+    let after = |seconds| at + Duration::from_secs(seconds);
+    let mut pace = Pace::default();
+    for _ in 0..2 {
+        let started = pace.start(at).unwrap();
+        pace.finish(started, true, at);
+    }
+    assert!(pace.start(after(14)).is_none());
+    let started = pace.start(after(15)).unwrap();
+    pace.finish(started, true, at);
+    assert!(pace.start(after(29)).is_none());
+    pace.attend();
+    let started = pace.start(at).expect("at once");
+    // What happens during a pass is not lost when that pass found nothing.
+    pace.attend();
+    pace.finish(started, true, at);
+    let started = pace.start(at).expect("still at once");
+    pace.finish(started, false, at);
+    assert!(pace.start(at).is_some(), "work goes on without a break");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn members_keep_syncing_without_the_owner_who_catches_up_later() {
     let temp = tempfile::tempdir().unwrap();

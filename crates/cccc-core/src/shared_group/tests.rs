@@ -543,6 +543,27 @@ mod replication {
     }
 
     #[test]
+    fn export_reads_an_unchanged_ledger_once_and_finds_what_was_added() -> std::io::Result<()> {
+        let (alice, bob) = (instance(), instance());
+        share(&alice, &[&bob]);
+        let ledger = group_ledger(&alice);
+        for text in ["one", "two"] {
+            crate::ledger::append(&ledger, &message("user", text))?;
+        }
+        let all = export(&alice.home, "g_shared", "alice", 1, 512)?;
+        assert_eq!(all.len(), 2);
+        let decoded = crate::ledger::snapshot::decoded_records();
+        assert_eq!(export(&alice.home, "g_shared", "alice", 2, 512)?, all[1..]);
+        assert!(export(&alice.home, "g_shared", "alice", 3, 512)?.is_empty());
+        assert_eq!(crate::ledger::snapshot::decoded_records(), decoded);
+        crate::ledger::append(&ledger, &message("user", "three"))?;
+        let added = export(&alice.home, "g_shared", "alice", 3, 512)?;
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].data["text"], "three");
+        Ok(())
+    }
+
+    #[test]
     fn export_stops_before_invalid_records_instead_of_skipping_a_sequence() -> std::io::Result<()> {
         let (alice, bob) = (instance(), instance());
         share(&alice, &[&bob]);

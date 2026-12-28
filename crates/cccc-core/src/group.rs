@@ -1,12 +1,14 @@
 use cccc_contracts::{Actor, GroupState, utc_now};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-use crate::fs::{read_yaml, with_exclusive_lock, write_yaml, write_yaml_committed};
+use crate::fs::{ParsedYaml, reread_yaml, with_exclusive_lock, write_yaml, write_yaml_committed};
 use crate::home::HomeLayout;
 use crate::registry::{GroupMeta, Registry};
 
@@ -112,6 +114,34 @@ pub fn strip_access_fields(fields: &mut Map<String, Value>) {
     });
 }
 
+/// Background work reads the same documents many times a minute, and one with a long history of
+/// rules takes milliseconds to parse. An unchanged file is parsed once.
+fn read_document(path: &Path) -> io::Result<GroupDoc> {
+    const KEPT: usize = 256;
+    static DOCUMENTS: Mutex<BTreeMap<PathBuf, ParsedYaml<GroupDoc>>> = Mutex::new(BTreeMap::new());
+    let documents = || {
+        DOCUMENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let known = documents().get(path).cloned();
+    let result = reread_yaml(path, known.as_ref());
+    let mut documents = documents();
+    match &result {
+        Ok((_, Some(parsed))) => {
+            if documents.len() >= KEPT && !documents.contains_key(path) {
+                documents.clear();
+            }
+            documents.insert(path.to_owned(), parsed.clone());
+        }
+        _ => {
+            documents.remove(path);
+        }
+    }
+    drop(documents);
+    result.map(|(group, _)| Arc::unwrap_or_clone(group))
+}
+
 #[derive(Debug, Clone)]
 pub struct GroupStore {
     home: HomeLayout,
@@ -188,7 +218,7 @@ impl GroupStore {
     }
 
     pub fn load(&self, group_id: &str) -> io::Result<GroupDoc> {
-        let mut group: GroupDoc = read_yaml(&self.group_dir(group_id)?.join("group.yaml"))?;
+        let mut group = read_document(&self.group_dir(group_id)?.join("group.yaml"))?;
         group.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
         crate::shared_group::store::restore_join_boundary(&self.home, group_id, &mut group)?;
         for actor in &mut group.actors {

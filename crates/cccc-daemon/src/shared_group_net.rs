@@ -35,6 +35,7 @@ pub(crate) mod workspace_cleanup;
 pub use attachments::fetch_attachment;
 pub(crate) use departures::prepare_delete;
 pub use tasks::{TaskReadError, read_tasks};
+pub(crate) use workspace::attend as attend_folder;
 pub use workspace::{
     add_folder, close_agent_folder, compare_conflict, continue_draft, decide_deletions,
     folder_change, folder_history, folder_restore, folder_status, has_agent_folder, has_folder,

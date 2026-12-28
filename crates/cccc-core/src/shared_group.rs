@@ -11,6 +11,7 @@ pub mod chain;
 pub mod import;
 pub mod join_key;
 mod lifecycle;
+mod positions;
 pub mod roster;
 pub mod store;
 #[cfg(test)]

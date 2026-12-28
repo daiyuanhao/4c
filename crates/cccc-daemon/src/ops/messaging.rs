@@ -858,9 +858,13 @@ fn send_with_audience_policy(
     let event = append_in_scope(home, &group.group_id, kind, &by, data, scope_key, origin)?;
     // Other members pull a shared Group's new message on their next sync; start
     // that round now rather than at the next tick (§8).
-    if cccc_core::shared_group::SharedGroupStore::for_local(home, &group.group_id)
-        .is_ok_and(|shared| shared.is_some())
+    if let Ok(Some(shared)) =
+        cccc_core::shared_group::SharedGroupStore::for_local(home, &group.group_id)
     {
+        // A message often tells of files that were just changed.
+        if let Ok(roster) = shared.roster() {
+            crate::shared_group_net::attend_folder(home, &roster.group_id);
+        }
         crate::shared_group_net::wake(home);
     }
     let mut advisories = Vec::new();

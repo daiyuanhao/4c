@@ -120,6 +120,16 @@ fn millis(time: Duration) -> u64 {
     u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Whether agents may still settle an open conflict. One that is left to people waits for them.
+pub(super) fn any(home: &HomeLayout, group_id: &str) -> bool {
+    let round = millis(TURN).saturating_mul(PAUSE);
+    load(home, group_id).is_ok_and(|merges| {
+        merges.values().any(|m| {
+            now().saturating_sub(m.since) < round || m.asked.iter().any(|a| a.over.is_none())
+        })
+    })
+}
+
 /// Who merges each open conflict here right now.
 pub(super) fn merging(home: &HomeLayout, group_id: &str) -> io::Result<BTreeMap<String, String>> {
     let local = SharedGroupStore::new(home, group_id)?.local_id()?;

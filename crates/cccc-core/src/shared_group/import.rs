@@ -2,7 +2,7 @@
 //! events to them (§7, §8). Imports are serialized per Group by their own lock,
 //! taken before the ledger writer lock; the replica-state lock is only ever held
 //! briefly and never while waiting for the ledger.
-use super::append::{belongs_to, localize, wire_form};
+use super::append::{localize, wire_form};
 use super::chain::{
     EventChainError, SgMeta, authenticate, event_hash, extend, legacy_external_chat, material,
 };
@@ -411,28 +411,14 @@ pub fn export(
     if roster.dissolved {
         return Ok(Vec::new());
     }
-    // An author's committed events are contiguous in ledger order. Clone
-    // only the requested window, including when comparing an older head.
-    let batch = crate::ledger::inspect(&ledger(home, &store.local_id()?), |events, _| {
-        events
-            .iter()
-            .filter(|event| {
-                let Some(meta) = event.data.get("sg") else {
-                    return false;
-                };
-                belongs_to(event, group_id)
-                    && meta.get("author").and_then(serde_json::Value::as_str) == Some(author)
-                    && meta
-                        .get("seq")
-                        .and_then(serde_json::Value::as_u64)
-                        .is_some_and(|seq| {
-                            seq >= from_seq && !super::store::revoked(&roster, author, seq)
-                        })
-            })
-            .take(limit)
-            .cloned()
-            .collect::<Vec<_>>()
-    })?;
+    // An author's committed events are contiguous in ledger order.
+    let batch = super::positions::events(
+        &ledger(home, &store.local_id()?),
+        group_id,
+        author,
+        limit,
+        |seq| seq >= from_seq && !super::store::revoked(&roster, author, seq),
+    )?;
     Ok(batch
         .into_iter()
         .enumerate()

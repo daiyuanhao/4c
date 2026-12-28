@@ -1,11 +1,12 @@
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use super::yaml_storage::ContextPaths;
-use crate::fs::{read_yaml, write_yaml};
+use crate::fs::{ParsedYaml, read_yaml, reread_yaml, write_yaml};
 
 pub(super) fn load_tasks(tasks_dir: &Path) -> io::Result<Vec<Map<String, Value>>> {
     let entries = match fs::read_dir(tasks_dir) {
@@ -18,23 +19,60 @@ pub(super) fn load_tasks(tasks_dir: &Path) -> io::Result<Vec<Map<String, Value>>
         .collect::<io::Result<Vec<_>>>()?;
     paths.retain(|path| is_task_path(path));
     paths.sort();
-    paths
-        .iter()
+    // Finished tasks stay as files, so most of them never change again.
+    let known = kept_tasks()
+        .get(tasks_dir)
+        .cloned()
+        .unwrap_or_else(Arc::default);
+    let mut kept = HashMap::with_capacity(paths.len());
+    let tasks = paths
+        .into_iter()
         .map(|path| {
             // An enumerated task must exist and remain readable. Treating it as
             // empty could recycle its ID and overwrite the user's original file.
-            let mut task = required_yaml_map(path)?;
-            let id = task.get("id").and_then(Value::as_str);
-            if id != path.file_stem().and_then(|stem| stem.to_str()) {
-                return Err(invalid_data(path, "task id must match its filename"));
-            }
-            let rev = task.entry("rev").or_insert(Value::from(0));
-            if rev.as_u64().is_none() {
-                return Err(invalid_data(path, "task rev must be an unsigned integer"));
+            let (value, parsed) = reread_yaml::<Value>(&path, known.get(&path))
+                .map_err(|error| unreadable(&path, &error))?;
+            let task = task_document(&path, &value)?;
+            if let Some(parsed) = parsed {
+                kept.insert(path, parsed);
             }
             Ok(task)
         })
-        .collect()
+        .collect::<io::Result<_>>()?;
+    let mut groups = kept_tasks();
+    if groups.len() >= KEPT_GROUPS && !groups.contains_key(tasks_dir) {
+        groups.clear();
+    }
+    groups.insert(tasks_dir.to_owned(), Arc::new(kept));
+    Ok(tasks)
+}
+
+const KEPT_GROUPS: usize = 256;
+
+type KeptTasks = HashMap<PathBuf, ParsedYaml<Value>>;
+
+fn kept_tasks() -> MutexGuard<'static, HashMap<PathBuf, Arc<KeptTasks>>> {
+    static TASKS: OnceLock<Mutex<HashMap<PathBuf, Arc<KeptTasks>>>> = OnceLock::new();
+    TASKS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+fn task_document(path: &Path, value: &Value) -> io::Result<Map<String, Value>> {
+    let mut task = value
+        .as_object()
+        .cloned()
+        .ok_or_else(|| invalid_data(path, "expected an object"))?;
+    let id = task.get("id").and_then(Value::as_str);
+    if id != path.file_stem().and_then(|stem| stem.to_str()) {
+        return Err(invalid_data(path, "task id must match its filename"));
+    }
+    let rev = task.entry("rev").or_insert(Value::from(0));
+    if rev.as_u64().is_none() {
+        return Err(invalid_data(path, "task rev must be an unsigned integer"));
+    }
+    Ok(task)
 }
 
 pub(super) fn load_agents(path: &Path) -> io::Result<BTreeMap<String, Map<String, Value>>> {
@@ -173,16 +211,18 @@ pub(super) fn read_yaml_map(path: &Path) -> io::Result<Map<String, Value>> {
 }
 
 fn required_yaml_map(path: &Path) -> io::Result<Map<String, Value>> {
-    let value = read_yaml::<Value>(path).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("cannot read context file {}: {error}", path.display()),
-        )
-    })?;
+    let value = read_yaml::<Value>(path).map_err(|error| unreadable(path, &error))?;
     value
         .as_object()
         .cloned()
         .ok_or_else(|| invalid_data(path, "expected an object"))
+}
+
+fn unreadable(path: &Path, error: &io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!("cannot read context file {}: {error}", path.display()),
+    )
 }
 
 pub(super) fn invalid_data(path: &Path, detail: &str) -> io::Error {

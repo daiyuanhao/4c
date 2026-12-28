@@ -5,6 +5,8 @@ use std::fs::OpenOptions;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     atomic_write_with(path, data, false)
@@ -145,6 +147,76 @@ pub fn read_yaml<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
     serde_yaml::from_reader(File::open(path)?).map_err(io::Error::other)
 }
 
+/// Identifies one version of a file. Saves replace files, so even a new version with the same
+/// size and time has another inode.
+type FileStamp = (u64, SystemTime, u64, i64, i64);
+
+fn file_stamp(meta: &fs::Metadata) -> io::Result<FileStamp> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok((
+            meta.len(),
+            meta.modified()?,
+            meta.ino(),
+            meta.ctime(),
+            meta.ctime_nsec(),
+        ))
+    }
+    #[cfg(not(unix))]
+    Ok((meta.len(), meta.modified()?, 0, 0, 0))
+}
+
+/// A file written during the last moments can change again without a new timestamp.
+const SETTLED: Duration = Duration::from_secs(2);
+
+/// A parsed YAML file, valid as long as the file on disk is the same version.
+#[derive(Debug)]
+pub(crate) struct ParsedYaml<T> {
+    stamp: FileStamp,
+    pub value: Arc<T>,
+}
+
+impl<T> Clone for ParsedYaml<T> {
+    fn clone(&self) -> Self {
+        Self {
+            stamp: self.stamp,
+            value: self.value.clone(),
+        }
+    }
+}
+
+/// Read `path`, or reuse `known` when the file did not change since. The second value is what
+/// may be kept for the next read; `None` while the file is too fresh to tell versions apart.
+pub(crate) fn reread_yaml<T: DeserializeOwned>(
+    path: &Path,
+    known: Option<&ParsedYaml<T>>,
+) -> io::Result<(Arc<T>, Option<ParsedYaml<T>>)> {
+    reread_yaml_settled(path, known, SETTLED)
+}
+
+fn reread_yaml_settled<T: DeserializeOwned>(
+    path: &Path,
+    known: Option<&ParsedYaml<T>>,
+    settled: Duration,
+) -> io::Result<(Arc<T>, Option<ParsedYaml<T>>)> {
+    if let Some(known) = known
+        && file_stamp(&fs::metadata(path)?)? == known.stamp
+    {
+        return Ok((known.value.clone(), Some(known.clone())));
+    }
+    let file = File::open(path)?;
+    let stamp = file_stamp(&file.metadata()?)?;
+    let value = Arc::new(serde_yaml::from_reader(&file).map_err(io::Error::other)?);
+    let keep = stamp.1.elapsed().is_ok_and(|age| age >= settled)
+        && file_stamp(&file.metadata()?)? == stamp;
+    let parsed = keep.then(|| ParsedYaml {
+        stamp,
+        value: Arc::clone(&value),
+    });
+    Ok((value, parsed))
+}
+
 pub fn with_exclusive_lock<T>(
     path: &Path,
     operation: impl FnOnce() -> io::Result<T>,
@@ -213,6 +285,42 @@ pub(crate) fn sync_dir(_path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_kept_yaml_value_is_reused_until_the_file_changes() {
+        use super::{SETTLED, reread_yaml_settled};
+        use std::time::Duration;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("group.yaml");
+        super::atomic_write(&path, b"a: 1\n").expect("write");
+        let read = |known: Option<&_>, settled| {
+            reread_yaml_settled::<serde_json::Value>(&path, known, settled).expect("read")
+        };
+        assert!(
+            read(None, SETTLED).1.is_none(),
+            "a fresh file is not kept yet"
+        );
+        let (first, kept) = read(None, Duration::ZERO);
+        let (again, _) = read(kept.as_ref(), Duration::ZERO);
+        assert!(std::sync::Arc::ptr_eq(&first, &again));
+        // The same size and time, but another file.
+        let time = std::fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .expect("time");
+        super::atomic_write(&path, b"a: 2\n").expect("replace");
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .expect("open");
+        file.set_modified(time).expect("restore time");
+        #[cfg(unix)]
+        assert_eq!(read(kept.as_ref(), Duration::ZERO).0["a"], 2);
+        std::fs::remove_file(&path).expect("remove");
+        assert!(
+            reread_yaml_settled(&path, kept.as_ref(), Duration::ZERO).is_err(),
+            "a deleted file is gone"
+        );
+    }
 
     #[test]
     fn an_atomic_write_replaces_a_file_another_handle_is_reading() {
