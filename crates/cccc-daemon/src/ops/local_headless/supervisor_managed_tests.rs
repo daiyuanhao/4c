@@ -865,6 +865,69 @@ mod structured_admission {
     }
 
     #[test]
+    fn quota_window_holds_new_messages_until_reset_without_replaying_the_failed_turn() {
+        let fixture = Fixture::new();
+        let group = &fixture.group.group_id;
+        let session =
+            local_headless::supervisor::lookup(&(group.clone(), "worker".into())).expect("session");
+        let reset = chrono::Utc::now() + chrono::Duration::hours(2);
+        session.set_status_with_reason(
+            "error",
+            None,
+            Some(format!(
+                "You've hit your 5-hour limit · resets {} (UTC)",
+                reset.format("%I:%M%P")
+            )),
+        );
+        let queued = fixture.send("AFTER_QUOTA");
+        fixture.wait(|| {
+            cccc_core::inbox::delivery_is_unsubmitted(
+                &fixture.home,
+                &fixture.group,
+                "worker",
+                &queued.id,
+            )
+            .unwrap_or(false)
+        });
+        assert!(
+            !fixture
+                .requests()
+                .iter()
+                .any(|request| request.to_string().contains("AFTER_QUOTA"))
+        );
+        let summary = fixture.request("needs_you_summary", json!({"by":"user"}));
+        assert!(
+            summary.result["items"]
+                .as_array()
+                .expect("items")
+                .iter()
+                .any(|item| item["actor_id"] == "worker"
+                    && item["action_payload"]["quota_reset_at"].is_string())
+        );
+        // Advance the observation, not the system clock, to yesterday's expired window.
+        session.status.lock().expect("status").updated_at =
+            (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
+        let summary = fixture.request("needs_you_summary", json!({"by":"user"}));
+        assert!(
+            !summary.result["items"]
+                .as_array()
+                .expect("items")
+                .iter()
+                .any(|item| item["actor_id"] == "worker" && item["kind"] == "member_error")
+        );
+        actor_delivery::wake_actor(group, "worker");
+        fixture.wait(|| fixture.outcome(&queued).as_deref() == Some("accepted"));
+        assert_eq!(
+            fixture
+                .requests()
+                .iter()
+                .filter(|request| request.to_string().contains("AFTER_QUOTA"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn priority_moves_only_the_chosen_busy_message_and_never_interrupts_acp() {
         let fixture = Fixture::new();
         let group = &fixture.group.group_id;

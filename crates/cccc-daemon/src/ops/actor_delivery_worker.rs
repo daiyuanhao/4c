@@ -306,6 +306,15 @@ pub(super) fn process_batch_tracked(
         } else {
             jobs.as_mut_slice()
         };
+        // A retained owner can predate quota-aware admission. Do not hand it
+        // a fresh batch or spend a wake attempt while this member is limited.
+        let paused = || {
+            super::local_headless::status(&current_group.group_id, &current_actor.id)
+                .is_some_and(|status| status.quota_paused(chrono::Utc::now()))
+        };
+        if target.as_ref().map_or_else(paused, |t| t.observe(paused)) {
+            return settle_managed_batch(jobs, super::local_headless::BatchSubmission::Busy);
+        }
         let waiting = || {
             managed_waiting(
                 &current_group.group_id,

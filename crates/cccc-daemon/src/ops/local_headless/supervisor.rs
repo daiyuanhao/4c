@@ -1447,7 +1447,7 @@ fn render_turn(event: &Event) -> Option<(String, String)> {
     )
 }
 
-fn lookup(key: &Key) -> Option<Arc<Session>> {
+pub(super) fn lookup(key: &Key) -> Option<Arc<Session>> {
     sessions().read().ok()?.get(key).cloned()
 }
 

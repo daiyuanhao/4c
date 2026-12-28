@@ -27,6 +27,39 @@ pub use store::{
     record_account_now, record_for_scope, record_now, record_now_for_scope, record_path, remove,
 };
 
+/// Resolve the provider's local reset clock relative to the *failure*, never
+/// the current day. An old error must not open a new window on the next poll.
+pub fn five_hour_reset_at(reason: &str, observed_at: &str) -> Option<DateTime<Utc>> {
+    let text = reason.trim();
+    let clock = text
+        .strip_prefix("You've hit your 5-hour limit · resets ")
+        .or_else(|| text.strip_prefix("You've reached your 5-hour limit. Resets at "))?;
+    let (clock, zone) = clock.strip_suffix(')')?.rsplit_once(" (")?;
+    let zone = zone.parse::<chrono_tz::Tz>().ok()?;
+    let clock = clock.trim().to_ascii_lowercase();
+    let normalized = if !clock.contains(':') && (clock.ends_with("am") || clock.ends_with("pm")) {
+        let (hour, suffix) = clock.split_at_checked(clock.len() - 2)?;
+        format!("{hour}:00{suffix}")
+    } else {
+        clock
+    };
+    let time = ["%I:%M%P", "%H:%M"]
+        .iter()
+        .find_map(|format| chrono::NaiveTime::parse_from_str(&normalized, format).ok())?;
+    let observed = DateTime::parse_from_rfc3339(observed_at)
+        .ok()?
+        .with_timezone(&Utc);
+    let day = observed.with_timezone(&zone).date_naive();
+    [day, day.succ_opt()?].into_iter().find_map(|date| {
+        // Never guess across an ambiguous or nonexistent local time.
+        let reset = zone
+            .from_local_datetime(&date.and_time(time))
+            .single()?
+            .with_timezone(&Utc);
+        (reset > observed && reset - observed <= chrono::Duration::hours(5)).then_some(reset)
+    })
+}
+
 /// A report must stay unchanged this long before an identical one is written
 /// again only to refresh its observation time.
 pub const REFRESH_INTERVAL_SECONDS: i64 = 60;

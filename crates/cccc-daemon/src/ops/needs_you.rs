@@ -334,6 +334,13 @@ fn collect_group_needs(
                 .filter(|value| !value.trim().is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(utc_now);
+            let mut details = json!({"state": state, "reason": compact_summary(reason)});
+            if let Some(reset) = cccc_core::usage_limits::five_hour_reset_at(reason, &since) {
+                if reset <= chrono::Utc::now() {
+                    continue;
+                }
+                details["quota_reset_at"] = json!(reset);
+            }
             items.push(NeedsYouItem {
                 host_id: host_id.to_owned(),
                 group_id: group.group_id.clone(),
@@ -341,10 +348,7 @@ fn collect_group_needs(
                 kind: NeedsYouKind::MemberError,
                 since,
                 summary: compact_summary(reason),
-                action_payload: json!({
-                    "state": state,
-                    "reason": compact_summary(reason),
-                }),
+                action_payload: details,
                 resolution_event_id: None,
             });
         }

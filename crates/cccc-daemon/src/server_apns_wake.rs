@@ -91,6 +91,8 @@ pub(crate) async fn wait_for_change() {
 pub(crate) struct ApnsWakeTracker {
     initialized: bool,
     seen_keys: HashSet<String>,
+    // A manual retry can briefly remove the error from the live snapshot.
+    quota_windows: HashMap<String, chrono::DateTime<chrono::Utc>>,
     /// Urgent items held back briefly while the user is actively using the Mac:
     /// `fingerprint -> (group_id, kind, release_at)`. Cleared automatically if
     /// resolved on Mac before `release_at`.
@@ -109,6 +111,7 @@ impl ApnsWakeTracker {
         Self {
             initialized: false,
             seen_keys: HashSet::new(),
+            quota_windows: HashMap::new(),
             deferred: HashMap::new(),
             last_dispatched: HashMap::new(),
             debounce_window,
@@ -136,6 +139,8 @@ impl ApnsWakeTracker {
         now: Instant,
         mac_user_active: bool,
     ) -> (Vec<(String, NeedsYouKind)>, Option<Instant>) {
+        let utc = chrono::Utc::now();
+        self.quota_windows.retain(|_, reset| *reset > utc);
         let mut current_keys = HashSet::new();
         let mut ready_urgent = Vec::new();
 
@@ -144,7 +149,11 @@ impl ApnsWakeTracker {
                 continue;
             }
             let key = item_fingerprint(item);
-            if self.initialized && !self.seen_keys.contains(&key) {
+            let repeated_window = item.action_payload["quota_reset_at"]
+                .as_str()
+                .and_then(|reset| reset.parse::<chrono::DateTime<chrono::Utc>>().ok())
+                .is_some_and(|reset| self.quota_windows.insert(key.clone(), reset).is_some());
+            if self.initialized && !self.seen_keys.contains(&key) && !repeated_window {
                 if mac_user_active && !self.mac_active_defer.is_zero() {
                     self.deferred.insert(
                         key.clone(),
@@ -234,6 +243,10 @@ fn item_fingerprint(item: &NeedsYouItem) -> String {
             format!("waiting_approval:{}:{}:{req}", item.group_id, item.actor_id)
         }
         NeedsYouKind::MemberError => {
+            if let Some(reset) = item.action_payload["quota_reset_at"].as_str() {
+                // One wake per Group and reset, with each member still visible in the list.
+                return format!("quota:{}:{reset}", item.group_id);
+            }
             format!(
                 "member_error:{}:{}:{}",
                 item.group_id, item.actor_id, item.since
@@ -443,6 +456,36 @@ mod tests {
             action_payload: payload,
             resolution_event_id: None,
         }
+    }
+
+    #[test]
+    fn quota_window_wakes_once_across_members_and_retries_but_not_other_groups() {
+        let mut tracker = ApnsWakeTracker::new(Duration::ZERO);
+        let now = Instant::now();
+        let mut warning = item("g", NeedsYouKind::MemberError, "01");
+        warning.action_payload =
+            json!({"quota_reset_at":chrono::Utc::now() + chrono::Duration::hours(1)});
+        assert!(tracker.observe(&make_summary(vec![]), now).is_empty());
+        assert_eq!(
+            tracker
+                .observe(&make_summary(vec![warning.clone()]), now)
+                .len(),
+            1
+        );
+        assert!(tracker.observe(&make_summary(vec![]), now).is_empty());
+        warning.since = "2026-12-25T18:03:10Z".into();
+        let mut second = warning.clone();
+        second.actor_id = "another".into();
+        assert!(
+            tracker
+                .observe(&make_summary(vec![warning.clone(), second.clone()]), now)
+                .is_empty()
+        );
+        second.group_id = "other".into();
+        assert_eq!(tracker.observe(&make_summary(vec![second]), now).len(), 1);
+        warning.action_payload =
+            json!({"quota_reset_at":chrono::Utc::now() + chrono::Duration::hours(2)});
+        assert_eq!(tracker.observe(&make_summary(vec![warning]), now).len(), 1);
     }
 
     #[test]

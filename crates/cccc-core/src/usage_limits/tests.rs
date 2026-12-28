@@ -471,3 +471,43 @@ fn account_scope_key_distinguishes_config_dir_and_base_url() {
     env_a_token.insert("CLAUDE_CODE_OAUTH_TOKEN".to_owned(), "fixture".to_owned());
     assert_eq!(account_scope_key(ActorRuntime::Claude, &env_a_token), None);
 }
+
+#[test]
+fn five_hour_reset_is_anchored_to_the_failure_and_requires_a_precise_window() {
+    let reason = "You've hit your 5-hour limit · resets 11:40am (America/New_York)";
+    let observed = "2026-12-28T15:24:00Z";
+    assert_eq!(
+        five_hour_reset_at(reason, observed),
+        "2026-12-28T16:40:00Z".parse().ok()
+    );
+    assert_eq!(
+        five_hour_reset_at(
+            "You've hit your 5-hour limit · resets 12:15am (Asia/Shanghai)",
+            "2026-12-28T15:59:00Z"
+        ),
+        "2026-12-28T16:15:00Z".parse().ok()
+    );
+    assert_eq!(
+        five_hour_reset_at(
+            "You've hit your 5-hour limit · resets 3pm (UTC)",
+            "2026-12-28T13:00:00Z"
+        ),
+        "2026-12-28T15:00:00Z".parse().ok()
+    );
+    for (message, at) in [
+        (reason, "2026-12-28T16:40:00Z"),
+        (reason, "2026-12-28T10:00:00Z"),
+        ("429 Too Many Requests", observed),
+        ("You've hit your 5-hour limit · resets 11:40am", observed),
+        (
+            "You've hit your 5-hour limit · resets 1:30am (America/New_York)",
+            "2026-11-01T04:00:00Z",
+        ),
+        (
+            "You've hit your 5-hour limit · resets 11:40am (Unknown)",
+            observed,
+        ),
+    ] {
+        assert!(five_hour_reset_at(message, at).is_none());
+    }
+}

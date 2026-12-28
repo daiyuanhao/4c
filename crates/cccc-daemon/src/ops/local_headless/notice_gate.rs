@@ -42,6 +42,19 @@ pub(crate) fn held_batch<'a>(
     events.peek().is_some() && events.all(|event| held_notice(event, now))
 }
 
+impl super::HeadlessStatus {
+    pub(crate) fn quota_paused(&self, now: DateTime<Utc>) -> bool {
+        self.status == "error"
+            && self
+                .reason
+                .as_deref()
+                .and_then(|reason| {
+                    cccc_core::usage_limits::five_hour_reset_at(reason, &self.updated_at)
+                })
+                .is_some_and(|reset| now < reset)
+    }
+}
+
 impl Session {
     pub(super) fn ready_for_mail_notice(&self) -> bool {
         self.active_turn.lock().is_ok_and(|turn| turn.is_none())
@@ -59,6 +72,14 @@ impl Session {
     ) -> BatchSubmission {
         if held_batch(events, Utc::now()) && !self.ready_for_mail_notice() {
             return BatchSubmission::Withheld;
+        }
+        // Never submit a new automatic turn while the provider refuses this
+        // session. Busy preserves the original source and its place in the queue.
+        if self
+            .observed_status()
+            .is_some_and(|state| state.quota_paused(Utc::now()))
+        {
+            return BatchSubmission::Busy;
         }
         submit()
     }
