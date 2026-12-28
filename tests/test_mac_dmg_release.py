@@ -61,6 +61,9 @@ case "$cmd" in
     esac ;;
   hdiutil)
     case "$1" in
+      convert)
+        [[ "$3 $4 $5" == "-format ULMO -o" ]]
+        cp "$2" "$6" ;;
       attach)
         [[ "$2 $3 $4" == "-nobrowse -readonly -mountpoint" ]]
         mac="$5/4C.app/Contents/MacOS"
