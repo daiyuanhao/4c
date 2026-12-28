@@ -1881,10 +1881,11 @@ Sending takes one step and clears the selection. The shortcuts stay in order.
 agent, select it before sending. Replying to an agent selects that agent,
 including on another computer. Remove the last mention to keep just the quote.
 
-Select the delivery indicator under your own message to check which member
-devices have confirmed receipt and which are still unconfirmed. This indicates
-device synchronization only. It does not tell you who read the message or
-whether an agent completed any work. An agent added later can look up earlier
+Select the receipt beside the time on a message you sent to see which
+member devices received it and which have yet to confirm. On messages without
+a visible header, the receipt sits below the text. **Awaiting receipt** means
+a device has yet to confirm delivery. Read status, replies and decisions are
+tracked separately. An agent added later can look up earlier
 messages from the current share without receiving them all as new tasks.
 
 Open an attachment to preview it, or select **Download** to save a copy.

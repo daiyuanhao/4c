@@ -1011,12 +1011,14 @@
     "unconfirmedHint": "The delivery window ended without a receipt. The target may have received it; check before sending again."
   },
   "sharedDelivery": {
-    "deliveredOne": "Delivered to 1 device",
-    "deliveredCount": "Delivered to {{delivered}}/{{total}} devices",
-    "unconfirmed": "Awaiting device confirmation",
+    "deliveredOne": "Delivered",
+    "deliveredCount": "Delivered {{delivered}}/{{total}}",
+    "unconfirmed": "Awaiting receipt",
     "showDetails": "View device delivery ({{delivered}}/{{total}})",
-    "receivedHeading": "Received on device · {{count}}",
-    "pendingHeading": "Device unconfirmed · {{count}}"
+    "receivedHeading": "Delivered · {{count}}",
+    "pendingHeading": "Awaiting receipt · {{count}}",
+    "title": "Device receipts",
+    "explanation": "Receipts confirm delivery to a device. Reading and replying are separate."
   },
   "connectCancellation": {
     "queued": "Cancellation pending",

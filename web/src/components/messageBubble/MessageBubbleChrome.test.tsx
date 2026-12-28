@@ -713,6 +713,9 @@ describe("message chrome", () => {
       await act(async () => trigger.click());
       const popover = document.querySelector("[data-shared-delivery-popover]")!;
       expect(popover).not.toBeNull();
+      expect(popover.textContent).toContain("sharedDelivery.explanation");
+      expect(popover.textContent).toContain("1/3");
+      expect(popover.getAttribute("aria-label")).toBe(trigger.getAttribute("aria-label"));
       expect(
         Array.from(
           popover.querySelectorAll('[data-shared-delivery-group="received"] li span:first-child'),
@@ -914,6 +917,60 @@ describe("message chrome", () => {
         ),
       ).toEqual(["Bob · bob"]);
       await act(async () => trigger.click());
+
+      // A hidden header must not hide the shared receipt. A directed message
+      // uses the existing time line and leaves the actions immediately under it.
+      expect(host.querySelector("[data-message-footer] [data-shared-delivery]")).not.toBeNull();
+      const directed = {
+        ...liveEvent,
+        data: {
+          text: "status update",
+          to: ["dev"],
+          sg: { author: "me", seq: 4, wire_group: "w-1" },
+        },
+      };
+      await act(async () => root.render(<Harness event={directed} />));
+      expect(host.querySelectorAll("[data-shared-delivery]")).toHaveLength(1);
+      const headReceipt = host.querySelector<HTMLButtonElement>(
+        ".lcd-row-head [data-shared-delivery]",
+      )!;
+      expect(headReceipt.nextElementSibling?.tagName).toBe("TIME");
+      expect(host.querySelector("[data-message-footer]")).toBeNull();
+      expect(host.querySelector('[data-message-action-key="reply"]')).not.toBeNull();
+
+      for (const [replied, cancelled, label] of [
+        [false, false, "statusReplyPending"],
+        [true, false, "statusReplied"],
+        [false, true, "cancelled"],
+      ] as const) {
+        const question: LedgerEvent = {
+          ...directed,
+          data: { ...directed.data, message_mode: "request_reply" },
+          _obligation_status: {
+            dev: { reply_requested: true, replied, cancelled, delivery_state: "accepted" },
+          },
+        };
+        await act(async () => root.render(<Harness event={question} />));
+        expect(host.querySelector("[data-obligation-state]")?.textContent).toBe(
+          "modals:recipients." + label,
+        );
+        expect(host.querySelector(".lcd-row-head [data-shared-delivery]")?.textContent).toBe(
+          "sharedDelivery.deliveredCount",
+        );
+      }
+      for (const event of [
+        { ...directed, _connect_delivery: { state: "failed" as const } },
+        {
+          ...directed,
+          data: { ...directed.data, dst_instance_id: "other", dst_group_id: "other-group" },
+        },
+      ]) {
+        await act(async () => root.render(<Harness event={event} />));
+        expect(host.querySelector("[data-shared-delivery]")).toBeNull();
+        expect(host.querySelector("[data-message-footer]")?.textContent).toContain(
+          "connectDelivery.",
+        );
+      }
 
       // Optimistic and read-only bubbles do not render live shared delivery triggers.
       await act(async () =>

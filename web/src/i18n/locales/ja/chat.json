@@ -1011,12 +1011,14 @@
     "unconfirmedHint": "配信期限内に受信確認を取得できませんでした。相手が受信済みの可能性があるため、再送前に確認してください。"
   },
   "sharedDelivery": {
-    "deliveredOne": "1台の端末に配信済み",
-    "deliveredCount": "{{delivered}}/{{total}}台の端末に配信済み",
-    "unconfirmed": "端末の確認待ち",
+    "deliveredOne": "配信済み",
+    "deliveredCount": "配信済み {{delivered}}/{{total}}",
+    "unconfirmed": "受信確認待ち",
     "showDetails": "端末への配信状況を表示（{{delivered}}/{{total}}）",
-    "receivedHeading": "端末で受信 · {{count}}",
-    "pendingHeading": "端末未確認 · {{count}}"
+    "receivedHeading": "配信済み · {{count}}",
+    "pendingHeading": "受信確認待ち · {{count}}",
+    "title": "端末への配信状況",
+    "explanation": "端末への配信状況のみを示します。既読や返信の状況は別に確認してください。"
   },
   "connectCancellation": {
     "queued": "キャンセルを同期中",

@@ -35,6 +35,7 @@ import { WorkRhythmBar } from "./messageBubble/WorkRhythmBar";
 import { resolveBubbleTurnTrace } from "./messageBubble/workRhythmActivities";
 import { buildTurnDisclosureKey } from "../stores/turnDisclosureStore";
 import { MessageFooter } from "./messageBubble/MessageBubbleChrome";
+import { SharedDeliveryStatus } from "./messageBubble/SharedDeliveryStatus";
 import { getGroupBlobUrl } from "../services/api/groups";
 import {
   browserGroupRecipientIds,
@@ -893,6 +894,35 @@ export const MessageBubble = memo(
       </>
     );
 
+    const isPlainUserHead =
+      fromReader &&
+      !externalSender.isExternal &&
+      !externalSender.platformBadge &&
+      !remoteBadgeLabel &&
+      !voiceRelayOrigin &&
+      !toLabel &&
+      !isMail &&
+      !hasSource &&
+      !hasDestination &&
+      !replyMarked &&
+      !pinned &&
+      !showInConversation;
+    // Device acknowledgements are metadata. Use the existing visible header, but
+    // don't bring one back just to show a receipt on a plain message.
+    const deviceDelivery =
+      fromReader &&
+      !isOptimistic &&
+      !ev._connect_delivery &&
+      !ev._connect_cancellation &&
+      !msgData?.dst_instance_id
+        ? sharedDelivery
+        : null;
+    const receiptInHeader = deviceDelivery && !isPlainUserHead;
+    const timestamp = (
+      <time className="lcd-row-time" dateTime={String(ev.ts || "")} title={fullMessageTimestamp}>
+        {messageTimestamp}
+      </time>
+    );
     const messageFooter = (
       <>
         <SharedRevokedMark groupId={groupId} event={ev} />
@@ -904,7 +934,7 @@ export const MessageBubble = memo(
           visibleReadStatusEntries={visibleReadStatusEntries}
           browserRecipientIds={browserGroupRecipientIds(ev, actors)}
           webModelDeliveryStatus={webModelDeliveryStatus}
-          sharedDelivery={isUserMessage && !readOnly && !isOptimistic ? sharedDelivery : null}
+          sharedDelivery={receiptInHeader ? null : deviceDelivery}
           readPreviewEntries={readPreviewEntries}
           readPreviewOverflow={readPreviewOverflow}
           displayNameMap={displayNameMap}
@@ -928,19 +958,6 @@ export const MessageBubble = memo(
         actors.filter((actor) => actor && !actor.internal_kind && actor.enabled !== false).length,
       [actors],
     );
-    const isPlainUserHead =
-      fromReader &&
-      !externalSender.isExternal &&
-      !externalSender.platformBadge &&
-      !remoteBadgeLabel &&
-      !voiceRelayOrigin &&
-      !toLabel &&
-      !isMail &&
-      !hasSource &&
-      !hasDestination &&
-      !replyMarked &&
-      !pinned &&
-      !showInConversation;
     const isSingleActorChat =
       !isUserMessage &&
       !isCrossGroupMessage &&
@@ -1077,13 +1094,14 @@ export const MessageBubble = memo(
             {/* The reply card below already shows the request and its state. */}
             {replyMarked && !replyView ? <span className="lcd-tag">{t("needReply")}</span> : null}
           </span>
-          <time
-            className="lcd-row-time"
-            dateTime={String(ev.ts || "")}
-            title={fullMessageTimestamp}
-          >
-            {messageTimestamp}
-          </time>
+          {receiptInHeader ? (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+              <SharedDeliveryStatus delivery={deviceDelivery} />
+              {timestamp}
+            </span>
+          ) : (
+            timestamp
+          )}
           {pinned ? (
             <span className="lcd-row-pin" title={t("pins.pinnedMark")}>
               <PinIcon size={12} aria-hidden="true" />

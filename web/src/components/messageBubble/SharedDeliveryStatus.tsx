@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { classNames } from "../../utils/classNames";
+import { CheckIcon, ClockIcon } from "../Icons";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
 /** 共享群聊中本人发出消息的成员设备送达摘要（仅反映设备接收，不推断真人阅读）。 */
@@ -35,6 +36,14 @@ export function SharedDeliveryStatus({
         : t("sharedDelivery.deliveredCount", { delivered: receivedCount, total });
   const detailAriaLabel = t("sharedDelivery.showDetails", { delivered: receivedCount, total });
 
+  const Mark = allReceived ? CheckIcon : ClockIcon;
+  const label = (
+    <>
+      <Mark size={13} aria-hidden="true" className="shrink-0" />
+      <span className="truncate tabular-nums">{summaryLabel}</span>
+    </>
+  );
+
   if (readOnly) {
     return (
       <span
@@ -45,7 +54,7 @@ export function SharedDeliveryStatus({
         data-status-tone={tone}
         data-shared-delivery={allReceived ? "all" : "partial"}
       >
-        <span className="truncate">{summaryLabel}</span>
+        {label}
       </span>
     );
   }
@@ -56,18 +65,17 @@ export function SharedDeliveryStatus({
         <button
           type="button"
           className={classNames(
-            "touch-target-sm inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-xs font-medium tracking-tight transition-colors",
+            "touch-target-sm relative inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1 py-0.5 text-xs leading-4 transition-colors",
             "hover:bg-[var(--glass-tab-bg-hover)] data-[state=open]:bg-[var(--glass-tab-bg-hover)]",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-1",
-            allReceived
-              ? "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-              : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]",
+            "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]",
           )}
           data-status-tone={tone}
           data-shared-delivery={allReceived ? "all" : "partial"}
           aria-label={detailAriaLabel}
+          title={detailAriaLabel}
         >
-          <span className="truncate">{summaryLabel}</span>
+          {label}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -76,9 +84,16 @@ export function SharedDeliveryStatus({
         sideOffset={6}
         collisionPadding={12}
         data-shared-delivery-popover
-        className="w-56 max-w-[min(18rem,calc(100vw-2rem))] p-2.5 text-xs"
+        aria-label={detailAriaLabel}
+        className="w-64 max-w-[calc(100vw-2rem)] p-3 text-xs"
       >
         <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-[var(--color-text-primary)]">
+            {t("sharedDelivery.title")}
+            <span className="tabular-nums text-[var(--color-text-secondary)]">
+              {receivedCount}/{total}
+            </span>
+          </div>
           {delivery.received.length > 0 ? (
             <div data-shared-delivery-group="received" className="space-y-1">
               <div className="text-[11px] font-medium text-[var(--color-text-tertiary)]">
@@ -90,7 +105,7 @@ export function SharedDeliveryStatus({
                     key={`received-${index}-${name}`}
                     className="flex items-center justify-between gap-2 text-[var(--color-text-primary)]"
                   >
-                    <span className="min-w-0 truncate" title={name}>
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]" title={name}>
                       {name}
                     </span>
                     <span
@@ -118,7 +133,7 @@ export function SharedDeliveryStatus({
                     key={`pending-${index}-${name}`}
                     className="flex items-center justify-between gap-2 text-[var(--color-text-secondary)]"
                   >
-                    <span className="min-w-0 truncate" title={name}>
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]" title={name}>
                       {name}
                     </span>
                   </li>
@@ -126,6 +141,9 @@ export function SharedDeliveryStatus({
               </ul>
             </div>
           ) : null}
+          <p className="border-t border-[var(--glass-border-subtle)] pt-2 leading-5 text-balance text-[var(--color-text-secondary)]">
+            {t("sharedDelivery.explanation")}
+          </p>
         </div>
       </PopoverContent>
     </Popover>

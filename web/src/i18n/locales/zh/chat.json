@@ -1011,12 +1011,14 @@
     "unconfirmedHint": "投递期限内未收到回执。目标可能已收到消息，请先确认再重发。"
   },
   "sharedDelivery": {
-    "deliveredOne": "已送达 1/1 台设备",
-    "deliveredCount": "已送达 {{delivered}}/{{total}} 台设备",
-    "unconfirmed": "等待设备确认",
+    "deliveredOne": "已送达",
+    "deliveredCount": "已送达 {{delivered}}/{{total}}",
+    "unconfirmed": "待回执",
     "showDetails": "查看设备送达情况（{{delivered}}/{{total}}）",
-    "receivedHeading": "设备已收到 · {{count}}",
-    "pendingHeading": "设备未确认 · {{count}}"
+    "receivedHeading": "已送达 · {{count}}",
+    "pendingHeading": "待回执 · {{count}}",
+    "title": "设备回执",
+    "explanation": "设备自动回执，已读和回复单独显示。"
   },
   "connectCancellation": {
     "queued": "取消待同步",

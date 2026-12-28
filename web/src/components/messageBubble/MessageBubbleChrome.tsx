@@ -56,7 +56,7 @@ export function MessageFooter({
   onShowRecipients?: () => void;
   event: LedgerEvent;
 }) {
-  const { t } = useTranslation(["chat", "common"]);
+  const { t } = useTranslation(["chat", "common", "modals"]);
   // Without a way to the recipient list, as in a list of several Groups, the status is text.
   const statusStatic = readOnly || !onShowRecipients;
 
@@ -84,15 +84,13 @@ export function MessageFooter({
     </div>
   );
 
+  const data = event.data as ChatMessageData | undefined;
   const connectDelivery =
-    event._connect_delivery ??
-    ((event.data as ChatMessageData | undefined)?.dst_instance_id
-      ? { state: "queued" as const }
-      : undefined);
+    event._connect_delivery ?? (data?.dst_instance_id ? { state: "queued" as const } : undefined);
   const connectCancellation = event._connect_cancellation;
   // Mail stays in the Inbox whatever became of an extra push. A Web Model shows
   // its own delivery above, with its way to recover.
-  const isMail = (event.data as ChatMessageData | undefined)?.message_mode === "mail";
+  const isMail = data?.message_mode === "mail";
   const obligationEntries = Object.entries(isMail ? {} : (event._obligation_status ?? {}));
   const undelivered = obligationEntries.filter(
     ([id, status]) =>
@@ -212,13 +210,27 @@ export function MessageFooter({
         ? "closed"
         : "open"
     : null;
-  const obligationText = obligationSummary
-    ? `${t("reply")} ${obligationSummary.replied}/${obligationSummary.total}${
-        obligationSummary.cancelled
-          ? ` · ${t("replyCancelledCount", { cancelled: obligationSummary.cancelled })}`
-          : ""
-      }`
-    : "";
+  // The adjacent Reply action is a command. Label a single outgoing request
+  // by its own outcome, independent of whether a device acknowledged delivery.
+  const singleRemoteRequest =
+    event.by === "user" &&
+    obligationSummary?.total === 1 &&
+    (data?.sg || data?.dst_group_id || connectDelivery);
+  const obligationText = singleRemoteRequest
+    ? t(
+        obligationState === "replied"
+          ? "modals:recipients.statusReplied"
+          : obligationState === "closed"
+            ? "modals:recipients.cancelled"
+            : "modals:recipients.statusReplyPending",
+      )
+    : obligationSummary
+      ? `${t("reply")} ${obligationSummary.replied}/${obligationSummary.total}${
+          obligationSummary.cancelled
+            ? ` · ${t("replyCancelledCount", { cancelled: obligationSummary.cancelled })}`
+            : ""
+        }`
+      : "";
   const allRead =
     visibleReadStatusEntries.length > 0 &&
     visibleReadStatusEntries.every(([_, cleared]) => cleared);
@@ -255,7 +267,7 @@ export function MessageFooter({
       <div
         className={classNames(
           "flex min-w-0 flex-wrap items-center gap-1.5",
-          event.by === "user" ? "mr-auto" : "ml-auto",
+          event.by === "user" ? "justify-end" : "ml-auto",
         )}
       >
         {connectDelivery ? (
