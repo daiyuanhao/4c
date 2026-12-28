@@ -476,18 +476,19 @@
   --preview-name-7: #8a6626;
 }
 
-/* 阅读区与输入框居中舒展黄金栏宽（58rem = 928px），左右垂直基准线从顶层头像、消息白卡到底部输入框 100% 贯通对齐。 */
+/* 阅读区与输入框居中舒展黄金栏宽（58rem = 928px），左右基准线从头像、消息到底部输入框贯通对齐。 */
 :root[data-ui-style="preview"] .chat-reading-width {
   width: 100%;
   max-width: 58rem;
   margin-inline: auto;
 }
 
+/* AI 回复直接落在画布上，不加底色和边框；用户消息保留气泡。 */
 :root[data-ui-style="preview"] .lcd-row-content {
-  background: var(--glass-bubble-bg) !important;
-  border: 1px solid var(--glass-bubble-border) !important;
-  box-shadow: var(--glass-bubble-shadow) !important;
-  padding: 0.95rem 1.2rem;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  padding: 0.125rem 0;
   border-radius: 12px;
   font-size: 0.89rem;
   line-height: 1.72;
@@ -497,13 +498,13 @@
     box-shadow 180ms ease;
 }
 
-/* 定位/跳转高亮：原地柔和描边微光晕，零布局位移。 */
+/* 定位/跳转高亮：柔和底色向外扩一圈，负外边距抵消内边距，文字位置不动。 */
 :root[data-ui-style="preview"] .lcd-row-highlighted:not([data-lcd-user]) .lcd-row-content {
   outline: none;
-  border-color: color-mix(in srgb, var(--color-border-focus) 55%, transparent) !important;
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--color-accent-primary) 7%, transparent),
-    var(--glass-bubble-shadow) !important;
+  background: color-mix(in srgb, var(--color-accent-primary) 7%, var(--glass-tab-bg)) !important;
+  border-color: color-mix(in srgb, var(--color-border-secondary) 48%, transparent) !important;
+  margin: -0.375rem -0.625rem;
+  padding: 0.5rem 0.625rem;
 }
 
 :root[data-ui-style="preview"] .lcd-row[data-lcd-user] .lcd-row-content {
@@ -528,7 +529,7 @@
    ========================================================= */
 
 /* Seamless borderless top bar & sidebar chrome, with a soft 18px canvas fade below the header
-   so scrolled pure-white message cards dissolve smoothly instead of clipping abruptly. */
+   so scrolled messages dissolve smoothly instead of clipping abruptly. */
 :root[data-ui-style="preview"] .glass-header,
 :root[data-ui-style="preview"] [data-app-header] {
   border-bottom-color: transparent !important;

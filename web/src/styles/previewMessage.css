@@ -48,7 +48,7 @@
   display: none;
 }
 
-/* 连续同一 AI 消息且无节奏条时，收起空头行，使上下两张白卡沿左基准线紧凑衔接。 */
+/* 连续同一 AI 消息且无节奏条时，收起空头行，使上下两条消息沿左基准线紧凑衔接。 */
 :root[data-ui-style="preview"]
   .lcd-row[data-plain-ai-head="true"][data-lcd-continued]:not(
     :has([data-work-rhythm-bar], [data-inline-live-rhythm])
@@ -57,7 +57,7 @@
   display: none;
 }
 
-/* 单成员群无节奏条的首条消息：24px 圆头像稳坐白卡左上角正上方（左边缘与白卡 0px 垂直对齐），右侧配安静浅灰标签。 */
+/* 单成员群无节奏条的首条消息：24px 圆头像位于正文左上方（左边缘与正文对齐），右侧配安静浅灰标签。 */
 :root[data-ui-style="preview"] .lcd-row[data-single-actor-chat="true"] .lcd-row-name {
   color: var(--color-text-tertiary);
   font-size: 0.75rem;
