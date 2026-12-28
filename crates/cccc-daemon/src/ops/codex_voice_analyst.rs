@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
-mod acp;
+pub(super) mod acp;
 pub(crate) use acp::{
     redact_tool_text, sanitize_diagnostic, sanitize_multiline as sanitize_multiline_diagnostic,
 };

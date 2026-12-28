@@ -115,12 +115,38 @@ fn supported(document: &Map<String, Value>) -> bool {
     )
 }
 
+fn safe_static_diagnostic(error: &io::Error) -> Option<&'static str> {
+    let text = error.to_string();
+    if text.contains(crate::ops::codex_voice_analyst::acp::FRAME_TOO_LARGE_ERROR) {
+        return Some(
+            "The saved Runtime conversation could not be resumed because a protocol frame exceeded the 16 MiB limit. Its identity and history have been retained.",
+        );
+    }
+    if text.contains("ACP oversized frame exceeds the 256 MiB discard limit") {
+        return Some(
+            "The saved Runtime conversation could not be resumed because an oversized replay frame exceeded the 256 MiB limit. Its identity and history have been retained.",
+        );
+    }
+    None
+}
+
 /// Record only a safe host diagnostic; provider errors can contain private launch values.
+#[cfg(test)]
 pub fn failed(
     home: &HomeLayout,
     group: &str,
     actor: &str,
     attempt: &ResumeAttempt,
+) -> io::Result<io::Error> {
+    failed_with_diagnostic(home, group, actor, attempt, None)
+}
+
+fn failed_with_diagnostic(
+    home: &HomeLayout,
+    group: &str,
+    actor: &str,
+    attempt: &ResumeAttempt,
+    safe_override: Option<&'static str>,
 ) -> io::Result<io::Error> {
     let mut document = if let Some((file, _)) = &attempt.file {
         paths::read_file(file)?
@@ -143,7 +169,9 @@ pub fn failed(
     let diagnostic = if attempt.change.is_some() {
         super::decision::UNCONFIRMED
     } else {
-        "The saved Runtime conversation could not be resumed. Its identity and history have been retained."
+        safe_override.unwrap_or(
+            "The saved Runtime conversation could not be resumed. Its identity and history have been retained.",
+        )
     };
     if (attempt.file.is_some() || supported(&document))
         && id == attempt.session_id
@@ -196,9 +224,11 @@ pub fn finish_launch<T>(
         // conflict before any model is selected. Correcting it must suffice.
         (Err(error), _, _) if super::decision::refused(&error).is_some() => Err(error),
         (Err(error), Some((group, actor)), Some(attempt)) => {
-            let diagnostic = failed(home, group, actor, attempt).unwrap_or_else(|_| {
-                io::Error::other("Saved conversation startup failed and its recovery state could not be recorded. The saved identity has not been replaced.")
-            });
+            let safe_override = safe_static_diagnostic(&error);
+            let diagnostic = failed_with_diagnostic(home, group, actor, attempt, safe_override)
+                .unwrap_or_else(|_| {
+                    io::Error::other("Saved conversation startup failed and its recovery state could not be recorded. The saved identity has not been replaced.")
+                });
             // A failed teardown still owns a process. Preserve that type and
             // ownership while replacing private provider startup details.
             if crate::ops::codex_voice_analyst::PendingManagedStartup::from_error(&error).is_some()

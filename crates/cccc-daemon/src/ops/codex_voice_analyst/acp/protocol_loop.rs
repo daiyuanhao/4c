@@ -4,7 +4,7 @@ use super::events::{
     publish_permission_status, publish_started, settle_report, settle_turn,
     status_from_stop_reason,
 };
-use super::framing::{parse_frame, write_message};
+use super::framing::{FRAME_TOO_LARGE_ERROR, ReadFrame, parse_frame, write_message};
 use super::pending::PendingKind;
 use super::permissions::{
     Permissions, pending_request, permission_response, take_finished_request,
@@ -55,7 +55,7 @@ impl Drop for OpenPromptGuard {
 pub(super) async fn run(
     stdin: Arc<Mutex<ChildStdin>>,
     mut commands: mpsc::Receiver<AcpCommand>,
-    mut frames: mpsc::Receiver<io::Result<Vec<u8>>>,
+    mut frames: mpsc::Receiver<io::Result<ReadFrame>>,
     events: broadcast::Sender<AnalystEvent>,
     generation: String,
     runtime: &'static str,
@@ -467,7 +467,17 @@ pub(super) async fn run(
             },
             frame = frames.recv() => {
                 let frame = match frame {
-                    Some(Ok(frame)) => frame,
+                    Some(Ok(ReadFrame::Data(frame))) => frame,
+                    Some(Ok(ReadFrame::Oversized { bytes })) => {
+                        // session/load 回放期通知本来会被忽略，跳过超限帧防止历史大 diff 永久锁死恢复。
+                        if loading_request_id.is_some() {
+                            eprintln!(
+                                "[cccc-acp] skipped oversized replay frame ({bytes} bytes) during session/load"
+                            );
+                            continue;
+                        }
+                        break FRAME_TOO_LARGE_ERROR.to_owned();
+                    }
                     Some(Err(error)) => break error.to_string(),
                     None => break "ACP stdout reader closed".to_owned(),
                 };

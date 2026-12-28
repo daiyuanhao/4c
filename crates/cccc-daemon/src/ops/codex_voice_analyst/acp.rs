@@ -11,6 +11,7 @@ mod deepseek;
 mod diagnostic;
 mod events;
 mod framing;
+pub(crate) use framing::FRAME_TOO_LARGE_ERROR;
 mod pending;
 mod permissions;
 pub(super) use permissions::redact_details;

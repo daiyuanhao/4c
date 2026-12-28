@@ -4,18 +4,29 @@ use std::process::{ChildStdin, ChildStdout};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
-const MAX_FRAME_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const MAX_DISCARD_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const FRAME_TOO_LARGE_ERROR: &str = "ACP frame exceeds the 16 MiB limit";
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ReadFrame {
+    Data(Vec<u8>),
+    /// 超过上限但已完整消费到换行符的单行帧，流边界保持对齐。
+    Oversized {
+        bytes: usize,
+    },
+}
 
 pub(super) fn spawn_reader(
     stdout: ChildStdout,
-    sender: mpsc::Sender<io::Result<Vec<u8>>>,
+    sender: mpsc::Sender<io::Result<ReadFrame>>,
 ) -> io::Result<()> {
     std::thread::Builder::new()
         .name("cccc-managed-acp-out".into())
         .spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
-                let frame = read_bounded_frame(&mut reader);
+                let frame = read_bounded_frame(&mut reader, MAX_FRAME_BYTES);
                 let ended = matches!(&frame, Ok(None));
                 let send = match frame {
                     Ok(Some(frame)) => sender.blocking_send(Ok(frame)),
@@ -33,7 +44,10 @@ pub(super) fn spawn_reader(
     Ok(())
 }
 
-fn read_bounded_frame(reader: &mut BufReader<impl std::io::Read>) -> io::Result<Option<Vec<u8>>> {
+fn read_bounded_frame(
+    reader: &mut BufReader<impl std::io::Read>,
+    max_frame_bytes: usize,
+) -> io::Result<Option<ReadFrame>> {
     let mut frame = Vec::new();
     loop {
         let available = reader.fill_buf()?;
@@ -49,15 +63,13 @@ fn read_bounded_frame(reader: &mut BufReader<impl std::io::Read>) -> io::Result<
         }
         let newline = available.iter().position(|byte| *byte == b'\n');
         let take = newline.map_or(available.len(), |index| index + 1);
-        if frame.len().saturating_add(take) > MAX_FRAME_BYTES {
+        if frame.len().saturating_add(take) > max_frame_bytes {
+            let mut total = frame.len().saturating_add(take);
             reader.consume(take);
             if newline.is_none() {
-                discard_frame_remainder(reader)?;
+                total = discard_frame_remainder(reader, total)?;
             }
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "ACP frame exceeds the 1 MiB limit",
-            ));
+            return Ok(Some(ReadFrame::Oversized { bytes: total }));
         }
         frame.extend_from_slice(&available[..take]);
         reader.consume(take);
@@ -68,22 +80,35 @@ fn read_bounded_frame(reader: &mut BufReader<impl std::io::Read>) -> io::Result<
             {
                 frame.pop();
             }
-            return Ok(Some(frame));
+            return Ok(Some(ReadFrame::Data(frame)));
         }
     }
 }
 
-fn discard_frame_remainder(reader: &mut BufReader<impl std::io::Read>) -> io::Result<()> {
+fn discard_frame_remainder(
+    reader: &mut BufReader<impl std::io::Read>,
+    mut consumed: usize,
+) -> io::Result<usize> {
     loop {
         let available = reader.fill_buf()?;
         if available.is_empty() {
-            return Ok(());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "ACP stream ended inside an oversized frame",
+            ));
         }
         let newline = available.iter().position(|byte| *byte == b'\n');
         let take = newline.map_or(available.len(), |index| index + 1);
+        consumed = consumed.saturating_add(take);
         reader.consume(take);
+        if consumed > MAX_DISCARD_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "ACP oversized frame exceeds the 256 MiB discard limit",
+            ));
+        }
         if newline.is_some() {
-            return Ok(());
+            return Ok(consumed);
         }
     }
 }
@@ -128,4 +153,65 @@ pub(super) fn parse_frame(frame: &[u8]) -> io::Result<Value> {
         ));
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn accepts_multi_megabyte_frame_under_16_mib_limit() {
+        let padding = "a".repeat(2 * 1024 * 1024);
+        let raw = format!("{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"{padding}\"}}\n");
+        let mut reader = BufReader::new(Cursor::new(raw.into_bytes()));
+        let frame = read_bounded_frame(&mut reader, MAX_FRAME_BYTES)
+            .expect("2 MiB frame should succeed")
+            .expect("frame present");
+        match frame {
+            ReadFrame::Data(bytes) => {
+                let parsed = parse_frame(&bytes).expect("valid JSON-RPC frame");
+                assert_eq!(parsed["id"], 1);
+            }
+            ReadFrame::Oversized { .. } => panic!("2 MiB frame must not be marked oversized"),
+        }
+    }
+
+    #[test]
+    fn skips_oversized_frame_and_preserves_subsequent_frame_alignment() {
+        let oversized = format!(
+            "{{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":\"{}\"}}\n",
+            "x".repeat(256)
+        );
+        let response = "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\n";
+        let mut combined = oversized.as_bytes().to_vec();
+        combined.extend_from_slice(response.as_bytes());
+        let mut reader = BufReader::new(Cursor::new(combined));
+
+        let first = read_bounded_frame(&mut reader, 64)
+            .expect("oversized frame should be discarded cleanly")
+            .expect("oversized marker");
+        assert_eq!(
+            first,
+            ReadFrame::Oversized {
+                bytes: oversized.len()
+            }
+        );
+
+        let second = read_bounded_frame(&mut reader, 64)
+            .expect("subsequent frame must remain aligned")
+            .expect("response frame");
+        match second {
+            ReadFrame::Data(bytes) => {
+                let parsed = parse_frame(&bytes).expect("valid subsequent response");
+                assert_eq!(parsed["id"], 7);
+            }
+            ReadFrame::Oversized { .. } => panic!("subsequent response should fit"),
+        }
+
+        // 流在超限帧中间断开（无换行符）时必须报错，不能静默吞掉截断流。
+        let mut truncated = BufReader::new(Cursor::new("x".repeat(128).into_bytes()));
+        let err = read_bounded_frame(&mut truncated, 64).expect_err("truncated oversized frame");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
 }
