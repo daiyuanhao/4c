@@ -1,6 +1,24 @@
 import { dedupeStreamingActivities } from "../../stores/chatStreamingSessions";
 import type { HeadlessPreviewSession, StreamingActivity } from "../../types";
 
+const SILENT_MARKER = "`?(?:\\[no_reply\\]|<no_reply>)`?";
+const LEADING_SILENT_MARKERS = new RegExp(`^(?:${SILENT_MARKER}\\s*)+`, "i");
+const TRAILING_SILENT_MARKERS = new RegExp(`(?:^|\\n)(?:\\s*${SILENT_MARKER})+$`, "i");
+const PARTIAL_SILENT_MARKER = /(?:^|\n)`?[[<](?:n(?:o(?:_(?:r(?:e(?:p(?:l(?:y)?)?)?)?)?)?)?)?$/i;
+
+/**
+ * 剥离智能体为静默结束回合输出的首尾 `[NO_REPLY]` 标记（含流式未输出完整的前缀），
+ * 保留正文句子中间正常提及该词的内容。
+ */
+export function stripSilentReplyMarkers(text: string | undefined | null): string {
+  return String(text || "")
+    .trim()
+    .replace(LEADING_SILENT_MARKERS, "")
+    .replace(TRAILING_SILENT_MARKERS, "")
+    .replace(PARTIAL_SILENT_MARKER, "")
+    .trim();
+}
+
 export type HeadlessPreviewTimelineEntry = {
   id: string;
   pendingEventId: string;
@@ -50,19 +68,21 @@ function normalizeTimelineSessions(
         if (!session) return false;
         const hasTranscriptBlocks =
           Array.isArray(session.transcriptBlocks) &&
-          session.transcriptBlocks.some((block) => String(block?.text || "").trim());
+          session.transcriptBlocks.some((block) => Boolean(stripSilentReplyMarkers(block?.text)));
         const hasActivities =
           Array.isArray(session.activities) &&
           session.activities.some((activity) => String(activity?.summary || "").trim());
         return (
-          hasTranscriptBlocks || hasActivities || Boolean(String(session.latestText || "").trim())
+          hasTranscriptBlocks ||
+          hasActivities ||
+          Boolean(stripSilentReplyMarkers(session.latestText))
         );
       })
     : [];
 
   if (previewSessions.length > 0) return previewSessions;
 
-  const fallbackText = String(args.fallbackText || "").trim();
+  const fallbackText = stripSilentReplyMarkers(args.fallbackText);
   const fallbackActivities = dedupeStreamingActivities(args.fallbackActivities || []).filter(
     (activity) => String(activity.summary || "").trim(),
   );
@@ -194,11 +214,11 @@ export function buildHeadlessPreviewTimelineEntries(
             .trim()
             .toLowerCase() !== "final_answer",
       )
-      .map((block) => normalizeComparableText(block?.text))
+      .map((block) => normalizeComparableText(stripSilentReplyMarkers(block?.text)))
       .filter(Boolean);
 
     for (const block of Array.isArray(session.transcriptBlocks) ? session.transcriptBlocks : []) {
-      const text = String(block?.text || "").trim();
+      const text = stripSilentReplyMarkers(block?.text);
       if (!text) continue;
       entries.push({
         id: `message:${pendingEventId}:${String(block.id || "").trim() || order}`,

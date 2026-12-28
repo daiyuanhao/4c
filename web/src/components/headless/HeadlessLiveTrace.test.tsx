@@ -86,3 +86,68 @@ it("shows nonredundant tool summaries in the compact trace", async () => {
   expect(host.textContent?.match(/Checking the workspace/g)).toHaveLength(1);
   expect(host.textContent).toContain(`${longTool} failed`);
 });
+
+it("strips silent [NO_REPLY] markers from trace messages and falls back to empty when silent only", async () => {
+  const silentOnlySession: HeadlessPreviewSession = {
+    actorId: "worker",
+    pendingEventId: "pending-silent",
+    currentStreamId: "stream-silent",
+    phase: "streaming",
+    streamPhase: "final_answer",
+    updatedAt: "2026-11-01T00:00:01Z",
+    latestText: "[NO_REPLY]\n[NO_REPLY]\n[NO_RE",
+    transcriptBlocks: [
+      {
+        id: "b-silent",
+        streamId: "stream-silent",
+        streamPhase: "final_answer",
+        text: "[NO_REPLY]\n[NO_REPLY]\n[NO_RE",
+        updatedAt: "2026-11-01T00:00:01Z",
+        completed: false,
+        transient: false,
+      },
+    ],
+    activities: [],
+  };
+  await act(async () => {
+    root.render(
+      <HeadlessLiveTrace
+        previewSessions={[silentOnlySession]}
+        emptyLabel="Waiting quietly"
+        isDark={false}
+        density="expanded"
+      />,
+    );
+  });
+  expect(host.textContent).toContain("Waiting quietly");
+  expect(host.textContent).not.toContain("NO_REPLY");
+
+  const mixedSession: HeadlessPreviewSession = {
+    ...silentOnlySession,
+    pendingEventId: "pending-mixed",
+    latestText: "[NO_REPLY]\n[NO_REPLY]\nBuild succeeded",
+    transcriptBlocks: [
+      {
+        id: "b-mixed",
+        streamId: "stream-mixed",
+        streamPhase: "commentary",
+        text: "[NO_REPLY]\n[NO_REPLY]\nBuild succeeded",
+        updatedAt: "2026-11-01T00:00:02Z",
+        completed: false,
+        transient: true,
+      },
+    ],
+  };
+  await act(async () => {
+    root.render(
+      <HeadlessLiveTrace
+        previewSessions={[mixedSession]}
+        emptyLabel="Waiting quietly"
+        isDark={false}
+        density="expanded"
+      />,
+    );
+  });
+  expect(host.textContent).toContain("Build succeeded");
+  expect(host.textContent).not.toContain("NO_REPLY");
+});

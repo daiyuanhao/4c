@@ -60,4 +60,20 @@ describe("live runtime progress bubbles", () => {
       "Current new",
     ]);
   });
+
+  it("ignores silent [NO_REPLY] stream bubbles and strips leading markers from real updates", () => {
+    const toolEvent: HeadlessStreamEvent = {
+      id: "act-1",
+      actor_id: "a",
+      type: "headless.activity.started",
+      ts: "2026-09-04T00:00:00Z",
+      data: { activity_id: "a1", summary: "Running build" },
+      _receivedAt: 900,
+    };
+    const silentCompleted = event("silent", "[NO_REPLY]\n[NO_REPLY]\n[NO_RE", 1000);
+    expect(entries([toolEvent, silentCompleted]).map((e) => e.text)).toEqual(["Running build"]);
+
+    const prefixedCompleted = event("mixed", "[NO_REPLY]\n[NO_REPLY]\nBuild finished", 1100);
+    expect(entries([toolEvent, prefixedCompleted]).map((e) => e.text)).toEqual(["Build finished"]);
+  });
 });

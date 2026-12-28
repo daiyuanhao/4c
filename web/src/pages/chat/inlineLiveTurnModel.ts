@@ -17,7 +17,9 @@ import { getTerminalProgramReport } from "../../utils/terminalProgramStatus";
 import {
   buildHeadlessPreviewRenderGroups,
   buildHeadlessPreviewTimelineEntries,
+  stripSilentReplyMarkers,
 } from "./headlessPreviewTimeline";
+export { stripSilentReplyMarkers };
 import type { LiveWorkCard } from "./liveWorkCards";
 
 export type InlineToolStep = {
@@ -145,24 +147,6 @@ export function isInternalMcpHousekeepingText(text: string): boolean {
     return true;
   }
   return false;
-}
-
-const SILENT_MARKER = "`?(?:\\[no_reply\\]|<no_reply>)`?";
-const LEADING_SILENT_MARKERS = new RegExp(`^(?:${SILENT_MARKER}\\s*)+`, "i");
-const TRAILING_SILENT_MARKERS = new RegExp(`(?:^|\\n)(?:\\s*${SILENT_MARKER})+$`, "i");
-const PARTIAL_SILENT_MARKER = /(?:^|\n)`?[[<](?:n(?:o(?:_(?:r(?:e(?:p(?:l(?:y)?)?)?)?)?)?)?)?$/i;
-
-/**
- * Drops the `[NO_REPLY]` markers an agent prints to end a turn silently, including one that is
- * still streaming in. A marker mentioned inside a sentence stays.
- */
-export function stripSilentReplyMarkers(text: string): string {
-  return String(text || "")
-    .trim()
-    .replace(LEADING_SILENT_MARKERS, "")
-    .replace(TRAILING_SILENT_MARKERS, "")
-    .replace(PARTIAL_SILENT_MARKER, "")
-    .trim();
 }
 
 const OPTIMISTIC_THINKING_WINDOW_MS = 12_000;

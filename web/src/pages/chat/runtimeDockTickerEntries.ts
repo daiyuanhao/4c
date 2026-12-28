@@ -1,4 +1,5 @@
 import type { HeadlessStreamEvent } from "../../types";
+import { stripSilentReplyMarkers } from "./headlessPreviewTimeline";
 import type { RuntimeDockItem } from "./runtimeDockItems";
 
 export type RuntimeDockTickerEntry = {
@@ -34,11 +35,11 @@ export function buildRuntimeDockTickerEntries(
       const isMessage = type === "headless.message.delta" || type === "headless.message.completed";
       const isActivity = type.startsWith("headless.activity.");
       if (!isMessage && !isActivity) continue;
-      let text = String(isMessage ? data.text || "" : data.summary || "").trim();
-      if (isActivity && INTERNAL_CCCC_TOOL_RE.test(`${String(data.tool_name || "")} ${text}`)) {
+      let rawText = String(isMessage ? data.text || "" : data.summary || "").trim();
+      if (isActivity && INTERNAL_CCCC_TOOL_RE.test(`${String(data.tool_name || "")} ${rawText}`)) {
         continue;
       }
-      if (isMessage && !text) {
+      if (isMessage && !rawText) {
         const card = item.liveWorkCard;
         const blocks = [
           ...(card?.previewSessions || []).flatMap((session) => session.transcriptBlocks),
@@ -54,8 +55,9 @@ export function buildRuntimeDockTickerEntries(
           );
         // Delta receipt precedes the batched preview update. Wait for its projection.
         if (!block) break;
-        text = block.text.trim();
+        rawText = block.text.trim();
       }
+      const text = isMessage ? stripSilentReplyMarkers(rawText) : rawText;
       if (!text) continue;
       const sourceId = [
         item.actorId,
