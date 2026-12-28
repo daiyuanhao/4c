@@ -139,6 +139,12 @@ function state(group: string, backend: string): AssistantStateResult {
   };
 }
 
+function mockRecognitionBackend(backend: string) {
+  const readState = async (group: string) => ({ ok: true, result: state(group, backend) });
+  api.workspace.mockImplementation(readState);
+  api.status.mockImplementation(readState);
+}
+
 describe("Voice Secretary recording startup ownership", () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
@@ -279,14 +285,7 @@ describe("Voice Secretary recording startup ownership", () => {
     ["assistant_service_local_asr", "lease"],
     ["assistant_service_local_asr", "microphone"],
   ])("keeps A's draft when switching to B during %s %s startup", async (backend, gate) => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, backend),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, backend),
-    }));
+    mockRecognitionBackend(backend);
     let finish!: () => void;
     if (gate === "lease") {
       api.lease.mockImplementationOnce(
@@ -352,14 +351,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["browser_asr", "assistant_service_local_asr"])(
     "releases a %s lease that is acquired after the recording component unmounts",
     async (backend) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
+      mockRecognitionBackend(backend);
       let finish!: () => void;
       api.lease.mockImplementationOnce(
         () =>
@@ -386,14 +378,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["browser_asr", "assistant_service_local_asr"])(
     "keeps a %s lease when the user stays after the leave warning",
     async (backend) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
+      mockRecognitionBackend(backend);
       await render("A");
       await act(async () => recordButton().click());
       expect(recordButton().getAttribute("aria-pressed")).toBe("true");
@@ -417,14 +402,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["browser_asr", "assistant_service_local_asr"])(
     "clears a %s advisory lock claimed after the recording component unmounts",
     async (backend) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
+      mockRecognitionBackend(backend);
       vi.stubGlobal(
         "BroadcastChannel",
         class {
@@ -453,14 +431,7 @@ describe("Voice Secretary recording startup ownership", () => {
     ["final", "嗯"],
     ["final_asr_text", "I."],
   ])("puts a short service %s answer in the composer without sending it", async (type, text) => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     const onPromptDraft = vi.fn();
     await act(async () =>
@@ -485,14 +456,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps a stopped browser recording in its original Group until its final result arrives", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     Recognition.autoEndOnStop = false;
     await render("A");
@@ -524,14 +488,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("normally sends completed speech when stopped between browser recognition cycles", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -558,14 +515,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["browser_asr", "assistant_service_local_asr"])(
     "submits a new %s Ask independently of an earlier pending Ask",
     async (backend) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
+      mockRecognitionBackend(backend);
       window.sessionStorage.setItem(
         "cccc_voice_ask_notice:A",
         JSON.stringify({ requestId: "earlier-ask", hidden: false }),
@@ -620,14 +570,7 @@ describe("Voice Secretary recording startup ownership", () => {
   );
 
   it("keeps repeated browser words from distinct results without replaying one result", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     const onPromptDraft = vi.fn();
     await act(async () =>
@@ -661,14 +604,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("preserves a browser transcript after a fatal error without sending it or mixing it into the next run", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -703,14 +639,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["browser_asr", "assistant_service_local_asr"])(
     "preserves %s recognized text in the original Group when the control unmounts",
     async (backend) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
+      mockRecognitionBackend(backend);
       await render("A");
       await act(async () => recordButton().click());
       await act(async () => {
@@ -745,14 +674,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["browser_asr", "assistant_service_local_asr"])(
     "keeps %s speech once when its refinement submission is still pending at unmount",
     async (backend) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, backend),
-      }));
+      mockRecognitionBackend(backend);
       let finishRequest!: (value: unknown) => void;
       api.append.mockImplementationOnce(() => new Promise((resolve) => (finishRequest = resolve)));
       await render("A");
@@ -798,14 +720,7 @@ describe("Voice Secretary recording startup ownership", () => {
   );
 
   it("keeps the original speech when an accepted refinement is still awaiting a result at unmount", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -826,14 +741,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps browser Ask speech if submission is unconfirmed when the control unmounts", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     api.append.mockImplementationOnce(() => new Promise(() => {}));
     await act(async () =>
       root.render(
@@ -864,14 +772,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("preserves two separate recordings even when their words match at unmount", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     await render("A");
     for (let run = 0; run < 2; run++) {
       await act(async () => recordButton().click());
@@ -890,14 +791,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps browser dictation punctuation at unmount as it does on a normal stop", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     await render("A");
     await act(async () => recordButton().click());
@@ -914,14 +808,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps unsent browser document speech when the control unmounts", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     await act(async () =>
       root.render(
         <VoiceSecretaryComposerControl
@@ -954,14 +841,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["failed", "pending"])(
     "keeps browser document speech when its segment request is %s",
     async (outcome) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, "browser_asr"),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, "browser_asr"),
-      }));
+      mockRecognitionBackend("browser_asr");
       let finishSegment!: (value: unknown) => void;
       if (outcome === "pending") {
         api.segment.mockImplementationOnce(
@@ -1169,14 +1049,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps distinct service segments even when they contain the same words", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     const onPromptDraft = vi.fn();
     await act(async () =>
@@ -1206,14 +1079,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("preserves service text after a connection error without sending it to an agent", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -1349,14 +1215,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps live text for review when the final service transcription fails", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -1377,14 +1236,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps an unfinalized service hypothesis for review when the stream closes", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -1400,14 +1252,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("treats a clean empty final transcription as no recognized text, not an error", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => recordButton().click());
@@ -1427,14 +1272,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps a short service transcript for review instead of silently dropping or sending it", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -1447,14 +1285,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("stops the microphone immediately and sends buffered audio after a connecting socket opens", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     Socket.initialReadyState = Socket.CONNECTING;
     const onPromptDraft = vi.fn();
@@ -1495,14 +1326,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("waits for the worklet flush before sending stop when the socket opens in the meantime", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     Socket.initialReadyState = Socket.CONNECTING;
     WorkletNodeFixture.autoFlush = false;
     await render("A");
@@ -1530,14 +1354,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("does not send audio or stop before the socket start message, even if readyState is already OPEN", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     Socket.initialReadyState = Socket.CONNECTING;
     await render("A");
     await act(async () => recordButton().click());
@@ -1556,14 +1373,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("warns and keeps recognized text for review when worklet flushing is unconfirmed", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     WorkletNodeFixture.autoFlush = false;
     await render("A");
     await act(async () => recordButton().click());
@@ -1590,14 +1400,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("preserves recognized text and stops capture when the audio processor fails", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -1614,14 +1417,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("stops and preserves recognized text when the audio context is interrupted", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -1641,14 +1437,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("stops capture if the audio context cannot start running", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     AudioContextFixture.initialState = "suspended";
     AudioContextFixture.resumePromise = new Promise(() => {});
     await render("A");
@@ -1664,14 +1453,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("releases a stalled worklet startup without starting the microphone", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     AudioContextFixture.modulePromise = new Promise(() => {});
     await render("A");
     await act(async () => recordButton().click());
@@ -1687,14 +1469,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("closes a worklet that finishes loading after the component has unmounted", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     let finish!: () => void;
     AudioContextFixture.modulePromise = new Promise((resolve) => {
       finish = resolve;
@@ -1709,14 +1484,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("stops a microphone stream that arrives after the component has unmounted", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     const stream = await api.microphone();
     let finish!: () => void;
     api.microphone.mockImplementationOnce(
@@ -1762,14 +1530,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("lets the user explicitly switch an unavailable microphone to the shared system default", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     useVoiceAudioStore
       .getState()
       .update({ inputDeviceId: "missing-mic", outputDeviceId: "speaker" });
@@ -1791,14 +1552,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("does not replace a different microphone selected after the failure", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     useVoiceAudioStore.getState().update({ inputDeviceId: "missing-mic" });
     api.microphone.mockRejectedValueOnce(new DOMException("device unavailable", "NotFoundError"));
     await render("A");
@@ -1812,14 +1566,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("ends a stopped recording with an explicit error if its socket never connects", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     Socket.initialReadyState = Socket.CONNECTING;
     await render("A");
     await act(async () => recordButton().click());
@@ -1839,14 +1586,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("stops on microphone loss and keeps recognized text without automatically sending it", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -2027,14 +1767,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("preserves an unconfirmed request after its timeout without replaying it", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     let resolveRequest!: (value: unknown) => void;
     api.append.mockImplementationOnce(
       () =>
@@ -2060,14 +1793,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("keeps an unfinished browser hypothesis for review instead of sending it", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     await render("A");
     await act(async () => recordButton().click());
     await act(async () => {
@@ -2086,14 +1812,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("preserves browser text without sending when stop never receives an end event", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "browser_asr"),
-    }));
+    mockRecognitionBackend("browser_asr");
     Recognition.autoEndOnStop = false;
     await render("A");
     await act(async () => recordButton().click());
@@ -2193,14 +1912,7 @@ describe("Voice Secretary recording startup ownership", () => {
   it.each(["", "recognized words"])(
     "lets the user stop waiting for a non-document final with text %j",
     async (recognized) => {
-      api.workspace.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, "assistant_service_local_asr"),
-      }));
-      api.status.mockImplementation(async (group: string) => ({
-        ok: true,
-        result: state(group, "assistant_service_local_asr"),
-      }));
+      mockRecognitionBackend("assistant_service_local_asr");
       await render("A");
       await act(async () => recordButton().click());
       const socket = Socket.latest;
@@ -2227,14 +1939,7 @@ describe("Voice Secretary recording startup ownership", () => {
   );
 
   it("does not offer to discard a document recording while waiting for its final result", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     await act(async () =>
       root.render(
         <VoiceSecretaryComposerControl
@@ -2255,14 +1960,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("does not write a late failed request into a different page after unmount", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     let rejectRequest!: (value: unknown) => void;
     api.append.mockImplementationOnce(
       () =>
@@ -2288,14 +1986,7 @@ describe("Voice Secretary recording startup ownership", () => {
   });
 
   it("joins fixed ASR segment boundaries while preserving a newline inside a segment", async () => {
-    api.workspace.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
-    api.status.mockImplementation(async (group: string) => ({
-      ok: true,
-      result: state(group, "assistant_service_local_asr"),
-    }));
+    mockRecognitionBackend("assistant_service_local_asr");
     useUIStore.getState().setChatVoicePreferences("A", { voicePromptAutoRefine: false });
     const onPromptDraft = vi.fn();
     await act(async () =>

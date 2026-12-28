@@ -675,6 +675,3 @@ pub(super) fn names_workspace(reported: &str, root: &Path) -> bool {
             .canonicalize()
             .is_ok_and(|reported| reported == root)
 }
-
-#[cfg(test)]
-mod instruction_tests {}

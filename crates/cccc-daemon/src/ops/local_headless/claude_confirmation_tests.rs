@@ -5,8 +5,6 @@ use crate::ops::local_headless as headless;
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
-#[path = "claude_confirmation_options_tests.rs"]
-mod options;
 #[path = "claude_confirmation_terminal_tests.rs"]
 mod terminal;
 

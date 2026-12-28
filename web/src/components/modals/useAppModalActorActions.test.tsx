@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as api from "../../services/api";
 import * as switchState from "../../features/runtimeSwitch/runtimeSwitchState";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
@@ -522,13 +522,23 @@ describe("useAppModalActorActions deepseek", () => {
 });
 
 describe("useAppModalActorActions fallback profiles", () => {
-  it("loads profiles quietly for unlinked actors, exposes inline retry error, and ignores editingActor reference churn", async () => {
+  let actor: Actor;
+  let args: Parameters<typeof useAppModalActorActions>[0];
+  let actions: ReturnType<typeof useAppModalActorActions>;
+  let root: ReturnType<typeof createRoot>;
+
+  function Probe() {
+    actions = useAppModalActorActions(args);
+    return null;
+  }
+
+  beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     await i18nReady;
     const originalGroup = useGroupStore.getState();
     const originalUI = useUIStore.getState();
     const originalModal = useModalStore.getState();
-    const actor: Actor = {
+    actor = {
       id: "claude-1",
       title: "Claude",
       runtime: "claude",
@@ -545,6 +555,56 @@ describe("useAppModalActorActions fallback profiles", () => {
         preamble: { kind: "preamble", source: "builtin", filename: "preamble.md", content: "" },
       },
     });
+    args = {
+      selectedGroupId: "g",
+      actors: [actor],
+      runtimes: [],
+      runtimeDetectionStatus: "ready",
+      busy: "",
+      setBusy: useUIStore.getState().setBusy,
+      showError: vi.fn(),
+      showNotice: vi.fn(),
+      addActorModalOpen: false,
+      editingActor: actor,
+      setEditingActor: vi.fn(),
+      closeModal: vi.fn(),
+      refreshActors: vi.fn().mockResolvedValue(undefined),
+      editActorRuntime: "claude",
+      editActorCommand: "claude",
+      editActorTitle: "Claude",
+      editActorNotes: "",
+      editActorCapabilityAutoloadText: "",
+      setEditActorNotes: vi.fn(),
+      newActorId: "",
+      newActorRole: "peer",
+      newActorRuntime: "claude",
+      newActorCommand: "claude",
+      newActorUseDefaultCommand: true,
+      newActorSecretsSetText: "",
+      newActorCapabilityAutoloadText: "",
+      newActorNotes: "",
+      newActorUseProfile: false,
+      newActorProfileId: "",
+      setAddActorError: vi.fn(),
+      resetAddActorForm: vi.fn(),
+      t: i18n.getFixedT("en", ["actors", "chat", "modals"]),
+    };
+    root = createRoot(document.createElement("div"));
+    return async () => {
+      await act(async () => root.unmount());
+      useGroupStore.setState(originalGroup, true);
+      useUIStore.setState(originalUI, true);
+      useModalStore.setState(originalModal, true);
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    };
+  });
+
+  async function renderEditor() {
+    await act(async () => root.render(<Probe />));
+  }
+
+  it("loads profiles quietly for unlinked actors, exposes inline retry error, and ignores editingActor reference churn", async () => {
     const listProfiles = vi
       .spyOn(api, "listActorProfiles")
       .mockResolvedValueOnce({
@@ -572,192 +632,55 @@ describe("useAppModalActorActions fallback profiles", () => {
           ],
         },
       });
-    const args: Parameters<typeof useAppModalActorActions>[0] = {
-      selectedGroupId: "g",
-      actors: [actor],
-      runtimes: [],
-      runtimeDetectionStatus: "ready",
-      busy: "",
-      setBusy: useUIStore.getState().setBusy,
-      showError: vi.fn(),
-      showNotice: vi.fn(),
-      addActorModalOpen: false,
-      editingActor: actor,
-      setEditingActor: vi.fn(),
-      closeModal: vi.fn(),
-      refreshActors: vi.fn().mockResolvedValue(undefined),
-      editActorRuntime: "claude",
-      editActorCommand: "claude",
-      editActorTitle: "Claude",
-      editActorNotes: "",
-      editActorCapabilityAutoloadText: "",
-      setEditActorNotes: vi.fn(),
-      newActorId: "",
-      newActorRole: "peer",
-      newActorRuntime: "claude",
-      newActorCommand: "claude",
-      newActorUseDefaultCommand: true,
-      newActorSecretsSetText: "",
-      newActorCapabilityAutoloadText: "",
-      newActorNotes: "",
-      newActorUseProfile: false,
-      newActorProfileId: "",
-      setAddActorError: vi.fn(),
-      resetAddActorForm: vi.fn(),
-      t: i18n.getFixedT("en", ["actors", "chat", "modals"]),
-    };
-    let actions!: ReturnType<typeof useAppModalActorActions>;
-    function Probe() {
-      actions = useAppModalActorActions(args);
-      return null;
-    }
-    const root = createRoot(document.createElement("div"));
-    try {
-      await act(async () => root.render(<Probe />));
-      expect(listProfiles).toHaveBeenCalledTimes(1);
-      expect(args.showError).not.toHaveBeenCalled();
-      expect(actions.actorProfilesError).toBe("profiles unavailable");
+    await renderEditor();
+    expect(listProfiles).toHaveBeenCalledTimes(1);
+    expect(args.showError).not.toHaveBeenCalled();
+    expect(actions.actorProfilesError).toBe("profiles unavailable");
 
-      // 对象引用变化但用到的字段不变，不应重复请求 Profile 列表。
-      const clonedActor = { ...actor, title: "Claude Renamed Locally" };
-      args.editingActor = clonedActor;
-      args.actors = [clonedActor];
-      await act(async () => root.render(<Probe />));
-      expect(listProfiles).toHaveBeenCalledTimes(1);
+    // 对象引用变化但用到的字段不变，不应重复请求 Profile 列表。
+    const clonedActor = { ...actor, title: "Claude Renamed Locally" };
+    args.editingActor = clonedActor;
+    args.actors = [clonedActor];
+    await renderEditor();
+    expect(listProfiles).toHaveBeenCalledTimes(1);
 
-      // 点击「重试」后成功恢复并清空错误。
-      await act(async () => {
-        await actions.loadActorProfiles();
-      });
-      expect(listProfiles).toHaveBeenCalledTimes(2);
-      expect(actions.actorProfilesError).toBe("");
-      expect(actions.actorProfiles.map((p) => p.id)).toEqual(["p-agy"]);
-    } finally {
-      await act(async () => root.unmount());
-      useGroupStore.setState(originalGroup, true);
-      useUIStore.setState(originalUI, true);
-      useModalStore.setState(originalModal, true);
-      vi.restoreAllMocks();
-      vi.unstubAllGlobals();
-    }
+    // 点击「重试」后成功恢复并清空错误。
+    await act(async () => {
+      await actions.loadActorProfiles();
+    });
+    expect(listProfiles).toHaveBeenCalledTimes(2);
+    expect(actions.actorProfilesError).toBe("");
+    expect(actions.actorProfiles.map((p) => p.id)).toEqual(["p-agy"]);
   });
 
   it("refuses to save when the selected fallback Profile is missing instead of clearing fallback", async () => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    await i18nReady;
-    const originalGroup = useGroupStore.getState();
-    const originalUI = useUIStore.getState();
-    const originalModal = useModalStore.getState();
-    const actor: Actor = {
-      id: "claude-1",
-      title: "Claude",
-      runtime: "claude",
-      command: ["claude"],
-      running: true,
-    };
-    useGroupStore.setState({ selectedGroupId: "g", actors: [actor], groups: [{ group_id: "g" }] });
-    useUIStore.setState({ activeTab: "chat", busy: "", notice: null });
-    useModalStore.getState().setEditingActor(actor);
-    vi.spyOn(api, "fetchGroupPrompts").mockResolvedValue({
-      ok: true,
-      result: {
-        help: { kind: "help", source: "builtin", filename: "help.md", content: "" },
-        preamble: { kind: "preamble", source: "builtin", filename: "preamble.md", content: "" },
-      },
-    });
     vi.spyOn(api, "listActorProfiles").mockResolvedValue({ ok: true, result: { profiles: [] } });
     const update = vi.spyOn(api, "updateActor");
     const restart = vi.spyOn(api, "restartActor");
-    const args: Parameters<typeof useAppModalActorActions>[0] = {
-      selectedGroupId: "g",
-      actors: [actor],
-      runtimes: [],
-      runtimeDetectionStatus: "ready",
-      busy: "",
-      setBusy: useUIStore.getState().setBusy,
-      showError: vi.fn(),
-      showNotice: vi.fn(),
-      addActorModalOpen: false,
-      editingActor: actor,
-      setEditingActor: vi.fn(),
-      closeModal: vi.fn(),
-      refreshActors: vi.fn().mockResolvedValue(undefined),
-      editActorRuntime: "claude",
-      editActorCommand: "claude",
-      editActorTitle: "Claude",
-      editActorNotes: "",
-      editActorCapabilityAutoloadText: "",
-      setEditActorNotes: vi.fn(),
-      newActorId: "",
-      newActorRole: "peer",
-      newActorRuntime: "claude",
-      newActorCommand: "claude",
-      newActorUseDefaultCommand: true,
-      newActorSecretsSetText: "",
-      newActorCapabilityAutoloadText: "",
-      newActorNotes: "",
-      newActorUseProfile: false,
-      newActorProfileId: "",
-      setAddActorError: vi.fn(),
-      resetAddActorForm: vi.fn(),
-      t: i18n.getFixedT("en", ["actors", "chat", "modals"]),
-    };
-    let actions!: ReturnType<typeof useAppModalActorActions>;
-    function Probe() {
-      actions = useAppModalActorActions(args);
-      return null;
-    }
-    const root = createRoot(document.createElement("div"));
-    try {
-      await act(async () => root.render(<Probe />));
-      await act(async () => {
-        await expect(
-          actions.handleSaveEditActorOnly({
-            mode: "custom",
-            setVars: {},
-            unsetKeys: [],
-            clear: false,
-            capabilityAutoload: [],
-            fallbackProfileKey: "global::deleted-fallback",
-          }),
-        ).rejects.toThrow("The selected fallback Runtime Profile no longer exists");
-      });
-      expect(update).not.toHaveBeenCalled();
-      expect(restart).not.toHaveBeenCalled();
-      expect(args.setEditingActor).not.toHaveBeenCalled();
-    } finally {
-      await act(async () => root.unmount());
-      useGroupStore.setState(originalGroup, true);
-      useUIStore.setState(originalUI, true);
-      useModalStore.setState(originalModal, true);
-      vi.restoreAllMocks();
-      vi.unstubAllGlobals();
-    }
+    await renderEditor();
+    await act(async () => {
+      await expect(
+        actions.handleSaveEditActorOnly({
+          mode: "custom",
+          setVars: {},
+          unsetKeys: [],
+          clear: false,
+          capabilityAutoload: [],
+          fallbackProfileKey: "global::deleted-fallback",
+        }),
+      ).rejects.toThrow("The selected fallback Runtime Profile no longer exists");
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
+    expect(args.setEditingActor).not.toHaveBeenCalled();
   });
 
   it("creates a default fallback profile only on save and reuses it without recreating when retrying a failed actor update", async () => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    await i18nReady;
-    const originalGroup = useGroupStore.getState();
-    const originalUI = useUIStore.getState();
-    const originalModal = useModalStore.getState();
-    const actor: Actor = {
-      id: "claude-1",
-      title: "Claude",
-      runtime: "claude",
-      command: ["claude"],
-      running: true,
-    };
-    useGroupStore.setState({ selectedGroupId: "g", actors: [actor], groups: [{ group_id: "g" }] });
-    useUIStore.setState({ activeTab: "chat", busy: "", notice: null, isWebAdmin: true });
-    useModalStore.getState().setEditingActor(actor);
-    vi.spyOn(api, "fetchGroupPrompts").mockResolvedValue({
-      ok: true,
-      result: {
-        help: { kind: "help", source: "builtin", filename: "help.md", content: "" },
-        preamble: { kind: "preamble", source: "builtin", filename: "preamble.md", content: "" },
-      },
-    });
+    useUIStore.setState({ isWebAdmin: true });
+    args.runtimes = [
+      { name: "claude", display_name: "Claude Code", available: true },
+      { name: "antigravity", display_name: "Antigravity CLI", available: true },
+    ];
     vi.spyOn(api, "listActorProfiles").mockResolvedValue({ ok: true, result: { profiles: [] } });
     const saveProfile = vi
       .spyOn(api, "saveProfile")
@@ -787,95 +710,43 @@ describe("useAppModalActorActions fallback profiles", () => {
         error: { code: "transient_error", message: "try again" },
       })
       .mockResolvedValueOnce({ ok: true, result: {} });
-    const args: Parameters<typeof useAppModalActorActions>[0] = {
-      selectedGroupId: "g",
-      actors: [actor],
-      runtimes: [
-        { name: "claude", display_name: "Claude Code", available: true },
-        { name: "antigravity", display_name: "Antigravity CLI", available: true },
-      ],
-      runtimeDetectionStatus: "ready",
-      busy: "",
-      setBusy: useUIStore.getState().setBusy,
-      showError: vi.fn(),
-      showNotice: vi.fn(),
-      addActorModalOpen: false,
-      editingActor: actor,
-      setEditingActor: vi.fn(),
-      closeModal: vi.fn(),
-      refreshActors: vi.fn().mockResolvedValue(undefined),
-      editActorRuntime: "claude",
-      editActorCommand: "claude",
-      editActorTitle: "Claude",
-      editActorNotes: "",
-      editActorCapabilityAutoloadText: "",
-      setEditActorNotes: vi.fn(),
-      newActorId: "",
-      newActorRole: "peer",
-      newActorRuntime: "claude",
-      newActorCommand: "claude",
-      newActorUseDefaultCommand: true,
-      newActorSecretsSetText: "",
-      newActorCapabilityAutoloadText: "",
-      newActorNotes: "",
-      newActorUseProfile: false,
-      newActorProfileId: "",
-      setAddActorError: vi.fn(),
-      resetAddActorForm: vi.fn(),
-      t: i18n.getFixedT("en", ["actors", "chat", "modals"]),
-    };
-    let actions!: ReturnType<typeof useAppModalActorActions>;
-    function Probe() {
-      actions = useAppModalActorActions(args);
-      return null;
-    }
-    const root = createRoot(document.createElement("div"));
-    try {
-      await act(async () => root.render(<Probe />));
-      // 尚未点保存前不创建任何 Profile
-      expect(saveProfile).not.toHaveBeenCalled();
+    await renderEditor();
+    // 尚未点保存前不创建任何 Profile
+    expect(saveProfile).not.toHaveBeenCalled();
 
-      // 第一次保存：创建默认 Profile 成功，但 updateActor 失败
-      await act(async () => {
-        await expect(
-          actions.handleSaveEditActorOnly({
-            mode: "custom",
-            setVars: {},
-            unsetKeys: [],
-            clear: false,
-            capabilityAutoload: [],
-            fallbackProfileKey: "runtime:antigravity",
-          }),
-        ).rejects.toThrow("try again");
-      });
-      expect(saveProfile).toHaveBeenCalledTimes(1);
-      expect(update).toHaveBeenCalledTimes(1);
-
-      // 重试保存：直接复用刚才创建的默认 Profile，不再调用 saveProfile！
-      await act(async () => {
-        await actions.handleSaveEditActorOnly({
+    // 第一次保存：创建默认 Profile 成功，但 updateActor 失败
+    await act(async () => {
+      await expect(
+        actions.handleSaveEditActorOnly({
           mode: "custom",
           setVars: {},
           unsetKeys: [],
           clear: false,
           capabilityAutoload: [],
           fallbackProfileKey: "runtime:antigravity",
-        });
+        }),
+      ).rejects.toThrow("try again");
+    });
+    expect(saveProfile).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+
+    // 重试保存：直接复用刚才创建的默认 Profile，不再调用 saveProfile！
+    await act(async () => {
+      await actions.handleSaveEditActorOnly({
+        mode: "custom",
+        setVars: {},
+        unsetKeys: [],
+        clear: false,
+        capabilityAutoload: [],
+        fallbackProfileKey: "runtime:antigravity",
       });
-      expect(saveProfile).toHaveBeenCalledTimes(1);
-      expect(update).toHaveBeenCalledTimes(2);
-      expect(update.mock.lastCall?.[5]).toMatchObject({
-        fallbackProfileId: "fallback-default-antigravity",
-        fallbackProfileScope: "global",
-        fallbackProfileOwner: "",
-      });
-    } finally {
-      await act(async () => root.unmount());
-      useGroupStore.setState(originalGroup, true);
-      useUIStore.setState(originalUI, true);
-      useModalStore.setState(originalModal, true);
-      vi.restoreAllMocks();
-      vi.unstubAllGlobals();
-    }
+    });
+    expect(saveProfile).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.lastCall?.[5]).toMatchObject({
+      fallbackProfileId: "fallback-default-antigravity",
+      fallbackProfileScope: "global",
+      fallbackProfileOwner: "",
+    });
   });
 });

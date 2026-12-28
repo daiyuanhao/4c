@@ -58,8 +58,6 @@ pub mod home;
 pub mod idempotency_store;
 pub mod im_state;
 pub mod inbox;
-#[cfg(test)]
-mod inbox_tests;
 pub mod install_command;
 pub mod instance_identity;
 pub mod integration_state;

@@ -452,15 +452,14 @@ fn confirms_secretary_root(roots: &Value, root: &std::path::Path) -> bool {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod secretary_root_tests {
     use super::confirms_secretary_root;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     /// Codex on Windows reports the workspace without the verbatim prefix that
     /// `fs::canonicalize` adds: `\\?\C:\…` as `C:\…`, and `\\?\UNC\server\…`
     /// as `\\server\…`.
-    #[cfg(windows)]
     #[test]
     fn windows_accepts_the_root_without_its_verbatim_prefix() {
         let temp = tempfile::tempdir().expect("tempdir");

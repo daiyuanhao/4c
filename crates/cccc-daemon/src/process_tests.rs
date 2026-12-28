@@ -134,17 +134,6 @@ async fn an_expired_startup_budget_is_rejected_before_attempting_process_creatio
 }
 
 #[cfg(unix)]
-fn failing_daemon() -> DetachedDaemon {
-    DetachedDaemon::new("/bin/sh", ["-c", "exit 23"])
-}
-
-#[cfg(windows)]
-fn failing_daemon() -> DetachedDaemon {
-    let command = std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    DetachedDaemon::new(command, ["/C", "exit 23"])
-}
-
-#[cfg(unix)]
 #[tokio::test(start_paused = true)]
 async fn cancelled_supervised_start_terminates_process_before_readiness() -> anyhow::Result<()> {
     use nix::{

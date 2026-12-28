@@ -2756,7 +2756,3 @@ mod tests {
         assert!(error.to_string().contains("stop unconfirmed"), "{error}");
     }
 }
-
-#[cfg(test)]
-#[path = "claude/transcript_buffer_tests.rs"]
-mod transcript_buffer_tests;

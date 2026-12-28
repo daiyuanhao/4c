@@ -5,18 +5,30 @@ use std::time::Instant;
 
 const T: u64 = 1_000_000;
 
+// The guard is process-global. Only the child runs the test body.
+fn run_in_child(mode: &str, test: &str) -> bool {
+    if std::env::var_os(mode).is_some() {
+        return false;
+    }
+    let output = Command::new(std::env::current_exe().expect("test executable"))
+        .args(["--exact", test, "--nocapture"])
+        .env(mode, "1")
+        .output()
+        .expect("isolated helper");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
 #[test]
 fn detached_work_is_retained_until_native_stop_is_confirmed() {
-    const MODE: &str = "CCCC_TEST_GUARD_DETACHED_WORK_CHILD";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("resolve test executable"))
-            .args(["--exact", "process_tree::guard::tests::detached_work_is_retained_until_native_stop_is_confirmed", "--nocapture"])
-            .env(MODE, "1").output().expect("run isolated test child");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_DETACHED_WORK_CHILD",
+        "process_tree::guard::tests::detached_work_is_retained_until_native_stop_is_confirmed",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("isolated test directory");
@@ -424,22 +436,10 @@ fn replay_after_interrupted_conflict_merge_does_not_invent_more_records() {
 
 #[test]
 fn protected_intent_survives_heartbeat_and_unstarted_cleanup() {
-    const MODE: &str = "CCCC_TEST_GUARD_INTENT";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::protected_intent_survives_heartbeat_and_unstarted_cleanup",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_INTENT",
+        "process_tree::guard::tests::protected_intent_survives_heartbeat_and_unstarted_cleanup",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -471,22 +471,10 @@ fn protected_intent_survives_heartbeat_and_unstarted_cleanup() {
 #[test]
 fn a_failed_heartbeat_blocks_launches_only_until_a_later_publication_succeeds() {
     use std::os::unix::fs::PermissionsExt;
-    const MODE: &str = "CCCC_TEST_GUARD_PUBLICATION";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::a_failed_heartbeat_blocks_launches_only_until_a_later_publication_succeeds",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_PUBLICATION",
+        "process_tree::guard::tests::a_failed_heartbeat_blocks_launches_only_until_a_later_publication_succeeds",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -523,22 +511,10 @@ fn a_failed_heartbeat_blocks_launches_only_until_a_later_publication_succeeds() 
 
 #[test]
 fn acceptance_is_fenced_to_one_reviewed_version_and_preserves_other_records() {
-    const MODE: &str = "CCCC_TEST_GUARD_ACCEPT";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::acceptance_is_fenced_to_one_reviewed_version_and_preserves_other_records",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_ACCEPT",
+        "process_tree::guard::tests::acceptance_is_fenced_to_one_reviewed_version_and_preserves_other_records",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -587,22 +563,10 @@ fn acceptance_is_fenced_to_one_reviewed_version_and_preserves_other_records() {
 #[test]
 fn acceptance_is_blocked_when_a_prior_publication_is_unconfirmed() {
     use std::os::unix::fs::PermissionsExt;
-    const MODE: &str = "CCCC_TEST_GUARD_ACCEPT_UNCONFIRMED";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::acceptance_is_blocked_when_a_prior_publication_is_unconfirmed",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_ACCEPT_UNCONFIRMED",
+        "process_tree::guard::tests::acceptance_is_blocked_when_a_prior_publication_is_unconfirmed",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -719,22 +683,10 @@ fn offline_review_cannot_accept_evidence_it_cannot_read() {
 
 #[test]
 fn enable_absorbs_watch_only_and_interrupted_ledger_evidence_without_signalling() {
-    const MODE: &str = "CCCC_TEST_GUARD_ABSORB_SOURCES";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::enable_absorbs_watch_only_and_interrupted_ledger_evidence_without_signalling",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_ABSORB_SOURCES",
+        "process_tree::guard::tests::enable_absorbs_watch_only_and_interrupted_ledger_evidence_without_signalling",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -776,22 +728,10 @@ fn enable_absorbs_watch_only_and_interrupted_ledger_evidence_without_signalling(
 #[test]
 fn failed_post_spawn_publication_reports_started_and_keeps_unknown_intent() {
     use std::os::unix::fs::PermissionsExt;
-    const MODE: &str = "CCCC_TEST_GUARD_POST_SPAWN_FAILURE";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::failed_post_spawn_publication_reports_started_and_keeps_unknown_intent",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_POST_SPAWN_FAILURE",
+        "process_tree::guard::tests::failed_post_spawn_publication_reports_started_and_keeps_unknown_intent",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -972,22 +912,10 @@ fn failed_publication_stops_a_child_that_left_its_original_group() {
 #[cfg(unix)]
 #[test]
 fn missing_pty_program_does_not_leave_an_unknown_launch() {
-    const MODE: &str = "CCCC_TEST_GUARD_MISSING_PTY";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::missing_pty_program_does_not_leave_an_unknown_launch",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_MISSING_PTY",
+        "process_tree::guard::tests::missing_pty_program_does_not_leave_an_unknown_launch",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");
@@ -1359,22 +1287,10 @@ fn unreadable_cleanup_records_block_replacement() {
 
 #[test]
 fn externally_reaped_child_is_removed_from_guard_records() {
-    const MODE: &str = "CCCC_TEST_GUARD_EXTERNAL_REAP";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::externally_reaped_child_is_removed_from_guard_records",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_EXTERNAL_REAP",
+        "process_tree::guard::tests::externally_reaped_child_is_removed_from_guard_records",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("temporary ledger");
@@ -2074,22 +1990,10 @@ fn a_foreign_platform_is_not_evidence_of_a_previous_boot() {
 
 #[test]
 fn a_clean_owner_releases_its_guard_but_unresolved_ownership_keeps_it() {
-    const MODE: &str = "CCCC_TEST_GUARD_RELEASE";
-    if std::env::var_os(MODE).is_none() {
-        let output = Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "process_tree::guard::tests::a_clean_owner_releases_its_guard_but_unresolved_ownership_keeps_it",
-                "--nocapture",
-            ])
-            .env(MODE, "1")
-            .output()
-            .expect("isolated helper");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if run_in_child(
+        "CCCC_TEST_GUARD_RELEASE",
+        "process_tree::guard::tests::a_clean_owner_releases_its_guard_but_unresolved_ownership_keeps_it",
+    ) {
         return;
     }
     let temp = tempfile::tempdir().expect("tempdir");

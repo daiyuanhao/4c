@@ -402,18 +402,7 @@ mod tests {
     use super::history;
     use cccc_contracts::{Actor, DaemonRequest, Event, local_session::LocalSessionRuntime};
     use cccc_core::{GroupStore, HomeLayout, actors, inbox, ledger, local_sessions};
-    use serde_json::{Map, Value, json};
-
-    fn request(value: Value) -> DaemonRequest {
-        DaemonRequest {
-            v: 1,
-            op: "inbox_read".into(),
-            args: json!({"limit":value})
-                .as_object()
-                .cloned()
-                .unwrap_or_else(Map::new),
-        }
-    }
+    use serde_json::{Value, json};
 
     #[test]
     fn a_late_agent_reads_only_the_current_shared_history_without_inheriting_work() {

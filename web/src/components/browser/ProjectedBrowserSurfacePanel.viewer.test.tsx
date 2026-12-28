@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PresentationBrowserSurfaceState } from "../../types";
@@ -115,16 +115,17 @@ describe("ProjectedBrowserSurfacePanel viewer switching", () => {
     vi.unstubAllGlobals();
   });
 
-  it("disconnects on suspension and observes the same browser without starting another", async () => {
-    const loadSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-    const startSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-    beginFrameAccess(new Date(Date.now() + 120000).toISOString());
+  function readySession() {
+    return vi.fn(async () => ({ ok: true as const, result: { browser_surface: readySurface } }));
+  }
+
+  async function renderViewer(
+    options: Pick<
+      ComponentProps<typeof ProjectedBrowserSurfacePanel>,
+      "defaultViewerMode" | "reuseActiveSession" | "sessionIdentity" | "startSession"
+    > = {},
+  ) {
+    const loadSession = readySession();
     await act(async () =>
       root.render(
         <ProjectedBrowserSurfacePanel
@@ -132,140 +133,16 @@ describe("ProjectedBrowserSurfacePanel viewer switching", () => {
           refreshNonce={0}
           defaultViewerMode="page"
           loadSession={loadSession}
-          startSession={startSession}
           webSocketUrl="ws://localhost/browser"
+          {...options}
         />,
       ),
     );
-    expect(loadSession).toHaveBeenCalledTimes(1);
-    expect(startSession).not.toHaveBeenCalled();
-    const socket = FakeWebSocket.instances.at(-1)!;
-    await act(async () => pauseFrameAccess());
-    expect(socket.readyState).toBe(3);
-    await act(async () => resumeFrameAccess(new Date(Date.now() + 120000).toISOString()));
-    expect(loadSession).toHaveBeenCalledTimes(2);
-    expect(startSession).not.toHaveBeenCalled();
-    expect(FakeWebSocket.instances.at(-1)).not.toBe(socket);
-  });
+    return loadSession;
+  }
 
-  it("switches transports without starting a replacement browser session", async () => {
-    const loadSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-    const startSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-
-    await act(async () => {
-      root.render(
-        <ProjectedBrowserSurfacePanel
-          isDark={false}
-          refreshNonce={0}
-          reuseActiveSession={false}
-          sessionIdentity="presentation:slot:example"
-          defaultViewerMode="page"
-          loadSession={loadSession}
-          startSession={startSession}
-          webSocketUrl="ws://localhost/browser"
-        />,
-      );
-    });
-
-    expect(startSession).toHaveBeenCalledTimes(1);
-    expect(FakeWebSocket.instances.at(-1)?.url).toContain("viewer_mode=screencast");
-
-    const browserButton = Array.from(host.querySelectorAll("button")).find(
-      (button) => button.textContent === "Browser",
-    );
-    expect(browserButton).toBeTruthy();
-
-    await act(async () => {
-      browserButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    expect(loadSession).toHaveBeenCalledTimes(2);
-    expect(startSession).toHaveBeenCalledTimes(1);
-    expect(FakeWebSocket.instances.at(-1)?.url).toContain("viewer_mode=auto");
-  });
-
-  it("keeps the VNC canvas attached when entering and leaving fullscreen", async () => {
-    const loadSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-    await act(async () =>
-      root.render(
-        <ProjectedBrowserSurfacePanel
-          isDark={false}
-          refreshNonce={0}
-          defaultViewerMode="browser"
-          loadSession={loadSession}
-          webSocketUrl="ws://localhost/browser"
-        />,
-      ),
-    );
-    expect(host.querySelector("canvas[data-fixture-vnc]")).not.toBeNull();
-    const expand = host.querySelector<HTMLButtonElement>('button[title="Full screen"]');
-    expect(expand).not.toBeNull();
-    await act(async () => expand?.click());
-    expect(document.querySelector("canvas[data-fixture-vnc]")).not.toBeNull();
-    await act(async () =>
-      document.querySelector<HTMLButtonElement>('button[title="Exit full screen"]')?.click(),
-    );
-    expect(host.querySelector("canvas[data-fixture-vnc]")).not.toBeNull();
-    expect(loadSession).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows an actionable hint when the websocket handshake is rejected", async () => {
-    const loadSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-
-    await act(async () => {
-      root.render(
-        <ProjectedBrowserSurfacePanel
-          isDark={false}
-          refreshNonce={0}
-          defaultViewerMode="page"
-          loadSession={loadSession}
-          webSocketUrl="ws://localhost/browser"
-        />,
-      );
-    });
-
-    await act(async () => {
-      FakeWebSocket.instances.at(-1)?.onerror?.();
-    });
-
-    expect(host.textContent).toContain("reverse-proxy Origin headers");
-  });
-
-  it("sends a native wheel target mapped into page coordinates", async () => {
-    const loadSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-    const startSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-
-    await act(async () => {
-      root.render(
-        <ProjectedBrowserSurfacePanel
-          isDark={false}
-          refreshNonce={0}
-          defaultViewerMode="page"
-          loadSession={loadSession}
-          startSession={startSession}
-          webSocketUrl="ws://localhost/browser"
-        />,
-      );
-    });
-
+  async function renderPageFrame() {
+    await renderViewer({ startSession: readySession() });
     const socket = FakeWebSocket.instances.at(-1);
     await act(async () => {
       socket?.onmessage?.({
@@ -294,7 +171,73 @@ describe("ProjectedBrowserSurfacePanel viewer switching", () => {
       height: 600,
       toJSON: () => ({}),
     });
+    return { socket, frame };
+  }
 
+  it("disconnects on suspension and observes the same browser without starting another", async () => {
+    beginFrameAccess(new Date(Date.now() + 120000).toISOString());
+    const startSession = readySession();
+    const loadSession = await renderViewer({ startSession });
+    expect(loadSession).toHaveBeenCalledTimes(1);
+    expect(startSession).not.toHaveBeenCalled();
+    const socket = FakeWebSocket.instances.at(-1)!;
+    await act(async () => pauseFrameAccess());
+    expect(socket.readyState).toBe(3);
+    await act(async () => resumeFrameAccess(new Date(Date.now() + 120000).toISOString()));
+    expect(loadSession).toHaveBeenCalledTimes(2);
+    expect(startSession).not.toHaveBeenCalled();
+    expect(FakeWebSocket.instances.at(-1)).not.toBe(socket);
+  });
+
+  it("switches transports without starting a replacement browser session", async () => {
+    const startSession = readySession();
+    const loadSession = await renderViewer({
+      startSession,
+      reuseActiveSession: false,
+      sessionIdentity: "presentation:slot:example",
+    });
+    expect(startSession).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances.at(-1)?.url).toContain("viewer_mode=screencast");
+
+    const browserButton = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "Browser",
+    );
+    expect(browserButton).toBeTruthy();
+
+    await act(async () => {
+      browserButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(loadSession).toHaveBeenCalledTimes(2);
+    expect(startSession).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances.at(-1)?.url).toContain("viewer_mode=auto");
+  });
+
+  it("keeps the VNC canvas attached when entering and leaving fullscreen", async () => {
+    const loadSession = await renderViewer({ defaultViewerMode: "browser" });
+    expect(host.querySelector("canvas[data-fixture-vnc]")).not.toBeNull();
+    const expand = host.querySelector<HTMLButtonElement>('button[title="Full screen"]');
+    expect(expand).not.toBeNull();
+    await act(async () => expand?.click());
+    expect(document.querySelector("canvas[data-fixture-vnc]")).not.toBeNull();
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('button[title="Exit full screen"]')?.click(),
+    );
+    expect(host.querySelector("canvas[data-fixture-vnc]")).not.toBeNull();
+    expect(loadSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an actionable hint when the websocket handshake is rejected", async () => {
+    await renderViewer();
+    await act(async () => {
+      FakeWebSocket.instances.at(-1)?.onerror?.();
+    });
+
+    expect(host.textContent).toContain("reverse-proxy Origin headers");
+  });
+
+  it("sends a native wheel target mapped into page coordinates", async () => {
+    const { socket, frame } = await renderPageFrame();
     const wheel = new WheelEvent("wheel", {
       bubbles: true,
       cancelable: true,
@@ -317,57 +260,7 @@ describe("ProjectedBrowserSurfacePanel viewer switching", () => {
   });
 
   it("maps touch taps and drag scrolling into page coordinates", async () => {
-    const loadSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-    const startSession = vi.fn(async () => ({
-      ok: true as const,
-      result: { browser_surface: readySurface },
-    }));
-
-    await act(async () => {
-      root.render(
-        <ProjectedBrowserSurfacePanel
-          isDark={false}
-          refreshNonce={0}
-          defaultViewerMode="page"
-          loadSession={loadSession}
-          startSession={startSession}
-          webSocketUrl="ws://localhost/browser"
-        />,
-      );
-    });
-
-    const socket = FakeWebSocket.instances.at(-1);
-    await act(async () => {
-      socket?.onmessage?.({
-        data: JSON.stringify({
-          t: "frame",
-          seq: 1,
-          data_base64: "AA==",
-          width: 1000,
-          height: 500,
-          mime: "image/jpeg",
-        }),
-      } as MessageEvent);
-      await Promise.resolve();
-    });
-
-    const frame = host.querySelector("img");
-    expect(frame).toBeTruthy();
-    vi.spyOn(frame!, "getBoundingClientRect").mockReturnValue({
-      x: 0,
-      y: 0,
-      left: 0,
-      top: 0,
-      right: 1000,
-      bottom: 600,
-      width: 1000,
-      height: 600,
-      toJSON: () => ({}),
-    });
-
+    const { socket, frame } = await renderPageFrame();
     const pointer = (type: string, x: number, y: number, pointerId: number) => {
       const event = new Event(type, { bubbles: true, cancelable: true });
       Object.defineProperties(event, {

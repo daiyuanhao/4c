@@ -107,6 +107,3 @@ pub fn debug(value: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-
-#[cfg(test)]
-mod tests {}
