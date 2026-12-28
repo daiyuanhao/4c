@@ -55,6 +55,8 @@ describe("chatInternalChatter", () => {
       isInternalAgentChatter(
         msg("11", "connect:12D3KooWJ88grhDGasQ6CHSBhYzzz", ["waterbang"], {
           dataExtra: {
+            source_platform: "cccc_connect",
+            source_user_id: "tibo",
             src_instance_id: "inst-2",
             src_group_id: "g_dispatch",
             src_group_title: "Dispatch",
@@ -76,10 +78,18 @@ describe("chatInternalChatter", () => {
         msg("14", "claude-1", ["design"], { dataExtra: { dst_instance_id: "inst-remote" } }),
       ),
     ).toBe(true);
-    // 跨群但涉及人类用户（发给 user/@all 或人类发出）、共享工作组真人（sg）、外部 IM 平台（如钉钉）不得折叠。
+    // 跨组发送源记录后端固定写 to=["user"] 占位，实际收件人在 dst_to；纯 Agent 目标应纳入折叠，
+    // 而目标含 user/@all 或由人类发出、或外部 IM 平台（如钉钉）仍保持展开。
     expect(
       isInternalAgentChatter(
-        msg("14b", "claude-1", ["user"], { dataExtra: { dst_group_id: "g2", dst_to: ["tibo"] } }),
+        msg("14b", "claude-1", ["user"], {
+          dataExtra: { dst_group_id: "g2", dst_to: ["tibo"], dst_message_mode: "mail" },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("14b2", "claude-1", ["user"], { dataExtra: { dst_group_id: "g2", dst_to: ["user"] } }),
       ),
     ).toBe(false);
     expect(
@@ -96,9 +106,24 @@ describe("chatInternalChatter", () => {
       isInternalAgentChatter(
         msg("14e", "connect:12D3KooWJ88grhDGasQ6CHSBhYzzz", ["waterbang"], {
           dataExtra: {
+            source_platform: "cccc_connect",
+            source_user_id: "user",
             src_instance_id: "inst-2",
             src_group_id: "g_dispatch",
             connect_message: { sender: { id: "user" } },
+          },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("14f", "connect:12D3KooWJ88grhDGasQ6CHSBhYzzz", ["user"], {
+          dataExtra: {
+            source_platform: "cccc_connect",
+            source_user_id: "develop",
+            src_instance_id: "inst-2",
+            src_group_id: "g_dispatch",
+            connect_message: { sender: { id: "develop" } },
           },
         }),
       ),
@@ -201,16 +226,19 @@ describe("chatInternalChatter", () => {
 
   it("tags cross-group agent segments with readable cross-group participant labels", () => {
     const events = [
-      msg("c1", "waterbang", ["tibo"], {
+      msg("c1", "waterbang", ["user"], {
         dataExtra: {
           dst_group_id: "g_dispatch",
           dst_group_title: "Dispatch",
           dst_to: ["tibo"],
+          dst_message_mode: "mail",
           text: "!416 已全部修齐",
         },
       }),
       msg("c2", "connect:12D3KooW", ["waterbang"], {
         dataExtra: {
+          source_platform: "cccc_connect",
+          source_user_id: "tibo",
           src_instance_id: "inst-2",
           src_group_id: "g_dispatch",
           src_group_title: "Dispatch",

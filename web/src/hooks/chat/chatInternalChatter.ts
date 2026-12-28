@@ -29,6 +29,7 @@ export type ChatDisplayEvent = LedgerEvent & {
 };
 
 const USER_VISIBLE_TARGETS = new Set(["user", "@user", "@all", "all"]);
+const INTERNAL_SOURCE_PLATFORMS = new Set(["group_bridge_session", "cccc_connect"]);
 
 function normalizeTarget(raw: unknown): string {
   return String(raw || "")
@@ -78,12 +79,15 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
   const data = event.data as (ChatMessageData & { _optimistic?: unknown }) | undefined;
   if (!data || data._optimistic) return false;
   if (data.question) return false;
-  // 共享群公屏群聊面向全体成员，保留展开；外部 IM 平台桥接消息保留展开。
+  // 共享群公屏群聊面向全体成员，保留展开；外部 IM 平台（如钉钉/飞书/企微）消息保留展开，
+  // 但 CCCC 内部跨群/Connect 平台标记（group_bridge_session / cccc_connect）按收发角色判定。
   if (data.group_chat === true) return false;
   const sourcePlatform = String(data.source_platform || "").trim();
-  if (sourcePlatform && sourcePlatform !== "group_bridge_session") return false;
+  if (sourcePlatform && !INTERNAL_SOURCE_PLATFORMS.has(sourcePlatform)) return false;
 
-  const connectSenderId = data.connect_message?.sender?.id;
+  const connectSenderId =
+    data.connect_message?.sender?.id ??
+    (sourcePlatform === "cccc_connect" ? data.source_user_id : undefined);
   if (connectSenderId && isHumanSenderId(connectSenderId)) return false;
 
   const to = normalizeStringList(data.to);
@@ -92,11 +96,13 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
     String(data.dst_group_id || "").trim() || String(data.dst_instance_id || "").trim(),
   );
 
-  if (hasUserVisibleTarget(to) || hasUserVisibleTarget(dstTo)) return false;
-
   if (hasDestination) {
-    return to.length > 0 || dstTo.length > 0;
+    // 跨组发送在源工作组账本里固定带本地可见性占位 to=["user"]，实际目标收件人在 dst_to 中。
+    const effectiveTargets = dstTo.length > 0 ? dstTo : to;
+    return effectiveTargets.length > 0 && !hasUserVisibleTarget(effectiveTargets);
   }
+
+  if (hasUserVisibleTarget(to)) return false;
 
   return to.length > 0;
 }
@@ -208,8 +214,14 @@ function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean
     projectMessageMode(data) === "request_reply"
   )
     return false;
+  const dstTo = normalizeStringList(data.dst_to);
+  const effectiveRecipients =
+    (String(data.dst_group_id || "").trim() || String(data.dst_instance_id || "").trim()) &&
+    dstTo.length > 0
+      ? dstTo
+      : normalizeStringList(data.to);
   if (
-    normalizeStringList(data.to).some((to) => to === CHET_PRINCIPAL || to === CHET_SELECTOR) &&
+    effectiveRecipients.some((to) => to === CHET_PRINCIPAL || to === CHET_SELECTOR) &&
     !progressOnly(event)
   )
     return false;
