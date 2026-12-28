@@ -11,6 +11,17 @@ pub fn detect(path: &Path) -> io::Result<Scope> {
     detect_with_env(path, &[])
 }
 
+/// The scope of a folder that is a project by itself, such as one CCCC made.
+/// A repository around it, for example a versioned home directory, is not it.
+pub fn detect_folder(path: &Path) -> io::Result<Scope> {
+    let folder = path.canonicalize()?;
+    let scope = detect(&folder)?;
+    if Path::new(&scope.url) == folder {
+        return Ok(scope);
+    }
+    Ok(at_root(&folder, String::new()))
+}
+
 fn detect_with_env(path: &Path, env: &[(&str, &OsStr)]) -> io::Result<Scope> {
     let absolute = path.canonicalize()?;
     let root = git_output(&absolute, &["rev-parse", "--show-toplevel"], env)
@@ -21,10 +32,14 @@ fn detect_with_env(path: &Path, env: &[(&str, &OsStr)]) -> io::Result<Scope> {
     let remote = git_output(&root, &["remote", "get-url", "origin"], env)
         .map(|value| normalize_remote(&value))
         .unwrap_or_default();
+    Ok(at_root(&root, remote))
+}
+
+fn at_root(root: &Path, remote: String) -> Scope {
     let url = root.to_string_lossy().into_owned();
     let seed = if remote.is_empty() { &url } else { &remote };
     let digest = Sha256::digest(seed.as_bytes());
-    Ok(Scope {
+    Scope {
         scope_key: format!("s_{digest:x}")[..14].to_owned(),
         url,
         label: root
@@ -33,7 +48,7 @@ fn detect_with_env(path: &Path, env: &[(&str, &OsStr)]) -> io::Result<Scope> {
             .unwrap_or("scope")
             .into(),
         git_remote: remote,
-    })
+    }
 }
 
 /// Project a Git HTTP(S) remote for display or export. Never use this value
@@ -145,6 +160,30 @@ mod tests {
         ] {
             assert_eq!(public_git_remote(remote), remote);
         }
+    }
+
+    #[test]
+    fn a_folder_inside_another_repository_is_its_own_project() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().canonicalize().expect("root");
+        let folder = root.join("made/project");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let init = |at: &Path| {
+            let status = Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(at)
+                .status()
+                .expect("git");
+            assert!(status.success());
+        };
+        init(&root);
+        let around = detect(&folder).expect("surrounding project");
+        let own = detect_folder(&folder).expect("own project");
+        assert_eq!(Path::new(&own.url), folder);
+        assert_ne!(own.scope_key, around.scope_key);
+        // It keeps this identity once it becomes a repository itself.
+        init(&folder);
+        assert_eq!(detect_folder(&folder).expect("own repository"), own);
     }
 
     #[test]

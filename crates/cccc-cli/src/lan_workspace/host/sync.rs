@@ -72,8 +72,7 @@ pub(super) async fn checkout(group: &Group, id: &str, binding: &Binding) -> Resu
     let progress: Value = read_json(&dir.join("main.json"))?;
     ensure!(progress["destination"] == json!(dest), "checkout changed");
     group.current()?;
-    let scope = cccc_core::scope::detect(&dest)?;
-    ensure!(Path::new(&scope.url) == dest, "invalid project root");
+    let scope = cccc_core::scope::detect_folder(&dest)?;
     group_scope::attach_initial(&GroupStore::new(group.home.clone())?, id, scope)?;
     write_secret_json(&path, &progress)?;
     Ok(serde_json::from_value(progress)?)
@@ -258,8 +257,7 @@ async fn watch(
 
 /// Let the agent work in `path` from now on.
 fn pin(group: &Group, id: &str, actor: &Actor, path: &Path) -> Result<()> {
-    let scope = cccc_core::scope::detect(path)?;
-    ensure!(Path::new(&scope.url) == path, "invalid folder root");
+    let scope = cccc_core::scope::detect_folder(path)?;
     if actor.default_scope_key == scope.scope_key {
         return Ok(());
     }
@@ -374,8 +372,7 @@ async fn open_project(group: &Group, id: &str) -> Result<()> {
         super::super::cleanup::replace_project(&home, &wire)?;
         fs::create_dir_all(&dest)?;
         if let Some(id) = attach {
-            let scope = cccc_core::scope::detect(&dest)?;
-            ensure!(Path::new(&scope.url) == dest, "invalid project root");
+            let scope = cccc_core::scope::detect_folder(&dest)?;
             group_scope::attach_initial(&GroupStore::new(home.clone())?, &id, scope)?;
         }
         shared_group_net::open_agent_folder(&home, &wire, "user", &dest)?;
@@ -608,7 +605,16 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn one_persons_agents_work_in_one_folder() {
         let temp = tempfile::tempdir().unwrap();
-        let home = HomeLayout::from_path(temp.path().join("home")).unwrap();
+        // Some people keep their home directory in a Git repository.
+        let person = temp.path().join("person");
+        fs::create_dir(&person).unwrap();
+        let versioned = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&person)
+            .status()
+            .unwrap();
+        assert!(versioned.success());
+        let home = HomeLayout::from_path(person.join("home")).unwrap();
         home.initialize().unwrap();
         InstanceIdentity::load_or_create(&home).unwrap();
         let store = GroupStore::new(home.clone()).unwrap();
@@ -634,7 +640,7 @@ mod tests {
         let old = draft(&group, actors::find(&doc, "owner-old").unwrap());
         fs::create_dir_all(&old).unwrap();
         let old = old.canonicalize().unwrap();
-        let scope = cccc_core::scope::detect(&old).unwrap();
+        let scope = cccc_core::scope::detect_folder(&old).unwrap();
         store
             .mutate(&id, |doc| {
                 doc.scopes.push(scope.clone());

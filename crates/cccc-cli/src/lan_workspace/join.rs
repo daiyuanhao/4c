@@ -29,13 +29,14 @@ impl WorkspaceJoin {
             "expected a direct private IPv4 endpoint"
         );
         let group = JoinKey::decode(key)?.group_id;
+        let chosen = path.is_some();
         let parent = path
             .map(PathBuf::from)
             .unwrap_or_else(|| home.root().join("workspaces").join(&group));
         fs::create_dir_all(&parent)?;
         let parent = parent.canonicalize()?;
         ensure!(
-            cccc_core::scope::detect(&parent)?.url == parent.to_string_lossy(),
+            !chosen || cccc_core::scope::detect(&parent)?.url == parent.to_string_lossy(),
             "choose a workspace directory outside an existing Git repository"
         );
         let dest = parent.join("project");
