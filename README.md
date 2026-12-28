@@ -35,17 +35,6 @@ By default, 4C looks for a running local server first, usually on port `8848`. I
 
 Add a computer from **主机 → 添加 CCCC 主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2`–`⌘9` for other hosts. Choose **管理主机… → 新窗口** to work side by side. [Mac guide][mac-guide]
 
-<details>
-<summary>Verify the Mac download</summary>
-
-Save the [checksum file][sum] beside the DMG. Run this command in that folder and check for `OK` before opening the DMG.
-
-```sh
-shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
-```
-
-</details>
-
 ### CLI and Web UI
 
 **macOS** (Apple Silicon, macOS 11+) or **Linux** (x86-64, glibc 2.28+)

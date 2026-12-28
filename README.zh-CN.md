@@ -35,17 +35,6 @@ Apple 芯片 · macOS 13+ · 已签名并通过 Apple 公证
 
 在菜单栏选择「主机 → 添加 CCCC 主机…」或按 `⌘⇧N` 添加另一台电脑。用 `⌘1` 到 `⌘9` 切换，`⌘1` 返回本机。想并排看两个项目，在「管理主机…」中选「新窗口」。[查看 Mac 使用说明][mac-guide]
 
-<details>
-<summary>校验 Mac 安装包</summary>
-
-将[校验文件][sum]与 DMG 放到同一个文件夹，在该目录运行以下命令。看到 `OK` 后再打开安装包。
-
-```sh
-shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
-```
-
-</details>
-
 ### 命令行和网页端
 
 **macOS**（Apple 芯片，macOS 11 及以上）或 **Linux**（x86-64，glibc 2.28 及以上）

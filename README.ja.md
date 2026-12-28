@@ -35,17 +35,6 @@ Apple シリコン · macOS 13 以降 · 署名・Apple 公証済み
 
 メニューバーの「主机 → 添加 CCCC 主机…」（`⌘⇧N`）からホストを追加できます。`⌘1` でこの Mac に戻り、`⌘2`～`⌘9` で別のホストに切り替えます。「管理主机… → 新窗口」で複数のウィンドウを並べられます。[Mac 版ガイド][mac-guide]
 
-<details>
-<summary>Mac 版のチェックサムを確認する</summary>
-
-[チェックサムファイル][sum] と DMG を同じフォルダーに保存し、そのフォルダーで次のコマンドを実行します。`OK` と表示されたら DMG を開きます。
-
-```sh
-shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
-```
-
-</details>
-
 ### CLI と Web UI
 
 **macOS**（Apple シリコン、macOS 11 以降）または **Linux**（x86-64、glibc 2.28 以降）
