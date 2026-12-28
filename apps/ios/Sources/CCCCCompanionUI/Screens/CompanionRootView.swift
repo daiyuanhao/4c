@@ -33,6 +33,7 @@ public struct CompanionRootView: View {
     /// 宽屏且已加载 Web 工作台：左侧常驻待处理，右侧是工作台。
     @State private var isInboxDocked = false
     @State private var containerWidth: CGFloat = 0
+    @State private var containerHeight: CGFloat = 0
     @State private var isShowingHosts = false
     @State private var pairingSession: PairingSheetSession?
 
@@ -50,6 +51,11 @@ public struct CompanionRootView: View {
 
     private var isWide: Bool {
         horizontalSizeClass == .regular
+    }
+
+    /// 矮屏（如 iPhone Duo 外屏）的半高弹层会切掉底部操作按钮，改用能完整放下操作区的高度。
+    private var detailDetents: Set<PresentationDetent> {
+        containerHeight > 0 && containerHeight < 700 ? [.height(480), .large] : [.medium, .large]
     }
 
     private func sheetItem<Item>(_ source: Binding<Item?>) -> Binding<Item?> {
@@ -235,7 +241,7 @@ public struct CompanionRootView: View {
             )
             .preferredColorScheme(appearance.resolvedColorScheme)
             .environment(\.locale, store.resolvedLocale)
-            .presentationDetents([.medium, .large])
+            .presentationDetents(detailDetents)
             .presentationDragIndicator(.visible)
         }
         .sheet(item: sheetItem($selectedGroupChat)) { group in
@@ -274,6 +280,10 @@ public struct CompanionRootView: View {
             if docked { isShowingInbox = false }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+        // 连同安全区一起量，键盘弹出时高度不变
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom
+        } action: { containerHeight = $0 }
         .onChange(of: hasWebCapableHost) { _, _ in
             // 切到 Web 工作台后右侧详情不再存在，避免它突然变成弹窗
             guard isWide else { return }

@@ -24,7 +24,11 @@ public struct PairingView: View {
     @State private var errorMessage: String?
     @State private var isSubmitting: Bool = false
     @State private var isScannerActive: Bool = true
-    @FocusState private var isPayloadFocused: Bool
+    @FocusState private var focusedField: Field?
+
+    private enum Field {
+        case payload, address, relayToken, hostName, deviceName
+    }
 
     #if os(iOS)
     @State private var cameraAuthStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
@@ -89,7 +93,7 @@ public struct PairingView: View {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button(L10n.t("common.done")) {
-                        isPayloadFocused = false
+                        focusedField = nil
                     }
                 }
                 if parsedPayload != nil {
@@ -257,7 +261,7 @@ public struct PairingView: View {
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
-                .focused($isPayloadFocused)
+                .focused($focusedField, equals: .payload)
                 .padding(12)
                 .background(
                     RoundedRectangle(cornerRadius: CompanionTheme.Radius.control, style: .continuous)
@@ -269,7 +273,7 @@ public struct PairingView: View {
                 )
 
             Button {
-                isPayloadFocused = false
+                focusedField = nil
                 handleRawPayload(rawQRInput)
             } label: {
                 Text(L10n.t("common.continue"))
@@ -365,6 +369,7 @@ public struct PairingView: View {
                         : L10n.t("pairing.relay_only_placeholder"),
                     text: $endpointString
                 )
+                    .focused($focusedField, equals: .address)
                     .font(.subheadline.monospaced())
                     #if os(iOS)
                     .keyboardType(.URL)
@@ -387,6 +392,7 @@ public struct PairingView: View {
                         .foregroundStyle(CompanionTheme.inkSecondary)
                         .padding(.top, 4)
                     SecureField(L10n.t("pairing.relay_token_placeholder"), text: $relayAuthToken)
+                        .focused($focusedField, equals: .relayToken)
                         .font(.subheadline.monospaced())
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -408,6 +414,7 @@ public struct PairingView: View {
                     .foregroundStyle(CompanionTheme.inkSecondary)
                     .padding(.top, 4)
                 TextField(L10n.t("pairing.host_name_placeholder"), text: $hostDisplayName)
+                    .focused($focusedField, equals: .hostName)
                     .font(.subheadline)
                     .padding(11)
                     .background(
@@ -424,6 +431,7 @@ public struct PairingView: View {
                     .foregroundStyle(CompanionTheme.inkSecondary)
                     .padding(.top, 4)
                 TextField(L10n.t("pairing.this_device_placeholder"), text: $deviceName)
+                    .focused($focusedField, equals: .deviceName)
                     .font(.subheadline)
                     .padding(11)
                     .background(
@@ -476,7 +484,7 @@ public struct PairingView: View {
         errorMessage = nil
         do {
             let payload = try QRPairingParser.parse(raw)
-            isPayloadFocused = false
+            focusedField = nil
             withAnimation(CompanionMotion.snappy) {
                 parsedPayload = payload
                 isScannerActive = false
