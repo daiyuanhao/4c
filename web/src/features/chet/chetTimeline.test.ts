@@ -3,6 +3,9 @@ import { isChetRecord, type ChetRecord, type ChetStatus } from "../../services/a
 import { formatAttachmentSize, truncateChatId } from "./chetText";
 import {
   buildChetTimeline,
+  hasLiveWork,
+  hasOpenRequests,
+  liveTurnOwnerInputId,
   missingRequestIds,
   type ChetLiveView,
   type ChetRequestItem,
@@ -66,7 +69,7 @@ function receipt(id: string, inputId: string): ChetRecord {
   };
 }
 
-function groupInput(id: string, minute = 1): ChetRecord {
+function groupInput(id: string, minute = 1): Extract<ChetRecord, { kind: "group_input" }> {
   return {
     kind: "group_input",
     id,
@@ -105,7 +108,7 @@ function spoken(id: string, seq: number, role: "user" | "assistant"): ChetRecord
 /** Each item as `request:<id>` or `<role>:<turn>`, in timeline order. */
 const order = (records: ChetRecord[], live = view(), fetched = new Map()) =>
   buildChetTimeline(records, live, [], fetched).map((item) =>
-    item.kind === "request" ? `request:${item.id}` : `${item.role}:${item.text}`,
+    item.kind === "transcript" ? `${item.role}:${item.text}` : `${item.kind}:${item.id}`,
   );
 
 const requests = (records: ChetRecord[], live = view()) =>
@@ -220,12 +223,40 @@ describe("buildChetTimeline", () => {
     ]);
   });
 
+  it("keeps progress in history once without pending work or a live turn", () => {
+    const progress = { ...groupInput("update"), progress_only: true };
+    const records = [progress, progress];
+    expect(missingRequestIds(records)).toEqual([]);
+    const items = buildChetTimeline(records, view({ status: null }));
+    expect(items).toMatchObject([{ kind: "progress", id: "update", message: null }]);
+    expect(hasOpenRequests(items)).toBe(false);
+    expect(hasLiveWork(items)).toBe(false);
+    const live = {
+      turn_id: "turn",
+      input_ids: ["update"],
+      revision: 1,
+      thinking: "",
+      thinking_truncated: false,
+      activities: [],
+      text: "",
+    };
+    expect(liveTurnOwnerInputId(items, live)).toBeNull();
+    const mixed = buildChetTimeline(
+      [input("ask"), progress, { ...groupInput("another"), progress_only: false }],
+      view({ status: status({ working: ["ask"] }) }),
+    );
+    expect(mixed).toMatchObject([
+      { kind: "request", state: "working" },
+      { kind: "progress" },
+      { kind: "request", state: "waiting" },
+    ]);
+    expect(liveTurnOwnerInputId(mixed, { ...live, input_ids: ["ask", "update"] })).toBe("ask");
+  });
+
   it("reads an earlier page's Group message that a dispatch names", () => {
     const records = [dispatch("x", "old")];
     expect(missingRequestIds(records)).toEqual(["old"]);
-    const fetched = new Map([
-      ["old", groupInput("old") as Extract<ChetRecord, { kind: "group_input" }>],
-    ]);
+    const fetched = new Map([["old", groupInput("old")]]);
     const [item] = buildChetTimeline(records, view(), [], fetched) as ChetRequestItem[];
     expect(item).toMatchObject({ id: "old", source: "group", state: "unconfirmed" });
     expect(item.group?.message).toBeNull();

@@ -30,7 +30,11 @@ pub(crate) fn default_new_message_mode(args: &Map<String, Value>, native: bool) 
         Some(Value::Array(recipients)) => recipients.iter().filter_map(Value::as_str).any(is_user),
         _ => false,
     };
-    if to_user || native { "send" } else { "mail" }
+    if to_user || native || args.get("progress_only") == Some(&Value::Bool(true)) {
+        "send"
+    } else {
+        "mail"
+    }
 }
 
 /// A recipient the daemon would drop, such as a number in `to`, is refused rather than ignored,

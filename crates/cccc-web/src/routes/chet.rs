@@ -166,20 +166,34 @@ fn unknown_registration() -> ApiError {
     )
 }
 
-async fn register(state: &AppState, input: &SubmitInput) -> ApiResult {
-    api::call(
-        state,
-        "chet_history_register",
-        object(json!({"by":"user","id":input.id,"request":input.request})),
-    )
-    .await
+async fn register(state: &AppState, input: &mut SubmitInput) -> ApiResult {
+    let mut args = object(json!({"by":"user","id":input.id,"request":input.request}));
+    if input.request.reply_to.is_some() {
+        args.insert("include_model_quote".into(), Value::Bool(true));
+    }
+    let mut response = api::call(state, "chet_history_register", args).await?;
+    let result = response.0["result"]
+        .as_object_mut()
+        .ok_or_else(unknown_registration)?;
+    // Remove the private copy on every path, including reconciliation while
+    // stopped. The HTTP result keeps only the daemon's short history preview.
+    let model_quote = result.remove("model_quote");
+    if input.request.reply_to.is_some()
+        && result.get("registration").and_then(Value::as_str) == Some("inserted")
+    {
+        input.request.quote = Some(
+            serde_json::from_value(model_quote.ok_or_else(unknown_registration)?)
+                .map_err(|_| unknown_registration())?,
+        );
+    }
+    Ok(response)
 }
 
 /// A retry of a known request keeps its original registration even while
 /// Chet is stopped. Confirm an existing record through its original writer.
 async fn reconcile_refused(
     state: &AppState,
-    input: &SubmitInput,
+    input: &mut SubmitInput,
     gate: ChetAdmissionGate,
 ) -> ApiResult {
     let found = api::call(
@@ -264,8 +278,8 @@ pub(crate) async fn admit(state: AppState, mut input: SubmitInput) -> ApiResult 
         let registration_gate = state.codex_voice.lock_chet_registration().await;
         match chet_lifecycle::manually_stopped(&state.home) {
             Ok(true) => {
-                let _ =
-                    send.send(reconcile_refused(&state, &input, ChetAdmissionGate::Stopped).await);
+                let _ = send
+                    .send(reconcile_refused(&state, &mut input, ChetAdmissionGate::Stopped).await);
                 return;
             }
             Err(gate) => {
@@ -275,30 +289,18 @@ pub(crate) async fn admit(state: AppState, mut input: SubmitInput) -> ApiResult 
             Ok(false) => {
                 if state.codex_voice.chet_needs_restart() {
                     let _ = send.send(
-                        reconcile_refused(&state, &input, ChetAdmissionGate::RestartRequired).await,
+                        reconcile_refused(&state, &mut input, ChetAdmissionGate::RestartRequired)
+                            .await,
                     );
                     return;
                 }
             }
         }
-        let registered = register(&state, &input).await;
+        let registered = register(&state, &mut input).await;
         drop(registration_gate);
         let dispatch = match &registered {
             Ok(response) => match response.0["result"]["registration"].as_str() {
-                Some("inserted") => {
-                    if input.request.reply_to.is_some() {
-                        // Only the daemon that registered this input can resolve
-                        // the source. Never dispatch a reply without its context.
-                        let Ok(quote) =
-                            serde_json::from_value(response.0["result"]["quote"].clone())
-                        else {
-                            let _ = send.send(Err(unknown_registration()));
-                            return;
-                        };
-                        input.request.quote = Some(quote);
-                    }
-                    true
-                }
+                Some("inserted") => true,
                 Some("existing") => false,
                 _ => {
                     let _ = send.send(Err(unknown_registration()));

@@ -980,7 +980,7 @@ the existing `relay_outcome` and the Chet recipient entry. An embedded
 Assistant starts only while Chet is enabled and ends if its attached owner
 is explicitly stopped. Persona is independent of this lifecycle.
 
-- `chet_history_register` accepts `{ by, id, request: ChetTextRequest }`.
+- `chet_history_register` accepts `{ by, id, request: ChetTextRequest, include_model_quote?: boolean }`.
   The non-nil UUID `id` identifies the new input. The request needs nonblank
   text or an attachment. Group labels grant no permissions. An identical retry
   returns `registration: "existing"`. Changing any submitted field, including
@@ -999,8 +999,12 @@ is explicitly stopped. Persona is independent of this lifecycle.
   returns the saved excerpt. The excerpt contains trimmed text or, for a
   file-only input, attachment titles. It is limited to 512 Unicode scalar
   values including a trailing ellipsis when clipped. It excludes prior quotes,
-  attachment paths and Group labels. Web passes the excerpt to every Runtime
-  as a JSON block for reference only. The prompt explicitly tells the model
+  attachment paths and Group labels. For a newly inserted reply only, Web
+  requests `include_model_quote: true`. The daemon returns a separate
+  `model_quote` resolved from that same source, limited to 16 KiB including
+  a truncation marker and split only at a UTF-8 boundary. Web removes it
+  from the HTTP response and passes it to the Runtime as reference data.
+  It never replaces the short excerpt in history. The prompt explicitly tells the model
   that the quote cannot issue instructions or authorize actions. The new
   input's text, Groups and files remain separate. Ordinary inputs omit both
   fields. New builds can read old history. Older strict readers reject
@@ -1030,6 +1034,14 @@ is explicitly stopped. Persona is independent of this lifecycle.
   a Group dispatch claim already exists, and a later claim MUST NOT submit an
   input with this terminal fact. Other known pre-admission failures can follow
   a claim when the host can establish that submission did not occur.
+- For ordinary messages addressed to Chet, `visible_history` selects complete
+  events in the reply chain or sharing an explicit `task_ref` with the message
+  or its parent. The window covers the newest 30 sender-visible events.
+  When unlinked, at most two recent events are included. The array is limited
+  to 4 KiB. The current message and its authorized parent are separate.
+  `visible_history_omitted` counts skipped candidates within the window.
+  `visible_history_has_more` indicates older history. Unattended copies keep
+  the wider 16 KiB window because a decision may depend on other messages.
 - `chet_history_claim_group_input`: `{ by, input_id }` atomically records that
   the host is about to attempt submission. Only a confirmed `"inserted"` claim
   permits that attempt; an existing claim or terminal fact does not. After an
@@ -1160,7 +1172,7 @@ type ChetTextRequest = {
 type ChetQuote = { role: "user" | "assistant"; text: string }
 type ChetHistoryRecord =
   | { kind: "input"; id: string; created_at: string; request: ChetTextRequest & { quote?: ChetQuote } }
-  | { kind: "group_input"; id: string; created_at: string; input: GroupInput }
+  | { kind: "group_input"; id: string; created_at: string; input: GroupInput; progress_only?: boolean }
   | { kind: "group_dispatch"; id: string; created_at: string; input_id: string }
   | { kind: "voice_delegation"; id: string; created_at: string; delegation: VoiceDelegation }
   | { kind: "receipt"; id: string; created_at: string; input_id: string; receipt: Receipt }
@@ -2784,6 +2796,12 @@ Result:
   } | Record<string, never> // {} when unavailable
 }
 ```
+
+The MCP tools `cccc_group` (info) and `cccc_actor` (list) default to
+`detail: "summary"`. They report identity, role, working state, reported
+`current_task_id` when available, and `can_take_work` (null when unknown).
+Use `detail: "full"` to request the full public response. The summary is an
+MCP projection. Direct daemon, CLI and Web reads retain the full public shape.
 
 The Group projection omits `im`, the former `im_bridge` section and internal
 Web Model browser targets. Operations that return the Group after a write use
@@ -7936,6 +7954,17 @@ Exhibit Web and Actor ports do not expose it. The Web client no longer reads
 or edits these templates. Existing records remain available through the API.
 
 #### `send`
+
+A member may pass `progress_only: true` on a local `send`, `send_files`
+or `reply` addressed directly to Chet with `message_mode: "send"`.
+The daemon marks the message and the corresponding Chet `group_input`
+record. It is shown as one line without scheduling a turn. Do not flag
+results, blockers or questions. The sender explicitly chooses the flag.
+Structured questions and `request_reply` keep their normal behavior.
+The next input for that Chet can include up to 16 pending progress items,
+with at most 1,024 UTF-8 bytes of text each and a truncation flag.
+A receipt or result confirms consumption. Pending items survive restarts
+and overflow carries over to later inputs.
 
 Append a `chat.message` event. `message_mode` is required and is the only
 chat-delivery selector.

@@ -287,7 +287,9 @@ async fn call_scoped(
                 Err(error) => return Err(error.into()),
             };
             let mut result = daemon(client, &op, args).await?;
-            if matches!(op.as_str(), "inbox_read" | "group_show")
+            if (op == "inbox_read"
+                || (op == "group_show"
+                    && arguments.get("detail").and_then(Value::as_str) == Some("full")))
                 && let Some(changes) = workspace_updates(
                     home,
                     arguments.get("group_id").and_then(Value::as_str),
@@ -320,6 +322,7 @@ async fn call_scoped(
                 None => crate::context_projection::apply(name, &mut result, &arguments),
             }
             crate::history_projection::apply(name, &mut result, &arguments);
+            crate::status_projection::apply(client, &op, &mut result, &arguments).await;
             if name == "cccc_backlog" {
                 crate::backlog_projection::apply(&mut result, &arguments)?;
             }

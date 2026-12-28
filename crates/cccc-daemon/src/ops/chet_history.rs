@@ -420,12 +420,19 @@ fn register(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     require_user(request)?;
     let id: Uuid = value(request, "id")?;
     let input: TextRequest = value(request, "request")?;
-    let (status, quote) = store(home, request)?
-        .register_input_with_quote(id, input)
+    let saved = store(home, request)?
+        .register_input_for_dispatch(id, input)
         .map_err(map_error)?;
-    let mut result = json!({"registration":registration(status)});
-    if let Some(quote) = quote {
+    let mut result = json!({"registration":registration(saved.status)});
+    if let Some(quote) = saved.quote {
         result["quote"] = json!(quote);
+    }
+    // Older Web hosts relay this response verbatim. Opt in only at the
+    // server-side handoff that consumes the private field before replying.
+    if request.args.get("include_model_quote") == Some(&Value::Bool(true))
+        && let Some(quote) = saved.model_quote
+    {
+        result["model_quote"] = json!(quote);
     }
     object(result)
 }
@@ -456,6 +463,7 @@ fn group_input(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         return Err(OpError::new("group_changed", "Group generation changed"));
     }
     let path = groups.ledger_path(&group.group_id).map_err(OpError::io)?;
+    let mut progress_only = false;
     let (valid, unavailable) = ledger::inspect_status(&path, |events, positions, generations| {
         let Some(index) = positions.get(&input.event_id).copied() else {
             return (false, true);
@@ -463,6 +471,7 @@ fn group_input(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         let Some(event) = events.get(index) else {
             return (false, true);
         };
+        progress_only = chet_history::is_progress(event);
         // Imported events remain visible history but are not fresh work in
         // this Group generation.
         if events
@@ -578,9 +587,9 @@ fn group_input(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         });
     }
     let (id, status) = store(home, request)?
-        .register_group_input(input)
+        .register_group_input_with_mode(input, progress_only)
         .map_err(map_error)?;
-    object(json!({"id":id,"registration":registration(status)}))
+    object(json!({"id":id,"registration":registration(status),"progress_only":progress_only}))
 }
 
 fn claim_group_input(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -785,7 +794,7 @@ mod tests {
         let register = |args| call(&home, "chet_history_register", args);
         let original = json!({"by":"user","id":source,"request":{"text":"private","context":null}});
         assert!(register(original.clone()).ok);
-        let mut args = json!({"by":"user","chet":other.id,"id":reply,
+        let mut args = json!({"by":"user","chet":other.id,"id":reply,"include_model_quote":true,
             "request":{"text":"follow up","context":null,"reply_to":source}});
         let foreign = register(args.clone()).error.expect("foreign source");
         assert_eq!(foreign.code, "invalid_args");
@@ -799,7 +808,8 @@ mod tests {
         // The same UUID in another Chet must resolve to its local body only.
         let mut local = original;
         local["chet"] = json!(other.id);
-        local["request"]["text"] = json!("local");
+        let local_text = format!("{}local end", "本".repeat(600));
+        local["request"]["text"] = json!(local_text);
         assert!(register(local).ok);
         let local_result = call(
             &home,
@@ -816,10 +826,28 @@ mod tests {
             register(forged).error.expect("untrusted quote").code,
             "invalid_args"
         );
+        let inserted = register(args.clone());
         assert_eq!(
-            register(args.clone()).result["quote"],
-            json!({"role":"user","text":"local"})
+            inserted.result["quote"]["text"],
+            format!("{}…", "本".repeat(511))
         );
+        assert_eq!(
+            inserted.result["model_quote"],
+            json!({"role":"user","text":local_text})
+        );
+        let retry = register(args.clone());
+        assert_eq!(retry.result["quote"], inserted.result["quote"]);
+        assert!(!retry.result.contains_key("model_quote"));
+        // A caller that did not request the private handoff gets only the preview.
+        let mut public = args.clone();
+        public["id"] = json!(Uuid::new_v4());
+        public
+            .as_object_mut()
+            .expect("args")
+            .remove("include_model_quote");
+        let public = register(public);
+        assert_eq!(public.result["quote"], inserted.result["quote"]);
+        assert!(!public.result.contains_key("model_quote"));
         args["request"]["reply_to"] = json!(result);
         assert_eq!(
             register(args.clone())
@@ -834,6 +862,10 @@ mod tests {
             let response = register(args.clone());
             assert_eq!(response.result["registration"], status);
             assert_eq!(response.result["quote"], expected);
+            assert_eq!(
+                response.result.get("model_quote"),
+                (status == "inserted").then_some(&expected)
+            );
         }
         let history = call(
             &home,
@@ -845,6 +877,67 @@ mod tests {
         assert_eq!(saved["reply_to"], json!(result));
         assert_eq!(saved["quote"], expected);
         assert!(!history.result["records"].to_string().contains("private"));
+    }
+
+    #[test]
+    fn progress_only_is_explicit_and_never_silences_requests() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("home layout");
+        let groups = cccc_core::GroupStore::new(home.clone()).expect("groups");
+        let mut group = groups.create("Progress", "").expect("group");
+        let mut actor = cccc_contracts::Actor::new("worker");
+        actor.runtime = cccc_contracts::ActorRuntime::WebModel;
+        group.actors.push(actor.clone());
+        groups.save(&group).expect("save");
+        let send = |mode: &str, flag: Value, target: &str| {
+            call(
+                &home,
+                "send",
+                json!({"group_id":group.group_id,"by":"worker","to":[target],
+                "text":"status?", "message_mode":mode,"progress_only":flag}),
+            )
+        };
+        assert!(!send("send", json!("true"), "@chet").ok);
+        assert!(!send("send", json!(true), "user").ok);
+        for (mode, flag, quiet) in [
+            ("send", true, true),
+            ("send", false, false),
+            ("request_reply", true, false),
+        ] {
+            let sent = send(mode, json!(flag), "@chet");
+            assert!(sent.ok, "{:?}", sent.error);
+            let event = &sent.result["event"];
+            assert_eq!(event["data"]["progress_only"] == true, quiet);
+            let input = GroupInput {
+                group_id: group.group_id.clone(),
+                group_generation: connect_groups::generation(&group),
+                event_id: event["id"].as_str().expect("id").into(),
+                reply_to: None,
+                sender: GroupInputSender::Actor {
+                    actor_id: actor.id.clone(),
+                    actor_generation: actors::generation_identity(&actor),
+                },
+            };
+            let registered = call(
+                &home,
+                "chet_history_group_input",
+                json!({"by":"user","input":input}),
+            );
+            assert!(registered.ok, "{:?}", registered.error);
+            assert_eq!(registered.result["progress_only"], quiet);
+            let view = call(
+                &home,
+                "chet_history_list",
+                json!({"by":"user","limit":1,"resolve_sources":true}),
+            );
+            assert_eq!(view.result["records"][0]["progress_only"] == true, quiet);
+            let claimed = call(
+                &home,
+                "chet_history_claim_group_input",
+                json!({"by":"user","input_id":registered.result["id"]}),
+            );
+            assert_eq!(claimed.ok, !quiet);
+        }
     }
 
     #[test]

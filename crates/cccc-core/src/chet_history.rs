@@ -2,6 +2,36 @@
 //! that a Runtime received or completed it.
 use cccc_contracts::chet::{GroupInput, GroupInputSender, ImDeliveryStatus, ImInput};
 
+mod progress;
+pub use progress::Progress;
+
+/// Only the validated ledger source can make a Chet input display-only.
+#[must_use]
+pub fn is_progress(event: &cccc_contracts::Event) -> bool {
+    event.kind == "chat.message"
+        && !matches!(
+            event.by.as_str(),
+            "" | "system" | "user" | crate::actors::CHET_SERVICE_PRINCIPAL
+        )
+        && event.data.get("progress_only") == Some(&serde_json::Value::Bool(true))
+        && event
+            .data
+            .get("message_mode")
+            .and_then(serde_json::Value::as_str)
+            == Some("send")
+        && event
+            .data
+            .get("question")
+            .is_none_or(serde_json::Value::is_null)
+        && event
+            .data
+            .get("to")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(
+                |to| matches!(to.as_slice(), [id] if id == crate::actors::CHET_SERVICE_PRINCIPAL),
+            )
+}
+
 /// Attachments one IM message may list, stored or failed.
 const MAX_IM_ATTACHMENTS: usize = 64;
 use fs2::FileExt;
@@ -21,6 +51,7 @@ const INITIALIZED: &[u8] = b"CCCC_CHET_HISTORY_V1\n";
 const MAX_LINE: u64 = 1024 * 1024;
 const MAX_PAGE_BYTES: u64 = 1024 * 1024;
 const MAX_QUOTE_CHARS: usize = 512;
+const MAX_MODEL_QUOTE_BYTES: usize = 16 * 1024;
 
 /// A label captured with the input, not an authorization or a workspace path.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -63,6 +94,41 @@ pub struct TextRequest {
 pub struct TextQuote {
     pub role: TranscriptRole,
     pub text: String,
+}
+
+impl TextQuote {
+    fn preview(&self) -> Self {
+        let body = self.text.trim();
+        let mut text: String = body.chars().take(MAX_QUOTE_CHARS).collect();
+        if text.len() < body.len() {
+            text.pop();
+            text.push('…');
+        }
+        Self {
+            role: self.role.clone(),
+            text,
+        }
+    }
+
+    fn for_model(mut self) -> Self {
+        const MARKER: &str = "\n[Quoted message truncated at 16 KiB]";
+        if self.text.len() > MAX_MODEL_QUOTE_BYTES {
+            let end = self
+                .text
+                .floor_char_boundary(MAX_MODEL_QUOTE_BYTES - MARKER.len());
+            self.text.truncate(end);
+            self.text.push_str(MARKER);
+        }
+        self
+    }
+}
+
+/// Only the preview belongs in the journal and the public response.
+/// The model copy is available once, after a confirmed append.
+pub struct TextRegistration {
+    pub status: Registration,
+    pub quote: Option<TextQuote>,
+    pub model_quote: Option<TextQuote>,
 }
 
 /// Validate a Group label carried by a Chet text input.
@@ -200,6 +266,8 @@ pub enum Record {
         id: Uuid,
         created_at: String,
         input: GroupInput,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        progress_only: bool,
     },
     /// The host may have submitted this Group input after this durable claim.
     /// A restart must not automatically submit it a second time.
@@ -350,16 +418,10 @@ impl Record {
             }
             _ => return None,
         };
-        let body = body.trim();
-        if body.is_empty() {
+        if body.trim().is_empty() {
             return None;
         }
-        let mut text: String = body.chars().take(MAX_QUOTE_CHARS).collect();
-        if text.len() < body.len() {
-            text.pop();
-            text.push('…');
-        }
-        Some(TextQuote { role, text })
+        Some(TextQuote { role, text: body })
     }
 
     fn id(&self) -> Uuid {
@@ -666,12 +728,23 @@ impl Store {
             .map(|(status, _)| status)
     }
 
-    /// Return the exact excerpt kept in history for the runtime handoff.
+    /// Return only the excerpt kept in history, including on a retry.
     pub fn register_input_with_quote(
         &self,
         id: Uuid,
         request: TextRequest,
     ) -> Result<(Registration, Option<TextQuote>), Error> {
+        self.register_input_for_dispatch(id, request)
+            .map(|registration| (registration.status, registration.quote))
+    }
+
+    /// Resolve the referenced record in the same locked, Chet-scoped scan
+    /// that checks the submitted ID. No second lookup or client text is needed.
+    pub fn register_input_for_dispatch(
+        &self,
+        id: Uuid,
+        request: TextRequest,
+    ) -> Result<TextRegistration, Error> {
         self.register_input_with(id, request, |file, data| {
             file.write_all(data)?;
             file.sync_all()
@@ -683,7 +756,7 @@ impl Store {
         id: Uuid,
         mut request: TextRequest,
         write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
-    ) -> Result<(Registration, Option<TextQuote>), Error> {
+    ) -> Result<TextRegistration, Error> {
         if id.is_nil() {
             return Err(Error::Invalid("an input ID is required"));
         }
@@ -711,12 +784,17 @@ impl Store {
             if prior != request {
                 return Err(Error::IdConflict);
             }
-            return Ok((self.confirm_existing()?, saved));
+            return Ok(TextRegistration {
+                status: self.confirm_existing()?,
+                quote: saved,
+                model_quote: None,
+            });
         }
         if request.reply_to.is_some() && quote.is_none() {
             return Err(Error::Invalid("invalid reply_to"));
         }
-        request.quote = quote.clone();
+        let preview = quote.as_ref().map(TextQuote::preview);
+        request.quote = preview.clone();
         self.append_with(
             &Record::Input {
                 id,
@@ -725,7 +803,11 @@ impl Store {
             },
             write,
         )?;
-        Ok((Registration::Inserted, quote))
+        Ok(TextRegistration {
+            status: Registration::Inserted,
+            quote: preview,
+            model_quote: quote.map(TextQuote::for_model),
+        })
     }
 
     pub fn record_voice_delegation(
@@ -776,7 +858,18 @@ impl Store {
     /// replay model work. A caller that lost confirmation must reconcile any
     /// separate admission state before deciding what to do.
     pub fn register_group_input(&self, input: GroupInput) -> Result<(Uuid, Registration), Error> {
-        self.register_group_input_with(input, |file, data| {
+        self.register_group_input_with_mode(input, false)
+    }
+
+    pub fn register_group_input_with_mode(
+        &self,
+        input: GroupInput,
+        progress_only: bool,
+    ) -> Result<(Uuid, Registration), Error> {
+        if progress_only && !matches!(input.sender, GroupInputSender::Actor { .. }) {
+            return Err(Error::Invalid("only members can report progress"));
+        }
+        self.register_group_input_with(input, progress_only, |file, data| {
             file.write_all(data)?;
             file.sync_all()
         })
@@ -809,7 +902,11 @@ impl Store {
                 return Err(Error::IdConflict);
             }
             match record {
-                Record::GroupInput { id, .. } if id == input_id => found = true,
+                Record::GroupInput {
+                    id,
+                    progress_only: false,
+                    ..
+                } if id == input_id => found = true,
                 Record::GroupDispatch {
                     input_id: prior, ..
                 }
@@ -1116,6 +1213,7 @@ impl Store {
     fn register_group_input_with(
         &self,
         input: GroupInput,
+        progress_only: bool,
         write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
     ) -> Result<(Uuid, Registration), Error> {
         let valid = |value: &str| !value.is_empty() && value.trim() == value && value.len() <= 4096;
@@ -1145,13 +1243,16 @@ impl Store {
         self.scan(|record| {
             collision |= record.id() == id;
             if let Record::GroupInput {
-                id, input: prior, ..
+                id,
+                input: prior,
+                progress_only: prior_progress,
+                ..
             } = record
                 && prior.group_id == input.group_id
                 && prior.group_generation == input.group_generation
                 && prior.event_id == input.event_id
             {
-                if prior != input {
+                if prior != input || prior_progress != progress_only {
                     return Err(Error::IdConflict);
                 }
                 if existing.replace(id).is_some() {
@@ -1171,6 +1272,7 @@ impl Store {
                 id,
                 created_at: cccc_contracts::utc_now(),
                 input,
+                progress_only,
             },
             write,
         )?;
@@ -2023,7 +2125,12 @@ fn scan_group_input_states(file: &mut File, end: u64) -> Result<GroupInputStates
                 }
             }
             Record::ImDispatch { .. } | Record::ImDelivery { .. } => {}
-            Record::GroupInput { id, input, .. } => {
+            Record::GroupInput {
+                id,
+                input,
+                progress_only,
+                ..
+            } => {
                 if !known_inputs.insert(id) {
                     return Err(Error::Corrupt);
                 }
@@ -2040,7 +2147,11 @@ fn scan_group_input_states(file: &mut File, end: u64) -> Result<GroupInputStates
                         GroupInputFact {
                             input_id: id,
                             sender_actor_generation,
-                            stage: GroupInputStage::Waiting,
+                            stage: if progress_only {
+                                GroupInputStage::Terminal
+                            } else {
+                                GroupInputStage::Waiting
+                            },
                         },
                     )
                     .is_some()
@@ -2379,6 +2490,120 @@ mod tests {
                 actor_generation: "actor-generation".into(),
             },
         }
+    }
+
+    #[test]
+    fn progress_only_waits_for_a_receipt_and_survives_restart() {
+        let (temp, store) = fixture();
+        let source = group_input();
+        let (progress, _) = store
+            .register_group_input_with_mode(source.clone(), true)
+            .expect("progress");
+        assert_eq!(
+            store
+                .register_group_input_with_mode(source.clone(), true)
+                .expect("retry"),
+            (progress, Registration::Existing)
+        );
+        assert!(store.claim_group_input(progress).is_err());
+        assert!(store.register_group_input(source.clone()).is_err());
+
+        let prepare = |id, inactive| {
+            Store::new(temp.path())
+                .prepare_progress(id, false, inactive, |source| {
+                    Ok(Some(serde_json::json!(source.event_id)))
+                })
+                .expect("progress")
+        };
+        let input = || {
+            let id = Uuid::new_v4();
+            store.register_input(id, request("next")).expect("input");
+            id
+        };
+        let first = input();
+        assert!(matches!(prepare(first, None), Progress::Ready(items) if items.len() == 1));
+        let second = input();
+        // A queued input still owns its prefix, but a restart without
+        // evidence of admission must not consume it.
+        assert!(
+            matches!(prepare(second, None), Progress::Pending { input_id, .. } if input_id == first)
+        );
+        assert!(matches!(prepare(second, Some(first)), Progress::Ready(items) if items.len() == 1));
+        store
+            .register_group_input_with_mode(
+                GroupInput {
+                    event_id: "later".into(),
+                    ..source
+                },
+                true,
+            )
+            .expect("later");
+        store
+            .record_receipt(
+                Uuid::new_v4(),
+                second,
+                Receipt {
+                    generation: "gen".into(),
+                    turn_id: "turn".into(),
+                },
+            )
+            .expect("accepted");
+        let last = input();
+        assert!(
+            matches!(prepare(last, None), Progress::Ready(items) if items == [serde_json::json!("later")])
+        );
+        store
+            .record_result(Uuid::new_v4(), vec![last], im_outcome("ok"))
+            .expect("done");
+        assert!(matches!(prepare(input(), None), Progress::Ready(items) if items.is_empty()));
+    }
+
+    #[test]
+    fn progress_only_keeps_overflow_and_releases_a_refused_carrier() {
+        let (temp, store) = fixture();
+        let home = crate::HomeLayout::from_path(temp.path()).expect("home");
+        for i in 0..17 {
+            let input = GroupInput {
+                event_id: format!("step-{i}"),
+                ..group_input()
+            };
+            store
+                .register_group_input_with_mode(input, true)
+                .expect("progress");
+        }
+        let prepare = |s: &Store, id| {
+            let progress = s
+                .prepare_progress(id, false, None, |source| {
+                    Ok(Some(serde_json::json!(source.event_id)))
+                })
+                .expect("progress");
+            let Progress::Ready(items) = progress else {
+                panic!("no pending input")
+            };
+            items
+        };
+        let first = Uuid::new_v4();
+        store
+            .register_input(first, request("first"))
+            .expect("input");
+        assert!(prepare(&Store::for_home(&home.for_chet("other")), first).is_empty());
+        let batch = prepare(&store, first);
+        assert_eq!(batch.len(), 16);
+        store
+            .record_not_started(Uuid::new_v4(), first, StartFailure::AssistantUnavailable)
+            .expect("refusal");
+        let second = Uuid::new_v4();
+        store
+            .register_input(second, request("retry"))
+            .expect("input");
+        assert_eq!(prepare(&store, second), batch);
+        store
+            .record_result(Uuid::new_v4(), vec![second], im_outcome("ok"))
+            .expect("done");
+        assert_eq!(
+            prepare(&store, Uuid::new_v4()),
+            [serde_json::json!("step-16")]
+        );
     }
 
     #[test]
@@ -3273,11 +3498,12 @@ mod tests {
         assert!(matches!(lost, Err(Error::Unknown(_))));
 
         let reopened = Store::new(home.path());
-        let (status, quote) = reopened
-            .register_input_with_quote(reply, submitted)
+        let retry = reopened
+            .register_input_for_dispatch(reply, submitted)
             .expect("retry");
-        assert_eq!(status, Registration::Existing);
-        let quote = quote.expect("persisted excerpt");
+        assert_eq!(retry.status, Registration::Existing);
+        assert!(retry.model_quote.is_none());
+        let quote = retry.quote.expect("persisted excerpt");
         assert_eq!(quote.role, TranscriptRole::User);
         assert_eq!(quote.text, format!("{}中…", "中🦀".repeat(255)));
         let without_reply = request("second message");
@@ -3294,6 +3520,51 @@ mod tests {
             .expect("next");
         assert_eq!(quote.expect("no nested quote").text, "second message");
         assert_eq!(reopened.page(None, 10).expect("page").records.len(), 3);
+    }
+
+    #[test]
+    fn chet_quote_caps_model_text_at_utf8_boundaries_without_changing_the_preview() {
+        let (_temp, store) = fixture();
+        let original = Uuid::new_v4();
+        let exact = "🦀".repeat(4096);
+        store
+            .register_input(original, request(&exact))
+            .expect("exactly 16 KiB");
+        let result = Uuid::new_v4();
+        let long = format!("{}end of source", "中文🦀".repeat(1800));
+        store
+            .record_result(result, vec![original], im_outcome(&long))
+            .expect("long answer");
+        for id in [original, result] {
+            let input = TextRequest {
+                reply_to: Some(id),
+                ..request("follow up")
+            };
+            let first = store
+                .register_input_for_dispatch(Uuid::new_v4(), input.clone())
+                .expect("first");
+            let preview = first.quote.expect("excerpt");
+            assert_eq!(preview.text.chars().count(), 512);
+            assert!(preview.text.ends_with('…'));
+            let model = first.model_quote.expect("model body");
+            assert_eq!(model.role, preview.role);
+            if id == original {
+                assert_eq!(model.text, exact);
+            } else {
+                let prefix = model
+                    .text
+                    .strip_suffix("\n[Quoted message truncated at 16 KiB]")
+                    .expect("explicit truncation");
+                assert!(long.starts_with(prefix));
+                assert!((16 * 1024 - 3..=16 * 1024).contains(&model.text.len()));
+            }
+            // A deliberate resend has a new ID and receives the same original.
+            let resend = store
+                .register_input_for_dispatch(Uuid::new_v4(), input)
+                .expect("resend");
+            assert_eq!(resend.model_quote.as_ref(), Some(&model));
+            assert_eq!(resend.quote.as_ref(), Some(&preview));
+        }
     }
 
     #[test]
@@ -3399,6 +3670,19 @@ mod tests {
             store.register_input(id, req).expect("retry"),
             Registration::Existing
         );
+
+        let reply = store
+            .register_input_for_dispatch(
+                Uuid::new_v4(),
+                TextRequest {
+                    reply_to: Some(id),
+                    ..request("describe the attachment")
+                },
+            )
+            .expect("file-only source");
+        let quoted = reply.model_quote.expect("attachment titles");
+        assert_eq!(quoted.text, "shot.png");
+        assert_eq!(quoted.role, TranscriptRole::User);
 
         // Exceeding 10 groups or 10 attachments must be rejected.
         assert!(matches!(

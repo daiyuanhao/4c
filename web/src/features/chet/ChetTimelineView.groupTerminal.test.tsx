@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { ChetGroupSource } from "../../services/api/chet";
-import type { ChetRequestItem } from "./chetTimeline";
+import type { ChetProgressItem, ChetRequestItem, ChetTimelineItem } from "./chetTimeline";
 import { ChetTimeline, type ChetRequestActions } from "./ChetTimelineView";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -99,9 +99,10 @@ afterEach(() => {
 });
 
 function render(
-  items: ChetRequestItem[],
+  items: ChetTimelineItem[],
   onBringToTerminal?: (c: string, g: string | null) => void,
   hasOlder = false,
+  onOpenGroupMessage?: (group: string, event: string) => void,
 ) {
   act(() =>
     root.render(
@@ -114,6 +115,7 @@ function render(
         onLoadOlder={vi.fn()}
         isDark={false}
         actions={actions}
+        onOpenGroupMessage={onOpenGroupMessage}
         onBringToTerminal={onBringToTerminal}
       />,
     ),
@@ -144,4 +146,36 @@ it("asks for the Group when the answer opens loaded history and earlier pages ar
 it("offers nothing where no terminal can open", () => {
   render([answered("a", "g1")]);
   expect(host.querySelector("[data-bring]")).toBeNull();
+});
+
+it("shows a single progress line that can open its Group but never offers a send or retry", () => {
+  const open = vi.fn();
+  const progress: ChetProgressItem = {
+    kind: "progress",
+    id: "p1",
+    createdAt: available.sent_at,
+    input: {
+      group_id: "g1",
+      group_generation: "gen",
+      event_id: "source-1",
+      sender: { kind: "actor", actor_id: "dev" },
+      reply_to: null,
+    },
+    message: { ...available, text: "First step done.\n   Checking the output." },
+  };
+  render([progress], undefined, false, open);
+  const line = host.querySelector<HTMLButtonElement>("button[data-chet-progress]");
+  expect(line?.textContent).toContain("First step done. Checking the output.");
+  expect(line?.textContent).toContain("Design");
+  expect(
+    host.querySelector("[data-chet-request], [data-chet-state], [data-chet-answer]"),
+  ).toBeNull();
+  expect(host.querySelectorAll("button")).toHaveLength(1);
+  line!.click();
+  expect(open).toHaveBeenCalledWith("g1", "source-1");
+  render([{ ...progress, message: { status: "unavailable" } }], undefined, false, open);
+  expect(host.querySelector("[data-chet-progress]")?.textContent).toContain(
+    "chet.groupMessageUnavailable",
+  );
+  expect(host.querySelector("button")).toBeNull();
 });

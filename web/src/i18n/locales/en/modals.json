@@ -1125,6 +1125,7 @@
     "voiceRunHint": "Chet's voice transcript for this call. Written results that were saved appear separately.",
     "voiceDelegation": "Voice request",
     "voiceDelegationHint": "The text handed to Chet during a call.",
+    "groupProgress": "Progress",
     "openInGroup": "Open in Group",
     "groupMessageCopy": "A message to you, copied while unattended mode was on.",
     "groupMessageTruncated": "Only the beginning is shown; the full text is in the Group.",

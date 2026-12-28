@@ -159,7 +159,8 @@ export type ChetRecord =
       kind: "voice_delegation";
       delegation: { call_id: string; delegation_id: string; text: string };
     })
-  | (Base & { kind: "group_input"; input: ChetGroupInput })
+  /** A progress-only input is context for a later turn, never its own pending request. */
+  | (Base & { kind: "group_input"; input: ChetGroupInput; progress_only?: boolean })
   /** The host took a Group message to submit: not proof that a Runtime received it. */
   | (Base & { kind: "group_dispatch"; input_id: string })
   | (Base & { kind: "im_input"; input: ChetImInput })
@@ -496,7 +497,10 @@ export function isChetRecord(value: unknown): value is ChetRecord {
         isString(value.delegation.text)
       );
     case "group_input":
-      return isGroupInput(value.input);
+      return (
+        isGroupInput(value.input) &&
+        (value.progress_only === undefined || typeof value.progress_only === "boolean")
+      );
     case "group_dispatch":
       return isString(value.input_id);
     case "im_input":

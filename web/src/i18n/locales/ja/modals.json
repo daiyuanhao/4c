@@ -1125,6 +1125,7 @@
     "voiceRunHint": "この通話での Chet の音声の文字起こしです。保存された文字の結果は別に表示されます。",
     "voiceDelegation": "音声からの依頼",
     "voiceDelegationHint": "通話中に Chet へ渡された文字です。",
+    "groupProgress": "進捗",
     "openInGroup": "グループで開く",
     "groupMessageCopy": "あなた宛てのメッセージの、無人対応中の写しです。",
     "groupMessageTruncated": "冒頭のみ表示しています。全文はグループにあります。",

@@ -5,6 +5,7 @@ use crate::group_prompts::{DEFAULT_PREAMBLE_BODY, read_preamble};
 use crate::group_scope::{EffectiveScope, configured_scope};
 use crate::{GroupDoc, GroupStore, HomeLayout};
 
+const CHET_PROGRESS_GUIDANCE: &str = "For a routine update to Chet only, use mode=send with progress_only=true. Chet sees it on the next turn. Omit this flag for results, blockers and questions.";
 pub const NEW_MESSAGE_MODE_GUIDANCE: &str = "New messages: use mode=\"mail\" unless delayed awareness would cost more than interrupting the recipient; then use mode=\"send\". Use mode=\"request_reply\" only when a concrete reply is also required. Do not send routine noise. Mail is agent-only. Never mix user and agent recipients in one message; send separate messages when both audiences need different actions.";
 pub const NATIVE_MESSAGE_MODE_GUIDANCE: &str = "Native collaboration defaults to mode=\"send\" for timely communication. Use mode=\"request_reply\" when a concrete reply is required; choose mode=\"mail\" explicitly for asynchronous Inbox work, whose notification may be delayed. Do not send routine noise. Mail is agent-only; keep user and agent audiences in separate messages.";
 pub const EXISTING_MESSAGE_REPLY_GUIDANCE: &str =
@@ -169,6 +170,7 @@ fn render_with_body(
             "- Silent turn: if a turn needs no visible reply to `user`, output `[NO_REPLY]` (or keep assistant output empty)."
                 .into(),
             format!("- {NEW_MESSAGE_MODE_GUIDANCE}"),
+            format!("- {CHET_PROGRESS_GUIDANCE}"),
             format!("- {USER_QUESTION_GUIDANCE}"),
             "- Use CCCC MCP tools (`cccc_message_send`, `cccc_message_reply`, `cccc_file_send`, `cccc_task`, `cccc_presentation`, etc.) when messaging `@peers` / other agents, answering cross-group Connect or Chet messages, sending file attachments, or updating shared tasks/presentations."
                 .into(),
@@ -182,6 +184,7 @@ fn render_with_body(
             "CCCC Protocol:".into(),
             format!("- {}", if actor.external_session_id.is_empty() { NEW_MESSAGE_MODE_GUIDANCE } else { NATIVE_MESSAGE_MODE_GUIDANCE }),
             format!("- {EXISTING_MESSAGE_REPLY_GUIDANCE}"),
+            format!("- {CHET_PROGRESS_GUIDANCE}"),
             format!("- {USER_QUESTION_GUIDANCE}"),
             "- Before replying, verify `event_id`; before any message, verify `to` and make the audience explicit when it differs."
                 .into(),

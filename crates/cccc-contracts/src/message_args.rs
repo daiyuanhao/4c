@@ -131,6 +131,7 @@ const CHAT_CHECKED: &[&str] = &[
 ];
 
 const SEND: &[&str] = &[
+    "progress_only",
     "path",
     "reply_to",
     "quote_text",
@@ -143,7 +144,7 @@ const SEND: &[&str] = &[
     "dst_message_mode",
 ];
 
-const REPLY: &[&str] = &["reply_to", "quote_text"];
+const REPLY: &[&str] = &["reply_to", "quote_text", "progress_only"];
 
 /// Marks a message that came from an IM chat, so it is not sent back there. A
 /// reply is new outbound traffic and drops these.
@@ -170,7 +171,14 @@ pub const IM: &[&str] = &[
     "source_message_id",
 ];
 
-const SEND_FILES: &[&str] = &["paths", "path", "dst_group_id", "reply_to", "quote_text"];
+const SEND_FILES: &[&str] = &[
+    "progress_only",
+    "paths",
+    "path",
+    "dst_group_id",
+    "reply_to",
+    "quote_text",
+];
 
 const MAX_SOURCE_LABEL_CHARS: usize = 120;
 

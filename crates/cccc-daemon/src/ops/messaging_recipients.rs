@@ -190,6 +190,21 @@ pub(super) fn normalize_chat_preflight_for_service_reply(
             reject_sender_only_audience(group, by, &recipients)?;
         }
     }
+    if let Some(flag) = data.remove("progress_only") {
+        let progress = flag
+            .as_bool()
+            .ok_or_else(|| OpError::new("invalid_args", "progress_only must be a boolean"))?;
+        // A question or a request for a reply must never be suppressed.
+        if progress && message_mode == "send" && data.get("question").is_none_or(Value::is_null) {
+            if !service_target || !actors::visible(group).any(|actor| actor.id == by) {
+                return Err(OpError::new(
+                    "invalid_args",
+                    "progress_only requires a member sending directly to Chet",
+                ));
+            }
+            data.insert("progress_only".into(), Value::Bool(true));
+        }
+    }
     data.insert("to".into(), json!(recipients));
     normalize_peer_insight(group, by, data)?;
     data.entry("format")

@@ -13,6 +13,7 @@ import type { ChetRequestItem, ChetTimelineItem, ChetTranscriptItem } from "./ch
 import { answerGroupId, liveTurnOwnerInputId } from "./chetTimeline";
 import {
   ChetBlock,
+  GroupProgressLine,
   RequestEntry,
   Time,
   TranscriptEntry,
@@ -28,7 +29,7 @@ export type { ChetRequestActions };
 type TimelineBriefingEntry = { briefing: ChetBriefing; kind: "proactive" | "look_around" };
 
 type TimelineRow =
-  | { kind: "entry"; item: ChetRequestItem | ChetTranscriptItem }
+  | { kind: "entry"; item: ChetTimelineItem }
   | { kind: "voice"; turns: ChetTranscriptItem[] }
   | { kind: "briefing"; entry: TimelineBriefingEntry };
 
@@ -336,6 +337,9 @@ export function ChetTimeline({
             );
           }
           const item = row.item;
+          if (item.kind === "progress") {
+            return <GroupProgressLine key={item.id} item={item} onOpen={onOpenGroupMessage} />;
+          }
           return item.kind === "request" ? (
             <RequestEntry
               key={item.id}

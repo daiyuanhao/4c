@@ -90,6 +90,9 @@ pub fn daemon_call(
         }
         "cccc_group" => {
             let (op, mut args) = action(args, actions::group)?;
+            if op == "group_show" {
+                take_view(&mut args)?;
+            }
             if op == "group_set_state"
                 && args.get("state").and_then(Value::as_str) == Some("stopped")
             {
@@ -101,7 +104,11 @@ pub fn daemon_call(
         "cccc_actor" => {
             // The manual-start hint belongs to the interactive Web member list.
             args.remove("include_manual_start");
-            return action(args, actions::actor);
+            let (op, mut args) = action(args, actions::actor)?;
+            if op == "actor_list" {
+                take_view(&mut args)?;
+            }
+            return Ok((op, args));
         }
         "cccc_actor_notes" => return action(args, actions::actor_notes),
         "cccc_coordination" => return context_action(args, "coordination"),
@@ -508,6 +515,15 @@ pub(crate) fn connect_destination(args: &mut Map<String, Value>) -> Result<bool,
     Ok(true)
 }
 
+/// The daemon always answers in full; `status_projection.rs` shortens the answer.
+fn take_view(args: &mut Map<String, Value>) -> Result<(), String> {
+    match args.remove("detail") {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::String(view)) if matches!(view.as_str(), "summary" | "full") => Ok(()),
+        Some(_) => Err("invalid_detail: detail must be 'summary' or 'full'".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::daemon_call;
@@ -588,6 +604,24 @@ mod tests {
                 assert_eq!(args["by"], by, "{input}");
             }
             assert!(!args.contains_key(removed), "{input}");
+        }
+    }
+
+    #[test]
+    fn progress_only_passes_through_send_and_reply_without_defaulting_to_mail() {
+        for (name, args) in [
+            (
+                "cccc_message_send",
+                json!({"to":["@chet"],"text":"halfway","progress_only":true}),
+            ),
+            (
+                "cccc_message_reply",
+                json!({"event_id":"event","text":"halfway","progress_only":true}),
+            ),
+        ] {
+            let (_, args) = daemon_call(name, args.as_object().unwrap().clone()).unwrap();
+            assert_eq!(args["message_mode"], "send");
+            assert_eq!(args["progress_only"], true);
         }
     }
 
@@ -808,7 +842,7 @@ mod tests {
         for action in ["get", "list"] {
             let input = json!({
                 "action":action, "group_id":"g_example", "include_unread":true,
-                "include_manual_start":true
+                "include_manual_start":true, "detail":"full"
             });
             let (op, args) =
                 daemon_call("cccc_actor", input.as_object().expect("arguments").clone())
@@ -818,6 +852,18 @@ mod tests {
                 Value::Object(args),
                 json!({"group_id":"g_example", "include_unread":true})
             );
+        }
+    }
+
+    #[test]
+    fn status_reads_refuse_an_unknown_view() {
+        for (tool, action) in [("cccc_group", "info"), ("cccc_actor", "list")] {
+            for detail in [json!(true), json!("everything")] {
+                let input = json!({"action":action, "group_id":"g", "detail":detail});
+                let error = daemon_call(tool, input.as_object().expect("arguments").clone())
+                    .expect_err("unknown view");
+                assert!(error.starts_with("invalid_detail:"), "{error}");
+            }
         }
     }
 

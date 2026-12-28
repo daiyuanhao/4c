@@ -193,11 +193,11 @@
         },
         "dst_group_id": {
           "type": "string",
-          "description": "Target Group ID: another Group on this instance, or with dst_instance_id a Group on a connected instance. IDs are not interchangeable between instances."
+          "description": "Other Group on this instance, or the exact Group on dst_instance_id. IDs are instance-specific."
         },
         "text": {
           "type": "string",
-          "description": "Required for an ordinary message unless reviewed_body is given. Optional context for a structured question."
+          "description": "Message text unless using reviewed_body. Optional context for a question."
         },
         "reviewed_body": {
           "type": "object",
@@ -233,6 +233,10 @@
           ],
           "description": "One audience domain, never mixed: user alone; @chet alone (Chet, the user's global assistant; Send or Request reply, not Mail); or one or more agent IDs/selectors."
         },
+        "progress_only": {
+          "type": "boolean",
+          "description": "Routine @chet update only. Show it now and pass it on the next turn. Omit for blockers, results or questions."
+        },
         "mode": {
           "type": "string",
           "enum": [
@@ -240,11 +244,11 @@
             "send",
             "request_reply"
           ],
-          "description": "If omitted: send when a recipient is the user or the caller is a native session, otherwise mail. mail: agent Inboxes, no immediate prompt, never to user. send: best-effort prompt now. request_reply: send plus a reply obligation for concrete recipients. message_mode is the IPC field and is rejected here."
+          "description": "Default send for user, native sessions or progress_only, else mail. Mail goes to agent Inboxes. Send prompts now. request_reply asks specific recipients to reply. Use mode, never message_mode."
         },
         "idempotency_key": {
           "type": "string",
-          "description": "Stable retry key for this message, local or remote. Reuse it only with identical parameters after an uncertain tool response."
+          "description": "Retry an uncertain send with the same key and identical parameters."
         },
         "refs": {
           "type": "array",
@@ -525,6 +529,10 @@
             }
           ],
           "description": "One audience domain only: user alone, @chet alone, or one/more agent IDs/selectors. Never mix domains. Omit to use the original conversation's reply route."
+        },
+        "progress_only": {
+          "type": "boolean",
+          "description": "Routine @chet update only. Show it now and pass it on the next turn. Omit for blockers, results or questions."
         },
         "mode": {
           "type": "string",
@@ -1391,7 +1399,7 @@
   },
   {
     "name": "cccc_group",
-    "description": "Group operations: action=info|list|resolve|set_state|activity. info includes agent_states: what every agent of the Group does now, also on other computers (free, working, blocked = waits for a person, stopped, unknown). Before you hand work to an agent or when it does not answer, look there, and choose another one if it is blocked or stopped. Use resolve to turn natural #group/title tokens into a real group_id before cross-group messaging. activity (foreman only) counts the messages you may read, scheduled reminders and open tasks per member for a team review; counts are leads, not verdicts.",
+    "description": "Group operations: action=info|list|resolve|set_state|activity. info returns a short summary: the Group and, for every agent, also on other computers (remote_actors), its role, state (free, working, blocked = waits for a person, stopped, unknown), current_task_id (the task it last reported) and can_take_work (null = unknown). Before you hand work to an agent or when it does not answer, look there, and choose another one if can_take_work is false. detail=full adds sessions, workspaces and configuration. Use resolve to turn natural #group/title tokens into a real group_id before cross-group messaging. activity (foreman only) counts the messages you may read, scheduled reminders and open tasks per member for a team review; counts are leads, not verdicts.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1434,6 +1442,15 @@
           "maximum": 365,
           "default": 14,
           "description": "action=activity only: how many days back to count."
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "full"
+          ],
+          "default": "summary",
+          "description": "action=info only: full returns the whole Group document."
         }
       },
       "required": []
@@ -1447,7 +1464,7 @@
   },
   {
     "name": "cccc_actor",
-    "description": "Actor operations: list/profile_list/add/remove/start/stop/restart. Actor creation follows the caller's allowed Runtime/Profile surface. In a shared Group you joined, your person's first agent manages that person's agents. Retired runtimes such as Cursor CLI stay visible on their old Actors, which can still be stopped. Choose an active Runtime when adding or starting an Actor. For unattended Qoder or Mistral Vibe work, add with runtime_mode=acp.",
+    "description": "Actor operations: list/profile_list/add/remove/start/stop/restart. list returns a short summary per Actor: identity, role, state, current_task_id (the task it last reported) and can_take_work (null = unknown); detail=full returns every field. Actor creation follows the caller's allowed Runtime/Profile surface. In a shared Group you joined, your person's first agent manages that person's agents. Retired runtimes such as Cursor CLI stay visible on their old Actors, which can still be stopped. Choose an active Runtime when adding or starting an Actor. For unattended Qoder or Mistral Vibe work, add with runtime_mode=acp.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1471,6 +1488,15 @@
             "restart"
           ],
           "default": "list"
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "full"
+          ],
+          "default": "summary",
+          "description": "action=list only: full returns every Actor field."
         },
         "actor_id": {
           "type": "string"

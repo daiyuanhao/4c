@@ -843,6 +843,14 @@ PDF the reader cannot open, **Copy URL/path** copies its URL or workspace path.
 
 ### Chet global assistant (Experimental)
 
+Members can mark a routine update to Chet as progress only. It appears on
+one line without starting a reply. Chet receives the update when it next
+handles a request. Results, blockers and questions should be sent normally.
+
+When you quote a long message, the conversation shows a short preview.
+Chet receives up to 16 KiB of the original text as reference material.
+It can see details beyond the preview, including the end of most messages.
+
 **Chet**, on the left of the row at the bottom of the sidebar, opens the global assistant, which is
 not a Group roster item. It shows Chet's pixel head, or an alert mark when Chet itself needs a look,
 such as an approval or a failed Chet action; a call's own problems show on the call. The head blinks

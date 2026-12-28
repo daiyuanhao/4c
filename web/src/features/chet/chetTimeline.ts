@@ -88,7 +88,15 @@ export type ChetTranscriptItem = {
   seq: number;
 };
 
-export type ChetTimelineItem = ChetRequestItem | ChetTranscriptItem;
+export type ChetProgressItem = {
+  kind: "progress";
+  id: string;
+  createdAt: string;
+  input: ChetGroupInput;
+  message: ChetGroupSource | null;
+};
+
+export type ChetTimelineItem = ChetRequestItem | ChetTranscriptItem | ChetProgressItem;
 
 /** A request this browser sent that history does not show yet. */
 export type ChetLocalRequest = {
@@ -234,12 +242,20 @@ export function buildChetTimeline(
   const sourceOf = (id: string) => sources.get(id)?.record || fetched.get(id) || null;
   const named = new Set(liveIds(view.status));
 
-  const requestItem = (id: string, source: RequestRecord | null): ChetRequestItem => {
+  const inputItem = (
+    id: string,
+    source: RequestRecord | null,
+  ): ChetRequestItem | ChetProgressItem => {
+    const message = groupMessages.get(id) ?? null;
+    // Only the host knows whether this Group message asks Chet to act.
+    // Keep progress in history, outside the lifecycle of a request.
+    if (source?.kind === "group_input" && source.progress_only === true) {
+      return { kind: "progress", id, createdAt: source.created_at, input: source.input, message };
+    }
     const result = results.get(id)?.record;
     const reason = notStarted.get(id)?.reason;
     const resultId = result?.id ?? notStarted.get(id)?.id;
     const live = result || reason !== undefined ? null : liveState(id, view);
-    const message = groupMessages.get(id) ?? null;
     // Status cannot rule out work it was never given, so it says nothing about a waiting input.
     const waiting =
       (source?.kind === "group_input" || source?.kind === "im_input") &&
@@ -302,7 +318,7 @@ export function buildChetTimeline(
   };
 
   const items: ChetTimelineItem[] = [];
-  const settledLast: ChetRequestItem[] = [];
+  const settledLast: ChetTimelineItem[] = [];
   const shown = new Set<string>();
   /** Shows a request at the record at `index` if that is its place. */
   const place = (id: string, index: number) => {
@@ -317,10 +333,10 @@ export function buildChetTimeline(
       if (latest !== index) return;
       shown.add(id);
       const settled = !results.has(id) && !notStarted.has(id) && view.settledLive.has(id);
-      (settled ? settledLast : items).push(requestItem(id, source));
+      (settled ? settledLast : items).push(inputItem(id, source));
     } else if (!sources.has(id) || sources.get(id)?.index === index) {
       shown.add(id);
-      items.push(requestItem(id, source));
+      items.push(inputItem(id, source));
     }
   };
   records.forEach((record, index) => {
@@ -391,7 +407,7 @@ export function buildChetTimeline(
   for (const id of liveIds(view.status)) {
     if (shown.has(id)) continue;
     shown.add(id);
-    items.push(requestItem(id, sourceOf(id)));
+    items.push(inputItem(id, sourceOf(id)));
   }
 
   // One turn can answer several requests, and each gets its own result record. Show the

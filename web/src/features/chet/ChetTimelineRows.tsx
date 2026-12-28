@@ -27,7 +27,12 @@ import { ChetLiveTurnBlock } from "./ChetLiveTurnBlock";
 import { ChetReceiptList } from "./ChetReceiptLine";
 import { useChetName } from "./chetScope";
 import { chetRefusalText, formatAttachmentSize, formatImPlatformLabel } from "./chetText";
-import type { ChetRequestItem, ChetRequestState, ChetTranscriptItem } from "./chetTimeline";
+import type {
+  ChetProgressItem,
+  ChetRequestItem,
+  ChetRequestState,
+  ChetTranscriptItem,
+} from "./chetTimeline";
 import { ChetRequestAttachments, ChetRequestGroupChips } from "./ChetUserAttachments";
 import type { ChetSendProblem } from "./useChetConversation";
 import type { ChetSaveError } from "./useChetPersonal";
@@ -321,6 +326,70 @@ function MetaLink({ children, ...props }: ComponentProps<"button">) {
       {...props}
     >
       {children}
+    </button>
+  );
+}
+
+/** One quiet, single-line update. Open the original message for details. */
+export function GroupProgressLine({
+  item,
+  onOpen,
+}: {
+  item: ChetProgressItem;
+  onOpen?: OpenGroupMessage;
+}) {
+  const { t } = useTranslation("modals");
+  const { input, message } = item;
+  const shown = message?.status === "available" ? message : null;
+  const sender =
+    input.sender.kind === "user" ? t("chet.you") : shown?.sender_title || input.sender.actor_id;
+  const summary =
+    shown?.text.trim().replace(/\s+/g, " ") ||
+    (shown?.has_attachments ? t("chet.groupMessageAttachments") : "");
+  const source = [sender, shown?.group_title].filter(Boolean).join(" · ");
+  const line = (
+    <>
+      <span className="shrink-0 font-medium text-[var(--color-text-secondary)]">
+        {t("chet.groupProgress")}
+      </span>
+      <span className="max-w-[28%] truncate" title={source}>
+        {sender}
+        {shown?.group_title ? (
+          <span className="sr-only @lg/progress:not-sr-only"> · {shown.group_title}</span>
+        ) : null}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-[var(--color-text-secondary)]">
+        {shown ? summary : t("chet.groupMessageUnavailable")}
+      </span>
+      <span className="sr-only shrink-0 @sm/progress:not-sr-only">
+        <Time value={shown?.sent_at || item.createdAt} />
+      </span>
+    </>
+  );
+  const row =
+    "@container/progress flex w-full min-w-0 items-center gap-2 text-left text-xs leading-5 text-[var(--color-text-tertiary)]";
+  if (!shown || !onOpen) {
+    return (
+      <div className={row} data-chet-progress={item.id}>
+        {line}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-chet-progress={item.id}
+      className={classNames(
+        row,
+        "rounded-md py-1 transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]",
+      )}
+      title={t("chet.openInGroup")}
+      aria-label={[t("chet.groupProgress"), source, summary, t("chet.openInGroup")]
+        .filter(Boolean)
+        .join(" · ")}
+      onClick={() => onOpen(input.group_id, input.event_id)}
+    >
+      {line}
     </button>
   );
 }

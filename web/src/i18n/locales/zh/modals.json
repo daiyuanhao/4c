@@ -1125,6 +1125,7 @@
     "voiceRunHint": "Chet 在这次通话中的语音转写。文字结果若已保存，会单独显示。",
     "voiceDelegation": "语音交办",
     "voiceDelegationHint": "通话中交给 Chet 的文字。",
+    "groupProgress": "进度",
     "openInGroup": "在工作组中打开",
     "groupMessageCopy": "这是发给你的消息，无人值守期间抄送给 Chet。",
     "groupMessageTruncated": "这里只显示开头，全文在工作组中。",

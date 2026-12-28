@@ -21,6 +21,7 @@ mod repo_inspect;
 mod response_projection;
 mod reviewed_body;
 mod router;
+mod status_projection;
 mod task_summary;
 mod tools;
 mod version_notice;

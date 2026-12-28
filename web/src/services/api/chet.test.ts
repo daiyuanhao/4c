@@ -109,6 +109,9 @@ it("reads a Group message's records and how its Group shows it, unreadable as un
   };
   const dispatch = { kind: "group_dispatch", id: "gd", created_at: "t", input_id: "gi" };
   expect(isChetRecord(groupInput)).toBe(true);
+  expect(isChetRecord({ ...groupInput, progress_only: true })).toBe(true);
+  expect(isChetRecord({ ...groupInput, progress_only: false })).toBe(true);
+  expect(isChetRecord({ ...groupInput, progress_only: "true" })).toBe(false);
   expect(isChetRecord(dispatch)).toBe(true);
   expect(
     isChetRecord({ ...groupInput, input: { ...groupInput.input, sender: { kind: "actor" } } }),

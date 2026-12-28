@@ -1038,6 +1038,115 @@ async fn user_control_plane_routes_an_explicit_cross_group_target() {
     daemon_task.abort();
 }
 
+#[tokio::test]
+async fn group_and_actor_reads_are_short_by_default_and_keep_full_compatibility() {
+    if crate::lib_tests::isolate_embedded_daemon_test(concat!(
+        module_path!(),
+        "::",
+        "group_and_actor_reads_are_short_by_default_and_keep_full_compatibility"
+    )) {
+        return;
+    }
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = cccc_core::GroupStore::new(home.clone()).expect("groups");
+    let mut group = store.create("legacy", "").expect("group");
+    cccc_core::actors::add(&mut group, cccc_contracts::Actor::new("lead")).expect("actor");
+    group
+        .extra
+        .insert("example_extension".into(), json!({"kept":true}));
+    store.save(&group).expect("save");
+    cccc_core::context::ContextStore::new(home.clone())
+        .expect("contexts")
+        .sync(
+            &group.group_id,
+            &[
+                json!({"op":"agent_state.update","actor_id":"lead","active_task_id":"T007"})
+                    .as_object()
+                    .cloned()
+                    .expect("operation"),
+            ],
+            None,
+            "lead",
+            false,
+        )
+        .expect("agent state");
+    let daemon_home = home.clone();
+    let daemon_task = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
+    let client = cccc_client::DaemonClient::new(home.clone());
+    for _ in 0..100 {
+        if client
+            .call(&cccc_contracts::DaemonRequest {
+                v: 1,
+                op: "group_list".into(),
+                args: Map::new(),
+            })
+            .await
+            .is_ok()
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+
+    let mut answers = Vec::new();
+    for (tool, action) in [("cccc_group", "info"), ("cccc_actor", "list")] {
+        for detail in [None, Some("full")] {
+            let mut args = json!({"action":action,"group_id":group.group_id,"by":"user"});
+            if let Some(detail) = detail {
+                args["detail"] = json!(detail);
+            }
+            let answer = super::call(
+                &home,
+                &client,
+                tool,
+                args.as_object().cloned().expect("arguments"),
+            )
+            .await
+            .expect("read");
+            answers.push(answer["structuredContent"].clone());
+        }
+    }
+    let [info, full_info, list, full_list] = answers.as_slice() else {
+        panic!("four answers");
+    };
+
+    assert_eq!(info["group"]["group_id"], json!(group.group_id));
+    // Sessions, workspaces and configuration are in the full answer only.
+    for (short, full, key) in [(info, full_info, "group"), (list, full_list, "actors")] {
+        assert_eq!(
+            short
+                .as_object()
+                .expect("answer")
+                .keys()
+                .collect::<Vec<_>>(),
+            [key]
+        );
+        let (short, full) = (short.to_string().len(), full.to_string().len());
+        assert!(short * 2 < full, "{key}: {short} of {full} bytes");
+    }
+    assert_eq!(full_info["agent_states"]["lead"], "stopped");
+    assert!(full_info["effective_scope"].is_object());
+    for (row, full) in [
+        (
+            &info["group"]["actors"][0],
+            &full_info["group"]["actors"][0],
+        ),
+        (&list["actors"][0], &full_list["actors"][0]),
+    ] {
+        assert_eq!(row["id"], "lead");
+        assert_eq!(row["role"], "foreman");
+        assert_eq!(row["current_task_id"], "T007");
+        assert_eq!(row["state"], "stopped");
+        assert_eq!(row["can_take_work"], false);
+        assert!(row.get("command").is_none());
+        assert!(full["command"].is_array());
+    }
+    assert!(info["group"].get("example_extension").is_none());
+    assert_eq!(full_info["group"]["example_extension"]["kept"], true);
+    daemon_task.abort();
+}
+
 #[test]
 fn model_arguments_cannot_supply_human_profile_authority() {
     let mut args = json!({

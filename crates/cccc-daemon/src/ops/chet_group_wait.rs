@@ -52,7 +52,11 @@ fn wait_expired(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .into_iter()
         .next()
     {
-        Some(Record::GroupInput { input, .. }) if input.group_id == group_id => input,
+        Some(Record::GroupInput {
+            input,
+            progress_only: false,
+            ..
+        }) if input.group_id == group_id => input,
         _ => {
             return Err(OpError::invalid(
                 "a wait expiry requires this Group's input",
