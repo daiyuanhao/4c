@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.3]
+
+Changes since [4C v0.5.2](https://github.com/dweb-channel/4c/releases/tag/v0.5.2).
+
+### Added
+
+- Allow clicking shared group members directly from member tabs to switch local tabs or address remote peers in Messages.
+- Align shared-group device receipts beside the message timestamp, keep receipts visible when headers are hidden, and clarify single-recipient reply request states.
+- Display real host pages in Mac window-side thumbnails, restyle the host menu and manager to follow the current theme, and recompress Mac DMGs with LZMA.
+
+### Changed
+
+- Remove card backgrounds and borders from AI replies in Preview theme while keeping user bubbles intact.
+- Move Relay into the overflow menu, show concise Reply/Copy labels aligned to the message text, restore the paperclip attachment icon, remove the static workspace chip and toolbar `@` button, and simplify the engine button.
+
+### Fixed
+
+- Stop chat list jitter after an upgrade that keeps agents running by checking live busy state even without a local delivery target, and keep busy-queued folded rows steady across retries.
+- Treat CCCC-managed shared folders inside surrounding Git repositories (such as a versioned home directory) as their own project scope instead of failing with `invalid project root`.
+- Hide empty live card surfaces before streaming text or plan steps appear.
+- Spin the outer working-ring SVG on avatars and top tabs so WebKit/Safari never offsets the spinner, and remove the redundant inline "Working" label in the members rail.
+- Remove the iOS bottom page capsule while the keyboard is shown (companion build 13).
+
 ## [0.5.2]
 
 Changes since [4C v0.5.1](https://github.com/dweb-channel/4c/releases/tag/v0.5.1).
