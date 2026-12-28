@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { LedgerEvent } from "../../types";
-import { getMessageRowGrouping } from "./grouping";
+import {
+  computeMessageTurnDurations,
+  getMessageRowGrouping,
+  shouldShowPreviewTimeDivider,
+} from "./grouping";
 
 function message(by: string, ts: string, data: Record<string, unknown> = {}): LedgerEvent {
   return {
@@ -108,5 +112,138 @@ describe("message row grouping", () => {
       compactSpacing: false,
       sameSender: false,
     });
+  });
+
+  it("shows preview time dividers on the first message and after >= 5 minute gaps", () => {
+    const first = message("user", "2026-11-02T15:00:00Z");
+    const withinFiveMin = message("claude", "2026-11-02T15:04:59Z");
+    const afterFiveMin = message("user", "2026-11-02T15:09:59Z");
+    const notice: LedgerEvent = {
+      id: "n2",
+      kind: "system.notify",
+      by: "system",
+      ts: "2026-11-02T15:20:00Z",
+      data: {},
+    };
+
+    expect(shouldShowPreviewTimeDivider(undefined, first)).toBe(true);
+    expect(shouldShowPreviewTimeDivider(first, withinFiveMin)).toBe(false);
+    expect(shouldShowPreviewTimeDivider(withinFiveMin, afterFiveMin)).toBe(true);
+    expect(shouldShowPreviewTimeDivider(first, notice)).toBe(false);
+  });
+
+  it("computes end-to-end turn elapsed durations from reply_to and adjacent user prompts", () => {
+    const u1 = { ...message("user", "2026-11-02T15:00:00.000Z", { to: ["@foreman"] }), id: "u1" };
+    const a1 = { ...message("claude", "2026-11-02T15:00:06.200Z", { reply_to: "u1" }), id: "a1" };
+    // Second reply to the same user prompt measures incremental time from a1, not double-counting
+    const a2 = { ...message("claude", "2026-11-02T15:01:18.200Z", { reply_to: "u1" }), id: "a2" };
+    // PTY fallback without reply_to immediately following a user prompt
+    const u2 = { ...message("user", "2026-11-02T15:05:00.000Z", { to: ["claude"] }), id: "u2" };
+    const a3 = { ...message("claude", "2026-11-02T15:05:31.000Z"), id: "a3" };
+
+    expect(computeMessageTurnDurations([u1, a1, a2, u2, a3])).toEqual([
+      "",
+      "6s",
+      "1m 12s",
+      "",
+      "31s",
+    ]);
+
+    // Walks across folded _chatterGroup rows, ignores prompts addressed strictly to another actor, and skips cross-group relays
+    const uToPeerA = {
+      ...message("user", "2026-11-02T15:10:00.000Z", { to: ["peer-a"] }),
+      id: "u-pa",
+    };
+    const foldedChatter = {
+      id: "chatter-1",
+      kind: "chat.message",
+      by: "foreman",
+      ts: "2026-11-02T15:10:05.000Z",
+      data: {},
+      _chatterGroup: {
+        groupId: "cg-1",
+        open: false,
+        events: [
+          {
+            ...message("foreman", "2026-11-02T15:10:05.000Z", { to: ["peer-a"] }),
+            id: "inner-dispatch",
+          },
+        ],
+        senders: ["foreman"],
+        recipients: ["peer-a"],
+      },
+    };
+    const peerBUnrelated = { ...message("peer-b", "2026-11-02T15:10:12.000Z"), id: "pb-1" };
+    const peerAReply = { ...message("peer-a", "2026-11-02T15:10:20.000Z"), id: "pa-1" };
+    const peerAReplyInner = {
+      ...message("peer-a", "2026-11-02T15:10:29.000Z", { reply_to: "inner-dispatch" }),
+      id: "pa-2",
+    };
+    const crossGroupRelay = {
+      ...message("claude", "2026-11-02T15:10:35.000Z", {
+        reply_to: "u-pa",
+        src_group_id: "g_other",
+      }),
+      id: "xg-1",
+    };
+
+    expect(
+      computeMessageTurnDurations([
+        uToPeerA,
+        foldedChatter,
+        peerBUnrelated,
+        peerAReply,
+        peerAReplyInner,
+        crossGroupRelay,
+      ]),
+    ).toEqual(["", "", "", "20s", "24s", ""]);
+  });
+
+  it("keeps elapsed time on the same reply when internal chatter expands", () => {
+    const prompt = message("user", "2026-11-02T15:00:00Z", { to: ["a"] });
+    const events = Array.from({ length: 9 }, (_, index) =>
+      message("a", `2026-11-02T15:00:0${index + 1}Z`, { to: ["b"] }),
+    );
+    const header = {
+      ...message("a", "2026-11-02T15:00:09Z"),
+      _chatterGroup: { groupId: "fold", open: false, events, senders: ["a"], recipients: ["b"] },
+    };
+    const reply = message("a", "2026-11-02T15:00:20Z");
+    const direct = message("b", "2026-11-02T15:00:25Z", { reply_to: events[0].id });
+    for (const open of [false, true]) {
+      const members = open
+        ? events.map((event, index) => ({
+            ...event,
+            _chatterMember: { key: String(index), open: index === 0 },
+          }))
+        : [];
+      const rows = [
+        prompt,
+        { ...header, _chatterGroup: { ...header._chatterGroup, open } },
+        ...members,
+        reply,
+        direct,
+      ];
+      expect(computeMessageTurnDurations(rows)).toEqual([
+        "",
+        "",
+        ...members.map(() => ""),
+        "20s",
+        "24s",
+      ]);
+    }
+  });
+
+  it("does not borrow another prompt's time for a missing reply target", () => {
+    const prompt = message("user", "2026-11-02T15:00:00Z", { to: ["a"] });
+    const reply = message("a", "2026-11-02T15:00:20Z", { reply_to: "outside-the-window" });
+    expect(computeMessageTurnDurations([prompt, reply])).toEqual(["", ""]);
+  });
+
+  it("treats shared human messages as prompts, never agent replies", () => {
+    const prompt = message("user", "2026-11-02T15:00:00Z", { to: ["@all"] });
+    const human = message("user:alice", "2026-11-02T15:00:12Z", { reply_to: prompt.id, to: ["a"] });
+    const reply = message("a", "2026-11-02T15:00:20Z");
+    expect(computeMessageTurnDurations([prompt, human, reply])).toEqual(["", "", "8s"]);
   });
 });

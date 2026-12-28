@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { FloatingPortal, autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
+import { Layers } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import {
@@ -102,6 +103,8 @@ export interface MessageBubbleProps {
   collapseHeader?: boolean;
   /** The message before this one is from the same sender. */
   sameSender?: boolean;
+  /** End-to-end turn elapsed duration computed from ledger timestamps (e.g. "6s", "1m 12s"). */
+  turnDuration?: string;
   resolvedReplyQuoteText?: string;
   /** Suppresses the redundant inline reply quote box when replying directly to the immediately preceding message. */
   suppressAdjacentReplyQuote?: boolean;
@@ -143,6 +146,7 @@ export const MessageBubble = memo(
     isHighlighted,
     collapseHeader,
     sameSender,
+    turnDuration,
     resolvedReplyQuoteText,
     suppressAdjacentReplyQuote,
     suppressDirectRoute,
@@ -830,16 +834,19 @@ export const MessageBubble = memo(
       isStreaming,
       isUserMessage,
     ]);
+    const hasWorkRhythm =
+      bubbleTurnTrace.activities.length > 0 || Boolean(bubbleTurnTrace.thoughtText);
+    const workRhythmHeader = hasWorkRhythm ? (
+      <WorkRhythmBar
+        activities={bubbleTurnTrace.activities}
+        thoughtText={bubbleTurnTrace.thoughtText}
+        disclosureKey={turnDisclosureKey}
+        messageTs={String(ev.ts || "")}
+        fallbackDuration={turnDuration}
+      />
+    ) : null;
     const bubbleContent = (
       <>
-        {bubbleTurnTrace.activities.length > 0 || bubbleTurnTrace.thoughtText ? (
-          <WorkRhythmBar
-            activities={bubbleTurnTrace.activities}
-            thoughtText={bubbleTurnTrace.thoughtText}
-            disclosureKey={turnDisclosureKey}
-            messageTs={String(ev.ts || "")}
-          />
-        ) : null}
         <MessageBubbleBody
           event={ev}
           messageContent={
@@ -916,6 +923,52 @@ export const MessageBubble = memo(
       visibleReadStatusEntries.length === 0 &&
       Object.keys(ev._obligation_status ?? {}).some((id) => id !== "user");
     const showAgentState = canShowAgentState && !collapseHeader && !externalSender.isExternal;
+    const nonInternalActorCount = useMemo(
+      () =>
+        actors.filter((actor) => actor && !actor.internal_kind && actor.enabled !== false).length,
+      [actors],
+    );
+    const isPlainUserHead =
+      fromReader &&
+      !externalSender.isExternal &&
+      !externalSender.platformBadge &&
+      !remoteBadgeLabel &&
+      !voiceRelayOrigin &&
+      !toLabel &&
+      !isMail &&
+      !hasSource &&
+      !hasDestination &&
+      !replyMarked &&
+      !pinned &&
+      !showInConversation;
+    const isSingleActorChat =
+      !isUserMessage &&
+      !isCrossGroupMessage &&
+      !isChetSender &&
+      !externalSender.isExternal &&
+      nonInternalActorCount <= 1;
+    const isPlainAiHead =
+      isSingleActorChat &&
+      !remoteBadgeLabel &&
+      !externalSender.platformBadge &&
+      !voiceRelayOrigin &&
+      !toLabel &&
+      !isMail &&
+      !hasSource &&
+      !hasDestination &&
+      !replyMarked &&
+      !pinned &&
+      !showInConversation;
+    const showHeadTurnElapsed = Boolean(
+      turnDuration &&
+      !hasWorkRhythm &&
+      !collapseHeader &&
+      !isUserMessage &&
+      !isChetSender &&
+      !externalSender.isExternal &&
+      !isCrossGroupMessage &&
+      !isStreaming,
+    );
     const messageActionProps = {
       readOnly,
       copyableMessageText,
@@ -940,6 +993,9 @@ export const MessageBubble = memo(
         )}
         data-lcd-row
         data-lcd-user={fromReader || undefined}
+        data-plain-user-head={isPlainUserHead ? "true" : undefined}
+        data-single-actor-chat={isSingleActorChat ? "true" : undefined}
+        data-plain-ai-head={isPlainAiHead ? "true" : undefined}
         data-lcd-cross-group={isCrossGroupMessage ? "true" : undefined}
         data-lcd-sideband={isSharedSidebandMessage ? "true" : undefined}
         data-lcd-continued={collapseHeader || undefined}
@@ -989,6 +1045,22 @@ export const MessageBubble = memo(
               <span className="lcd-row-name">{lcdAuthorName}</span>
             </span>
           )}
+          {showHeadTurnElapsed ? (
+            <span className="lcd-row-elapsed" data-turn-elapsed>
+              <Layers
+                size={12.5}
+                strokeWidth={1.65}
+                className="shrink-0 opacity-70"
+                aria-hidden="true"
+              />
+              <span>
+                {t("workRhythm.turnElapsed", {
+                  duration: turnDuration,
+                  defaultValue: `用时 ${turnDuration}`,
+                })}
+              </span>
+            </span>
+          ) : null}
           {remoteBadgeLabel ? <span className="lcd-tag">{remoteBadgeLabel}</span> : null}
           {!collapseHeader && !remoteBadgeLabel && externalSender.platformBadge ? (
             <span className="lcd-tag" data-external-platform={sourcePlatform || undefined}>
@@ -1033,7 +1105,11 @@ export const MessageBubble = memo(
         </div>
         {agentStateTooltip}
         <div className="lcd-row-body">
-          <div className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}>
+          {workRhythmHeader}
+          <div
+            className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}
+            title={isPlainUserHead || isPlainAiHead ? fullMessageTimestamp : undefined}
+          >
             {bubbleContent}
           </div>
           <MessageRowFooter actions={messageActionProps} status={messageFooter} />
@@ -1057,6 +1133,7 @@ export const MessageBubble = memo(
       prevProps.isHighlighted === nextProps.isHighlighted &&
       prevProps.collapseHeader === nextProps.collapseHeader &&
       prevProps.sameSender === nextProps.sameSender &&
+      prevProps.turnDuration === nextProps.turnDuration &&
       prevProps.resolvedReplyQuoteText === nextProps.resolvedReplyQuoteText &&
       prevProps.suppressAdjacentReplyQuote === nextProps.suppressAdjacentReplyQuote &&
       prevProps.suppressDirectRoute === nextProps.suppressDirectRoute &&

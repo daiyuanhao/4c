@@ -19,6 +19,12 @@ function DesktopHarness({
   directRecipientName,
   directMemberWake,
   onSend,
+  destGroupId = "g1",
+  sharedChat = false,
+  actors = [
+    { id: "claude-1", title: "claude-1", runtime: "claude", role: "foreman" },
+    { id: "design", title: "design", runtime: "antigravity", role: "peer" },
+  ],
 }: {
   initialTokens?: string[];
   unavailableRecipients?: string[];
@@ -26,6 +32,9 @@ function DesktopHarness({
   directRecipientName?: string;
   directMemberWake?: DirectMemberWake;
   onSend?: () => void;
+  destGroupId?: string;
+  sharedChat?: boolean;
+  actors?: Array<{ id: string; title: string; runtime: string; role: "foreman" | "peer" }>;
 }) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -36,11 +45,9 @@ function DesktopHarness({
       isDark
       isSmallScreen={false}
       selectedGroupId="g1"
-      actors={[
-        { id: "claude-1", title: "claude-1", runtime: "claude", role: "foreman" },
-        { id: "design", title: "design", runtime: "antigravity", role: "peer" },
-      ]}
-      destGroupId="g1"
+      actors={actors}
+      destGroupId={destGroupId}
+      sharedChat={sharedChat}
       setDestGroupId={noop}
       composerGroupSettled
       busy=""
@@ -166,5 +173,31 @@ describe("ChatComposer desktop slim layout", () => {
     await view("manual");
     expect(box.placeholder).toBe("workView.memberManualStart");
     expect(button.getAttribute("aria-label")).toBe("sendMessage");
+  });
+
+  it("引擎模式胶囊严格对齐唯一本地投递目标，在跨群、多人广播及共享纯群聊下自动收起", async () => {
+    // 默认空 toTokens 路由至本地 Foreman
+    await act(async () => root.render(<DesktopHarness key="default" />));
+    expect(
+      host.querySelector("[data-composer-runtime-pill]")?.getAttribute("aria-label"),
+    ).toContain("claude-1");
+
+    // 单选本地成员切换为对应成员引擎
+    await act(async () => root.render(<DesktopHarness key="design" initialTokens={["design"]} />));
+    expect(
+      host.querySelector("[data-composer-runtime-pill]")?.getAttribute("aria-label"),
+    ).toContain("design");
+
+    // 跨群投递、多选成员广播、共享群纯群聊下均隐藏本地引擎编辑胶囊
+    await act(async () => root.render(<DesktopHarness key="remote" destGroupId="g_remote" />));
+    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+
+    await act(async () =>
+      root.render(<DesktopHarness key="multi" initialTokens={["claude-1", "design"]} />),
+    );
+    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+
+    await act(async () => root.render(<DesktopHarness key="shared" sharedChat />));
+    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
   });
 });

@@ -59,3 +59,151 @@ export function getMessageRowGrouping(
     Math.abs(currentTime - previousTime) < 3 * 60 * 1000;
   return { collapseHeader, compactSpacing: collapseHeader, sameSender };
 }
+
+/** Whether to show a calm centered time divider above a chat row in preview mode (>= 5 min gap). */
+export function shouldShowPreviewTimeDivider(
+  previousMessage: ChatDisplayEvent | undefined,
+  message: ChatDisplayEvent | undefined,
+): boolean {
+  if (!message || message._chatterGroup || message.kind !== "chat.message" || !message.ts) {
+    return false;
+  }
+  const currentTime = new Date(String(message.ts)).getTime();
+  if (!Number.isFinite(currentTime)) return false;
+  if (!previousMessage || !previousMessage.ts) return true;
+  const previousTime = new Date(String(previousMessage.ts)).getTime();
+  if (!Number.isFinite(previousTime)) return false;
+  return Math.abs(currentTime - previousTime) >= 5 * 60 * 1000;
+}
+
+export function formatTurnDuration(deltaMs: number): string {
+  const sec = Math.max(1, Math.round(deltaMs / 1000));
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return rem === 0 ? `${mins}m` : `${mins}m ${rem}s`;
+  }
+  const hours = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`;
+}
+
+const MAX_EXPLICIT_REPLY_TURN_MS = 2 * 60 * 60 * 1000;
+const MAX_ADJACENT_USER_TURN_MS = 30 * 60 * 1000;
+
+function isHumanAuthor(by: string): boolean {
+  return by === "user" || by.startsWith("user:");
+}
+
+function isUserPromptAddressedToActor(data: ChatMessageData | undefined, actorId: string): boolean {
+  if (!Array.isArray(data?.to) || data.to.length === 0) return true;
+  const targets = data.to.map((item) => String(item || "").trim()).filter(Boolean);
+  if (targets.length === 0) return true;
+  return targets.some(
+    (target) =>
+      target === actorId ||
+      target === "@all" ||
+      target === "all" ||
+      target === "@foreman" ||
+      target === "@peers",
+  );
+}
+
+/**
+ * Computes end-to-end turn elapsed labels (e.g. "6s", "1m 12s") for agent replies
+ * from ledger timestamps (`reply_to` target timestamp or preceding user prompt).
+ */
+export function computeMessageTurnDurations(messages: readonly ChatDisplayEvent[]): string[] {
+  const tsById = new Map<string, number>();
+  for (const msg of messages) {
+    if (!msg) continue;
+    if (msg._chatterGroup?.events) {
+      for (const inner of msg._chatterGroup.events) {
+        if (!inner?.id || !inner.ts) continue;
+        const innerMs = Date.parse(String(inner.ts));
+        if (Number.isFinite(innerMs)) tsById.set(String(inner.id).trim(), innerMs);
+      }
+      continue;
+    }
+    if (!msg.id || !msg.ts) continue;
+    const ms = Date.parse(String(msg.ts));
+    if (Number.isFinite(ms)) tsById.set(String(msg.id).trim(), ms);
+  }
+
+  const prevReplyTsByActorTarget = new Map<string, number>();
+  return messages.map((msg, index) => {
+    if (
+      !msg ||
+      msg._chatterGroup ||
+      msg._chatterMember ||
+      msg._streaming ||
+      msg.kind !== "chat.message" ||
+      !msg.ts
+    ) {
+      return "";
+    }
+    const by = String(msg.by || "").trim();
+    if (
+      !by ||
+      isHumanAuthor(by) ||
+      by === "system" ||
+      by === "svc:chet" ||
+      by.startsWith("connect:")
+    ) {
+      return "";
+    }
+    const data = msg.data as ChatMessageData | undefined;
+    if (
+      data?.source_user_id ||
+      data?.source_user_name ||
+      data?.src_group_id ||
+      data?.dst_group_id
+    ) {
+      return "";
+    }
+
+    const currentMs = Date.parse(String(msg.ts));
+    if (!Number.isFinite(currentMs)) return "";
+
+    const replyTo = typeof data?.reply_to === "string" ? data.reply_to.trim() : "";
+    if (replyTo) {
+      const parentMs = tsById.get(replyTo);
+      if (parentMs === undefined) return "";
+      const pairKey = `${by}\u0000${replyTo}`;
+      const startMs = prevReplyTsByActorTarget.get(pairKey) ?? parentMs;
+      prevReplyTsByActorTarget.set(pairKey, currentMs);
+      const delta = currentMs - startMs;
+      if (delta >= 200 && delta <= MAX_EXPLICIT_REPLY_TURN_MS) {
+        return formatTurnDuration(delta);
+      }
+      return "";
+    }
+
+    // Fallback for PTY / send-without-reply_to: walk back across folded internal chatter
+    // to find the triggering user prompt, stopping if this actor already replied or another user turn passed.
+    // Expanded detail rows belong to their header and do not consume the lookback.
+    let remaining = 8;
+    for (let cursor = index - 1; cursor >= 0 && remaining > 0; cursor--) {
+      const candidate = messages[cursor];
+      if (candidate?._chatterMember) continue;
+      remaining--;
+      if (!candidate || candidate._chatterGroup || candidate.kind !== "chat.message") continue;
+      const candidateBy = String(candidate.by || "").trim();
+      if (candidateBy === by) break;
+      if (isHumanAuthor(candidateBy)) {
+        const candidateData = candidate.data as ChatMessageData | undefined;
+        if (!candidate.ts || !isUserPromptAddressedToActor(candidateData, by)) return "";
+        const prevMs = Date.parse(String(candidate.ts));
+        if (Number.isFinite(prevMs)) {
+          const delta = currentMs - prevMs;
+          if (delta >= 200 && delta <= MAX_ADJACENT_USER_TURN_MS) {
+            return formatTurnDuration(delta);
+          }
+        }
+        return "";
+      }
+    }
+    return "";
+  });
+}

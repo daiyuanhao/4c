@@ -1,4 +1,4 @@
-import type { MutableRefObject } from "react";
+import { useMemo, type MutableRefObject } from "react";
 import type { ChatDisplayEvent } from "../../hooks/chat/chatInternalChatter";
 import type { Actor, AgentState, LedgerEvent } from "../../types";
 import type { MessageBubbleProps } from "../MessageBubble";
@@ -10,7 +10,12 @@ import {
 } from "../virtualMessageListHelpers";
 import type { ToggleUpdate } from "../timelineUpdates/UpdateFold";
 import { VirtualMessageRow } from "./VirtualMessageRow";
-import { getMessageRowGrouping } from "./grouping";
+import {
+  computeMessageTurnDurations,
+  getMessageRowGrouping,
+  shouldShowPreviewTimeDivider,
+} from "./grouping";
+import { formatMessageTimestamp } from "../../utils/time";
 import type { VirtualMessageListProps } from "./types";
 
 type MessageRowsProps = Pick<
@@ -108,6 +113,7 @@ export function MessageRows({
   const deliveryStatus = (message: LedgerEvent) =>
     message.id ? webModelDeliveryStatusByEventId?.[String(message.id)] : undefined;
   const nonInternalActorCount = actors.filter((actor) => actor && !actor.internal_kind).length;
+  const turnDurations = useMemo(() => computeMessageTurnDurations(messages), [messages]);
 
   const renderRow = (index: number, key: React.Key, start?: number) => {
     const message = messages[index];
@@ -121,6 +127,10 @@ export function MessageRows({
         index={index}
         start={start}
         message={message}
+        timeDivider={
+          shouldShowPreviewTimeDivider(previous, message) ? formatMessageTimestamp(message.ts) : ""
+        }
+        turnDuration={turnDurations[index] || undefined}
         resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
         suppressAdjacentReplyQuote={isAdjacentReply(previous, message)}
         suppressDirectRoute={shouldSuppressDirectRoute(

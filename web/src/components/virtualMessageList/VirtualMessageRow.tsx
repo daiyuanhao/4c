@@ -17,6 +17,8 @@ type VirtualMessageRowProps = {
   index: number;
   start?: number;
   message: ChatDisplayEvent;
+  timeDivider?: string;
+  turnDuration?: string;
   resolvedReplyQuoteText?: string;
   suppressAdjacentReplyQuote?: boolean;
   suppressDirectRoute?: boolean;
@@ -56,6 +58,8 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
   index,
   start,
   message,
+  timeDivider,
+  turnDuration,
   resolvedReplyQuoteText,
   suppressAdjacentReplyQuote,
   suppressDirectRoute,
@@ -79,6 +83,7 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
     <MessageBubble
       {...messageBubbleProps}
       event={message}
+      turnDuration={turnDuration}
       resolvedReplyQuoteText={resolvedReplyQuoteText}
       suppressAdjacentReplyQuote={suppressAdjacentReplyQuote}
       suppressDirectRoute={suppressDirectRoute}
@@ -120,6 +125,11 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
       }
       className={grouped ? "!pb-0" : compactSpacing ? "pb-2" : "pb-4"}
     >
+      {visible && timeDivider ? (
+        <div className="preview-time-divider" aria-hidden="true">
+          {timeDivider}
+        </div>
+      ) : null}
       {grouped ? (
         <InternalChatterRow
           message={message}

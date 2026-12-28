@@ -1516,6 +1516,7 @@
   },
   "workRhythm": {
     "elapsed": "{{duration}}",
+    "turnElapsed": "Worked for {{duration}}",
     "failedPrefix": "Failed: {{label}}",
     "thoughtSummary": "Thought",
     "stageReads": "Read {{count}}",
