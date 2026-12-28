@@ -15,6 +15,8 @@ import { InternalChatterCollapseBar, InternalChatterCollapsedRow } from "./Inter
 type VirtualMessageRowProps = {
   virtualRow: { key: React.Key; index: number; start: number };
   message: ChatDisplayEvent;
+  timeDivider?: string;
+  turnDuration?: string;
   resolvedReplyQuoteText?: string;
   suppressAdjacentReplyQuote?: boolean;
   suppressDirectRoute?: boolean;
@@ -54,6 +56,8 @@ type VirtualMessageRowProps = {
 export const VirtualMessageRow = memo(function VirtualMessageRow({
   virtualRow,
   message,
+  timeDivider,
+  turnDuration,
   resolvedReplyQuoteText,
   suppressAdjacentReplyQuote,
   suppressDirectRoute,
@@ -122,6 +126,11 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
       }}
       className={compactSpacing ? "pb-2" : "pb-4"}
     >
+      {timeDivider ? (
+        <div className="preview-time-divider" aria-hidden="true">
+          {timeDivider}
+        </div>
+      ) : null}
       {message._chatterExpandedHeader && onCollapseChatterGroup ? (
         <InternalChatterCollapseBar
           header={message._chatterExpandedHeader}
@@ -131,6 +140,7 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
       <MessageBubble
         {...messageBubbleProps}
         event={message}
+        turnDuration={turnDuration}
         resolvedReplyQuoteText={resolvedReplyQuoteText}
         suppressAdjacentReplyQuote={suppressAdjacentReplyQuote}
         suppressDirectRoute={suppressDirectRoute}

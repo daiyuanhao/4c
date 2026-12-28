@@ -1,4 +1,4 @@
-import type { MutableRefObject } from "react";
+import { useMemo, type MutableRefObject } from "react";
 import type { ChatDisplayEvent } from "../../hooks/chat/chatInternalChatter";
 import type { Actor, AgentState, LedgerEvent } from "../../types";
 import { MessageBubble, type MessageBubbleProps } from "../MessageBubble";
@@ -10,7 +10,12 @@ import {
 } from "../virtualMessageListHelpers";
 import { InternalChatterCollapseBar, InternalChatterCollapsedRow } from "./InternalChatterRow";
 import { VirtualMessageRow } from "./VirtualMessageRow";
-import { getMessageRowGrouping } from "./grouping";
+import {
+  computeMessageTurnDurations,
+  getMessageRowGrouping,
+  shouldShowPreviewTimeDivider,
+} from "./grouping";
+import { formatMessageTimestamp } from "../../utils/time";
 import type { VirtualMessageListProps } from "./types";
 
 type MessageRowsProps = Pick<
@@ -110,6 +115,7 @@ export function MessageRows({
   const deliveryStatus = (message: LedgerEvent) =>
     message.id ? webModelDeliveryStatusByEventId?.[String(message.id)] : undefined;
   const nonInternalActorCount = actors.filter((actor) => actor && !actor.internal_kind).length;
+  const turnDurations = useMemo(() => computeMessageTurnDurations(messages), [messages]);
 
   if (shouldVirtualize) {
     return (
@@ -131,12 +137,17 @@ export function MessageRows({
           const message = messages[virtualRow.index];
           const previous = virtualRow.index > 0 ? messages[virtualRow.index - 1] : undefined;
           const grouping = getMessageRowGrouping(previous, message);
+          const timeDivider = shouldShowPreviewTimeDivider(previous, message)
+            ? formatMessageTimestamp(message.ts)
+            : "";
           return (
             <VirtualMessageRow
               {...common}
               key={virtualRow.key}
               virtualRow={virtualRow}
               message={message}
+              timeDivider={timeDivider}
+              turnDuration={turnDurations[virtualRow.index] || undefined}
               resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
               suppressAdjacentReplyQuote={isAdjacentReply(previous, message)}
               suppressDirectRoute={shouldSuppressDirectRoute(
@@ -190,6 +201,9 @@ export function MessageRows({
         }
         const previous = index > 0 ? messages[index - 1] : undefined;
         const grouping = getMessageRowGrouping(previous, message);
+        const timeDivider = shouldShowPreviewTimeDivider(previous, message)
+          ? formatMessageTimestamp(message.ts)
+          : "";
         return (
           <div
             key={String(getStableMessageKey(message, index))}
@@ -206,6 +220,11 @@ export function MessageRows({
             }
             className={grouping.compactSpacing ? "pb-2" : "pb-4"}
           >
+            {timeDivider ? (
+              <div className="preview-time-divider" aria-hidden="true">
+                {timeDivider}
+              </div>
+            ) : null}
             {message._chatterExpandedHeader && onCollapseChatterGroup ? (
               <InternalChatterCollapseBar
                 header={message._chatterExpandedHeader}
@@ -215,6 +234,7 @@ export function MessageRows({
             <MessageBubble
               {...common}
               event={message}
+              turnDuration={turnDurations[index] || undefined}
               resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
               suppressAdjacentReplyQuote={isAdjacentReply(previous, message)}
               suppressDirectRoute={shouldSuppressDirectRoute(
