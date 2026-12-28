@@ -1557,6 +1557,13 @@
   "stopActiveTurn": "実行を停止",
   "stopActiveTurnFailed": "実行の停止に失敗しました",
   "inlineLive": {
+    "stop": "今回の実行を停止",
+    "stopping": "停止中…",
+    "stopActor": "{{actor}} の今回の実行を停止",
+    "stoppingActor": "{{actor}} の今回の実行を停止中",
+    "stopped": "{{actor}} の今回の実行を停止しました",
+    "alreadyEnded": "{{actor}} の今回の実行は終了しています",
+    "stopUnconfirmed": "{{actor}} に停止を要求しました。確認を待っています。",
     "statusThinking": "思考中",
     "statusQueued": "処理待ち",
     "statusWaiting": "入力または確認待ち",

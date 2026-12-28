@@ -1557,6 +1557,13 @@
   "stopActiveTurn": "停止当前执行",
   "stopActiveTurnFailed": "停止执行失败",
   "inlineLive": {
+    "stop": "停止本轮",
+    "stopping": "停止中…",
+    "stopActor": "停止 {{actor}} 的本轮执行",
+    "stoppingActor": "正在停止 {{actor}} 的本轮执行",
+    "stopped": "{{actor}} 本轮已停止",
+    "alreadyEnded": "{{actor}} 本轮已结束",
+    "stopUnconfirmed": "已请求 {{actor}} 停止，尚未收到确认",
     "statusThinking": "思考中",
     "statusQueued": "排队等待处理",
     "statusWaiting": "等待输入或确认",

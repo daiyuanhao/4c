@@ -569,6 +569,13 @@ async fn v3_interactive_permissions_remain_pending_and_cancel_is_not_completion(
         while let Ok(event) = events.try_recv() {
             assert_ne!(event.message["method"], "turn/completed");
         }
+        assert!(
+            !session
+                .interrupt_if_current(session.generation(), "previous-turn")
+                .await
+                .expect("a stale cancel is a no-op")
+        );
+        assert_eq!(session.permissions()[0]["request_id"], request_id);
         session
             .interrupt(session.generation(), "ignored-by-acp")
             .await

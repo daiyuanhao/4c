@@ -1527,13 +1527,18 @@ pub(crate) fn respond_permission(
     super::block_on_managed(item.managed.respond_permission(generation, request, allow))
 }
 
-pub(crate) fn cancel_turn(group: &str, actor: &str, generation: &str) -> io::Result<bool> {
+pub(crate) fn cancel_turn(
+    group: &str,
+    actor: &str,
+    generation: &str,
+    expected_turn_id: Option<&str>,
+) -> io::Result<bool> {
     #[cfg(unix)]
     if let Some(result) = crate::session_owner::control(
         group,
         actor,
         Some(generation),
-        crate::session_owner::Control::CancelTurn,
+        crate::session_owner::Control::CancelTurn(expected_turn_id.map(str::to_owned)),
     )? {
         return result
             .as_bool()
@@ -1548,13 +1553,16 @@ pub(crate) fn cancel_turn(group: &str, actor: &str, generation: &str) -> io::Res
         .map_err(|_| poisoned())?
         .as_ref()
         .map(|turn| turn.turn_id.clone());
+    if expected_turn_id.is_some() && turn.as_deref() != expected_turn_id {
+        // Never fall through to cancelling a newly written, not-yet-started prompt.
+        return Ok(false);
+    }
     let Some(turn) = turn else {
         // An ACP or stream-json prompt can be cancelled from the moment it is written,
         // before the provider reports the turn started.
         return super::block_on_managed(item.managed.cancel_written_prompt(generation));
     };
-    super::block_on_managed(item.managed.interrupt(generation, &turn))?;
-    Ok(true)
+    super::block_on_managed(item.managed.interrupt_if_current(generation, &turn))
 }
 
 fn working_directory(group: &GroupDoc, actor: &Actor) -> io::Result<std::path::PathBuf> {

@@ -888,7 +888,7 @@ mod structured_admission {
             assert!(response.ok, "priority refused: {:?}", response.error);
         }
         assert!(
-            local_headless::cancel_turn(group, "worker", &generation)
+            local_headless::cancel_turn(group, "worker", &generation, None)
                 .expect("original still active")
         );
         fixture.wait(|| fixture.outcome(&first).as_deref() == Some("accepted"));
@@ -997,6 +997,69 @@ mod structured_admission {
     }
 
     #[test]
+    fn targeted_cancel_only_interrupts_the_displayed_turn_and_preserves_the_queue() {
+        let fixture = Fixture::new();
+        let group = &fixture.group.group_id;
+        let generation = local_headless::registered_generation(group, "worker")
+            .expect("owner")
+            .0;
+        let cancel = |turn: &str, key: &str| {
+            fixture.request(
+                "headless_control",
+                json!({
+                    "actor_id": "worker", "by": "user", "action": "cancel_turn",
+                    "generation": generation, "turn_id": turn, "idempotency_key": key,
+                }),
+            )
+        };
+        let active_turn = |event: &Event| {
+            fixture
+                .journal()
+                .into_iter()
+                .find(|entry| {
+                    entry["type"] == "headless.turn.started"
+                        && entry["data"]["event_id"] == event.id
+                })
+                .and_then(|entry| entry["data"]["turn_id"].as_str().map(str::to_owned))
+        };
+        let first = fixture.send("KEEP_OPEN END_AFTER_CANCEL FIRST");
+        fixture.wait(|| active_turn(&first).is_some());
+        let first_id = active_turn(&first).expect("first turn");
+        let second = fixture.send("KEEP_OPEN END_AFTER_CANCEL SECOND");
+        assert!(local_headless::cancel_turn(group, "worker", "old", Some(&first_id)).is_err());
+        assert!(!cancel("", "missing").ok);
+        assert_eq!(cancel("different", "wrong").result["cancelled"], false);
+        assert_eq!(cancel(&first_id, "first").result["cancelled"], true);
+        fixture.wait(|| active_turn(&second).is_some());
+        let second_id = active_turn(&second).expect("next queued turn");
+        assert_ne!(first_id, second_id);
+        assert_eq!(cancel(&first_id, "first").result["replayed"], true);
+        assert!(!cancel(&second_id, "first").ok, "a key belongs to one turn");
+        assert_eq!(cancel(&first_id, "late").result["cancelled"], false);
+        assert_eq!(
+            fixture
+                .requests()
+                .iter()
+                .filter(|r| r["method"] == "session/cancel")
+                .count(),
+            1
+        );
+        assert_eq!(cancel(&second_id, "second").result["cancelled"], true);
+        fixture.wait(|| {
+            fixture
+                .journal()
+                .iter()
+                .filter(|e| e["type"] == "headless.turn.cancelled")
+                .count()
+                == 2
+        });
+        assert_eq!(
+            local_headless::structured_state(group, "worker").expect("still running")["generation"],
+            generation
+        );
+    }
+
+    #[test]
     fn cancel_reaches_a_written_prompt_and_an_idle_cancel_keeps_the_session() {
         let fixture = Fixture::new();
         let group = fixture.group.group_id.clone();
@@ -1016,7 +1079,7 @@ mod structured_admission {
         };
         assert!(!working(), "an idle session offers no cancel");
         assert!(
-            !local_headless::cancel_turn(&group, "worker", &generation).expect("idle cancel"),
+            !local_headless::cancel_turn(&group, "worker", &generation, None).expect("idle cancel"),
             "an idle session has nothing to cancel"
         );
         let delayed = fixture.send("DELAY_RECEIPT");
@@ -1032,7 +1095,12 @@ mod structured_admission {
             "the provider has not started the turn"
         );
         assert!(
-            local_headless::cancel_turn(&group, "worker", &generation).expect("cancel"),
+            !local_headless::cancel_turn(&group, "worker", &generation, Some("previous"))
+                .expect("stale cancel"),
+            "a stale button must not cancel the next written prompt"
+        );
+        assert!(
+            local_headless::cancel_turn(&group, "worker", &generation, None).expect("cancel"),
             "a written prompt is cancellable before the provider reports it started"
         );
         fixture.wait(|| requests().contains("session/cancel"));
@@ -1086,7 +1154,7 @@ mod structured_admission {
             let event = fixture.send(prompt);
             fixture.wait(|| fixture.outcome(&event).as_deref() == Some("accepted"));
             assert!(
-                local_headless::cancel_turn(&group, "worker", &generation).expect("cancel"),
+                local_headless::cancel_turn(&group, "worker", &generation, None).expect("cancel"),
                 "{prompt}: the open turn is cancellable"
             );
             fixture.wait(|| fixture.journal().iter().any(|item| item["type"] == kind));

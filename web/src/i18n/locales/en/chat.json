@@ -1557,6 +1557,13 @@
   "stopActiveTurn": "Stop current turn",
   "stopActiveTurnFailed": "Failed to stop turn",
   "inlineLive": {
+    "stop": "Stop turn",
+    "stopping": "Stopping…",
+    "stopActor": "Stop the current turn for {{actor}}",
+    "stoppingActor": "Stopping the current turn for {{actor}}",
+    "stopped": "Stopped the current turn for {{actor}}",
+    "alreadyEnded": "This turn for {{actor}} has already ended",
+    "stopUnconfirmed": "Asked {{actor}} to stop. Still waiting for confirmation.",
     "statusThinking": "Thinking",
     "statusQueued": "Queued",
     "statusWaiting": "Waiting for input or confirmation",

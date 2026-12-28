@@ -154,6 +154,13 @@ pub(super) trait RuntimeProtocol {
     /// Ends a started turn.
     async fn interrupt(&self, session: &AnalystSession, turn: &str) -> io::Result<()>;
 
+    /// Turn-addressable providers already check the ID. Session-wide protocols
+    /// must check it in their own serialized command loop before interrupting.
+    async fn interrupt_if_current(&self, session: &AnalystSession, turn: &str) -> io::Result<bool> {
+        self.interrupt(session, turn).await?;
+        Ok(true)
+    }
+
     /// Cancels an input by the ID it was submitted under.
     async fn cancel_input(&self, _session: &AnalystSession, _input: &str) -> io::Result<()> {
         unsupported(NO_PENDING_CANCEL)
@@ -341,6 +348,10 @@ impl RuntimeProtocol for AcpClient {
 
     async fn interrupt(&self, session: &AnalystSession, _turn: &str) -> io::Result<()> {
         self.cancel(&session.thread_id).await
+    }
+
+    async fn interrupt_if_current(&self, session: &AnalystSession, turn: &str) -> io::Result<bool> {
+        self.cancel_turn(&session.thread_id, turn).await
     }
 
     async fn cancel_input(&self, session: &AnalystSession, input: &str) -> io::Result<()> {
@@ -551,6 +562,10 @@ impl RuntimeProtocol for claude_stream::ClaudeStreamClient {
 
     async fn interrupt(&self, _: &AnalystSession, turn: &str) -> io::Result<()> {
         self.cancel(None, Some(turn)).await.map(drop)
+    }
+
+    async fn interrupt_if_current(&self, _: &AnalystSession, turn: &str) -> io::Result<bool> {
+        self.cancel(None, Some(turn)).await
     }
 
     async fn cancel_input(&self, _: &AnalystSession, input: &str) -> io::Result<()> {

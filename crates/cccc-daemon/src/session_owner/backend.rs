@@ -275,6 +275,7 @@ impl Backend {
             | Mutation::Permission { actor, .. }
             | Mutation::Interaction { actor, .. }
             | Mutation::CancelTurn { actor }
+            | Mutation::CancelTurnIfCurrent { actor, .. }
             | Mutation::EnsureViewer { actor }
             | Mutation::DetachViewer { actor }
             | Mutation::PauseConfirmation { actor }
@@ -448,6 +449,7 @@ impl Backend {
             | Mutation::Permission { actor, .. }
             | Mutation::Interaction { actor, .. }
             | Mutation::CancelTurn { actor }
+            | Mutation::CancelTurnIfCurrent { actor, .. }
             | Mutation::EnsureViewer { actor }
             | Mutation::DetachViewer { actor }
             | Mutation::PauseConfirmation { actor }
@@ -895,11 +897,22 @@ impl Backend {
                 .map_err(io_failure)?;
                 Ok(Value::Null)
             }
-            Mutation::CancelTurn { actor } => {
-                local_headless::cancel_turn(&actor.group_id, &actor.actor_id, generation(&actor)?)
-                    .map(json)
-                    .map_err(io_failure)
-            }
+            Mutation::CancelTurn { actor } => local_headless::cancel_turn(
+                &actor.group_id,
+                &actor.actor_id,
+                generation(&actor)?,
+                None,
+            )
+            .map(json)
+            .map_err(io_failure),
+            Mutation::CancelTurnIfCurrent { actor, turn_id } => local_headless::cancel_turn(
+                &actor.group_id,
+                &actor.actor_id,
+                generation(&actor)?,
+                Some(&turn_id),
+            )
+            .map(json)
+            .map_err(io_failure),
             Mutation::EnsureViewer { actor } => {
                 local_headless::ensure_viewer(&actor.group_id, &actor.actor_id)
                     .map_err(io_failure)?;

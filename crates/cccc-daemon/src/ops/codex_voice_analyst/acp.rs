@@ -46,6 +46,7 @@ enum AcpCommand {
     Cancel {
         session_id: String,
         delegation_id: Option<String>,
+        expected_turn_id: Option<String>,
         /// Stop's cancel: refuse every later prompt before cancelling, so a
         /// submission already on its way cannot start after it.
         close_admission: bool,
@@ -507,6 +508,12 @@ impl AcpClient {
         self.cancel_input(session_id, None).await.map(|_| ())
     }
 
+    pub(super) async fn cancel_turn(&self, session_id: &str, turn_id: &str) -> io::Result<bool> {
+        self.send_cancel(session_id, None, Some(turn_id), false)
+            .await
+            .map(|turn| turn.is_some())
+    }
+
     /// Cancels the prompt this client wrote, from the moment it was written,
     /// whether or not the provider has reported it started. Answers whether
     /// a prompt was there to cancel.
@@ -526,7 +533,7 @@ impl AcpClient {
         bound: Duration,
     ) -> CancelOutcome {
         let deadline = tokio::time::Instant::now() + bound;
-        let cancel = self.send_cancel(session_id, None, true);
+        let cancel = self.send_cancel(session_id, None, None, true);
         let turn = match tokio::time::timeout_at(deadline, cancel).await {
             Ok(Ok(None)) => return CancelOutcome::NoTurn,
             Ok(Ok(Some(turn))) => turn,
@@ -564,13 +571,15 @@ impl AcpClient {
         session_id: &str,
         delegation_id: Option<&str>,
     ) -> io::Result<Option<String>> {
-        self.send_cancel(session_id, delegation_id, false).await
+        self.send_cancel(session_id, delegation_id, None, false)
+            .await
     }
 
     async fn send_cancel(
         &self,
         session_id: &str,
         delegation_id: Option<&str>,
+        expected_turn_id: Option<&str>,
         close_admission: bool,
     ) -> io::Result<Option<String>> {
         let (sender, receiver) = oneshot::channel();
@@ -578,6 +587,7 @@ impl AcpClient {
             .send(AcpCommand::Cancel {
                 session_id: session_id.to_owned(),
                 delegation_id: delegation_id.map(str::to_owned),
+                expected_turn_id: expected_turn_id.map(str::to_owned),
                 close_admission,
                 response: sender,
             })

@@ -192,6 +192,17 @@ impl AnalystSession {
         }
     }
 
+    /// A chat control must never interrupt a later prompt in the same session.
+    pub(crate) async fn interrupt_if_current(
+        &self,
+        expected_generation: &str,
+        turn_id: &str,
+    ) -> io::Result<bool> {
+        self.require_generation(expected_generation)?;
+        let turn_id = required_value(turn_id, "turn_id")?;
+        dispatch!(&self.protocol, interrupt_if_current(self, turn_id).await)
+    }
+
     pub(crate) async fn interrupt(
         &self,
         expected_generation: &str,

@@ -551,6 +551,9 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       const streamId = typeof data.stream_id === "string" ? data.stream_id.trim() : "";
       const pendingEventId = typeof data.event_id === "string" ? data.event_id.trim() : "";
       const pendingStreamId = pendingEventId ? `pending:${pendingEventId}:${actorId}` : "";
+      // Thinking deltas have their own stream, but cancellation only names the base turn.
+      const cancelledThought =
+        eventType === "headless.turn.cancelled" && streamId ? `${streamId}:thinking` : undefined;
       if (!actorId || !eventType) return;
       appendHeadlessEvent({ ...ev, _receivedAt: live ? Date.now() : undefined }, groupId);
 
@@ -609,7 +612,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
           // session still waits for turn.completed.
           const unsettledReply =
             reply?.actorId === actorId &&
-            reply.currentStreamId === streamId &&
+            (reply.currentStreamId === streamId ||
+              (cancelledThought && reply.currentStreamId === cancelledThought)) &&
             (reply.phase === "streaming" || reply.phase === "pending");
           const matchingOutput =
             terminal &&
@@ -621,11 +625,15 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
                   event.by === actorId &&
                   event._streaming &&
                   (outputStreamId === streamId ||
+                    (cancelledThought && outputStreamId === cancelledThought) ||
                     (pendingStreamId && outputStreamId === pendingStreamId))
                 );
               }) ||
               pendingHeadlessMessagesRef.current.get(`${groupId}:${streamId}`)?.actorId ===
                 actorId ||
+              (cancelledThought &&
+                pendingHeadlessMessagesRef.current.get(`${groupId}:${cancelledThought}`)
+                  ?.actorId === actorId) ||
               [...pendingHeadlessActivitiesRef.current.values()].some(
                 (entry) =>
                   entry.groupId === groupId &&
@@ -777,6 +785,11 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
         const turnId = typeof data.turn_id === "string" ? data.turn_id.trim() : "";
         const errorMessage = formatHeadlessErrorMessage(data.error);
         const terminalStreamId = streamId || undefined;
+        if (cancelledThought) {
+          flushPendingHeadlessMessages(groupId, actorId, cancelledThought);
+          completeStreamingEventsForActor(actorId, groupId, cancelledThought);
+          clearTransientStreamingEventsForActor(actorId, groupId, cancelledThought);
+        }
         flushPendingHeadlessActivities(groupId, actorId, terminalStreamId);
         flushPendingHeadlessMessages(groupId, actorId, terminalStreamId);
         clearPendingHeadlessBuffers(groupId, actorId, terminalStreamId);

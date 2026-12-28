@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { InlineTurnStopButton } from "./InlineTurnStopButton";
+import type { TurnStopControl } from "./useTurnStop";
 import { ActorAvatar } from "../../components/ActorAvatar";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
@@ -126,6 +128,7 @@ type InlineLiveWaitingBarProps = {
   streamActorIds: ReadonlySet<string>;
   isDark: boolean;
   readOnly?: boolean;
+  stopControl?: TurnStopControl;
   onOpenRuntimeActor: (actorId: string) => void;
 };
 
@@ -139,6 +142,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
   streamActorIds,
   isDark,
   readOnly,
+  stopControl,
   onOpenRuntimeActor,
 }: InlineLiveWaitingBarProps) {
   const { t } = useTranslation("chat");
@@ -166,6 +170,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
 
   if (renderedTurns.length === 0 && structuredWaitingIds.length === 0) return null;
 
+  const control = !readOnly && turns.length > 0 ? stopControl : undefined;
   const isMulti = renderedTurns.length >= 2;
   const single = renderedTurns[0];
   const hasError = renderedTurns.some((turn) => turn.phase === "error");
@@ -277,7 +282,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                           textClassName="text-[9px]"
                           className="shrink-0 rounded-[4px]"
                         />
-                        <span className="shrink-0 font-medium text-[var(--color-text-primary)]">
+                        <span className="max-w-[40%] truncate font-medium text-[var(--color-text-primary)]">
                           {turn.actorLabel}
                         </span>
                         <span
@@ -297,6 +302,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                             {turnElapsed}
                           </span>
                         ) : null}
+                        <InlineTurnStopButton turn={turn} control={control} compact />
                         {turn.needsTerminalFallback ? (
                           <button
                             type="button"
@@ -372,7 +378,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                     className="shrink-0 rounded-full"
                   />
                   {rhythmBars}
-                  <span className="shrink-0 font-medium text-[var(--color-text-primary)]">
+                  <span className="max-w-[40%] truncate font-medium text-[var(--color-text-primary)]">
                     {single.actorLabel}
                   </span>
                   <span
@@ -392,6 +398,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                       · {elapsed}
                     </span>
                   ) : null}
+                  <InlineTurnStopButton turn={single} control={control} compact />
                   {single.needsTerminalFallback ? (
                     <button
                       type="button"

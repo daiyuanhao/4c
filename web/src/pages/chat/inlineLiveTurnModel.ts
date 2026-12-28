@@ -7,9 +7,11 @@ import type {
   Actor,
   ChatMessageData,
   HeadlessPreviewSession,
+  HeadlessStreamEvent,
   LedgerEvent,
   StreamingActivity,
 } from "../../types";
+import type { HeadlessTurnTarget } from "../../services/api/headlessControl";
 import { hasManagedRuntimeOutput } from "../../utils/headlessRuntimeSupport";
 import { getTerminalProgramReport } from "../../utils/terminalProgramStatus";
 import {
@@ -80,6 +82,8 @@ export type InlineLiveActorTurn = {
   statusLine: string;
   statusKey: InlineStatusKey;
   canCancel: boolean;
+  /** Runtime identity of this row. A pending message or a member ID alone cannot identify a turn. */
+  cancelTarget?: HeadlessTurnTarget;
   needsTerminalFallback: boolean;
 };
 
@@ -336,6 +340,47 @@ function getFinalizedUserRepliesAfter(
   return latest;
 }
 
+// The initial turn.started can arrive before any text or tool output. Reuse the
+// matching event, never the latest generation fetched later at click time.
+export function activeTurnStreams(
+  actors: readonly Actor[],
+  events?: Record<string, HeadlessStreamEvent[]>,
+): Record<string, string> {
+  const streams: Record<string, string> = Object.create(null);
+  if (!events) return streams;
+  for (const actor of actors) {
+    const id = actor.effective_active_task_id?.trim();
+    const history = events[actor.id];
+    if (!id || !history) continue;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const event = history[i];
+      if (event.data?.turn_id !== id) continue;
+      const stream = event.data.stream_id;
+      if (
+        typeof stream === "string" &&
+        (stream.endsWith(`:${id}`) || stream.endsWith(`:${id}:thinking`))
+      ) {
+        streams[actor.id] = stream;
+      }
+      break;
+    }
+  }
+  return streams;
+}
+
+function turnTarget(
+  stream: string | undefined,
+  activeId: string | null | undefined,
+): HeadlessTurnTarget | undefined {
+  if (typeof stream !== "string" || stream.startsWith("pending:")) return;
+  const separator = stream.indexOf(":");
+  if (separator < 1) return;
+  const raw = stream.slice(separator + 1);
+  const turnId = raw === activeId ? raw : raw.replace(/:thinking$/, "");
+  if (!turnId || (activeId && turnId !== activeId)) return;
+  return { generation: stream.slice(0, separator), turnId };
+}
+
 // A follow-up can join an existing turn. Its queued placeholder has a newer
 // message ID but doesn't own the running turn's output.
 function runningPreview(actor: Actor, sessions: HeadlessPreviewSession[] = []) {
@@ -461,6 +506,7 @@ function buildDelegations(
 export function buildInlineLiveTurnModel(args: {
   actors: Actor[];
   liveWorkCards: LiveWorkCard[];
+  activeStreams?: Readonly<Record<string, string>>;
   messages: LedgerEvent[];
   nowMs?: number;
   /** Whether the Group itself is running and not paused/stopped (defaults to true). */
@@ -527,12 +573,21 @@ export function buildInlineLiveTurnModel(args: {
     const finalizedReply = actorFinalizedReplies.get(actorId);
 
     if (managed) {
-      if (isTurnStoppedForActor(actorId, effectiveTurnUser.id)) {
+      const cardActive = card?.phase === "streaming" || card?.phase === "pending";
+      const actorActive = running && workingState === "working";
+      const live = actorActive ? runningPreview(actor, card?.previewSessions) : undefined;
+      const stream =
+        live?.currentStreamId || (card?.phase === "streaming" ? card.streamId : undefined);
+      const cancelTarget = running
+        ? turnTarget(
+            stream || (actorActive ? args.activeStreams?.[actorId] : undefined),
+            actor.effective_active_task_id,
+          )
+        : undefined;
+      if (!cancelTarget && isTurnStoppedForActor(actorId, effectiveTurnUser.id)) {
         settledActorIds.add(actorId);
         continue;
       }
-      const cardActive = card?.phase === "streaming" || card?.phase === "pending";
-      const actorActive = running && workingState === "working";
       if (!cardActive && !actorActive) {
         if (finalizedReply) {
           settledActorIds.add(actorId);
@@ -544,7 +599,6 @@ export function buildInlineLiveTurnModel(args: {
       // user 消息，actorLastUser.index < 0）且正在流式输出，则不被发给其他成员的新消息截断。
       const sessionAnchor =
         actorLastUser.index >= 0 ? actorLastUser : { index: -1, id: "", tsMs: null };
-      const live = actorActive ? runningPreview(actor, card?.previewSessions) : undefined;
       const scopedSessions = live
         ? [live]
         : selectCurrentTurnPreviewSessions(card?.previewSessions, sessionAnchor);
@@ -803,6 +857,7 @@ export function buildInlineLiveTurnModel(args: {
         statusLine,
         statusKey,
         canCancel: running && (cardActive || workingState === "working"),
+        cancelTarget: phase === "queued" ? undefined : cancelTarget,
         needsTerminalFallback: false,
       });
       continue;

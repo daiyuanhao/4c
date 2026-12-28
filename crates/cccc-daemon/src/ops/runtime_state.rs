@@ -112,6 +112,10 @@ fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     actor(&group, &actor_id)?;
     let generation = required_arg(request, "generation")?;
     let action = required_arg(request, "action")?;
+    // A distinct action fails closed on older daemons that ignore extra fields on "cancel".
+    let turn_id = (action == "cancel_turn")
+        .then(|| required_arg(request, "turn_id"))
+        .transpose()?;
     let idempotency_key = string_arg(request, "idempotency_key")
         .or_else(|| string_arg(request, "client_id"))
         .map(|value| value.trim().to_owned())
@@ -124,15 +128,19 @@ fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         let store = cccc_core::idempotency_store::ActionIdempotencyStore::new(home.clone())
             .map_err(OpError::io)?;
         let scoped_action = format!("headless_control.{action}");
+        let mut payload = json!({
+            "actor_id": actor_id,
+            "generation": generation,
+            "request_id": request.args.get("request_id"),
+            "allow": request.args.get("allow"),
+            "response": request.args.get("response"),
+        });
+        if let Some(turn) = &turn_id {
+            payload["turn_id"] = json!(turn);
+        }
         let fingerprint = cccc_core::idempotency_store::ActionIdempotencyStore::fingerprint(
             &scoped_action,
-            &json!({
-                "actor_id": actor_id,
-                "generation": generation,
-                "request_id": request.args.get("request_id"),
-                "allow": request.args.get("allow"),
-                "response": request.args.get("response"),
-            }),
+            &payload,
         );
         match store
             .lookup(&group.group_id, key, &scoped_action, &fingerprint)
@@ -194,14 +202,15 @@ fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             .map_err(OpError::io)?;
             json!({"responded":true})
         }
-        "cancel" => json!({
-            "cancelled": super::local_headless::cancel_turn(&group.group_id, &actor_id, &generation)
-                .map_err(OpError::io)?
+        "cancel" | "cancel_turn" => json!({
+            "cancelled": super::local_headless::cancel_turn(
+                &group.group_id, &actor_id, &generation, turn_id.as_deref()
+            ).map_err(OpError::io)?
         }),
         _ => {
             return Err(OpError::new(
                 "invalid_action",
-                "Expected permission, interaction or cancel",
+                "Expected permission, interaction, cancel or cancel_turn",
             ));
         }
     };

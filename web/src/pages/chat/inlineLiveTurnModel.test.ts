@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Actor, LedgerEvent } from "../../types";
 import type { LiveWorkCard } from "./liveWorkCards";
 import {
+  activeTurnStreams,
   buildInlineLiveTurnModel,
   filterInlineLiveTurnModelForMember,
   formatElapsedSeconds,
@@ -82,6 +83,9 @@ describe("inlineLiveTurnModel", () => {
     const initial = view().turns[0];
     expect(initial.completedTools).toHaveLength(1);
     expect(initial.turnEventId).toBe("notice");
+    expect(initial.cancelTarget).toEqual({ generation: "generation", turnId: "run" });
+    live.currentStreamId = "generation:run:thinking";
+    expect(view().turns[0].cancelTarget).toEqual(initial.cancelTarget);
     messages.push({
       id: "note",
       kind: "chat.message",
@@ -97,6 +101,23 @@ describe("inlineLiveTurnModel", () => {
     actor.effective_active_task_id = "run";
     live.phase = "completed";
     expect(view().turns).toHaveLength(0);
+  });
+
+  it("binds a waiting row to the announced turn, never to a pending message or a previous run", () => {
+    const actors = [makeActor({ id: "lead", effective_active_task_id: "turn:2" })];
+    const activeStreams = activeTurnStreams(actors, {
+      lead: [
+        { type: "headless.turn.started", data: { turn_id: "turn:2", stream_id: "gen:turn:2" } },
+        { type: "headless.turn.completed", data: { turn_id: "turn:1", stream_id: "gen:turn:1" } },
+      ],
+    });
+    const view = () =>
+      buildInlineLiveTurnModel({ actors, activeStreams, liveWorkCards: [], messages: [] }).turns[0];
+    expect(view().cancelTarget).toEqual({ generation: "gen", turnId: "turn:2" });
+    actors[0].effective_active_task_id = "turn:3";
+    expect(view().cancelTarget).toBeUndefined();
+    activeStreams.lead = "pending:turn:3";
+    expect(view().cancelTarget).toBeUndefined();
   });
 
   it("projects structured live work cards into collapsible tools, active step, and narrative", () => {

@@ -149,6 +149,11 @@ pub(super) enum Mutation {
     CancelTurn {
         actor: ActorRef,
     },
+    // An older retained owner must reject a targeted cancel, never ignore its guard.
+    CancelTurnIfCurrent {
+        actor: ActorRef,
+        turn_id: String,
+    },
     EnsureViewer {
         actor: ActorRef,
     },

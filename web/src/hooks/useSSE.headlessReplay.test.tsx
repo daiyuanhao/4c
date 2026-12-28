@@ -543,6 +543,7 @@ it.each([undefined, "pending-request"])(
 // render as an error activity or set the failed working reason.
 it.each([
   { outcome: "cancelled", output: "transient" },
+  { outcome: "cancelled", output: "thinking" },
   { outcome: "completed", output: "transient" },
   { outcome: "cancelled", output: "placeholder" },
 ] as const)(
@@ -585,7 +586,7 @@ it.each([
       data: {
         turn_id: "acp-turn",
         stream_id: "generation:acp-turn",
-        ...(output === "placeholder" ? { event_id: "first-request" } : {}),
+        ...(output !== "transient" ? { event_id: "first-request" } : {}),
         status: outcome,
       },
     };
@@ -595,7 +596,20 @@ it.each([
       const stream = sources.find((source) => source.url.includes("/headless/stream"))!;
       await act(async () => {
         stream.emit("headless", { ...cancelled, id: "start", type: "headless.turn.started" });
-        if (output === "transient") {
+        if (output === "thinking") {
+          stream.emit("headless", {
+            ...cancelled,
+            id: "thought",
+            type: "headless.message.delta",
+            data: {
+              ...cancelled.data,
+              stream_id: "generation:acp-turn:thinking",
+              phase: "thinking",
+              delta: "Checking",
+            },
+          });
+          await new Promise((resolve) => window.requestAnimationFrame(resolve));
+        } else if (output === "transient") {
           stream.emit("headless", {
             ...cancelled,
             id: "partial",
@@ -622,6 +636,9 @@ it.each([
       // Buffered progress was flushed, and transient output was retired.
       if (output === "transient") {
         expect(bucket().streamingEvents).toHaveLength(0);
+      } else if (output === "thinking") {
+        expect(bucket().replySessionsByKey["acp:first-request"].phase).toBe("completed");
+        expect(bucket().streamingEvents.some((row) => row._streaming)).toBe(false);
       } else {
         expect(bucket().replySessionsByKey["acp:first-request"].phase).toBe("completed");
         expect(bucket().replySessionsByKey["acp:next-request"].phase).toBe("pending");

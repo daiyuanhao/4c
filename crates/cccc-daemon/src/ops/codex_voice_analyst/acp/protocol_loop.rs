@@ -250,13 +250,19 @@ pub(super) async fn run(
                         }
                     }
                 }
-                Some(AcpCommand::Cancel { session_id: requested, delegation_id, close_admission, response }) => {
+                Some(AcpCommand::Cancel { session_id: requested, delegation_id, expected_turn_id, close_admission, response }) => {
                     // A cancel that finds nothing, or names another session or input,
                     // is answered and leaves the session usable. Only a failed write
                     // to the provider ends this loop.
                     let active_turn_id = active.as_ref().map(|turn| turn.turn_id.clone());
                     if requested != session_id || session_id.is_empty() {
                         let _ = response.send(Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP cancel targets a different session")));
+                        continue;
+                    }
+                    // ACP's wire cancel is session-wide. Recheck here, in the same
+                    // loop that admits prompts, before touching approvals or stdin.
+                    if expected_turn_id.is_some() && expected_turn_id != active_turn_id {
+                        let _ = response.send(Ok(None));
                         continue;
                     }
                     // Commands are served in order: a prompt queued before this

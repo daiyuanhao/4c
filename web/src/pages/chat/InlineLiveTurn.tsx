@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Circle, ListChecks, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { InlineTurnStopButton } from "./InlineTurnStopButton";
+import type { TurnStopControl } from "./useTurnStop";
 import { ActorAvatar } from "../../components/ActorAvatar";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
@@ -30,6 +32,7 @@ type InlineLiveTurnProps = {
   model: InlineLiveTurnModel;
   isDark: boolean;
   readOnly?: boolean;
+  stopControl?: TurnStopControl;
   onOpenRuntimeActor: (actorId: string) => void;
 };
 
@@ -269,6 +272,7 @@ function ActorLiveTurnRow({
   nowMs,
   isDark,
   readOnly,
+  stopControl,
   onOpenRuntimeActor,
 }: {
   groupId: string;
@@ -276,6 +280,7 @@ function ActorLiveTurnRow({
   nowMs: number;
   isDark: boolean;
   readOnly?: boolean;
+  stopControl?: TurnStopControl;
   onOpenRuntimeActor: (actorId: string) => void;
 }) {
   const { t } = useTranslation("chat");
@@ -413,14 +418,14 @@ function ActorLiveTurnRow({
           <div className="lcd-row-content">
             {/* 顶部极简状态行：6 根 2px 声波节奏条 + 柔和微光状态 + 独立等宽计时 + PTY 终端微胶囊 */}
             <div className={hasStreamBody ? "mb-1.5" : "mb-0.5"} data-inline-live-rhythm>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <div className="flex min-w-0 items-center gap-2">
                 <button
                   type="button"
                   disabled={!canToggleHeaderProcess}
                   aria-expanded={canToggleHeaderProcess ? headerDisclosureExpanded : undefined}
                   onClick={() => canToggleHeaderProcess && setThoughtExpanded((prev) => !prev)}
                   className={classNames(
-                    "group/rhythm inline-flex min-h-6 max-w-full items-center gap-2 rounded-md py-0.5 text-left text-[12px] leading-4 transition-colors",
+                    "group/rhythm inline-flex min-h-6 min-w-0 max-w-full items-center gap-2 rounded-md py-0.5 text-left text-[12px] leading-4 transition-colors",
                     canToggleHeaderProcess
                       ? "cursor-pointer hover:text-[var(--color-text-primary)]"
                       : "cursor-default",
@@ -477,6 +482,7 @@ function ActorLiveTurnRow({
                   ) : null}
                 </button>
 
+                <InlineTurnStopButton turn={turn} control={stopControl} />
                 {turn.needsTerminalFallback ? (
                   <button
                     type="button"
@@ -646,11 +652,13 @@ function CompactMultiTurnRow({
   turns,
   nowMs,
   isDark,
+  stopControl,
   onOpenRuntimeActor,
 }: {
   turns: readonly InlineLiveActorTurn[];
   nowMs: number;
   isDark: boolean;
+  stopControl?: TurnStopControl;
   onOpenRuntimeActor: (actorId: string) => void;
 }) {
   const { t } = useTranslation("chat");
@@ -840,6 +848,7 @@ function CompactMultiTurnRow({
                           {turnElapsed}
                         </span>
                       ) : null}
+                      <InlineTurnStopButton turn={turn} control={stopControl} compact />
                       {turn.needsTerminalFallback ? (
                         <button
                           type="button"
@@ -877,6 +886,7 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
   model,
   isDark,
   readOnly,
+  stopControl,
   onOpenRuntimeActor,
 }: InlineLiveTurnProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -916,6 +926,7 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
           nowMs={nowMs}
           isDark={isDark}
           readOnly={readOnly}
+          stopControl={readOnly ? undefined : stopControl}
           onOpenRuntimeActor={onOpenRuntimeActor}
         />
       ))}
@@ -924,6 +935,7 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
           turns={compactTurns}
           nowMs={nowMs}
           isDark={isDark}
+          stopControl={readOnly ? undefined : stopControl}
           onOpenRuntimeActor={onOpenRuntimeActor}
         />
       ) : null}
