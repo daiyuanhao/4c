@@ -9,6 +9,7 @@ import UIKit
 public enum CompanionMotion {
     public static let snappy = Animation.snappy(duration: 0.26, extraBounce: 0.02)
     public static let smooth = Animation.smooth(duration: 0.30)
+    public static let page = Animation.spring(response: 0.36, dampingFraction: 0.86)
     public static let quick = Animation.easeOut(duration: 0.16)
 }
 

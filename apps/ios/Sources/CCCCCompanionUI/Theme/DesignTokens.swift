@@ -13,6 +13,11 @@ public enum CompanionTheme {
         adaptiveColor(light: 0xFFFFFF, dark: 0x0C0D0F)
     }
 
+    /// 与网页输入栏一带的底色一致，网页到屏幕底边之间不露接缝。
+    public static var webChrome: Color {
+        adaptiveColor(light: 0xF9F9FA, dark: 0x141415)
+    }
+
     /// Apple 原生 HIG 分组列表画布（浅色系统浅灰 / 深色纯黑）。
     public static var groupedCanvas: Color {
         adaptiveColor(light: 0xF2F2F7, dark: 0x000000)

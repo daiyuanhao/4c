@@ -20,69 +20,34 @@ public struct WebWorkspaceTarget: Equatable, Sendable {
     }
 }
 
-/// 沉浸式全屏 Web 工作台：
-/// - 彻底去掉原生双顶栏与底部 TabBar，铺满安全区呈现完整 Web 界面；
+/// 沉浸式 Web 工作台：
+/// - 没有原生顶栏，完整呈现 Web 界面；
 /// - 底层维护按 `hostId` 隔离的 `WKWebView` LRU 保活池（上限 4 台），多主机切换 0ms 秒开不重刷；
 /// - 使用 `WKWebsiteDataStore.default()` 持久化登录 Cookie，一次登录长期免登；
-/// - 右侧边缘提供一颗极低调、可拖拽贴边的原生毛玻璃微胶囊：短按拉起跨主机原生「待处理」Sheet，
-///   长按在一级菜单直接平铺多主机秒切（单主机自动隐藏）/ 刷新 / 粘贴登录链接 / 外观 / Safari / 主机管理。
-public struct WebWorkspaceView: View {
+/// - 工作台菜单在 iPhone 上长按底部「工作台」打开，在 iPad 上由可拖拽贴边的小按钮打开。
+struct WebWorkspaceView: View {
     @Bindable var store: CompanionStore
     @Binding var activeHostId: String?
     @Binding var target: WebWorkspaceTarget?
     @Bindable var appearance: AppearanceCoordinator
+    @Bindable var session: WebWorkspaceSession
     let switchNoticeText: String?
     let isInboxPresented: Bool
-    /// 待处理已常驻左栏：悬浮胶囊只保留工作台菜单。
+    /// 待处理已常驻左栏，没有底部胶囊，改由贴边小按钮打开工作台菜单。
     let isInboxDocked: Bool
     let onSwitchHost: (HostRecord) -> Void
-    let onOpenInbox: () -> Void
     let onOpenHosts: () -> Void
     let onOpenPairing: () -> Void
     let onOpenNativeFallbackChat: (GroupSummary) -> Void
 
     @Environment(\.openURL) private var openURL
-    @State private var activeURL: URL?
-    @State private var canGoBack: Bool = false
     @State private var isLoading: Bool = false
     @State private var progress: Double = 0
-    @State private var loadErrorMessage: String?
-    @State private var navigationCommand: WebNavigationCommand?
-    @State private var isShowingLoginLinkAlert: Bool = false
-    @State private var loginLinkInput: String = ""
 
-    // 悬浮微胶囊位置状态：默认靠右边缘、位于 Web 输入框上方安全留白处，支持拖拽并贴边吸附
+    // 贴边小按钮的位置：默认靠右、位于 Web 输入框上方，支持拖拽并贴边吸附
     @State private var dockedRight: Bool = true
     @State private var verticalFraction: CGFloat = 0.72
     @State private var dragTranslation: CGSize = .zero
-
-    public init(
-        store: CompanionStore,
-        activeHostId: Binding<String?> = .constant(nil),
-        target: Binding<WebWorkspaceTarget?>,
-        appearance: AppearanceCoordinator = AppearanceCoordinator(),
-        switchNoticeText: String? = nil,
-        isInboxPresented: Bool = false,
-        isInboxDocked: Bool = false,
-        onSwitchHost: @escaping (HostRecord) -> Void = { _ in },
-        onOpenInbox: @escaping () -> Void = {},
-        onOpenHosts: @escaping () -> Void,
-        onOpenPairing: @escaping () -> Void,
-        onOpenNativeFallbackChat: @escaping (GroupSummary) -> Void
-    ) {
-        self.store = store
-        self._activeHostId = activeHostId
-        self._target = target
-        self.appearance = appearance
-        self.switchNoticeText = switchNoticeText
-        self.isInboxPresented = isInboxPresented
-        self.isInboxDocked = isInboxDocked
-        self.onSwitchHost = onSwitchHost
-        self.onOpenInbox = onOpenInbox
-        self.onOpenHosts = onOpenHosts
-        self.onOpenPairing = onOpenPairing
-        self.onOpenNativeFallbackChat = onOpenNativeFallbackChat
-    }
 
     private var webCapableHosts: [HostRecord] {
         store.hosts.filter(\.supportsWebWorkspace)
@@ -121,12 +86,12 @@ public struct WebWorkspaceView: View {
                         overrideStyle: appearance.uiUserInterfaceStyle,
                         hostColorScheme: appearance.webHostColorScheme,
                         hostThemeMode: appearance.webHostThemeMode,
-                        command: $navigationCommand,
-                        canGoBack: $canGoBack,
+                        command: $session.navigationCommand,
+                        canGoBack: $session.canGoBack,
                         isLoading: $isLoading,
                         progress: $progress,
-                        currentURL: $activeURL,
-                        loadErrorMessage: $loadErrorMessage,
+                        currentURL: $session.activeURL,
+                        loadErrorMessage: $session.loadErrorMessage,
                         onArchivedGroupsChange: store.updateArchivedGroups,
                         onWebThemeModeChange: { nextMode in
                             if appearance.mode != nextMode {
@@ -166,11 +131,13 @@ public struct WebWorkspaceView: View {
                             .allowsHitTesting(false)
                     }
 
-                    if let errorText = loadErrorMessage {
+                    if let errorText = session.loadErrorMessage {
                         loadFailureOverlay(message: errorText)
                     }
 
-                    floatingNativePill(host: host, containerSize: proxy.size)
+                    if isInboxDocked {
+                        dockedMenuButton(containerSize: proxy.size)
+                    }
                 } else {
                     emptyWorkspaceState
                 }
@@ -178,7 +145,7 @@ public struct WebWorkspaceView: View {
             .animation(CompanionMotion.smooth, value: switchNoticeText)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .background(CompanionTheme.canvas.ignoresSafeArea())
+        .background(CompanionTheme.webChrome.ignoresSafeArea())
         .onAppear {
             syncActiveHostIfNeeded()
         }
@@ -188,18 +155,18 @@ public struct WebWorkspaceView: View {
         .onChange(of: target) { _, newTarget in
             if let newTarget {
                 activeHostId = newTarget.hostId
-                loadErrorMessage = nil
+                session.loadErrorMessage = nil
             }
         }
-        .alert(L10n.t("web.login_link_title"), isPresented: $isShowingLoginLinkAlert) {
-            TextField(L10n.t("web.login_link_placeholder"), text: $loginLinkInput)
+        .alert(L10n.t("web.login_link_title"), isPresented: $session.isShowingLoginLinkAlert) {
+            TextField(L10n.t("web.login_link_placeholder"), text: $session.loginLinkInput)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 #endif
             Button(L10n.t("common.cancel"), role: .cancel) {
-                loginLinkInput = ""
+                session.loginLinkInput = ""
             }
             Button(L10n.t("web.login_link_open")) {
                 openLoginLink()
@@ -233,49 +200,45 @@ public struct WebWorkspaceView: View {
         .fixedSize(horizontal: true, vertical: true)
     }
 
-    // MARK: - Subtle Floating Native Control
+    // MARK: - Docked Menu Button
 
-    private func floatingNativePill(host: HostRecord, containerSize: CGSize) -> some View {
-        let needsCount = isInboxDocked ? 0 : store.totalNeedsYouCount
-        let pillWidth: CGFloat = needsCount > 0 ? (needsCount > 9 ? 54 : 46) : 34
-        let pillHeight: CGFloat = needsCount > 0 ? 32 : 34
+    private func dockedMenuButton(containerSize: CGSize) -> some View {
+        let size: CGFloat = 34
         let edgeInset: CGFloat = 12
+        let minX = edgeInset + size / 2
+        let maxX = max(minX, containerSize.width - edgeInset - size / 2)
         let minY: CGFloat = 72
         let maxY: CGFloat = max(minY + 40, containerSize.height - 156)
+        let baseX = dockedRight ? maxX : minX
+        let baseY = min(max(containerSize.height * verticalFraction, minY), maxY)
 
-        let baseX: CGFloat = dockedRight
-            ? max(edgeInset + pillWidth / 2, containerSize.width - edgeInset - pillWidth / 2)
-            : edgeInset + pillWidth / 2
-        let baseY: CGFloat = min(max(containerSize.height * verticalFraction, minY), maxY)
-        let currentX = min(
-            max(baseX + dragTranslation.width, edgeInset + pillWidth / 2),
-            max(edgeInset + pillWidth / 2, containerSize.width - edgeInset - pillWidth / 2)
-        )
-        let currentY = min(max(baseY + dragTranslation.height, minY), maxY)
-
-        return Group {
-            if isInboxDocked {
-                Menu {
-                    workspaceMenu(host: host, needsCount: needsCount)
-                } label: {
-                    pillLabel(needsCount: needsCount, width: pillWidth, height: pillHeight)
-                }
-                .accessibilityLabel(L10n.t("web.workspace_menu_a11y"))
-            } else {
-                Button {
-                    CompanionHaptics.selection()
-                    onOpenInbox()
-                } label: {
-                    pillLabel(needsCount: needsCount, width: pillWidth, height: pillHeight)
-                }
-                .buttonStyle(TactileButtonStyle())
-                .accessibilityLabel(L10n.t("web.floating_inbox_a11y"))
-                .contextMenu {
-                    workspaceMenu(host: host, needsCount: needsCount)
-                }
-            }
+        return Menu {
+            WebWorkspaceMenuItems(
+                store: store,
+                appearance: appearance,
+                session: session,
+                activeHostId: activeHost?.hostId,
+                onSwitchHost: onSwitchHost,
+                onOpenHosts: onOpenHosts,
+                onOpenPairing: onOpenPairing
+            )
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(CompanionTheme.inkSecondary)
+                .frame(width: size, height: size)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(CompanionTheme.hairline.opacity(0.9), lineWidth: 0.6)
+                )
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         }
-        .position(x: currentX, y: currentY)
+        .accessibilityLabel(L10n.t("web.workspace_menu_a11y"))
+        .position(
+            x: min(max(baseX + dragTranslation.width, minX), maxX),
+            y: min(max(baseY + dragTranslation.height, minY), maxY)
+        )
         .highPriorityGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
@@ -293,125 +256,6 @@ public struct WebWorkspaceView: View {
                     }
                 }
         )
-    }
-
-    private func pillLabel(needsCount: Int, width: CGFloat, height: CGFloat) -> some View {
-        Group {
-            if needsCount > 0 {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(CompanionTheme.errorCrimson)
-                        .frame(width: 6, height: 6)
-                    Text(needsCount > 99 ? "99+" : "\(needsCount)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(CompanionTheme.inkPrimary)
-                }
-                .padding(.horizontal, 11)
-                .frame(height: height)
-            } else {
-                Image(systemName: isInboxDocked ? "ellipsis" : "tray.full")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(CompanionTheme.inkSecondary)
-                    .frame(width: width, height: height)
-            }
-        }
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(CompanionTheme.hairline.opacity(0.9), lineWidth: 0.6)
-        )
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
-    }
-
-    @ViewBuilder
-    private func workspaceMenu(host: HostRecord, needsCount: Int) -> some View {
-        if !isInboxDocked {
-            Button {
-                onOpenInbox()
-            } label: {
-                let title = needsCount > 0
-                    ? L10n.f("web.open_inbox_count", needsCount)
-                    : L10n.t("web.open_inbox")
-                Label(title, systemImage: "tray.full")
-            }
-        }
-        // 仅多台 Web 主机时在一级菜单直接平铺秒切，单主机完全隐藏
-        if webCapableHosts.count >= 2 {
-            Section(L10n.t("web.switch_workspace_section")) {
-                ForEach(webCapableHosts) { candidate in
-                    let hostPending = store.needsYouCount(forHostId: candidate.hostId)
-                    let labelText = hostPending > 0
-                        ? "\(candidate.displayName) (\(hostPending))"
-                        : candidate.displayName
-                    Button {
-                        onSwitchHost(candidate)
-                    } label: {
-                        if candidate.hostId == host.hostId {
-                            Label(labelText, systemImage: "checkmark")
-                        } else {
-                            Label(labelText, systemImage: "server.rack")
-                        }
-                    }
-                }
-            }
-        }
-        Menu {
-            ForEach(CompanionAppearanceMode.allCases) { option in
-                Button {
-                    appearance.mode = option
-                } label: {
-                    if appearance.mode == option {
-                        Label(option.displayName, systemImage: "checkmark")
-                    } else {
-                        Label(option.displayName, systemImage: option.systemImage)
-                    }
-                }
-            }
-        } label: {
-            Label(L10n.t("appearance.title"), systemImage: appearance.mode.systemImage)
-        }
-        Divider()
-        if canGoBack {
-            Button {
-                navigationCommand = .goBack(UUID())
-            } label: {
-                Label(L10n.t("web.back_a11y"), systemImage: "chevron.backward")
-            }
-        }
-        Button {
-            loadErrorMessage = nil
-            navigationCommand = .reload(UUID())
-        } label: {
-            Label(L10n.t("web.reload_a11y"), systemImage: "arrow.clockwise")
-        }
-        Button {
-            #if os(iOS)
-            if let paste = UIPasteboard.general.string,
-               HostRecord.resolveWebLoginTarget(from: paste, among: webCapableHosts) != nil
-            {
-                loginLinkInput = paste
-            } else {
-                loginLinkInput = ""
-            }
-            #endif
-            isShowingLoginLinkAlert = true
-        } label: {
-            Label(L10n.t("web.paste_login_link"), systemImage: "key.horizontal")
-        }
-        if let url = activeURL ?? host.webWorkspaceURL() {
-            Button {
-                openURL(url)
-            } label: {
-                Label(L10n.t("web.open_in_safari"), systemImage: "safari")
-            }
-        }
-        Divider()
-        Button(action: onOpenHosts) {
-            Label(L10n.t("web.manage_hosts"), systemImage: "gearshape")
-        }
-        Button(action: onOpenPairing) {
-            Label(L10n.t("web.pair_host"), systemImage: "qrcode.viewfinder")
-        }
     }
 
     // MARK: - Empty & Error States
@@ -466,8 +310,8 @@ public struct WebWorkspaceView: View {
 
             HStack(spacing: 10) {
                 Button(L10n.t("web.load_failed_retry")) {
-                    loadErrorMessage = nil
-                    navigationCommand = .reload(UUID())
+                    session.loadErrorMessage = nil
+                    session.navigationCommand = .reload(UUID())
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(CompanionTheme.inkInverse)
@@ -475,18 +319,6 @@ public struct WebWorkspaceView: View {
                 .padding(.vertical, 9)
                 .background(Capsule().fill(CompanionTheme.accentCharcoal))
                 .buttonStyle(TactileButtonStyle())
-
-                if !isInboxDocked {
-                    Button(L10n.t("web.open_inbox")) {
-                        onOpenInbox()
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(CompanionTheme.inkPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Capsule().fill(CompanionTheme.secondarySurface))
-                    .buttonStyle(TactileButtonStyle())
-                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -507,14 +339,14 @@ public struct WebWorkspaceView: View {
     }
 
     private func openLoginLink() {
-        let raw = loginLinkInput
-        loginLinkInput = ""
+        let raw = session.loginLinkInput
+        session.loginLinkInput = ""
         guard let matched = HostRecord.resolveWebLoginTarget(from: raw, among: webCapableHosts) else {
             store.showBanner(L10n.t("web.login_link_invalid"), tone: .warning)
             return
         }
         activeHostId = matched.host.hostId
-        loadErrorMessage = nil
+        session.loadErrorMessage = nil
         target = WebWorkspaceTarget(hostId: matched.host.hostId, url: matched.url)
     }
 }

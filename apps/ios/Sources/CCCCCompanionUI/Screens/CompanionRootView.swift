@@ -1,9 +1,13 @@
 import CCCCCompanionCore
 import SwiftUI
 
+#if os(iOS)
+import UIKit
+#endif
+
 /// iOS 伴侣客户端根视图：
-/// - 当存在可直连的 Web 主机时，全屏纯净呈现完整 Web 工作台（无底部 TabBar、无双层顶栏）；
-/// - 跨主机待处理、主机管理、扫码配对通过边缘可拖拽微胶囊按需拉起原生 Sheet；
+/// - 当存在可直连的 Web 主机时，iPhone 用底部胶囊在 Web 工作台与原生待处理之间切换，iPad 两者并排；
+/// - 主机管理与扫码配对按需拉起原生 Sheet；
 /// - 收到推送/点击小组件时直接弹出原生快办卡片；尚未配对 Web 主机或纯中继模式下自动全屏呈现原生待处理页。
 public struct CompanionRootView: View {
     @Bindable var store: CompanionStore
@@ -24,7 +28,14 @@ public struct CompanionRootView: View {
     @State private var webTarget: WebWorkspaceTarget?
     @State private var hostSwitchNotice: String?
     @State private var hostSwitchNoticeTask: Task<Void, Never>?
-    @State private var isShowingInbox = false
+    @State private var webSession = WebWorkspaceSession()
+    /// iPhone 上当前显示的页面；宽屏并排时不使用。
+    @State private var page: CompanionPage = .workspace
+    /// 切换页面的滑动距离：整屏宽度，含左右安全区（折叠屏外屏、横屏）。量到之前先放到屏幕外。
+    @State private var pageWidth: CGFloat = 2000
+    @State private var keyboard = KeyboardOverlap()
+    /// 不含键盘的底部安全区。
+    @State private var restingBottomInset: CGFloat = 0
     @State private var selectedRow: InboxRowModel?
     @State private var selectedGroupChat: GroupSummary?
     /// 原生待处理页在宽屏下把详情放在右侧，不再弹窗。
@@ -66,46 +77,14 @@ public struct CompanionRootView: View {
     }
 
     private var isPresentingSheet: Bool {
-        isShowingInbox || selectedRow != nil || selectedGroupChat != nil || isShowingHosts || pairingSession != nil
+        selectedRow != nil || selectedGroupChat != nil || isShowingHosts || pairingSession != nil
     }
 
     public var body: some View {
         let _ = store.language
         ZStack(alignment: .bottom) {
             if hasWebCapableHost {
-                HStack(spacing: 0) {
-                    if isWide {
-                        dockedInbox
-                            .frame(width: InboxSidebar.width(in: containerWidth))
-                        InboxSidebar.divider
-                    }
-
-                    WebWorkspaceView(
-                        store: store,
-                        activeHostId: $activeWebHostId,
-                        target: $webTarget,
-                        appearance: appearance,
-                        switchNoticeText: hostSwitchNotice,
-                        isInboxPresented: isShowingInbox || isWide,
-                        isInboxDocked: isWide,
-                        onSwitchHost: { host in
-                            switchWebHost(to: host, explicitURL: nil)
-                        },
-                        onOpenInbox: {
-                            isShowingInbox = true
-                        },
-                        onOpenHosts: {
-                            isShowingHosts = true
-                        },
-                        onOpenPairing: {
-                            pairingSession = PairingSheetSession(initialPayload: nil)
-                        },
-                        onOpenNativeFallbackChat: { group in
-                            selectedGroupChat = group
-                        }
-                    )
-                }
-                .background(CompanionTheme.groupedCanvas.ignoresSafeArea())
+                workspaceLayout
             } else {
                 InboxSplitView(
                     store: store,
@@ -124,11 +103,7 @@ public struct CompanionRootView: View {
                         selectedRowId: selectedGroupChat == nil ? selectedRow?.id : nil,
                         selectedGroupId: selectedGroupChat?.id,
                         onSwitchWebHost: { host in
-                            isShowingInbox = false
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(160))
-                                switchWebHost(to: host, explicitURL: nil)
-                            }
+                            switchWebHost(to: host, explicitURL: nil)
                         },
                         onSelectRow: { row in
                             showDetail(row)
@@ -149,7 +124,7 @@ public struct CompanionRootView: View {
             if let banner = store.banner, !isPresentingSheet {
                 FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
                     .padding(.horizontal, CompanionTheme.Spacing.md)
-                    .padding(.bottom, CompanionTheme.Spacing.lg)
+                    .padding(.bottom, CompanionTheme.Spacing.lg + (showsPageCapsule ? capsuleClearance : 0))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
@@ -161,71 +136,6 @@ public struct CompanionRootView: View {
         .animation(CompanionMotion.smooth, value: biometric.isUnlocked)
         .preferredColorScheme(appearance.resolvedColorScheme)
         .environment(\.locale, store.resolvedLocale)
-        .sheet(isPresented: $isShowingInbox) {
-            NavigationStack {
-                ZStack(alignment: .bottom) {
-                    NeedsYouInboxView(
-                        store: store,
-                        updateChecker: updateChecker,
-                        activeWebHostId: activeWebHostId,
-                        onSwitchWebHost: { host in
-                            isShowingInbox = false
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(160))
-                                switchWebHost(to: host, explicitURL: nil)
-                            }
-                        },
-                        onSelectRow: { row in
-                            isShowingInbox = false
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(220))
-                                selectedRow = row
-                            }
-                        },
-                        onSelectGroup: { group in
-                            isShowingInbox = false
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(220))
-                                openGroupConversation(group: group, eventId: nil)
-                            }
-                        },
-                        onOpenHosts: {
-                            isShowingInbox = false
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(220))
-                                isShowingHosts = true
-                            }
-                        },
-                        onOpenPairing: {
-                            isShowingInbox = false
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(220))
-                                pairingSession = PairingSheetSession(initialPayload: nil)
-                            }
-                        }
-                    )
-
-                    if let banner = store.banner {
-                        FeedbackBannerView(banner: banner, onDismiss: { store.dismissBanner() })
-                            .padding(.horizontal, CompanionTheme.Spacing.md)
-                            .padding(.bottom, CompanionTheme.Spacing.lg)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .animation(CompanionMotion.smooth, value: store.banner?.id)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.t("common.close")) {
-                            isShowingInbox = false
-                        }
-                    }
-                }
-            }
-            .preferredColorScheme(appearance.resolvedColorScheme)
-            .environment(\.locale, store.resolvedLocale)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
         .sheet(item: sheetItem($selectedRow)) { row in
             ActionDetailSheet(
                 row: row,
@@ -277,9 +187,11 @@ public struct CompanionRootView: View {
         }
         .onChange(of: isWide && hasWebCapableHost, initial: true) { _, docked in
             isInboxDocked = docked
-            if docked { isShowingInbox = false }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
+        } action: { pageWidth = $0 }
         // 连同安全区一起量，键盘弹出时高度不变
         .onGeometryChange(for: CGFloat.self) {
             $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom
@@ -294,12 +206,10 @@ public struct CompanionRootView: View {
             guard let link = CompanionDeepLink.parse(url) else { return }
             switch link {
             case .pair(let rawURL):
-                isShowingInbox = false
                 isShowingHosts = false
                 selectedRow = nil
                 pairingSession = PairingSheetSession(initialPayload: rawURL)
             case .item(let hostId, let groupId, let itemId):
-                isShowingInbox = false
                 isShowingHosts = false
                 pairingSession = nil
                 Task {
@@ -311,9 +221,7 @@ public struct CompanionRootView: View {
                 isShowingHosts = false
                 pairingSession = nil
                 selectedRow = nil
-                if hasWebCapableHost && !isInboxDocked {
-                    isShowingInbox = true
-                }
+                page = .inbox
             }
         }
         .onChange(of: pushManager.pendingRouteTarget?.id) { _, _ in
@@ -382,14 +290,107 @@ public struct CompanionRootView: View {
         }
     }
 
-    /// 右侧是工作台时的左栏：点条目在右侧打开对应对话，审批在行内左右滑动完成。
-    private var dockedInbox: some View {
+    private var showsPageCapsule: Bool {
+        hasWebCapableHost && !isWide
+    }
+
+    private var capsuleClearance: CGFloat {
+        PageCapsuleMetrics.clearance(bottomSafeArea: restingBottomInset)
+    }
+
+    /// 工作台给胶囊或键盘让出的高度，取较大的一个。
+    private var workspaceBottomPadding: CGFloat {
+        max(isWide ? 0 : capsuleClearance, keyboard.height)
+    }
+
+    /// iPhone：工作台与待处理左右相邻，由底部胶囊切换，两页都保活。iPad：待处理在左，工作台在右。
+    private var workspaceLayout: some View {
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 0) {
+                if isWide {
+                    inboxPane(isDocked: true)
+                        .frame(width: InboxSidebar.width(in: containerWidth))
+                    InboxSidebar.divider
+                }
+                workspacePane
+                    .padding(.bottom, workspaceBottomPadding)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .background(CompanionTheme.webChrome.ignoresSafeArea())
+            }
+            .offset(x: isWide || page == .workspace ? 0 : -pageWidth)
+            .accessibilityHidden(!isWide && page != .workspace)
+
+            if !isWide {
+                inboxPane(isDocked: false)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        Color.clear.frame(height: capsuleClearance)
+                    }
+                    .offset(x: page == .inbox ? 0 : pageWidth)
+                    .accessibilityHidden(page != .inbox)
+
+                PageCapsule(page: $page, needsYouCount: store.totalNeedsYouCount) {
+                    WebWorkspaceMenuItems(
+                        store: store,
+                        appearance: appearance,
+                        session: webSession,
+                        activeHostId: activeWebHostId,
+                        onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
+                        onOpenHosts: { isShowingHosts = true },
+                        onOpenPairing: { pairingSession = PairingSheetSession(initialPayload: nil) }
+                    )
+                }
+                .opacity(keyboard.isVisible ? 0 : 1)
+                .animation(CompanionMotion.quick, value: keyboard.isVisible)
+                .offset(y: PageCapsuleMetrics.height - capsuleClearance)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
+        }
+        .background {
+            Color.clear
+                .ignoresSafeArea(.keyboard)
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+                    // 键盘弹出期间读到的安全区包含键盘高度
+                    if !keyboard.isVisible { restingBottomInset = $0 }
+                }
+        }
+        .background(CompanionTheme.groupedCanvas.ignoresSafeArea())
+        .onChange(of: page) { _, _ in dismissKeyboard() }
+        .onAppear { keyboard.start() }
+    }
+
+    private var workspacePane: some View {
+        WebWorkspaceView(
+            store: store,
+            activeHostId: $activeWebHostId,
+            target: $webTarget,
+            appearance: appearance,
+            session: webSession,
+            switchNoticeText: hostSwitchNotice,
+            isInboxPresented: isWide || page == .inbox,
+            isInboxDocked: isWide,
+            onSwitchHost: { host in
+                switchWebHost(to: host, explicitURL: nil)
+            },
+            onOpenHosts: {
+                isShowingHosts = true
+            },
+            onOpenPairing: {
+                pairingSession = PairingSheetSession(initialPayload: nil)
+            },
+            onOpenNativeFallbackChat: { group in
+                selectedGroupChat = group
+            }
+        )
+    }
+
+    /// 并排时点条目在右侧打开对应对话；iPhone 上弹出详情。
+    private func inboxPane(isDocked: Bool) -> some View {
         NavigationStack {
             NeedsYouInboxView(
                 store: store,
                 updateChecker: updateChecker,
                 activeWebHostId: activeWebHostId,
-                isSplit: true,
+                isSplit: isDocked,
                 onSwitchWebHost: { host in
                     switchWebHost(to: host, explicitURL: nil)
                 },
@@ -407,6 +408,12 @@ public struct CompanionRootView: View {
                 }
             )
         }
+    }
+
+    private func dismissKeyboard() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
     }
 
     private func showDetail(_ row: InboxRowModel) {
@@ -441,6 +448,7 @@ public struct CompanionRootView: View {
         let previousId = activeWebHostId ?? webHosts.first?.hostId
         let didChangeHost = previousId != host.hostId
         activeWebHostId = host.hostId
+        withAnimation(CompanionMotion.page) { page = .workspace }
 
         if let explicitURL {
             webTarget = WebWorkspaceTarget(hostId: host.hostId, url: explicitURL)

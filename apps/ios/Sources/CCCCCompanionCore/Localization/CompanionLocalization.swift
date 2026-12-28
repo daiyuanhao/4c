@@ -249,8 +249,7 @@ public enum L10n {
         // Web workspace
         "web.title": "Workspace",
         "web.open_inbox": "Needs you",
-        "web.open_inbox_count": "Needs you (%d)",
-        "web.floating_inbox_a11y": "Open Needs you and host menu",
+        "web.workspace_tab": "Workspace",
         "web.workspace_menu_a11y": "Workspace menu",
         "web.switch_host_a11y": "Switch host",
         "web.back_a11y": "Go back",
@@ -542,8 +541,7 @@ public enum L10n {
         // Web workspace
         "web.title": "工作台",
         "web.open_inbox": "待处理",
-        "web.open_inbox_count": "待处理（%d）",
-        "web.floating_inbox_a11y": "打开待处理与主机菜单",
+        "web.workspace_tab": "工作台",
         "web.workspace_menu_a11y": "工作台菜单",
         "web.switch_host_a11y": "切换主机",
         "web.back_a11y": "返回上一页",
@@ -835,8 +833,7 @@ public enum L10n {
         // Web workspace
         "web.title": "ワークスペース",
         "web.open_inbox": "要対応",
-        "web.open_inbox_count": "要対応（%d）",
-        "web.floating_inbox_a11y": "要対応とホストメニューを開く",
+        "web.workspace_tab": "ワークスペース",
         "web.workspace_menu_a11y": "ワークスペースメニュー",
         "web.switch_host_a11y": "ホストを切り替え",
         "web.back_a11y": "戻る",

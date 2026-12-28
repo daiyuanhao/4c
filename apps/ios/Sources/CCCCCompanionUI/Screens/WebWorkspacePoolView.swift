@@ -83,7 +83,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         """
     }
 
-    /// 左侧已并排显示原生待办时，隐藏网页里重复的「待你答复」入口与主机资源占用。
+    /// 待处理由原生页面呈现，始终隐藏网页里重复的「待你答复」入口；并排时再隐藏主机资源占用。
     private static func dockedLayoutJavaScript(isDocked: Bool) -> String {
         """
         (function(docked){
@@ -93,7 +93,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
           if (!document.getElementById(id)) {
             var style = document.createElement('style');
             style.id = id;
-            style.textContent = 'html[data-cccc-inbox-docked] :is([data-sidebar-pending-inbox], [data-host-status], div:has(> [data-sidebar-pending-inbox=""])) { display: none !important; }';
+            style.textContent = ':is([data-sidebar-pending-inbox], div:has(> [data-sidebar-pending-inbox=""])), html[data-cccc-inbox-docked] [data-host-status] { display: none !important; }';
             root.appendChild(style);
           }
           root.toggleAttribute('data-cccc-inbox-docked', docked);
@@ -122,7 +122,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
         private struct AppliedHostState: Equatable {
             let overrideStyle: UIUserInterfaceStyle
             let scheme: String?
@@ -290,6 +290,9 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             webView.backgroundColor = .clear
             webView.scrollView.backgroundColor = .clear
             webView.scrollView.contentInsetAdjustmentBehavior = .automatic
+            webView.scrollView.delegate = self
+
+            Self.disableBuiltInKeyboardAvoidance(for: webView)
 
             containerView?.addSubview(webView)
 
@@ -305,6 +308,29 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             }
 
             return instance
+        }
+
+        /// `WKWebView` 默认会在键盘弹出时滚动整个页面，把网页顶部栏推出屏幕。
+        /// 键盘占用的高度已由 `KeyboardOverlap` 让出，这里停掉它自己的处理。
+        private static func disableBuiltInKeyboardAvoidance(for webView: WKWebView) {
+            let names = [
+                UIResponder.keyboardWillShowNotification,
+                UIResponder.keyboardDidShowNotification,
+                UIResponder.keyboardWillHideNotification,
+                UIResponder.keyboardWillChangeFrameNotification,
+                UIResponder.keyboardDidChangeFrameNotification,
+            ]
+            for name in names {
+                NotificationCenter.default.removeObserver(webView, name: name, object: nil)
+            }
+        }
+
+        /// 工作台整页不滚动，只有内部列表滚动。输入框聚焦时系统仍会推动整页，这里拉回原位；用户手动滚动不受影响。
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard !scrollView.isTracking, !scrollView.isDecelerating,
+                  scrollView.contentOffset.y > 0
+            else { return }
+            scrollView.contentOffset.y = 0
         }
 
         private func teardownInstance(for hostId: String) {
