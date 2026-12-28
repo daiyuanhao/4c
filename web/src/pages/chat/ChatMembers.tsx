@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Check, Crown, UserPlus, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -9,10 +9,13 @@ import { SharedAgentAvatar } from "../../features/sharedGroups/SharedAgentAvatar
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
-import type { Actor, ActorAvatarBadge } from "../../types";
+import type { Actor, ActorAvatarBadge, SharedAgentPresenceState } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { fetchGroup } from "../../services/api/groups";
 import "./chatMembers.css";
+
+const OPEN_POLL_INTERVAL_MS = 5_000;
+const CLOSED_POLL_INTERVAL_MS = 15_000;
 
 type Props = {
   groupId: string;
@@ -33,6 +36,125 @@ type Entry = {
   avatar_badge?: ActorAvatarBadge | null;
 };
 
+type AgentTaskProgress = { taskId?: string; focus?: string };
+
+function normalizePresenceState(raw: unknown): SharedAgentPresenceState | undefined {
+  const value = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (
+    value === "free" ||
+    value === "working" ||
+    value === "blocked" ||
+    value === "stopped" ||
+    value === "unknown"
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
+function normalizeAgentStatesMap(
+  raw: Record<string, SharedAgentPresenceState> | undefined,
+): Record<string, SharedAgentPresenceState> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const normalized: Record<string, SharedAgentPresenceState> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    const state = normalizePresenceState(value);
+    if (state) normalized[id] = state;
+  }
+  return normalized;
+}
+
+function agentStatesEqual(
+  left: Record<string, SharedAgentPresenceState>,
+  right: Record<string, SharedAgentPresenceState>,
+): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  for (const key of leftKeys) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+/**
+ * 优先按本机 SSE 实时 Actor 状态推导工作进度（与后端 working_state::readiness 保持一致），
+ * 缺失或尚在启动过渡态时回退到 group_show 返回的 agent_states。
+ */
+function resolveLocalActorPresence(
+  actor: Actor,
+  fallback?: SharedAgentPresenceState,
+): SharedAgentPresenceState | undefined {
+  if (actor.enabled === false || actor.running === false) return "stopped";
+  const ws = String(actor.effective_working_state || "")
+    .trim()
+    .toLowerCase();
+  const terminalState = String(actor.terminal_program_status?.state || "")
+    .trim()
+    .toLowerCase();
+  if (actor.fallback_switching === true || ws === "working" || terminalState === "working") {
+    return "working";
+  }
+  if (
+    actor.runtime_confirmation_required === true ||
+    actor.runtime_confirmation_paused === true ||
+    terminalState === "blocked" ||
+    ws === "stuck" ||
+    ws === "error"
+  ) {
+    return "blocked";
+  }
+  if (ws === "stopped") return "stopped";
+  if (ws === "idle" || terminalState === "idle" || terminalState === "done") return "free";
+  return fallback;
+}
+
+function AgentPresenceRing({ state }: { state: "working" | "blocked" }) {
+  if (state === "blocked") {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 26 26"
+        fill="none"
+        data-agent-presence-ring="blocked"
+        className="pointer-events-none absolute -inset-[3px] h-[26px] w-[26px] text-amber-500/85 dark:text-amber-400/85"
+      >
+        <circle cx="13" cy="13" r="11.75" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 26 26"
+      fill="none"
+      data-agent-presence-ring="working"
+      className="pointer-events-none absolute -inset-[3px] h-[26px] w-[26px] text-emerald-600/80 dark:text-emerald-400/80"
+    >
+      <circle
+        cx="13"
+        cy="13"
+        r="11.75"
+        stroke="currentColor"
+        strokeOpacity="0.16"
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="13"
+        cy="13"
+        r="11.75"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeDasharray="24 52"
+        className="origin-center animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none"
+      />
+    </svg>
+  );
+}
+
 export function ChatMembers({
   groupId,
   actors,
@@ -46,21 +168,42 @@ export function ChatMembers({
   const shared = useGroupStore((s) =>
     s.groupDoc?.group_id === groupId ? s.groupDoc.shared_group : undefined,
   );
+  const groupContext = useGroupStore((s) =>
+    s.selectedGroupId === groupId && s.groupDoc?.group_id === groupId ? s.groupContext : null,
+  );
   // 仅非只读管理员群主可见邀请入口，与 GroupConnectionsControl 权限保持一致。
   const canManageConnections = useUIStore((s) => s.isWebAdmin === true && !s.webReadOnly);
   const wide = useMediaQuery("(min-width: 1100px)") && !compact;
   const [collapsed, setCollapsed] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [agentStatesSnap, setAgentStatesSnap] = useState<{
+    groupId: string;
+    states: Record<string, SharedAgentPresenceState>;
+  }>({ groupId, states: {} });
   const choosing = useRef(false);
   const available = !!shared && !shared.read_only;
   const canInvite = available && shared.owner === true && canManageConnections;
   const open = available && (wide ? !collapsed : sheet);
+  const agentStates = agentStatesSnap.groupId === groupId ? agentStatesSnap.states : {};
+
+  const taskProgressByAgentId = useMemo(() => {
+    const map = new Map<string, AgentTaskProgress>();
+    for (const item of groupContext?.agent_states ?? []) {
+      const id = String(item?.id || "").trim();
+      if (!id) continue;
+      const taskId = String(item?.hot?.active_task_id || "").trim() || undefined;
+      const focus = String(item?.hot?.focus || "").trim() || undefined;
+      if (taskId || focus) map.set(id, { taskId, focus });
+    }
+    return map;
+  }, [groupContext]);
+
   useChatObscuringView(!wide && open);
   useEffect(() => {
     if (wide || !available) setSheet(false);
   }, [wide, available]);
-  // People can join or leave without sending a message or an agent card.
-  // Reconcile only this active share and never replace a newer Group snapshot.
+  // People can join or leave without sending a message or an agent card, and remote peers
+  // publish live agent presence via group_show. Poll faster only while the panel is visible.
   useEffect(() => {
     if (!available) return;
     const controller = new AbortController();
@@ -74,21 +217,38 @@ export function ChatMembers({
         controller.signal.aborted ||
         !result.ok ||
         result.result.group.group_id !== groupId ||
-        current.groupDoc?.shared_group !== before.shared_group ||
         current.groupDoc?.group_id !== groupId
       )
         return;
+      const nextStates = normalizeAgentStatesMap(result.result.agent_states);
+      if (nextStates) {
+        setAgentStatesSnap((prev) =>
+          prev.groupId === groupId && agentStatesEqual(prev.states, nextStates)
+            ? prev
+            : { groupId, states: nextStates },
+        );
+      }
+      if (current.groupDoc?.shared_group !== before.shared_group) return;
       const next = result.result.group.shared_group;
       if (JSON.stringify(next) !== JSON.stringify(before.shared_group)) {
         current.setGroupDoc({ ...current.groupDoc, shared_group: next });
       }
     };
-    const timer = window.setInterval(refresh, 15000);
+    if (open) void refresh();
+    const timer = window.setInterval(
+      refresh,
+      open ? OPEN_POLL_INTERVAL_MS : CLOSED_POLL_INTERVAL_MS,
+    );
+    const onVisibilityChange = () => {
+      if (open && !document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       controller.abort();
     };
-  }, [available, groupId]);
+  }, [available, groupId, open]);
   if (!available) return null;
 
   function choose(id: string) {
@@ -108,12 +268,48 @@ export function ChatMembers({
     }
   }
 
+  function presenceForEntry(
+    entry: Entry,
+    localActor?: Actor,
+  ): SharedAgentPresenceState | undefined {
+    const fallback = normalizePresenceState(agentStates[entry.id]);
+    if (localActor) return resolveLocalActorPresence(localActor, fallback);
+    if (entry.enabled === false) return "stopped";
+    return fallback;
+  }
+
+  function statusTextFor(state: SharedAgentPresenceState | undefined): string {
+    if (state === "working") return t("memberList.status.working", { defaultValue: "Working" });
+    if (state === "blocked") return t("memberList.status.blocked", { defaultValue: "Needs you" });
+    if (state === "free") return t("memberList.status.free", { defaultValue: "Idle" });
+    if (state === "stopped") return t("memberList.status.stopped", { defaultValue: "Stopped" });
+    return "";
+  }
+
   const rowClass =
     "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11";
-  function row(entry: Entry, person?: { owner?: boolean; self?: boolean }) {
+  function row(entry: Entry, person?: { owner?: boolean; self?: boolean }, localActor?: Actor) {
     const label = entry.title?.trim() || entry.id;
     const active = !person && selected.includes(entry.id);
     const selectable = !person && canSelect && entry.enabled !== false;
+    const isDisabled = !person && entry.enabled === false;
+    const presence = person ? undefined : presenceForEntry(entry, localActor);
+    const isWorking = !isDisabled && presence === "working";
+    const isBlocked = !isDisabled && presence === "blocked";
+    const isStopped = !isDisabled && presence === "stopped";
+    const taskProgress = isWorking || isBlocked ? taskProgressByAgentId.get(entry.id) : undefined;
+    const statusLabel = isDisabled ? t("memberList.disabled") : statusTextFor(presence);
+    const inlineStatusText = isDisabled
+      ? ""
+      : isWorking
+        ? taskProgress?.taskId || statusLabel
+        : isBlocked || isStopped
+          ? statusLabel
+          : "";
+    const statusDetail = [statusLabel, taskProgress?.taskId, taskProgress?.focus]
+      .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
+      .join(" · ");
+
     const content = (
       <>
         {person ? (
@@ -124,16 +320,21 @@ export function ChatMembers({
             {Array.from(label)[0]}
           </span>
         ) : (
-          <SharedAgentAvatar
-            runtime={entry.runtime}
-            avatarUrl={entry.avatar_url}
-            avatarBadge={entry.avatar_badge}
-            title={label}
-            disabled={entry.enabled === false}
-            sizeClassName="h-5 w-5"
-            botSize={15}
-            botStrokeWidth={1.6}
-          />
+          <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
+            <SharedAgentAvatar
+              runtime={entry.runtime}
+              avatarUrl={entry.avatar_url}
+              avatarBadge={entry.avatar_badge}
+              title={label}
+              disabled={isDisabled || isStopped}
+              sizeClassName="h-5 w-5"
+              botSize={15}
+              botStrokeWidth={1.6}
+            />
+            {isWorking || isBlocked ? (
+              <AgentPresenceRing state={isBlocked ? "blocked" : "working"} />
+            ) : null}
+          </span>
         )}
         <span className="min-w-0 flex-1">
           <span className={classNames("block truncate", person && "font-medium")}>{label}</span>
@@ -153,22 +354,45 @@ export function ChatMembers({
             <Crown size={15} aria-label={t("memberList.owner")} />
           </span>
         )}
-        {entry.enabled === false && (
-          <span className="shrink-0 text-xs">{t("memberList.disabled")}</span>
-        )}
-        {active && <Check aria-hidden size={15} />}
+        {isDisabled && <span className="shrink-0 text-xs">{t("memberList.disabled")}</span>}
+        {inlineStatusText ? (
+          <span
+            data-agent-status-label={presence}
+            className={classNames(
+              "max-w-[4.75rem] shrink-0 truncate text-[11px] leading-none",
+              isWorking &&
+                (taskProgress?.taskId
+                  ? "font-mono tabular-nums text-emerald-700/90 dark:text-emerald-300/90"
+                  : "text-emerald-700/85 dark:text-emerald-300/85"),
+              isBlocked && "text-amber-700/90 dark:text-amber-300/90",
+              isStopped && "text-[var(--color-text-tertiary)]",
+            )}
+          >
+            {inlineStatusText}
+          </span>
+        ) : null}
+        {active && <Check aria-hidden size={15} className="shrink-0" />}
       </>
     );
-    const title = label === entry.id ? entry.id : label + " · " + entry.id;
+    const identityTitle = label === entry.id ? entry.id : label + " · " + entry.id;
+    const fullTitle = statusDetail ? `${identityTitle} · ${statusDetail}` : identityTitle;
+    const ariaLabel = !person && statusDetail ? `${label} · ${statusDetail}` : undefined;
     return selectable ? (
       <button
         key={entry.id}
         type="button"
-        title={t("memberList.select", { name: title })}
+        data-agent-presence={presence}
+        title={
+          statusDetail
+            ? `${t("memberList.select", { name: identityTitle })} · ${statusDetail}`
+            : t("memberList.select", { name: identityTitle })
+        }
+        aria-label={ariaLabel}
         className={classNames(
           rowClass,
           "hover:bg-[var(--glass-tab-bg-hover)]",
           active && "bg-[var(--glass-accent-bg)]",
+          isStopped && "text-[var(--color-text-secondary)]",
         )}
         aria-pressed={active}
         onClick={() => choose(entry.id)}
@@ -178,10 +402,12 @@ export function ChatMembers({
     ) : (
       <div
         key={entry.id}
-        title={title}
+        data-agent-presence={person ? undefined : presence}
+        title={fullTitle}
+        aria-label={ariaLabel}
         className={classNames(
           rowClass,
-          entry.enabled === false && "text-[var(--color-text-secondary)]",
+          (isDisabled || isStopped) && "text-[var(--color-text-secondary)]",
         )}
       >
         {content}
@@ -190,6 +416,25 @@ export function ChatMembers({
   }
 
   const people = (shared.people ?? []).filter((p) => !p.removed && p.handle !== shared.handle);
+  let workingCount = 0;
+  let blockedCount = 0;
+  for (const person of people) {
+    for (const agent of shared.agents?.filter((a) => a.handle === person.handle) ?? []) {
+      if (agent.enabled === false) continue;
+      const state = presenceForEntry(agent);
+      if (state === "working") workingCount += 1;
+      else if (state === "blocked") blockedCount += 1;
+    }
+  }
+  for (const actor of actors) {
+    if (actor.enabled === false) continue;
+    const state = presenceForEntry(actor, actor);
+    if (state === "working") workingCount += 1;
+    else if (state === "blocked") blockedCount += 1;
+  }
+  const collapsedActivityTone =
+    !open && blockedCount > 0 ? "blocked" : !open && workingCount > 0 ? "working" : null;
+
   const list = (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4 text-[var(--color-text-primary)]">
       {people.map((person) => {
@@ -208,7 +453,7 @@ export function ChatMembers({
       {row({ id: shared.handle }, { self: true, owner: shared.owner })}
       {actors.length > 0 && (
         <div className="ml-5 border-l border-[var(--glass-border-subtle)] pl-1">
-          {actors.map((a) => row(a))}
+          {actors.map((a) => row(a, undefined, a))}
         </div>
       )}
     </div>
@@ -254,7 +499,7 @@ export function ChatMembers({
           aria-expanded={open}
           aria-haspopup={wide ? undefined : "dialog"}
           className={classNames(
-            "shrink-0 max-md:h-11 max-md:w-11",
+            "relative shrink-0 max-md:h-11 max-md:w-11",
             open
               ? "bg-[var(--glass-tab-bg)] text-[var(--color-text-primary)]"
               : "text-[var(--color-text-secondary)]",
@@ -262,6 +507,18 @@ export function ChatMembers({
           onClick={() => (wide ? setCollapsed(!collapsed) : setSheet(true))}
         >
           <UsersRound aria-hidden size={18} strokeWidth={1.5} />
+          {collapsedActivityTone ? (
+            <span
+              aria-hidden="true"
+              data-chat-members-activity={collapsedActivityTone}
+              className={classNames(
+                "pointer-events-none absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ring-[1.5px] ring-[var(--color-bg-primary)]",
+                collapsedActivityTone === "blocked"
+                  ? "bg-amber-500 dark:bg-amber-400"
+                  : "bg-emerald-500 animate-pulse dark:bg-emerald-400",
+              )}
+            />
+          ) : null}
         </IconButton>,
         header,
       )}

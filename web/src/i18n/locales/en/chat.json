@@ -14,7 +14,8 @@
     "disabled": "Disabled",
     "select": "Select {{name}} as recipient",
     "you": "You",
-    "owner": "Owner"
+    "owner": "Owner",
+    "status": { "working": "Working", "blocked": "Needs you", "free": "Idle", "stopped": "Stopped" }
   },
   "notifications": {
     "groupNotFound": "Group not found: {{groupId}}",

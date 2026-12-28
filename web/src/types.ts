@@ -86,6 +86,8 @@ export type WorkspaceFile = {
   sha256: string;
 };
 
+export type SharedAgentPresenceState = "free" | "working" | "blocked" | "stopped" | "unknown";
+
 export type SharedGroupAgent = {
   id: string;
   handle: string;

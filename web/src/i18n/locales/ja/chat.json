@@ -14,7 +14,8 @@
     "disabled": "無効",
     "select": "{{name}} を宛先に指定",
     "you": "自分",
-    "owner": "オーナー"
+    "owner": "オーナー",
+    "status": { "working": "作業中", "blocked": "要確認", "free": "待機中", "stopped": "停止中" }
   },
   "notifications": {
     "groupNotFound": "グループが見つかりません：{{groupId}}",

@@ -14,7 +14,8 @@
     "disabled": "已停用",
     "select": "列为收件人：{{name}}",
     "you": "我",
-    "owner": "群主"
+    "owner": "群主",
+    "status": { "working": "工作中", "blocked": "待处理", "free": "空闲", "stopped": "已停止" }
   },
   "notifications": {
     "groupNotFound": "找不到工作组：{{groupId}}",

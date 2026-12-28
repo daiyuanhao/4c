@@ -22,6 +22,7 @@ import type {
   PresentationRefSnapshot,
   PresentationWorkspaceItem,
   PresentationWorkspaceListing,
+  SharedAgentPresenceState,
 } from "../../types";
 import {
   apiForm,
@@ -58,7 +59,10 @@ export async function fetchGroups() {
 }
 
 export async function fetchGroup(groupId: string, init?: RequestInit & { noCache?: boolean }) {
-  return apiJson<{ group: GroupDoc }>(`/api/v1/groups/${encodeURIComponent(groupId)}`, init);
+  return apiJson<{ group: GroupDoc; agent_states?: Record<string, SharedAgentPresenceState> }>(
+    `/api/v1/groups/${encodeURIComponent(groupId)}`,
+    init,
+  );
 }
 
 export function assistantStateRequestKey(groupId: string): string {

@@ -4,11 +4,28 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ChatMembers } from "./ChatMembers";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
-import type { Actor } from "../../types";
+import type { Actor, SharedAgentPresenceState } from "../../types";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-vi.mock("../../services/api/groups", () => ({ fetchGroup: vi.fn(async () => ({ ok: false })) }));
+const fetchGroupMock = vi.hoisted(() =>
+  vi.fn<
+    (
+      groupId: string,
+      init?: RequestInit & { noCache?: boolean },
+    ) => Promise<
+      | {
+          ok: true;
+          result: {
+            group: { group_id: string; shared_group?: unknown };
+            agent_states?: Record<string, SharedAgentPresenceState>;
+          };
+        }
+      | { ok: false }
+    >
+  >(async () => ({ ok: false })),
+);
+vi.mock("../../services/api/groups", () => ({ fetchGroup: fetchGroupMock }));
 
 let wideMatches = true;
 vi.mock("../../hooks/useMediaQuery", () => ({ useMediaQuery: () => wideMatches }));
@@ -32,6 +49,8 @@ describe("ChatMembers invite entry", () => {
     root = createRoot(host);
     useModalStore.setState({ groupConnectionsId: null });
     useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
+    fetchGroupMock.mockReset();
+    fetchGroupMock.mockResolvedValue({ ok: false });
   });
 
   afterEach(async () => {
@@ -193,5 +212,225 @@ describe("ChatMembers invite entry", () => {
       el.textContent?.includes("Helper 2"),
     );
     expect(disabledRow?.querySelector(".opacity-55")).not.toBeNull();
+  });
+
+  it("renders remote agent_states, prioritizes local live actor state, scopes task progress to active work, and shows a collapsed activity dot", async () => {
+    const sharedGroup = {
+      handle: "waterbang",
+      owner: true,
+      read_only: false,
+      people: [{ handle: "ethanai", name: "EthanAI", owner: false, removed: false }],
+      agents: [
+        {
+          id: "remote-work",
+          handle: "ethanai",
+          title: "Remote Work",
+          enabled: true,
+          runtime: "codex",
+        },
+        {
+          id: "remote-block",
+          handle: "ethanai",
+          title: "Remote Block",
+          enabled: true,
+          runtime: "claude",
+        },
+        {
+          id: "remote-free",
+          handle: "ethanai",
+          title: "Remote Free",
+          enabled: true,
+          runtime: "codex",
+        },
+        {
+          id: "remote-stop",
+          handle: "ethanai",
+          title: "Remote Stop",
+          enabled: true,
+          runtime: "codex",
+        },
+        {
+          id: "remote-unknown",
+          handle: "ethanai",
+          title: "Remote Unknown",
+          enabled: true,
+          runtime: "codex",
+        },
+      ],
+    };
+    const localActors: Actor[] = [
+      {
+        id: "local-dev",
+        title: "Local Dev",
+        runtime: "claude",
+        enabled: true,
+        running: true,
+        effective_working_state: "working",
+      },
+      {
+        id: "local-idle",
+        title: "Local Idle",
+        runtime: "codex",
+        enabled: true,
+        running: true,
+        effective_working_state: "idle",
+      },
+    ];
+    fetchGroupMock.mockResolvedValue({
+      ok: true,
+      result: {
+        group: { group_id: "g-live", shared_group: sharedGroup },
+        agent_states: {
+          "local-dev": "free",
+          "local-idle": "free",
+          "remote-work": "working",
+          "remote-block": "blocked",
+          "remote-free": "free",
+          "remote-stop": "stopped",
+          "remote-unknown": "unknown",
+        },
+      },
+    });
+    useGroupStore.setState({
+      selectedGroupId: "g-live",
+      groupDoc: { group_id: "g-live", shared_group: sharedGroup },
+      groupContext: {
+        agent_states: [
+          { id: "local-dev", hot: { active_task_id: "T1367", focus: "右侧成员栏状态" } },
+          { id: "local-idle", hot: { active_task_id: "T9999", focus: "stale task" } },
+          { id: "remote-block", hot: { active_task_id: "T1364", focus: "等待人工确认" } },
+        ],
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-live"
+          actors={localActors}
+          header={header}
+          compact={false}
+          canSelect
+          selected={[]}
+          composer={createRef<HTMLTextAreaElement>()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const rowFor = (name: string) =>
+      [...host.querySelectorAll<HTMLElement>("[data-agent-presence]")].find((el) =>
+        el.textContent?.includes(name),
+      );
+
+    // 本机实时 working 覆盖滞后的 agent_states="free"，并紧凑展示当前任务号与完整 tooltip
+    const localDev = rowFor("Local Dev")!;
+    expect(localDev.dataset.agentPresence).toBe("working");
+    expect(localDev.querySelector('[data-agent-presence-ring="working"]')).not.toBeNull();
+    expect(localDev.querySelector('[data-agent-status-label="working"]')?.textContent).toBe(
+      "T1367",
+    );
+    expect(localDev.getAttribute("title")).toContain("右侧成员栏状态");
+
+    // 本机空闲不展示过时任务号，界面保持克制留白
+    const localIdle = rowFor("Local Idle")!;
+    expect(localIdle.dataset.agentPresence).toBe("free");
+    expect(localIdle.querySelector("[data-agent-presence-ring]")).toBeNull();
+    expect(localIdle.querySelector("[data-agent-status-label]")).toBeNull();
+    expect(localIdle.textContent).not.toContain("T9999");
+
+    // 远端 5 种状态完整映射
+    const remoteWork = rowFor("Remote Work")!;
+    expect(remoteWork.dataset.agentPresence).toBe("working");
+    expect(remoteWork.querySelector('[data-agent-presence-ring="working"]')).not.toBeNull();
+    expect(remoteWork.querySelector('[data-agent-status-label="working"]')?.textContent).toBe(
+      "memberList.status.working",
+    );
+
+    const remoteBlock = rowFor("Remote Block")!;
+    expect(remoteBlock.dataset.agentPresence).toBe("blocked");
+    expect(remoteBlock.querySelector('[data-agent-presence-ring="blocked"]')).not.toBeNull();
+    expect(remoteBlock.querySelector('[data-agent-status-label="blocked"]')?.textContent).toBe(
+      "memberList.status.blocked",
+    );
+    expect(remoteBlock.getAttribute("title")).toContain("T1364");
+    expect(remoteBlock.getAttribute("title")).toContain("等待人工确认");
+
+    const remoteFree = rowFor("Remote Free")!;
+    expect(remoteFree.dataset.agentPresence).toBe("free");
+    expect(remoteFree.querySelector("[data-agent-status-label]")).toBeNull();
+
+    const remoteStop = rowFor("Remote Stop")!;
+    expect(remoteStop.dataset.agentPresence).toBe("stopped");
+    expect(remoteStop.querySelector('[data-agent-status-label="stopped"]')?.textContent).toBe(
+      "memberList.status.stopped",
+    );
+
+    const remoteUnknown = rowFor("Remote Unknown")!;
+    expect(remoteUnknown.dataset.agentPresence).toBe("unknown");
+    expect(remoteUnknown.querySelector("[data-agent-presence-ring]")).toBeNull();
+    expect(remoteUnknown.querySelector("[data-agent-status-label]")).toBeNull();
+
+    // 展开态顶部入口按钮不重复显示微点；折叠后出现阻塞态优先微点
+    const toggleBtn = header.querySelector<HTMLButtonElement>("button")!;
+    expect(toggleBtn.querySelector("[data-chat-members-activity]")).toBeNull();
+    await act(async () => toggleBtn.click());
+    expect(
+      toggleBtn
+        .querySelector("[data-chat-members-activity]")
+        ?.getAttribute("data-chat-members-activity"),
+    ).toBe("blocked");
+  });
+
+  it("stays quiet when an older daemon omits agent_states and ignores context from another Group", async () => {
+    const sharedGroup = {
+      handle: "alice",
+      owner: true,
+      read_only: false,
+      people: [{ handle: "bob", name: "Bob", owner: false, removed: false }],
+      agents: [{ id: "bob-bot", handle: "bob", title: "Bob Bot", enabled: true, runtime: "codex" }],
+    };
+    fetchGroupMock.mockResolvedValue({
+      ok: true,
+      result: { group: { group_id: "g-legacy", shared_group: sharedGroup } },
+    });
+    useGroupStore.setState({
+      selectedGroupId: "g-other",
+      groupDoc: { group_id: "g-legacy", shared_group: sharedGroup },
+      groupContext: {
+        agent_states: [{ id: "local-a", hot: { active_task_id: "T8888", focus: "other group" } }],
+      },
+    });
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-legacy"
+          actors={[
+            {
+              id: "local-a",
+              title: "Local A",
+              runtime: "codex",
+              enabled: true,
+              running: true,
+              effective_working_state: "working",
+            },
+          ]}
+          header={header}
+          compact={false}
+          canSelect
+          selected={[]}
+          composer={createRef<HTMLTextAreaElement>()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const bobRow = [...host.querySelectorAll<HTMLElement>("button")].find((el) =>
+      el.textContent?.includes("Bob Bot"),
+    )!;
+    expect(bobRow.dataset.agentPresence).toBeUndefined();
+    expect(bobRow.querySelector("[data-agent-status-label]")).toBeNull();
+    // 跨群 groupContext 不得串出 T8888
+    expect(host.textContent).not.toContain("T8888");
   });
 });
