@@ -20,6 +20,11 @@ Apple 芯片 · macOS 13+ · 未经 Apple 公证
 
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/product-zh-dark.webp">
+  <img src="assets/readme/product-zh-light.webp" alt="4C 的 iPad 和 iPhone 界面：项目群聊和待你处理的事项" width="100%">
+</picture>
+
 ## 快速上手
 
 ### Mac 桌面版

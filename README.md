@@ -20,6 +20,11 @@ Apple Silicon · macOS 13+ · Unnotarized
 
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/product-en-dark.webp">
+  <img src="assets/readme/product-en-light.webp" alt="4C on iPad and iPhone: project chat on one side, items that need you on the other" width="100%">
+</picture>
+
 ## Quick start
 
 ### Mac desktop

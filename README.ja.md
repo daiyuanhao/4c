@@ -20,6 +20,11 @@ Apple シリコン · macOS 13 以降 · Apple 公証なし
 
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/product-ja-dark.webp">
+  <img src="assets/readme/product-ja-light.webp" alt="iPad と iPhone の 4C：プロジェクトのチャットと、あなたの対応が必要な項目" width="100%">
+</picture>
+
 ## クイックスタート
 
 ### Mac デスクトップ版
