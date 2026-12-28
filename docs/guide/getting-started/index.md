@@ -1,24 +1,30 @@
 # Getting Started
 
-On an Apple Silicon Mac you can use the desktop app. On macOS, Linux and Windows you can also [install the CLI and Web UI](#website-installer-recommended).
+Choose the [Mac desktop app](#mac-desktop) for Apple Silicon or [install the CLI and Web UI](#website-installer-recommended) on macOS, Linux or Windows. Already using 4C? [Check for updates](#update-the-cli-and-web-ui) or [see what’s new in v0.5.2](/release/v0.5.2_release_notes).
 
 ## Mac desktop
 
-[Download 4C v0.5.1 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. The DMG is signed with Developer ID and notarized by Apple. If you are upgrading from v0.5.0, install this DMG once to enable signed updates from the app menu.
+[Download 4C v0.5.1 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. The desktop app has its own release schedule. This DMG is signed with Developer ID and notarized by Apple.
 
-1. Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg.sha256) next to the DMG. Run the following command in that folder and check for `OK` before opening the disk image.
+1. Open the DMG and drag **4C.app** to **Applications**.
+2. If you already use 4C in a browser, start your usual server before opening the v0.5.1 app to see the same groups.
+3. Open **4C** and [create your first group](./web#_2-create-a-group). To add another server, choose **主机 → 添加 CCCC 主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts.
 
-   ```sh
-   shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
-   ```
+::: details Verify the Mac download
+Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg.sha256) next to the DMG. Before opening it, run this command in that folder and check for `OK`.
 
-2. Drag **4C.app** to **Applications** and open it. For the v0.5.1 DMG, start your usual server first if you want to use your existing browser groups.
-3. [Create your first group](./web#_2-create-a-group) or add another server from **主机 → 添加 CCCC 主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts. Choose **管理主机… → 新窗口** to view two hosts side by side.
+```sh
+shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
+```
+:::
 
-The current source build starts the same local backend as the CLI when needed. Both use
-`~/.cccc` unless you set `CCCC_HOME`. Quitting the app leaves that backend running.
-To open groups from the previous isolated desktop folder, choose **本机后台 → 独立空间（旧版数据）**
-in the menu bar. The app keeps the two folders separate.
+If you use v0.5.0, install the signed DMG once to enable updates from the 4C menu.
+
+### Using the v0.5.2 Mac source build
+
+The app starts the local backend when needed. It shares `~/.cccc` with the CLI unless you set `CCCC_HOME`. Quitting the app leaves that backend running. To reopen groups from the previous desktop folder, choose **本机后台 → 独立空间（旧版数据）** in the menu bar. The two folders stay separate.
+
+Switch between connected hosts from the thumbnails beside the window. Use the **主机** menu to show or hide the thumbnails, or choose **管理主机… → 新窗口** to view two hosts side by side.
 
 ## Choose Your Approach
 
@@ -127,6 +133,8 @@ Version 0.4.x has a completely different command structure from 0.3.x. The old `
 
 ### Website installer (recommended)
 
+These commands install the [latest stable CLI and Web UI](https://github.com/dweb-channel/4c/releases/latest) for your platform. To update an existing installation, [check your version first](#update-the-cli-and-web-ui).
+
 macOS or Linux:
 
 ```bash
@@ -147,17 +155,23 @@ directory it also puts that directory first on your user PATH; set
 `CCCC_NO_MODIFY_PATH=1` to leave PATH alone. In a new terminal, `cccc doctor`
 shows which `cccc` your PATH selects and any conflicting commands.
 
-The website installer resolves the latest stable GitHub Release each time it
-runs, including when upgrading an existing standalone installation. It does not
-select prereleases. To install a specific version, set `CCCC_VERSION` on the
-installer process, for example:
+The installer skips prereleases. If it cannot determine the latest release, it stops.
+
+::: details Install a specific version
+Check that the [v0.5.2 release](https://github.com/dweb-channel/4c/releases/tag/v0.5.2) lists your platform archive and `SHA256SUMS` before pinning that version. On macOS or Linux, set `CCCC_VERSION` for the installer process.
 
 ```bash
-curl -fsSL https://dweb-channel.github.io/4c/install.sh | CCCC_VERSION=0.5.1 sh
+curl -fsSL https://dweb-channel.github.io/4c/install.sh | CCCC_VERSION=0.5.2 sh
 ```
 
-On Windows, set `$env:CCCC_VERSION` before running the installer. If latest-release
-resolution fails, installation stops without falling back to an older version.
+On Windows, set `$env:CCCC_VERSION` to `0.5.2` before running the installer. Remove it from the session with `Remove-Item Env:CCCC_VERSION` when you finish.
+:::
+
+### Update the CLI and Web UI
+
+Run `cccc update --check` to see the available version. Run `cccc update` to install it, then check the installed version with `cccc --version`.
+
+The Mac desktop app updates separately through the 4C menu.
 
 ### From Source
 

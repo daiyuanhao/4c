@@ -51,6 +51,16 @@
   text-align: center;
 }
 
+.VPHome .VPHomeHero .name {
+  margin: 0 auto 12px;
+  color: var(--vp-c-text-2);
+  -webkit-text-fill-color: currentColor;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+}
+
 .VPHome .VPHomeHero .text,
 .VPHome .VPHomeHero .tagline {
   margin-inline: auto;
