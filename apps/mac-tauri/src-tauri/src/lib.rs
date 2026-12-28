@@ -17,6 +17,7 @@ mod notifications;
 mod secure_store;
 mod shortcut;
 mod sidecar;
+mod stage;
 mod tray;
 mod tray_icon;
 mod updater;
@@ -46,7 +47,7 @@ use crate::config::{DaemonMode, ShellConfig};
 use crate::host_manager_ui::{SHELL_PROTOCOL_SCHEME, handle_protocol_request};
 use crate::hosts::{
     HostWindowPool, MAIN_WINDOW_LABEL, MENU_ADD_HOST, MENU_MANAGE_HOSTS,
-    MENU_OPEN_ACTIVE_NEW_WINDOW, WorkspaceHost, host_id_from_menu_id,
+    MENU_OPEN_ACTIVE_NEW_WINDOW, MENU_TOGGLE_STAGE, WorkspaceHost, host_id_from_menu_id,
 };
 use crate::notifications::NotificationDispatcher;
 use crate::sidecar::{DaemonStatus, SidecarManager};
@@ -534,6 +535,7 @@ pub fn run() {
             let initial_status = state.sidecar.status();
 
             app.manage(state.clone());
+            app.manage(stage::Stage::default());
 
             // 创建本机主窗口（开发模式热连 devUrl，生产模式内嵌 web/dist 并于 daemon 就绪后切换）
             build_main_window(app.handle(), &state)?;
@@ -716,6 +718,18 @@ fn handle_app_or_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
                     eprintln!("[4c-mac-tauri] 在新窗口打开主机失败: {err}");
                 }
             });
+        }
+        MENU_TOGGLE_STAGE => {
+            let mut config = state.config.lock().unwrap_or_else(|p| p.into_inner());
+            if let Err(err) = config.update(|c| {
+                c.host_stage_enabled = !c.host_stage_enabled;
+                Ok(())
+            }) {
+                eprintln!("[4c-mac-tauri] 无法保存主机缩略图设置: {err}");
+            }
+            drop(config);
+            state.app_menu.invalidate();
+            workspace_switcher::sync_hosts_ui(app, state);
         }
         MENU_OPEN_MAIN => workspace_switcher::show_and_focus_active(app, state),
         MENU_NEEDS_YOU => open_pending_inbox(app, state),

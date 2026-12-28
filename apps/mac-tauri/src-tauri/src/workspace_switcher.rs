@@ -102,6 +102,7 @@ pub(crate) fn sync_hosts_ui(app: &AppHandle, state: &AppState) -> Vec<WorkspaceH
                 }
             }
         }
+        crate::stage::sync(&handle, &shared, &entries);
         if let Some(manager) = windows.get(HOST_MANAGER_WINDOW_LABEL) {
             let _ = manager.eval("window.dispatchEvent(new Event('hosts-changed'))");
         }
@@ -142,6 +143,7 @@ pub(crate) async fn switch_to_host(
     state: &AppState,
     host_id: &str,
 ) -> Result<WorkspaceHost, String> {
+    let _turn = crate::stage::Turn::new(app);
     let _operation = state.host_operations.lock().await;
     show_host(app, state, host_id, None, false).await
 }
@@ -205,10 +207,21 @@ async fn show_host(
     } else {
         None
     };
+    let (active_id, active_label) = {
+        let pool = state.pool();
+        (pool.active_host_id().to_owned(), pool.active_window_label())
+    };
+    let flight = match app.get_webview_window(&active_label) {
+        Some(from) if !detached => {
+            crate::stage::begin(app, state, &from, &active_id, &target.id).await
+        }
+        _ => None,
+    };
+    let animated = flight.is_some();
     let handle = app.clone();
     let shared = state.clone();
     let mut selected = target.clone();
-    run_on_main_thread_async(app, move || {
+    let switched = run_on_main_thread_async(app, move || {
         let prev_label = shared.pool().active_window_label();
         let prev = handle.get_webview_window(&prev_label);
         let changed = prev_label != label;
@@ -228,7 +241,7 @@ async fn show_host(
             }
             window_chrome::sync_window_title(&win, &target.label, multi);
             focus(&win)?;
-            if changed && multi {
+            if changed && multi && !animated {
                 window_chrome::show_host_switch_toast(&win, &target.label);
             }
             win
@@ -262,11 +275,15 @@ async fn show_host(
         }
         Ok(())
     })
-    .await?;
-    if !detached {
+    .await;
+    if !detached && switched.is_ok() {
         selected.active = true;
         sync_hosts_ui(app, state);
     }
+    if let Some(flight) = flight {
+        flight.land(switched.is_ok()).await;
+    }
+    switched?;
     Ok(selected)
 }
 

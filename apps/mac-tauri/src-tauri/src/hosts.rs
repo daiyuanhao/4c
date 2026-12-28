@@ -33,6 +33,7 @@ pub const MAX_HOST_SHORTCUTS: usize = 9;
 
 pub const MENU_HOST_PREFIX: &str = "switch_host::";
 pub const MENU_ADD_HOST: &str = "hosts_add";
+pub const MENU_TOGGLE_STAGE: &str = "toggle_host_stage";
 pub const MENU_MANAGE_HOSTS: &str = "hosts_manage";
 pub const MENU_OPEN_ACTIVE_NEW_WINDOW: &str = "hosts_open_new_window";
 

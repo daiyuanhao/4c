@@ -241,7 +241,16 @@ pub(crate) fn sync_window_title(window: &tauri::WebviewWindow, host_label: &str,
 /// 多主机切换后在窗口顶部居中短暂浮现 1.2s 克制毛玻璃提示（`pointer-events: none`），
 /// 明确告知当前所处主机、防止误发消息，且绝不遮挡顶栏、侧边栏或输入框。
 pub(crate) fn show_host_switch_toast(window: &tauri::WebviewWindow, host_label: &str) {
-    let Ok(escaped_label) = serde_json::to_string(host_label) else {
+    show_toast(window, &format!("已切换至 {host_label}"), "#10b981");
+}
+
+/// 切换失败时仍停在原来的主机，说明原因。
+pub(crate) fn show_host_switch_error(window: &tauri::WebviewWindow, reason: &str) {
+    show_toast(window, reason, "#f59e0b");
+}
+
+fn show_toast(window: &tauri::WebviewWindow, text: &str, dot: &str) {
+    let Ok(escaped_label) = serde_json::to_string(text) else {
         return;
     };
     let script = format!(
@@ -301,7 +310,8 @@ pub(crate) fn show_host_switch_toast(window: &tauri::WebviewWindow, host_label: 
   el.style.border = isDark ? "1px solid rgba(255, 255, 255, 0.14)" : "1px solid rgba(0, 0, 0, 0.08)";
   el.style.boxShadow = isDark ? "0 8px 24px rgba(0, 0, 0, 0.42)" : "0 8px 24px rgba(0, 0, 0, 0.12)";
   const textNode = el.querySelector("[data-host-toast-text]");
-  if (textNode) textNode.textContent = "已切换至 " + label;
+  if (textNode) textNode.textContent = label;
+  if (el.firstChild) el.firstChild.style.background = "{dot}";
   clearTimeout(window.__ccccHostToastTimer);
   requestAnimationFrame(() => {{
     el.style.opacity = "1";

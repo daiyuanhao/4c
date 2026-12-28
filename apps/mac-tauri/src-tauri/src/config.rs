@@ -74,6 +74,9 @@ pub struct PersistedShellConfig {
     pub after_update: Option<crate::updater::Workspace>,
     #[serde(default = "default_true")]
     pub keep_in_tray_on_close: bool,
+    /// 在窗口左侧显示其他主机的缩略图。
+    #[serde(default = "default_true")]
+    pub host_stage_enabled: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_hosts: Vec<CustomHostEntry>,
     /// 为 `ClientCore` 已配对主机（以 `host_id` 为键）保存桌面侧自定义显示名称。
@@ -102,6 +105,7 @@ impl Default for PersistedShellConfig {
             last_backend_notice: None,
             after_update: None,
             keep_in_tray_on_close: true,
+            host_stage_enabled: true,
             custom_hosts: Vec::new(),
             host_label_overrides: BTreeMap::new(),
         }

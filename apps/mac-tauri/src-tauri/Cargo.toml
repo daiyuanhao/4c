@@ -23,10 +23,10 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
-base64 = "0.23"
 minisign-verify = "0.3"
 
 [dependencies]
+base64 = "0.23"
 cccc-client-core = { path = "../../../crates/cccc-client-core", default-features = false }
 cccc-contracts = { package = "cccc-pair-contracts", path = "../../../crates/cccc-contracts" }
 directories = "6"
@@ -45,6 +45,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
+webview-snapshot = { path = "webview-snapshot" }
 
 [lints.rust]
 unsafe_code = "forbid"

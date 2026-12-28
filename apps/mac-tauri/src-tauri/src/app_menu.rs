@@ -2,11 +2,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, LogicalPosition, Manager, Wry};
 
 use crate::hosts::{
-    MENU_ADD_HOST, MENU_MANAGE_HOSTS, MENU_OPEN_ACTIVE_NEW_WINDOW, WorkspaceHost, menu_id_for_host,
+    MENU_ADD_HOST, MENU_MANAGE_HOSTS, MENU_OPEN_ACTIVE_NEW_WINDOW, MENU_TOGGLE_STAGE,
+    WorkspaceHost, menu_id_for_host,
 };
 
 #[derive(Clone, Default)]
@@ -17,6 +18,14 @@ pub struct AppMenuController {
 impl AppMenuController {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 菜单里的勾选变化后，下次同步时重建。
+    pub fn invalidate(&self) {
+        self.last_hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 
     /// 按当前主机列表刷新应用顶栏菜单（签名未变化时跳过，避免无谓重绘）。
@@ -103,6 +112,15 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
             None::<&str>,
         )?;
         submenu.append(&open_new)?;
+        let thumbnails = CheckMenuItem::with_id(
+            app,
+            MENU_TOGGLE_STAGE,
+            "在窗口左侧显示其他主机",
+            true,
+            crate::stage::enabled(&app.state::<crate::AppState>()),
+            None::<&str>,
+        )?;
+        submenu.append(&thumbnails)?;
     }
 
     let add_host = MenuItem::with_id(
