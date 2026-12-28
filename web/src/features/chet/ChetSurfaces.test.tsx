@@ -820,7 +820,16 @@ it("uses the original user and result IDs, preserves the excerpt and jumps to a 
     role: "assistant",
     text: "assistant answer",
   });
-  click('[data-chet-input-id="follow-up"]', "relay");
+  const more = host.querySelector<HTMLButtonElement>(
+    '[data-chet-input-id="follow-up"] [data-message-actions-inline] button[aria-label="messageActions"]',
+  )!;
+  expect(more).toBeTruthy();
+  act(() => more.click());
+  const relayItem = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-lcd-menu] button"),
+  ].find((b) => b.textContent === "relay");
+  expect(relayItem).toBeTruthy();
+  act(() => relayItem!.click());
   expect(onRelay).toHaveBeenCalledWith({ id: "follow-up", by: "modals:chet.you", text: "why?" });
   const quote = host.querySelector<HTMLButtonElement>("[data-message-quote]")!;
   expect(quote.textContent).toContain("assistant answer");
