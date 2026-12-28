@@ -1,7 +1,9 @@
+import { defaultAvatarBadgeColor } from "../../utils/actorAvatarBadge";
 import { GroupActorStatusBars } from "./GroupActorStatusBars";
 import { useTranslation } from "react-i18next";
 import {
   formatSidebarGroupTooltip,
+  sidebarGroupInitials,
   groupSidebarButtonClass,
   groupSidebarNameClass,
   groupSidebarRowClass,
@@ -149,7 +151,7 @@ export function SortableGroupItem({
   };
 
   if (isCollapsed) {
-    const initial = groupTitle.charAt(0).toUpperCase();
+    const initial = sidebarGroupInitials(groupTitle);
     return (
       <div ref={setNodeRef} style={style}>
         <button
@@ -158,8 +160,10 @@ export function SortableGroupItem({
           {...listeners}
           data-sidebar-group-row="collapsed"
           data-sidebar-group-status={status.key}
+          data-avatar-badge-color={defaultAvatarBadgeColor(gid)}
+          aria-current={isActive ? "page" : undefined}
           className={classNames(
-            "w-11 h-11 rounded-xl flex items-center justify-center transition-all relative",
+            "sidebar-rail-group",
             !dragDisabled && "cursor-grab select-none active:cursor-grabbing",
             isDragging && "opacity-50 shadow-lg",
             isActive ? "glass-group-item-active" : "glass-group-item",
@@ -173,17 +177,7 @@ export function SortableGroupItem({
           title={rowTitle}
           aria-label={[collapsedLabel, sharedLabel, inVoiceCallLabel].filter(Boolean).join(" · ")}
         >
-          <span
-            data-sidebar-group-name=""
-            className={classNames(
-              "text-sm font-semibold",
-              isActive
-                ? "text-[rgb(35,36,37)] dark:text-white"
-                : "text-[var(--color-text-secondary)]",
-            )}
-          >
-            {initial}
-          </span>
+          <span data-sidebar-group-name="">{initial}</span>
           {inVoiceCall && (
             <VoiceCallTargetBadge
               small

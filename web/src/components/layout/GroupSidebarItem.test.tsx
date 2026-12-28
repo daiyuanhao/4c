@@ -127,6 +127,44 @@ describe("GroupSidebarItem mobile actions", () => {
     },
   );
 
+  it.each([GroupSidebarItem, SortableGroupItem])(
+    "keeps the selected shortcut recognizable without replacing its accessible name in %s",
+    async (Row) => {
+      const onSelect = vi.fn();
+      const onWarm = vi.fn();
+      const renderRow = (isActive: boolean) =>
+        act(async () =>
+          root.render(
+            <Row
+              group={{ group_id: "g_clash", title: "ts-clash" } as GroupMeta}
+              isActive={isActive}
+              isCollapsed
+              isDark
+              onSelect={onSelect}
+              onWarm={onWarm}
+            />,
+          ),
+        );
+      await renderRow(false);
+      const key = () =>
+        host.querySelector<HTMLButtonElement>('[data-sidebar-group-row="collapsed"]')!;
+      const color = key().getAttribute("data-avatar-badge-color");
+      expect(color).toBeTruthy();
+      expect(key().getAttribute("aria-label")).toContain("ts-clash");
+      expect(key().querySelector("[data-sidebar-group-name]")?.textContent).toBe("TC");
+      expect(key().hasAttribute("aria-current")).toBe(false);
+      await act(async () => {
+        key().focus();
+        key().click();
+      });
+      expect(onWarm).toHaveBeenCalled();
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      await renderRow(true);
+      expect(key().getAttribute("aria-current")).toBe("page");
+      expect(key().getAttribute("data-avatar-badge-color")).toBe(color);
+    },
+  );
+
   it("keeps a local Group and a same-named shared Group separate in GroupSidebar", async () => {
     const groups: GroupMeta[] = [
       { group_id: "g_local", title: "cccc" },

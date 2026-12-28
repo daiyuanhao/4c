@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { GroupMeta } from "../../types";
+import { deriveAvatarInitials } from "../../utils/actorAvatarBadge";
 import {
   GROUP_STATUS_LABEL_KEYS,
   getGroupRuntimeStatus,
@@ -44,7 +45,24 @@ export function groupSidebarScrollClass(isCollapsed: boolean): string {
 }
 
 export function groupSidebarListClass(isCollapsed: boolean): string {
-  return isCollapsed ? "flex flex-col items-center gap-2" : "space-y-0.5 md:space-y-1";
+  return isCollapsed ? "flex flex-col items-center gap-0.5" : "space-y-0.5 md:space-y-1";
+}
+
+/** Distinguish related names like ts-im and ts-clash even with the sidebar closed. */
+export function sidebarGroupInitials(title: string): string {
+  const words = title
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s./_-]+/u)
+    .filter(Boolean);
+  const label =
+    words.length > 1
+      ? words
+          .slice(0, 2)
+          .map((word) => Array.from(word)[0])
+          .join("")
+      : words[0] || title;
+  return deriveAvatarInitials(label.toUpperCase()) || "#";
 }
 
 // Shared density for sortable and read-only rows; desktop vertical padding lives on the inner

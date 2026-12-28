@@ -11,6 +11,9 @@ Preview is the only interface style. It is entered through `preview.css`, which 
 - The theme defines one set of tokens for dark (`.dark`) and one for light (`:not(.dark)`).
   Component rules read the tokens, so a new surface needs no per-theme rule; check both
   themes when changing a shared surface.
+- The collapsed sidebar and the app grid share the same width. Windowed macOS reserves
+  86px for the window controls. Full screen and browsers use 60px. Group shortcuts reuse the
+  avatar palette by group ID and show the full name on hover or keyboard focus.
 - Markup keeps the class and attribute names of the pixel style this interface once offered
   (`lcd-row`, `lcd-member`, `data-lcd-user`, `--lcd-*` aliases in `previewShell.css`, the
   `data-lcd-motion` flag). They are hooks only: nothing here draws a pixel look. Icons still

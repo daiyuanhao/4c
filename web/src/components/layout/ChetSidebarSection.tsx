@@ -109,7 +109,7 @@ export function ChetSidebarSection({
       aria-label={t("layout:chetSection")}
       className={classNames(
         isCollapsed
-          ? "mb-2 flex flex-col items-center border-b border-[var(--glass-border-subtle)] pb-2"
+          ? "sidebar-rail-chets"
           : "mb-2.5 border-b border-[var(--glass-border-subtle)] pb-2.5",
       )}
     >
@@ -286,14 +286,10 @@ function ChetSidebarItem({
         aria-label={rowTitle}
         onClick={onSelect}
         className={classNames(
-          "relative flex h-11 w-11 items-center justify-center rounded-xl transition-all",
-          isActive ? "glass-group-item-active" : "glass-group-item",
+          "sidebar-rail-chet",
           summary.attention && "ring-1 ring-amber-500/50 dark:ring-amber-400/50",
         )}
       >
-        {isActive ? (
-          <span className="absolute bottom-3 left-0 top-3 w-0.75 rounded-r bg-[rgb(35,36,37)] animate-in slide-in-from-left-1 duration-200 dark:bg-white" />
-        ) : null}
         {summary.attention ? (
           <AlertIcon size={18} className="text-amber-600 dark:text-amber-400" />
         ) : isDefault ? (

@@ -335,6 +335,15 @@
   opacity: 0.45;
 }
 
+:root[data-ui-style="preview"]
+  [data-sidebar-group-row="collapsed"]:is(
+    [data-sidebar-group-status="stop"],
+    [data-sidebar-group-status="offline"]
+  )
+  [data-sidebar-group-name] {
+  opacity: 0.72;
+}
+
 /* The open Group stays legible while it is paused, stopped or offline. */
 :root[data-ui-style="preview"]
   .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="paused"]
@@ -346,6 +355,133 @@
   .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="offline"]
   [data-sidebar-group-name] {
   opacity: 0.8;
+}
+
+/* Collapsed navigation. Keep the click target larger than the visible monogram. */
+.sidebar-rail-tools,
+.sidebar-rail-chets {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.sidebar-rail-tools {
+  padding-block: 8px 0;
+  flex-shrink: 0;
+}
+
+.sidebar-rail-chets {
+  margin-bottom: 6px;
+}
+
+.sidebar-rail-chets::after {
+  content: "";
+  width: 28px;
+  height: 1px;
+  background: var(--color-sidebar-border);
+  margin-top: 6px;
+}
+
+.glass-sidebar :is(.sidebar-rail-action, .sidebar-rail-chet, .sidebar-rail-group) {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  color: var(--color-text-secondary);
+  transition-property: background-color, color;
+  transition-duration: var(--motion-duration-fast);
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+[data-sidebar-collapsed] [data-pending-state] {
+  min-width: 16px;
+  padding: 0 4px;
+  line-height: 15px;
+  font-size: 10px;
+  box-shadow: 0 0 0 2px var(--color-sidebar-bg);
+}
+
+.glass-sidebar .sidebar-rail-group {
+  background: transparent;
+  border: 0;
+}
+
+.sidebar-rail-chet [data-sidebar-chet-initial],
+.sidebar-rail-group [data-sidebar-group-name] {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--preview-avatar-plate, var(--color-text-secondary));
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  transition-property: background-color, color, border-radius;
+  transition-duration: var(--motion-duration-fast);
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+.sidebar-rail-chet [data-sidebar-chet-initial] {
+  border-radius: 50%;
+}
+
+.glass-sidebar :is(.sidebar-rail-action, .sidebar-rail-chet)[aria-current="page"] {
+  background: var(--color-sidebar-item-active);
+  color: var(--color-text-primary);
+}
+
+.sidebar-rail-group[aria-current="page"] [data-sidebar-group-name] {
+  background: var(--preview-avatar-plate);
+  color: var(--preview-avatar-fg);
+}
+
+.glass-sidebar :is(.sidebar-rail-chet, .sidebar-rail-group)[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--color-text-primary);
+}
+
+@media (hover: hover) {
+  .glass-sidebar :is(.sidebar-rail-action, .sidebar-rail-chet):hover {
+    color: var(--color-text-primary);
+    background: var(--color-sidebar-item-hover);
+  }
+
+  .sidebar-rail-group:not([aria-current]):hover [data-sidebar-group-name] {
+    background: color-mix(in srgb, currentColor 20%, transparent);
+    border-radius: 8px;
+  }
+}
+
+@media (pointer: coarse) {
+  .glass-sidebar :is(.sidebar-rail-action, .sidebar-rail-chet, .sidebar-rail-group) {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Fade only the entering controls, never shift the interactive scroll layer. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-sidebar-collapsed] :is(.sidebar-rail-tools, .sidebar-rail-chets, .sidebar-rail-group) {
+    animation: sidebar-rail-in var(--motion-duration-fast) var(--motion-ease-decelerate);
+  }
+}
+
+@keyframes sidebar-rail-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* macOS 桌面壳沉浸式标题栏融合（普通浏览器不生效） */
@@ -372,20 +508,25 @@
     letter-spacing: -0.02em;
   }
 
-  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
-    aside.glass-sidebar[class*="w-[60px]"] {
-    width: 86px;
+  /* Reserve the same space in the grid as the native window controls. */
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"]) {
+    --sidebar-collapsed-width: 86px;
   }
 
   :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
-    aside.glass-sidebar[class*="w-[60px]"]
+    aside.glass-sidebar[data-sidebar-collapsed] {
+    width: var(--sidebar-collapsed-width);
+  }
+
+  :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
+    aside.glass-sidebar[data-sidebar-collapsed]
     [data-sidebar-header] {
     padding-left: 0;
     padding-right: 0;
   }
 
   :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
-    aside.glass-sidebar[class*="w-[60px]"]
+    aside.glass-sidebar[data-sidebar-collapsed]
     [data-sidebar-header]
     > * {
     visibility: hidden;

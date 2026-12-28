@@ -16,6 +16,7 @@ import {
 
 interface HoverTooltipProps {
   label: ReactNode;
+  placement?: "top" | "right";
   /** Also show for keyboard focus, for controls whose name and state live only here. */
   openOnFocus?: boolean;
   children: (
@@ -24,12 +25,17 @@ interface HoverTooltipProps {
   ) => ReactNode;
 }
 
-export function HoverTooltip({ label, openOnFocus = false, children }: HoverTooltipProps) {
+export function HoverTooltip({
+  label,
+  placement = "top",
+  openOnFocus = false,
+  children,
+}: HoverTooltipProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { refs, floatingStyles, context } = useFloating({
     open: isOpen,
     onOpenChange: setIsOpen,
-    placement: "top",
+    placement,
     middleware: [offset(8), flip(), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate,
     strategy: "fixed",
@@ -48,8 +54,8 @@ export function HoverTooltip({ label, openOnFocus = false, children }: HoverTool
   return (
     <>
       {children(getReferenceProps, setReference)}
-      <FloatingPortal>
-        {isOpen ? (
+      {isOpen ? (
+        <FloatingPortal>
           <div
             ref={setFloating}
             style={floatingStyles}
@@ -60,8 +66,8 @@ export function HoverTooltip({ label, openOnFocus = false, children }: HoverTool
           >
             {label}
           </div>
-        ) : null}
-      </FloatingPortal>
+        </FloatingPortal>
+      ) : null}
     </>
   );
 }

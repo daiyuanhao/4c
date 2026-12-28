@@ -1,7 +1,10 @@
+import { HoverTooltip } from "../HoverTooltip";
+import { defaultAvatarBadgeColor } from "../../utils/actorAvatarBadge";
 import { GroupActorStatusBars } from "./GroupActorStatusBars";
 import { useTranslation } from "react-i18next";
 import {
   formatSidebarGroupTooltip,
+  sidebarGroupInitials,
   groupSidebarButtonClass,
   groupSidebarNameClass,
   groupSidebarRowClass,
@@ -97,45 +100,37 @@ export function GroupSidebarItem({
     .join(" · ");
 
   if (isCollapsed) {
-    const initial = groupTitle.charAt(0).toUpperCase();
+    const initial = sidebarGroupInitials(groupTitle);
     return (
-      <button
-        data-sidebar-group-row="collapsed"
-        data-sidebar-group-status={status.key}
-        className={classNames(
-          "w-11 h-11 rounded-xl flex items-center justify-center transition-all relative",
-          isActive ? "glass-group-item-active" : "glass-group-item",
+      <HoverTooltip label={rowTitle} placement="right" openOnFocus>
+        {(getReferenceProps, setReference) => (
+          <button
+            type="button"
+            ref={setReference}
+            {...getReferenceProps({ onClick: onSelect, onMouseEnter: onWarm, onFocus: onWarm })}
+            data-sidebar-group-row="collapsed"
+            data-sidebar-group-status={status.key}
+            data-avatar-badge-color={defaultAvatarBadgeColor(gid)}
+            aria-current={isActive ? "page" : undefined}
+            className={classNames(
+              "sidebar-rail-group",
+              isActive ? "glass-group-item-active" : "glass-group-item",
+            )}
+            aria-label={[collapsedLabel, sharedLabel, inVoiceCallLabel].filter(Boolean).join(" · ")}
+          >
+            <span data-sidebar-group-name="">{initial}</span>
+            {inVoiceCall ? (
+              <VoiceCallTargetBadge
+                small
+                label={inVoiceCallLabel}
+                className="absolute bottom-0.5 right-0.5"
+              />
+            ) : null}
+            <SharedGroupBadge label={sharedLabel} readOnlyLabel={readOnlyLabel} collapsed />
+            <GroupPendingIndicator groupId={gid} collapsed />
+          </button>
         )}
-        onClick={onSelect}
-        onMouseEnter={onWarm}
-        onFocus={onWarm}
-        title={rowTitle}
-        aria-label={[collapsedLabel, sharedLabel, inVoiceCallLabel].filter(Boolean).join(" · ")}
-      >
-        {isActive && (
-          <span className="absolute left-0 top-3 bottom-3 w-0.75 rounded-r bg-[rgb(35,36,37)] dark:bg-white animate-in slide-in-from-left-1 duration-200" />
-        )}
-        <span
-          data-sidebar-group-name=""
-          className={classNames(
-            "text-sm font-semibold",
-            isActive
-              ? "text-[rgb(35,36,37)] dark:text-white"
-              : "text-[var(--color-text-secondary)]",
-          )}
-        >
-          {initial}
-        </span>
-        {inVoiceCall ? (
-          <VoiceCallTargetBadge
-            small
-            label={inVoiceCallLabel}
-            className="absolute bottom-0.5 right-0.5"
-          />
-        ) : null}
-        <SharedGroupBadge label={sharedLabel} readOnlyLabel={readOnlyLabel} collapsed />
-        <GroupPendingIndicator groupId={gid} collapsed />
-      </button>
+      </HoverTooltip>
     );
   }
 

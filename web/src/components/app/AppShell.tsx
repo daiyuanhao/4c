@@ -248,7 +248,7 @@ export function AppShell({
 }: AppShellProps) {
   const shellStyle = {
     "--sidebar-width": sidebarCollapsed
-      ? `${SIDEBAR_COLLAPSED_WIDTH}px`
+      ? `var(--sidebar-collapsed-width, ${SIDEBAR_COLLAPSED_WIDTH}px)`
       : getSidebarWidthCssValue(sidebarWidth),
   } as CSSProperties;
   const groupConnectionsId = useModalStore((state) => state.groupConnectionsId);

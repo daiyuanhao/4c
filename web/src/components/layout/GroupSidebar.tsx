@@ -1,4 +1,5 @@
 import { useUIStore } from "../../stores/useUIStore";
+import { PanelLeftOpen } from "lucide-react";
 import { groupConnectionCount } from "../../features/connect/protocol";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { instanceName } from "../../features/connect/instanceName";
@@ -14,7 +15,6 @@ import {
   FolderIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
   ClockIcon,
   GroupDeleteIcon,
   InboxIcon,
@@ -392,6 +392,7 @@ export function GroupSidebar({
     <>
       <aside
         id={sidebarId}
+        data-sidebar-collapsed={isCollapsed || undefined}
         ref={sidebarRef}
         role={drawerOpen ? "dialog" : undefined}
         aria-modal={drawerOpen || undefined}
@@ -420,7 +421,7 @@ export function GroupSidebar({
             <div
               className={classNames(
                 "flex min-w-0 flex-1 items-center",
-                isCollapsed ? "" : "gap-3 @max-[13rem]/brand:gap-2",
+                isCollapsed ? "justify-center" : "gap-3 @max-[13rem]/brand:gap-2",
               )}
             >
               <div
@@ -480,14 +481,14 @@ export function GroupSidebar({
           </div>
         </div>
 
-        {/* Collapsed: expand button and new button */}
+        {/* Keep navigation actions visually distinct from the workspace shortcuts. */}
         {isCollapsed && (
-          <div className="p-2 flex flex-col items-center gap-2">
+          <div className="sidebar-rail-tools">
             <IconButton
               type="button"
-              variant="secondary"
-              size="touch"
-              className="relative text-[var(--color-text-primary)]"
+              variant="ghost"
+              size="rail"
+              className="sidebar-rail-action"
               onClick={onToggleCollapse}
               label={
                 expandPending
@@ -495,7 +496,7 @@ export function GroupSidebar({
                   : t("expandSidebar")
               }
             >
-              <ChevronRightIcon size={18} />
+              <PanelLeftOpen size={18} strokeWidth={1.65} aria-hidden="true" />
               {expandPending && (
                 <span className="absolute -right-1 -top-1">
                   <PendingIndicatorText indicator={expandPending} />
@@ -505,9 +506,9 @@ export function GroupSidebar({
             {inboxEntry ? (
               <IconButton
                 type="button"
-                variant={inboxEntry.active ? "secondary" : "ghost"}
-                size="touch"
-                className="relative text-[var(--color-text-primary)]"
+                variant="ghost"
+                size="rail"
+                className="sidebar-rail-action"
                 aria-current={inboxEntry.active ? "page" : undefined}
                 data-sidebar-pending-inbox="collapsed"
                 onClick={inboxEntry.onOpen}
@@ -528,7 +529,10 @@ export function GroupSidebar({
             {!readOnly && onCreateGroup && (
               <IconButton
                 type="button"
-                size="touch"
+                variant="ghost"
+                size="rail"
+                className="sidebar-rail-action"
+                data-sidebar-new-group
                 onClick={onCreateGroup}
                 label={t("createNewGroup")}
               >
