@@ -203,6 +203,50 @@ struct CoreEngineTests {
         #expect(sorted.map(\.kind) == [.waitingApproval, .waitingReply, .memberError])
     }
 
+    @Test("Dismiss one member alert locally, retaining others, across refresh and restart")
+    @MainActor
+    func dismissMemberErrorAcrossRefresh() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hostStore = HostStore(directoryURL: directory)
+        try await hostStore.saveHosts(["studio", "lab"].map { id in
+            HostRecord(hostId: id, displayName: id, baseURL: URL(string: "https://example.invalid")!,
+                       hostPublicKey: "", deviceId: id, deviceName: "iPhone", scopes: [.read])
+        })
+        func makeStore(_ since: String) -> CompanionStore {
+            let adapter = StubMultiHostAdapter(
+                errorSince: since, errorSummary: "You've hit your 5-hour limit · resets 11:40am (America/New_York)",
+                groups: [GroupNeedsYouCounts(groupId: "g1", title: "QA", unreadCount: 0, runningCount: 1, needsYouCount: 3)]
+            )
+            return CompanionStore(
+                adapter: CompositeClientAdapter(liveAdapter: adapter), hostStore: hostStore,
+                identityStore: DeviceIdentityStore(secretStore: InMemorySecretStore()),
+                offlineQueue: OfflineActionQueue(directoryURL: directory),
+                snapshotDirectoryURL: directory, seedDemoIfEmpty: false
+            )
+        }
+        let store = makeStore("2026-12-28T15:24:00Z")
+        await store.bootstrap()
+        let alert = try #require(store.needsYouRows.first { $0.item.hostId == "studio" && $0.item.kind == .memberError })
+        let approval = try #require(store.needsYouRows.first { $0.item.kind == .waitingApproval })
+        #expect(!store.dismissMemberError(item: approval.item))
+        #expect(store.dismissMemberError(item: alert.item))
+        #expect(!store.dismissMemberError(item: alert.item))
+        #expect(store.totalNeedsYouCount == 5)
+        #expect(store.needsYouCount(forHostId: "studio") == 2)
+        #expect(store.allGroups.first { $0.hostId == "studio" }?.needsYouCount == 2)
+        #expect(store.pendingOfflineActions.isEmpty)
+        #expect(!store.settledRows.contains { $0.id == alert.id })
+        await store.refreshAll()
+        #expect(store.totalNeedsYouCount == 5)
+        let again = makeStore("2026-12-28T15:28:32Z")
+        await again.bootstrap()
+        #expect(again.totalNeedsYouCount == 5)
+        let tomorrow = makeStore("2026-12-29T15:28:32Z")
+        await tomorrow.bootstrap()
+        #expect(tomorrow.totalNeedsYouCount == 6)
+    }
+
     @Test("Archived groups stay out of inbox navigation per host without suppressing pending items")
     @MainActor
     func inboxGroupArchives() async throws {
@@ -1368,6 +1412,8 @@ private actor StubRustCoreBackend: RustCoreBackend {
 }
 
 private struct StubMultiHostAdapter: ClientCoreAdapter {
+    var errorSince: String? = nil
+    var errorSummary = "Build error"
     var groups: [GroupNeedsYouCounts] = []
 
     func fetchNeedsYou(host: HostRecord) async throws -> NeedsYouSummary {
@@ -1384,8 +1430,8 @@ private struct StubMultiHostAdapter: ClientCoreAdapter {
                     groupId: "g1",
                     actorId: "ci",
                     kind: .memberError,
-                    since: ISO8601DateParser.format(),
-                    summary: "Build error"
+                    since: errorSince ?? ISO8601DateParser.format(),
+                    summary: errorSummary
                 ),
                 NeedsYouItem(
                     hostId: host.hostId,

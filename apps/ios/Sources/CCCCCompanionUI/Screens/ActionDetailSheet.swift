@@ -110,6 +110,13 @@ public struct ActionDetailSheet: View {
                         }
                     }
                 }
+                if row.item.kind == .memberError && !row.item.isResolved {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(L10n.t("action.dismiss_alert")) {
+                            if store.dismissMemberError(item: row.item) { finish() }
+                        }
+                    }
+                }
                 if canDismissRequest || onOpenGroupChat != nil {
                     ToolbarItemGroup(placement: .primaryAction) {
                         if canDismissRequest {

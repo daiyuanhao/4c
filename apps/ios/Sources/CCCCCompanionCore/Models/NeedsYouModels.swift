@@ -210,6 +210,41 @@ public struct NeedsYouItem: Codable, Sendable, Hashable, Identifiable {
         return !resolutionEventId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    // Older hosts and the native inbox bridge may only include summary + since.
+    // Resolve a provider clock from that observation, not the phone's time zone.
+    var quotaReset: Date? {
+        guard kind == .memberError else { return nil }
+        if let reset = actionPayload["quota_reset_at"]?.stringValue {
+            return ISO8601DateParser.parse(reset)
+        }
+        let prefixes = ["You've hit your 5-hour limit · resets ", "You've reached your 5-hour limit. Resets at "]
+        guard let prefix = prefixes.first(where: { summary.hasPrefix($0) }),
+              let start = sinceDate else { return nil }
+        let parts = summary.dropFirst(prefix.count).components(separatedBy: " (")
+        guard parts.count == 2, parts[1].hasSuffix(")"),
+              let zone = TimeZone(identifier: String(parts[1].dropLast())) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = zone
+        clock.dateFormat = parts[0].contains(":") ? (parts[0].last?.isNumber == true ? "HH:mm" : "h:mma") : "ha"
+        guard let parsed = clock.date(from: parts[0]),
+              let reset = calendar.nextDate(
+                after: start, matching: calendar.dateComponents([.hour, .minute, .second], from: parsed),
+                matchingPolicy: .strict
+              ), reset.timeIntervalSince(start) <= 5 * 3600 else { return nil }
+        return reset
+    }
+
+    var errorKey: String { "\(groupId)::\(actorId)" }
+    var errorAnchor: String { quotaReset.map { ISO8601DateParser.format($0) } ?? since }
+
+    func isDismissed(in errors: [String: [String: String]]) -> Bool {
+        guard kind == .memberError, let anchor = errors[hostId]?[errorKey] else { return false }
+        return anchor == errorAnchor
+    }
+
     public var sourceEventId: String? {
         actionPayload["event_id"]?.stringValue
             ?? actionPayload["source_event_id"]?.stringValue
@@ -285,7 +320,10 @@ public struct NeedsYouItem: Codable, Sendable, Hashable, Identifiable {
     /// 供首页列表、详情标题与小组件使用的干净展示摘要：
     /// 自动折叠换行/前导空白、剥离行内 Markdown 符号，并在 `summary` 为空时依次回退 `detailPrompt` 与本地化兜底文案。
     public var displaySummary: String {
-        NeedsYouSummaryFormatter.plainSummary(
+        if let reset = quotaReset {
+            return L10n.f("inbox.quota_reset", reset.formatted(date: .omitted, time: .shortened))
+        }
+        return NeedsYouSummaryFormatter.plainSummary(
             summary: summary,
             fallbackPrompt: detailPrompt,
             kind: kind

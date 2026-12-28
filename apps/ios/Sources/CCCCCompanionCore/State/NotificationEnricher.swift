@@ -61,15 +61,18 @@ public struct WakeNotificationEnricher: Sendable {
     private let hostStore: HostStore
     private let adapter: any ClientCoreAdapter
     private let timeoutSeconds: TimeInterval
+    private let preferencesStore: CompanionPreferencesStore
 
     public init(
         hostStore: HostStore = HostStore(),
         adapter: any ClientCoreAdapter = CompositeClientAdapter.makeDefaultLiveAdapter(),
-        timeoutSeconds: TimeInterval = WakeNotificationEnricher.defaultTimeoutSeconds
+        timeoutSeconds: TimeInterval = WakeNotificationEnricher.defaultTimeoutSeconds,
+        preferencesStore: CompanionPreferencesStore = CompanionPreferencesStore()
     ) {
         self.hostStore = hostStore
         self.adapter = adapter
         self.timeoutSeconds = max(1, timeoutSeconds)
+        self.preferencesStore = preferencesStore
     }
 
     public func enrich(wakePayload: PushWakePayload) async -> EnrichedNotificationPayload {
@@ -81,7 +84,8 @@ public struct WakeNotificationEnricher: Sendable {
 
         do {
             let summary = try await fetchNeedsYouWithTimeout(host: host)
-            let activeItems = summary.items.filter { !$0.isResolved }
+            let dismissed = preferencesStore.loadDismissedErrors()
+            let activeItems = summary.items.filter { !$0.isResolved && !$0.isDismissed(in: dismissed) }
             let matchedItem = activeItems.first(where: { $0.kind == wakePayload.eventKind })
                 ?? activeItems.sorted(by: { $0.kind.priorityRank < $1.kind.priorityRank }).first
 
@@ -92,7 +96,7 @@ public struct WakeNotificationEnricher: Sendable {
             let groupTitle = summary.groups.first(where: { $0.groupId == item.groupId })?.title
                 ?? item.groupTitleHint
                 ?? item.groupId
-            let badge = max(1, summary.totalCount)
+            let badge = max(1, summary.totalCount - summary.items.filter { $0.isDismissed(in: dismissed) }.count)
             return Self.buildPayload(
                 item: item,
                 hostName: host.displayName,

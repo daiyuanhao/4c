@@ -4,7 +4,7 @@ import SwiftUI
 /// 极简平铺列表行（Apple Mail / Linear Inbox 风格）：
 /// 去卡片化、无彩色大胶囊，仅保留三层核心信息：
 /// 1. 左侧 6px 语义状态点 + 清晰高对比摘要（最多 2 行）；
-/// 2. 单行元信息只写工作组与时间，成员与主机在详情里看；
+/// 2. 错误行优先显示成员名，区分相同原因的告警；
 /// 3. 审批行去掉行内允许/拒绝按钮，改为丝滑「右滑允许（绿）/ 左滑拒绝（红）」两段阈值手势快办，
 ///    轻滑停靠可点按钮或反悔，越阈值清脆触觉反馈松手直接提交；点整行仍进详情页保留完整操作。
 public struct NeedsYouRowCard: View {
@@ -116,6 +116,9 @@ public struct NeedsYouRowCard: View {
 
     private var metadataLine: String {
         var parts: [String] = []
+        if row.item.kind == .memberError, !row.item.actorId.isEmpty {
+            parts.append(row.item.actorId)
+        }
         if showHostName {
             parts.append(row.hostName)
         }
@@ -128,34 +131,49 @@ public struct NeedsYouRowCard: View {
 
     public var body: some View {
         let _ = locale
-        rowForeground
-            .background(isSelected ? CompanionTheme.subtleFill : CompanionTheme.groupedSurface)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .offset(x: effectiveOffset)
-            .simultaneousGesture(approvalSwipeGesture)
-            .background {
-                if canSwipeApprove && abs(effectiveOffset) > 0.5 {
-                    swipeActionBackdrop
+        HStack(spacing: 0) {
+            rowForeground
+            if row.item.kind == .memberError, !row.item.isResolved, !isSettled, let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark.circle")
+                        .font(.title3)
+                        .foregroundStyle(CompanionTheme.inkSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.t("action.dismiss_alert"))
+                .accessibilityValue(row.item.actorId)
+                .padding(.trailing, 6)
+            }
+        }
+        .background(isSelected ? CompanionTheme.subtleFill : CompanionTheme.groupedSurface)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .offset(x: effectiveOffset)
+        .simultaneousGesture(approvalSwipeGesture)
+        .background {
+            if canSwipeApprove && abs(effectiveOffset) > 0.5 {
+                swipeActionBackdrop
+            }
+        }
+        .clipped()
+        .onChange(of: openSwipeRowId.wrappedValue) { _, newOpenId in
+            if newOpenId != row.id && swipeOffset != 0 {
+                withAnimation(CompanionMotion.snappy) {
+                    swipeOffset = 0
                 }
             }
-            .clipped()
-            .onChange(of: openSwipeRowId.wrappedValue) { _, newOpenId in
-                if newOpenId != row.id && swipeOffset != 0 {
-                    withAnimation(CompanionMotion.snappy) {
-                        swipeOffset = 0
-                    }
-                }
+        }
+        .accessibilityAction(named: L10n.t("action.approve")) {
+            if canSwipeApprove {
+                onApprove()
             }
-            .accessibilityAction(named: L10n.t("action.approve")) {
-                if canSwipeApprove {
-                    onApprove()
-                }
+        }
+        .accessibilityAction(named: L10n.t("action.deny")) {
+            if canSwipeApprove {
+                onDeny()
             }
-            .accessibilityAction(named: L10n.t("action.deny")) {
-                if canSwipeApprove {
-                    onDeny()
-                }
-            }
+        }
     }
 
     // MARK: - Swipe Action Backdrop
@@ -242,7 +260,7 @@ public struct NeedsYouRowCard: View {
 
                     Spacer(minLength: 4)
 
-                    if showsChevron && !showsInlineActions {
+                    if showsChevron && !showsInlineActions && !(row.item.kind == .memberError && !isSettled) {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(CompanionTheme.inkTertiary.opacity(0.55))

@@ -32,6 +32,15 @@ public struct CompanionPreferencesStore: Sendable {
         resolvedDirectory.appendingPathComponent("archived_groups.json")
     }
 
+    // Only the latest dismissed error identifier per member, never the error text.
+    func loadDismissedErrors() -> [String: [String: String]] {
+        loadDictionary(from: resolvedDirectory.appendingPathComponent("dismissed_errors.json"))
+    }
+
+    func saveDismissedErrors(_ errors: [String: [String: String]]) {
+        saveDictionary(errors, to: resolvedDirectory.appendingPathComponent("dismissed_errors.json"))
+    }
+
     public func loadDrafts() -> [String: String] {
         loadDictionary(from: draftsFileURL)
     }

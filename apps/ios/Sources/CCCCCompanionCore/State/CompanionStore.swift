@@ -79,6 +79,7 @@ public final class CompanionStore {
     // 筛选与搜索
     public var selectedHostId: String? = nil
     public var searchQuery: String = ""
+    private var dismissedErrors: [String: [String: String]] = [:]
     private var archivedGroupIdsByHost: [String: Set<String>] = [:]
 
     // 按需懒加载的群聊上下文缓存（仅在打开详情展开时填充）
@@ -121,6 +122,7 @@ public final class CompanionStore {
     @ObservationIgnored private let preferencesStore: CompanionPreferencesStore
     @ObservationIgnored private let snapshotDirectoryURL: URL?
     @ObservationIgnored private let seedDemoIfEmpty: Bool
+    @ObservationIgnored private var notifiedQuotaWindows: [String: Date] = [:]
     @ObservationIgnored private var knownNeedsYouIds: Set<String> = []
     @ObservationIgnored private var hasCompletedInitialSync = false
     @ObservationIgnored private var hasBootstrapped = false
@@ -189,6 +191,7 @@ public final class CompanionStore {
             try? await hostStore.saveHosts(storedHosts)
         }
         hosts = storedHosts
+        dismissedErrors = preferencesStore.loadDismissedErrors()
         archivedGroupIdsByHost = preferencesStore.loadArchivedGroups()
         await reloadPendingOfflineActions()
         hasBootstrapped = true
@@ -369,8 +372,16 @@ public final class CompanionStore {
         let currentNeedsYou = allRows(for: .needsYou)
         let currentIds = Set(currentNeedsYou.map(\.id))
         staleRequesterItemIds.formIntersection(currentIds)
-        if hasCompletedInitialSync {
-            newlyAppeared = currentNeedsYou.filter { !knownNeedsYouIds.contains($0.id) }
+        let now = Date()
+        notifiedQuotaWindows = notifiedQuotaWindows.filter { $0.value > now }
+        for row in currentNeedsYou {
+            if let reset = row.item.quotaReset {
+                let key = "\(row.item.hostId)::\(row.item.groupId)::\(reset.timeIntervalSince1970)"
+                if reset <= now || notifiedQuotaWindows.updateValue(reset, forKey: key) != nil { continue }
+            }
+            if hasCompletedInitialSync && !knownNeedsYouIds.contains(row.id) {
+                newlyAppeared.append(row)
+            }
         }
         knownNeedsYouIds = currentIds
         hasCompletedInitialSync = true
@@ -403,12 +414,31 @@ public final class CompanionStore {
 
     // MARK: - Derived Projections (Needs you / Working / Settled)
 
+    /// Remove this alert on this device only. No runtime, permission or reply mutation.
+    @discardableResult
+    public func dismissMemberError(item: NeedsYouItem) -> Bool {
+        guard item.kind == .memberError, !item.isResolved, !isDismissedError(item),
+              summaries[item.hostId]?.items.contains(where: { $0.id == item.id && !$0.isResolved }) == true
+        else { return false }
+        dismissedErrors[item.hostId, default: [:]][item.errorKey] = item.errorAnchor
+        preferencesStore.saveDismissedErrors(dismissedErrors)
+        publishWidgetSnapshot()
+        return true
+    }
+
+    private func isDismissedError(_ item: NeedsYouItem) -> Bool {
+        item.isDismissed(in: dismissedErrors)
+    }
+
     public var allGroups: [GroupSummary] {
         let hostNames = Dictionary(uniqueKeysWithValues: hosts.map { ($0.hostId, $0.displayName) })
         var result: [GroupSummary] = []
         for host in hosts {
             guard let summary = summaries[host.hostId] else { continue }
             let hostName = hostNames[host.hostId] ?? host.displayName
+            let hidden = summary.items.reduce(into: [String: Int]()) { counts, item in
+                if isDismissedError(item) { counts[item.groupId, default: 0] += 1 }
+            }
             for group in summary.groups {
                 result.append(
                     GroupSummary(
@@ -418,7 +448,7 @@ public final class CompanionStore {
                         title: group.title,
                         unreadCount: group.unreadCount,
                         runningCount: group.runningCount,
-                        needsYouCount: group.needsYouCount
+                        needsYouCount: max(0, group.needsYouCount - hidden[group.groupId, default: 0])
                     )
                 )
             }
@@ -531,7 +561,7 @@ public final class CompanionStore {
             let groupTitleMap = Dictionary(uniqueKeysWithValues: summary.groups.map { ($0.groupId, $0.title) })
             let hostName = hostNames[host.hostId] ?? host.displayName
 
-            for item in summary.items {
+            for item in summary.items where !isDismissedError(item) {
                 let effectiveBucket: InboxSectionBucket
                 if item.isResolved || optimisticallyResolvedIds.contains(item.id) {
                     effectiveBucket = .settled
@@ -1182,6 +1212,9 @@ public final class CompanionStore {
         }
         if hostAliasesById.removeValue(forKey: host.hostId) != nil {
             preferencesStore.saveHostAliases(hostAliasesById)
+        }
+        if dismissedErrors.removeValue(forKey: host.hostId) != nil {
+            preferencesStore.saveDismissedErrors(dismissedErrors)
         }
         if archivedGroupIdsByHost.removeValue(forKey: host.hostId) != nil {
             preferencesStore.saveArchivedGroups(archivedGroupIdsByHost)

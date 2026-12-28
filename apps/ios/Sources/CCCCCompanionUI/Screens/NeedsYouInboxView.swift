@@ -278,6 +278,12 @@ public struct NeedsYouInboxView: View {
                             }
                         },
                         onDismiss: {
+                            if row.item.kind == .memberError {
+                                if store.dismissMemberError(item: row.item) {
+                                    CompanionHaptics.lightImpact()
+                                }
+                                return
+                            }
                             CompanionHaptics.warning()
                             Task {
                                 await store.dismissReplyRequest(item: row.item)
