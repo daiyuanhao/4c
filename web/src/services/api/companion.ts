@@ -50,8 +50,6 @@ export type NeedsYouSummary = {
 
 export type DeviceScope = "read" | "reply" | "approve";
 
-export const ALL_DEVICE_SCOPES: readonly DeviceScope[] = ["read", "reply", "approve"] as const;
-
 export type PairingSessionCreateRequest = {
   label?: string;
   scopes: DeviceScope[];

@@ -83,7 +83,7 @@ transport { }   // 请求无参数
 
 ### 3.6 开关与状态
 
-- 新配置项 `connect.lan_transport`：`off | on`，默认 `on`（2026-12-24 起，原为 `off`）。
+- 新配置项 `connect.lan_transport`：`off | on`，默认 `on`（2026-12-24 起，原为 `off`）。2026-12-27 起设置页不再显示这个开关，已保存的选择仍有效，可用 `connect_lan_configure` 修改。
 - `connect_status` 每个对端增加 `route: "lan" | "http" | null` 和 `route_checked_at`，Web 的 Connect 面板显示当前走的线路。这只是展示信息，不代表在线，也不授予权限。
 
 ## 4. 标准文本

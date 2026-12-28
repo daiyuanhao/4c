@@ -184,14 +184,7 @@
       "saveName": "Save",
       "instanceNameHint": "Used in CCCC Connect and your account device list. Changing it keeps the same address and access permissions.",
       "adminSetupHint": "Local account setup prepares administrator access automatically. You can view and copy access tokens in Web Access settings.",
-      "editingInstance": "Editing this instance: {{name}}",
-      "lan": {
-        "title": "LAN direct connection",
-        "hint": "When another instance is on the same network, background messages go directly over the LAN instead of the public address. The public address remains the fallback. Opens a UDP port on this device's network interfaces.",
-        "listening": "On, UDP port {{port}}. Instances currently using the LAN: {{count}}",
-        "starting": "Starting…",
-        "error": "Could not start: {{error}}"
-      }
+      "editingInstance": "Editing this instance: {{name}}"
     }
   },
   "actorProfiles": {
@@ -1547,92 +1540,6 @@
   "webAccess": {
     "pwaInsecure": "This page is not served over HTTPS: browsers will not install CCCC as an app or turn on notifications. On a phone, open CCCC through an HTTPS address, such as a public address or a tunnel.",
     "overviewTab": "Overview",
-    "companionDevicesTab": "Companion Devices",
-    "companion": {
-      "title": "Companion Devices",
-      "description": "Pair a phone or companion app to check waiting items, reply, and handle approvals.",
-      "pairNew": "Pair device",
-      "empty": "No paired companion devices yet.",
-      "activeSummary": "{{active}} active · {{total}} total",
-      "statusActive": "Active",
-      "statusRevoked": "Revoked",
-      "pairedAt": "Paired {{time}}",
-      "lastSeen": "Last active {{time}}",
-      "revoke": "Revoke",
-      "confirmRevoke": "Confirm revoke",
-      "revoking": "Revoking…",
-      "revokedNotice": "Revoked access for {{name}}.",
-      "loadFailed": "Failed to load companion devices.",
-      "revokeFailed": "Failed to revoke device. Try again.",
-      "bootstrapRequired": "Create the first admin Access Token before pairing companion devices.",
-      "unsupported": "The running backend does not support companion device pairing yet. Update and restart to enable it.",
-      "pairDialogTitle": "Pair a new device",
-      "pairDialogSubtitle": "Choose a name and permissions to generate a short-lived QR code.",
-      "scanSubtitle": "Scan this QR code from your companion app to finish pairing.",
-      "unreachableSubtitle": "Enable LAN access, configure Remote Relay, or enter an external URL first.",
-      "lanUnreachableHint": "This server is localhost-only and Remote Relay is off, so a phone cannot reach it. Enable LAN access in Overview, turn on Remote Relay below, or enter an external URL.",
-      "relayOnlyRoute": "Connect remotely via encrypted relay",
-      "dualRoute": "LAN direct first · Encrypted relay away from home",
-      "externalUrlLabel": "External URL",
-      "externalUrlPlaceholder": "e.g. https://cccc.example.com or http://192.168.1.10:8848",
-      "generateWithUrl": "Generate QR with this URL",
-      "changeUrl": "Change URL",
-      "deviceLabel": "Device name (optional)",
-      "deviceLabelPlaceholder": "e.g. iPhone, Work Phone",
-      "scopesLabel": "Permissions",
-      "scopes": {
-        "read": {
-          "short": "Read",
-          "label": "Read",
-          "hint": "View group status, unread updates, and waiting items"
-        },
-        "reply": {
-          "short": "Reply",
-          "label": "Reply",
-          "hint": "Answer member questions and send replies"
-        },
-        "approve": {
-          "short": "Approve",
-          "label": "Approve",
-          "hint": "Allow or deny pending member approvals"
-        }
-      },
-      "generateQr": "Generate QR code",
-      "generating": "Generating…",
-      "regenerate": "Regenerate",
-      "pairingFailed": "Failed to create pairing QR code. Try again.",
-      "qrAriaLabel": "Companion device pairing QR code",
-      "expiresIn": "Expires in {{time}}",
-      "qrExpired": "QR code expired",
-      "copyPayload": "Copy pairing code",
-      "copied": "Copied",
-      "copyFailed": "Copy failed. Select the pairing code below to copy manually.",
-      "showPayload": "Show code",
-      "hidePayload": "Hide code",
-      "ephemeralNotice": "This pairing credential is only kept in memory here and cleared when closed.",
-      "done": "Done"
-    },
-    "relay": {
-      "title": "Remote Relay",
-      "description": "Reach your host away from LAN through a self-hosted blind relay with end-to-end encryption.",
-      "enableToggle": "Enable Remote Relay",
-      "status": { "connected": "Connected", "disconnected": "Disconnected", "off": "Off" },
-      "urlLabel": "Relay server URL",
-      "urlPlaceholder": "https://relay.example.com",
-      "urlRequired": "Enter a relay server URL before enabling Remote Relay.",
-      "tokenLabel": "Access token (optional)",
-      "tokenPlaceholder": "Enter token if your relay requires authentication",
-      "tokenConfiguredPlaceholder": "Saved — leave blank to keep current token",
-      "tokenClearedPlaceholder": "Will clear saved token on save",
-      "clearToken": "Clear",
-      "fingerprintLabel": "E2EE fingerprint",
-      "copy": "Copy",
-      "saving": "Saving…",
-      "savedNotice": "Remote Relay settings saved.",
-      "loadFailed": "Failed to load Remote Relay settings.",
-      "saveFailed": "Failed to save Remote Relay settings. Try again.",
-      "selfHostTitle": "How to self-host a relay"
-    },
     "title": "Web Access",
     "description": "Manage who can reach Web and who can sign in.",
     "refresh": "Refresh",

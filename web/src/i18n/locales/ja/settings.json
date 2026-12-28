@@ -184,14 +184,7 @@
       "saveName": "保存",
       "instanceNameHint": "CCCC Connect と公式サイトのデバイス一覧で使用します。変更してもアクセス先と権限は変わりません。",
       "adminSetupHint": "ローカルでアカウントを連携すると管理者アクセスを自動設定します。トークンの確認とコピーは「Web アクセス」設定から行えます。",
-      "editingInstance": "変更対象のインスタンス：{{name}}",
-      "lan": {
-        "title": "LAN 直接接続",
-        "hint": "同じネットワーク上の別インスタンスとは、公開アドレスを経由せず LAN で直接バックグラウンドメッセージをやり取りします。公開アドレスは引き続きフォールバックとして使われます。この端末のネットワークインターフェースで UDP ポートを待ち受けます。",
-        "listening": "オン、UDP ポート {{port}}。現在 LAN を使用しているインスタンス：{{count}}",
-        "starting": "起動中…",
-        "error": "起動できませんでした：{{error}}"
-      }
+      "editingInstance": "変更対象のインスタンス：{{name}}"
     }
   },
   "actorProfiles": {
@@ -1547,92 +1540,6 @@
   "webAccess": {
     "pwaInsecure": "このページは HTTPS で開かれていません。ブラウザーは CCCC のアプリとしてのインストールや通知を許可しません。スマートフォンでは、公開アドレスやトンネルなど HTTPS のアドレスから開いてください。",
     "overviewTab": "概要",
-    "companionDevicesTab": "コンパニオン端末",
-    "companion": {
-      "title": "コンパニオン端末",
-      "description": "スマートフォンやコンパニオンアプリをペアリングして、待機項目の確認・返信・承認を行えます。",
-      "pairNew": "端末をペアリング",
-      "empty": "ペアリング済みの端末はまだありません。",
-      "activeSummary": "有効 {{active}} 台 · 合計 {{total}} 台",
-      "statusActive": "有効",
-      "statusRevoked": "取り消し済み",
-      "pairedAt": "ペアリング: {{time}}",
-      "lastSeen": "最終利用: {{time}}",
-      "revoke": "取り消す",
-      "confirmRevoke": "取り消しを確定",
-      "revoking": "取り消し中…",
-      "revokedNotice": "「{{name}}」のアクセスを取り消しました。",
-      "loadFailed": "端末一覧の読み込みに失敗しました。",
-      "revokeFailed": "端末の取り消しに失敗しました。もう一度お試しください。",
-      "bootstrapRequired": "コンパニオン端末をペアリングする前に、先に最初の管理者アクセストークンを作成してください。",
-      "unsupported": "実行中のバックエンドはコンパニオン端末のペアリングに未対応です。更新して再起動してください。",
-      "pairDialogTitle": "新しい端末をペアリング",
-      "pairDialogSubtitle": "端末名と権限を選び、一時的な QR コードを生成します。",
-      "scanSubtitle": "コンパニオンアプリでこの QR コードをスキャンしてください。",
-      "unreachableSubtitle": "先に LAN アクセスまたはリモートリレーを有効にするか、外部 URL を入力してください。",
-      "lanUnreachableHint": "現在はローカル接続のみでリモートリレーも無効のため、スマートフォンから接続できません。「概要」で LAN アクセスを有効にするか、下でリモートリレーを設定、または外部 URL を入力してください。",
-      "relayOnlyRoute": "暗号化リレー経由でリモート接続",
-      "dualRoute": "LAN 直接接続を優先 · 外出時は暗号化リレーに自動切替",
-      "externalUrlLabel": "外部アクセス URL",
-      "externalUrlPlaceholder": "例: https://cccc.example.com または http://192.168.1.10:8848",
-      "generateWithUrl": "この URL で QR を生成",
-      "changeUrl": "URL を変更",
-      "deviceLabel": "端末名（任意）",
-      "deviceLabelPlaceholder": "例: iPhone、仕事用スマホ",
-      "scopesLabel": "付与する権限",
-      "scopes": {
-        "read": {
-          "short": "閲覧",
-          "label": "閲覧",
-          "hint": "グループ状況・未読の完了通知・待機一覧を表示"
-        },
-        "reply": {
-          "short": "返信",
-          "label": "返信",
-          "hint": "メンバーからの質問やメッセージに返信"
-        },
-        "approve": {
-          "short": "承認",
-          "label": "承認",
-          "hint": "メンバーの承認リクエストを許可または拒否"
-        }
-      },
-      "generateQr": "QR コードを生成",
-      "generating": "生成中…",
-      "regenerate": "再生成",
-      "pairingFailed": "QR コードの生成に失敗しました。もう一度お試しください。",
-      "qrAriaLabel": "コンパニオン端末ペアリング用 QR コード",
-      "expiresIn": "残り {{time}}",
-      "qrExpired": "有効期限切れ",
-      "copyPayload": "コードをコピー",
-      "copied": "コピーしました",
-      "copyFailed": "自動コピーできませんでした。下のコードを手動でコピーしてください。",
-      "showPayload": "コードを表示",
-      "hidePayload": "コードを隠す",
-      "ephemeralNotice": "ペアリング資格情報は画面を閉じると即座にメモリから消去されます。",
-      "done": "完了"
-    },
-    "relay": {
-      "title": "リモートリレー",
-      "description": "外出先からセルフホストリレー経由で接続します。通信はすべてエンドツーエンド暗号化されます。",
-      "enableToggle": "リモートリレーを有効にする",
-      "status": { "connected": "接続済み", "disconnected": "未接続", "off": "オフ" },
-      "urlLabel": "リレーサーバー URL",
-      "urlPlaceholder": "https://relay.example.com",
-      "urlRequired": "有効にする前にリレーサーバー URL を入力してください。",
-      "tokenLabel": "アクセストークン（任意）",
-      "tokenPlaceholder": "リレー側で認証が必要な場合に入力",
-      "tokenConfiguredPlaceholder": "保存済み（空欄のまま変更なし）",
-      "tokenClearedPlaceholder": "保存すると登録済みトークンを削除します",
-      "clearToken": "削除",
-      "fingerprintLabel": "E2EE フィンガープリント",
-      "copy": "コピー",
-      "saving": "保存中…",
-      "savedNotice": "リモートリレー設定を保存しました。",
-      "loadFailed": "リモートリレー設定の読み込みに失敗しました。",
-      "saveFailed": "リモートリレー設定を保存できませんでした。もう一度お試しください。",
-      "selfHostTitle": "セルフホストリレーの立て方"
-    },
     "title": "Web アクセス",
     "description": "Web に到達できる相手と、到達後にサインインできる相手を管理します。",
     "refresh": "更新",

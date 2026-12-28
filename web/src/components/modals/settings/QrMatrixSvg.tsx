@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { buildQrSvgData } from "./qrMatrixUtils";
 
-/** 白底静区高清矢量二维码，供伴侣配对弹窗与一键连接手机向导共用。 */
+/** 白底静区高清矢量二维码，供「连接」弹窗使用。 */
 export function QrMatrixSvg({
   value,
   label,

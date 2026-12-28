@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HostStatusLine } from "../../features/hostStatus/HostStatusLine";
 import { GlobalUsageBar } from "../../features/usageBar/GlobalUsageBar";
+import { fetchPing } from "../../services/api/system";
 import { RouteLabel } from "./RouteLabel";
 
 /**
@@ -21,6 +23,21 @@ export function AppStatusBar({
   totalActorCount: number;
 }) {
   const { t } = useTranslation("layout");
+  const [version, setVersion] = useState("");
+  const connected = sseStatus === "connected";
+  // 后台更新后会先断线再连上，重连时重读一次。
+  useEffect(() => {
+    if (!connected) return undefined;
+    let active = true;
+    void fetchPing()
+      .then((resp) => {
+        if (active && resp.ok) setVersion(String(resp.result?.version || "").trim());
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [connected]);
   const connectionTone =
     sseStatus === "connected"
       ? "bg-emerald-500/80"
@@ -38,6 +55,11 @@ export function AppStatusBar({
         <HostStatusLine enabled={hostStatusEnabled} variant="statusbar" />
       </div>
       <div className="flex shrink-0 items-center gap-3">
+        {version ? (
+          <span data-app-version className="opacity-70">
+            v{version}
+          </span>
+        ) : null}
         {groupTitle ? (
           <span className="max-w-44 truncate text-[var(--color-text-tertiary)]">{groupTitle}</span>
         ) : null}

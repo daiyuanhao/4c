@@ -19,6 +19,9 @@ vi.mock("../../features/usageBar/GlobalUsageBar", () => ({
     enabled ? <div data-global-usage-mock data-variant={variant} /> : null,
 }));
 
+const fetchPing = vi.hoisted(() => vi.fn());
+vi.mock("../../services/api/system", () => ({ fetchPing }));
+
 describe("AppStatusBar", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -28,6 +31,7 @@ describe("AppStatusBar", () => {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
+    fetchPing.mockResolvedValue({ ok: true, result: { version: "1.2.3" } });
   });
 
   afterEach(() => {
@@ -54,6 +58,26 @@ describe("AppStatusBar", () => {
     expect(bar.textContent).toContain("cccc");
     expect(bar.textContent).toContain("3/4");
     expect(bar.textContent).not.toContain("reconnecting");
+  });
+
+  it("显示后台版本号，重连后更新", async () => {
+    const render = (sseStatus: "connected" | "disconnected") =>
+      act(async () =>
+        root.render(
+          <AppStatusBar
+            hostStatusEnabled={false}
+            sseStatus={sseStatus}
+            runningActorCount={0}
+            totalActorCount={0}
+          />,
+        ),
+      );
+    await render("connected");
+    expect(host.querySelector("[data-app-version]")?.textContent).toBe("v1.2.3");
+    fetchPing.mockResolvedValue({ ok: true, result: { version: "1.2.4" } });
+    await render("disconnected");
+    await render("connected");
+    expect(host.querySelector("[data-app-version]")?.textContent).toBe("v1.2.4");
   });
 
   it("断线重连时在底栏显示连接状态文字", () => {

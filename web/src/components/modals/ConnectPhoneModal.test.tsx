@@ -205,7 +205,9 @@ describe("ConnectPhoneModal", () => {
 
     const dialog = document.querySelector<HTMLElement>("[data-connect-phone-modal]")!;
     expect(dialog.dataset.connectPhoneView).toBe("connect");
-    expect(dialog.querySelector("[data-connect-phone-stepper]")).not.toBeNull();
+    expect(dialog.querySelector("#connect-phone-tab-scan")?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     expect(companionApi.createCompanionPairing).not.toHaveBeenCalled();
 
     // 切到加密中转、填入地址并点击连接 -> 自动跃迁至第 2 步直出二维码
@@ -517,5 +519,125 @@ describe("ConnectPhoneModal", () => {
 
     expect(companionApi.createCompanionPairing).toHaveBeenCalledTimes(2);
     expect(dialog.querySelector("[data-connect-revoke-qr]")).not.toBeNull();
+  });
+
+  it("manages paired devices and the relay without the settings page", async () => {
+    const relay = {
+      enabled: true,
+      relay_url: "https://relay.example.com",
+      e2ee_enabled: true,
+      host_e2ee_public_key: "e2ee-pk",
+      e2ee_fingerprint: "ABCD-1234",
+      auth_token_configured: true,
+      connected: true,
+    };
+    vi.mocked(webAccessApi.fetchRemoteAccessState).mockResolvedValue({
+      ok: false,
+      error: { code: "unavailable", message: "unavailable" },
+    });
+    vi.mocked(companionApi.fetchRelaySettings).mockResolvedValue({ ok: true, result: relay });
+    vi.mocked(companionApi.createCompanionPairing).mockResolvedValue({
+      ok: true,
+      result: makePairingSession({ relay_reachable: true }),
+    });
+    vi.mocked(companionApi.updateRelaySettings).mockResolvedValue({
+      ok: true,
+      result: { ...relay, enabled: false, connected: false },
+    });
+    vi.mocked(companionApi.revokeCompanionDevice).mockResolvedValue({
+      ok: true,
+      result: {},
+    } as never);
+
+    await act(async () => {
+      root.render(<ConnectPhoneModal open isDark onClose={vi.fn()} />);
+    });
+    await flushMicrotasks();
+    const dialog = document.querySelector<HTMLElement>("[data-connect-phone-modal]")!;
+    const click = async (selector: string) => {
+      await act(async () => dialog.querySelector<HTMLButtonElement>(selector)!.click());
+      await flushMicrotasks();
+    };
+
+    // A device paired after the dialog opened is listed, and one click does not revoke it.
+    vi.mocked(companionApi.fetchCompanionDevices).mockResolvedValue({
+      ok: true,
+      result: {
+        devices: [
+          {
+            device_id: "phone-1",
+            device_name: "Example phone",
+            scopes: ["read"],
+            paired_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+      },
+    } as never);
+    await click("#connect-phone-tab-devices");
+    expect(dialog.textContent).toContain("Example phone");
+    await click('[data-connect-revoke-device="phone-1"]');
+    expect(companionApi.revokeCompanionDevice).not.toHaveBeenCalled();
+    await click('[data-connect-revoke-device="phone-1"]');
+    expect(companionApi.revokeCompanionDevice).toHaveBeenCalledWith("phone-1");
+    expect(dialog.textContent).not.toContain("Example phone");
+
+    // Turning the relay off also drops the QR code that still names it.
+    await click("#connect-phone-tab-connect");
+    await click("[data-connect-relay-off]");
+    expect(companionApi.updateRelaySettings).toHaveBeenCalledWith({ enabled: false });
+    expect(dialog.querySelector("[data-connect-relay-status]")).toBeNull();
+    vi.mocked(companionApi.createCompanionPairing).mockClear();
+    await click("#connect-phone-tab-scan");
+    expect(companionApi.createCompanionPairing).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a retry when the QR code fails, then shows the phone once it pairs", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(webAccessApi.fetchRemoteAccessState).mockResolvedValue({
+        ok: true,
+        result: {
+          remote_access: {
+            provider: "manual",
+            mode: "lan",
+            require_access_token: true,
+            enabled: true,
+            status: "running",
+            endpoint: "http://192.168.1.20:8848",
+          },
+        },
+      });
+      vi.mocked(companionApi.fetchRelaySettings).mockResolvedValue({
+        ok: false,
+        error: { code: "unavailable", message: "unavailable" },
+      });
+      vi.mocked(companionApi.createCompanionPairing)
+        .mockResolvedValueOnce({ ok: false, error: { code: "failed", message: "failed" } })
+        .mockResolvedValue({ ok: true, result: makePairingSession() });
+      await act(async () => {
+        root.render(<ConnectPhoneModal open isDark onClose={vi.fn()} />);
+      });
+      await flushMicrotasks();
+      const dialog = document.querySelector<HTMLElement>("[data-connect-phone-modal]")!;
+      expect(dialog.dataset.connectPhoneView).toBe("scan");
+      await act(async () =>
+        dialog.querySelector<HTMLButtonElement>("[data-connect-refresh-qr]")!.click(),
+      );
+      await flushMicrotasks();
+      expect(dialog.querySelector("[data-companion-qr-svg]")).not.toBeNull();
+
+      vi.mocked(companionApi.fetchCompanionDevices).mockResolvedValue({
+        ok: true,
+        result: { devices: [{ device_id: "phone-2", device_name: "New phone", scopes: ["read"] }] },
+      } as never);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(dialog.dataset.connectPhoneView).toBe("devices");
+      expect(dialog.textContent).toContain("New phone");
+      expect(dialog.textContent).toContain("connectPhone.justPaired");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

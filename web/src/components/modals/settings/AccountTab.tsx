@@ -21,7 +21,6 @@ import {
 } from "./types";
 import { useMembershipController } from "./useMembershipController";
 import { ConnectStatus } from "./ConnectStatus";
-import { ConnectLanTransport } from "./ConnectLanTransport";
 
 interface AccountTabProps {
   isDark: boolean;
@@ -254,7 +253,6 @@ export function AccountTab({
               refreshedAt={membership?.checked_at || ""}
             />
           ) : null}
-          {kind === "linked" && isActive ? <ConnectLanTransport /> : null}
           <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
             {t("account.connect.webAccess")}
           </p>

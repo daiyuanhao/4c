@@ -6,7 +6,6 @@ import {
   Copy,
   Globe,
   RefreshCw,
-  Smartphone,
   Trash2,
   Wifi,
   X,
@@ -41,6 +40,7 @@ import { copyTextToClipboard } from "../../utils/copy";
 import { BodyPortal } from "../ui/BodyPortal";
 import { buttonVariants } from "../ui/button-variants";
 import { SmoothDisclosure } from "../ui/SmoothDisclosure";
+import { UnderlineTabs } from "../ui/underline-tabs";
 import { useScrimEntry } from "../ui/useScrimEntry";
 import { QrMatrixSvg } from "./settings/QrMatrixSvg";
 import {
@@ -53,6 +53,7 @@ import {
 } from "./settings/qrMatrixUtils";
 
 const PAIRING_TTL_SECONDS = 600;
+const DEVICE_POLL_MS = 3000;
 const RELAY_SERVE_COMMAND = "cccc relay serve --listen 0.0.0.0:8787";
 
 type ScopePresetId = "full" | "reply" | "read";
@@ -106,6 +107,21 @@ function formatPairedTime(iso: string | null | undefined, locale: string): strin
   });
 }
 
+function MethodStatus({ active, label }: { active: boolean; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-normal text-[var(--color-text-secondary)]">
+      <span
+        aria-hidden="true"
+        className={classNames(
+          "h-1.5 w-1.5 rounded-full",
+          active ? "bg-emerald-500 dark:bg-emerald-400" : "bg-amber-500 dark:bg-amber-400",
+        )}
+      />
+      {label}
+    </span>
+  );
+}
+
 export interface ConnectPhoneModalProps {
   open: boolean;
   isDark: boolean;
@@ -114,8 +130,9 @@ export interface ConnectPhoneModalProps {
 }
 
 /**
- * 一级「连接手机」分步引导弹窗：
- * - 打开自动探测局域网可达性与加密中转状态：已打通直接生成白底高清矢量二维码，未打通则先走第 1 步引导打通；
+ * 一级「连接」弹窗，分「扫码 / 已配对 / 连接方式」三页，配对、设备和加密中转都只在这里管理：
+ * - 打开自动探测局域网可达性与加密中转状态：已打通直接出二维码，未打通则停在「连接方式」；
+ * - 手机扫码成功后自动切到「已配对」；
  * - 敏感配对会话仅驻留内存，关闭弹窗或切换权限档位时严格按序号丢弃过期响应并立即清零。
  */
 export function ConnectPhoneModal({
@@ -126,7 +143,7 @@ export function ConnectPhoneModal({
 }: ConnectPhoneModalProps) {
   const { t, i18n } = useTranslation(["modals", "common"]);
   const [view, setView] = useState<WizardView>("loading");
-  const [showStepper, setShowStepper] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
   const [method, setMethod] = useState<ConnectMethod>("lan");
 
   const [remoteState, setRemoteState] = useState<RemoteAccessState | null>(null);
@@ -136,7 +153,7 @@ export function ConnectPhoneModal({
   const [devices, setDevices] = useState<PairedDeviceView[]>([]);
   const [unsupported, setUnsupported] = useState(false);
 
-  // 第 2 步：二维码配对会话（仅驻留内存）
+  // 二维码配对会话（仅驻留内存）
   const [preset, setPreset] = useState<ScopePresetId>("full");
   const [session, setSession] = useState<PairingSessionResponse | null>(null);
   const [creatingQr, setCreatingQr] = useState(false);
@@ -147,7 +164,7 @@ export function ConnectPhoneModal({
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  // 第 1 步：局域网 & 加密中转表单状态
+  // 连接方式：局域网 & 加密中转表单状态
   const [lanBusy, setLanBusy] = useState(false);
   const [lanRestartHint, setLanRestartHint] = useState(false);
   const [showManualUrl, setShowManualUrl] = useState(false);
@@ -158,10 +175,14 @@ export function ConnectPhoneModal({
   const [relayPolling, setRelayPolling] = useState(false);
   const [showSelfHostHelp, setShowSelfHostHelp] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+  const [justPairedId, setJustPairedId] = useState<string | null>(null);
 
   const openRef = useRef(open);
   openRef.current = open;
   const requestSeqRef = useRef(0);
+  // 设备列表没读成功前，不能把旧设备当成刚配对的。
+  const devicesLoadedRef = useRef(false);
   const pollTimerRef = useRef<number | null>(null);
 
   const stopRelayPoll = useCallback(() => {
@@ -176,7 +197,7 @@ export function ConnectPhoneModal({
     requestSeqRef.current += 1;
     stopRelayPoll();
     setView("loading");
-    setShowStepper(false);
+    setNeedsSetup(false);
     setMethod("lan");
     setSession(null);
     setCreatingQr(false);
@@ -195,6 +216,8 @@ export function ConnectPhoneModal({
     setRelayBusy(false);
     setShowSelfHostHelp(false);
     setRevokingId(null);
+    setConfirmRevokeId(null);
+    setJustPairedId(null);
     setUnsupported(false);
   }, [stopRelayPoll]);
 
@@ -236,22 +259,26 @@ export function ConnectPhoneModal({
             return false;
           }
           setError(resp.error.message || t("connectPhone.qrFailed"));
+          setView((current) => (current === "loading" ? "scan" : current));
           return false;
         }
         const canScan = resp.result.lan_reachable !== false || Boolean(resp.result.relay_reachable);
         if (!canScan && options?.fallbackToConnect) {
           setSession(null);
-          setShowStepper(true);
-          setView("connect");
+          setNeedsSetup(true);
+          setView((current) => (current === "devices" ? current : "connect"));
           return false;
         }
         setSession(resp.result);
         setNowMs(Date.now());
-        setView("scan");
+        setNeedsSetup(false);
+        // 生成期间用户可能已切去看设备，不把页面抢回来。
+        setView((current) => (current === "devices" ? current : "scan"));
         return true;
       } catch {
         if (!openRef.current || seq !== requestSeqRef.current) return false;
         setError(t("connectPhone.qrFailed"));
+        setView((current) => (current === "loading" ? "scan" : current));
         return false;
       } finally {
         if (openRef.current && seq === requestSeqRef.current) {
@@ -302,6 +329,7 @@ export function ConnectPhoneModal({
           setUnsupported(true);
         }
 
+        devicesLoadedRef.current = devicesRes.status === "fulfilled" && devicesRes.value.ok;
         const detectedUrl = resolveConfiguredReachableUrl(nextRemote, nextMembership);
         setRemoteState(nextRemote);
         setMembershipState(nextMembership);
@@ -312,19 +340,19 @@ export function ConnectPhoneModal({
 
         const ready = isRemoteReachableFromState(nextRemote, nextRelay, detectedUrl);
         if (ready && autoGenerateIfReady) {
-          setShowStepper(false);
+          setNeedsSetup(false);
           await generatePairing(activeScopes, {
             baseUrlOverride: detectedUrl,
             fallbackToConnect: true,
           });
         } else {
-          setShowStepper(true);
+          setNeedsSetup(true);
           setMethod(nextRelay?.enabled && !nextRelay.connected ? "relay" : "lan");
           setView("connect");
         }
       } catch {
         if (!openRef.current || seq !== requestSeqRef.current) return;
-        setShowStepper(true);
+        setNeedsSetup(true);
         setView("connect");
       }
     },
@@ -347,6 +375,75 @@ export function ConnectPhoneModal({
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [open, session, view]);
+
+  // 二维码只能用一次：设备列表里出现新设备就说明已扫码成功。
+  const waitingForScan = Boolean(
+    open &&
+    view === "scan" &&
+    session &&
+    !creatingQr &&
+    !qrRevoked &&
+    secondsUntilIso(session.expires_at, nowMs) > 0,
+  );
+  useEffect(() => {
+    if (!waitingForScan) return undefined;
+    let active = true;
+    let timer = 0;
+    const knownIds = new Set(devices.map((device) => device.device_id));
+    const poll = async () => {
+      try {
+        const resp = await fetchCompanionDevices();
+        if (!active) return;
+        if (resp.ok) {
+          const next = resp.result.devices.filter((device) => !device.revoked_at);
+          const added = devicesLoadedRef.current
+            ? next.find((device) => !knownIds.has(device.device_id))
+            : undefined;
+          if (!devicesLoadedRef.current) {
+            devicesLoadedRef.current = true;
+            setDevices(next);
+            return;
+          }
+          if (added) {
+            setDevices(next);
+            setJustPairedId(added.device_id);
+            setSession(null);
+            setError("");
+            setView("devices");
+            return;
+          }
+        }
+      } catch {
+        // 忽略单次轮询抖动
+      }
+      if (active) timer = window.setTimeout(() => void poll(), DEVICE_POLL_MS);
+    };
+    timer = window.setTimeout(() => void poll(), DEVICE_POLL_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [devices, waitingForScan]);
+
+  const handleRefreshQr = () =>
+    void generatePairing(activeScopes, {
+      baseUrlOverride: manualBaseUrl.trim() || autoBaseUrl || undefined,
+      fallbackToConnect: true,
+    });
+
+  const handleSelectTab = (next: string) => {
+    if (next === view) return;
+    setError("");
+    setJustPairedId(null);
+    if (next === "devices") {
+      void handleOpenDevices();
+    } else if (next === "connect") {
+      setView("connect");
+    } else {
+      setView("scan");
+      if (!session && !creatingQr) handleRefreshQr();
+    }
+  };
 
   const handleSelectPreset = (nextPreset: ScopePresetId) => {
     if (nextPreset === preset) return;
@@ -513,6 +610,44 @@ export function ConnectPhoneModal({
     }
   };
 
+  /** 关闭中转或清除已存口令。二维码可能带着旧的中转信息，一并丢弃。 */
+  const handleChangeRelay = async (change: { enabled: false } | { clear_auth_token: true }) => {
+    if (relayBusy) return;
+    stopRelayPoll();
+    setRelayBusy(true);
+    setError("");
+    try {
+      const resp = await updateRelaySettings(change);
+      if (!openRef.current) return;
+      if (!resp.ok) {
+        setError(resp.error.message || t("connectPhone.relaySaveFailed"));
+        return;
+      }
+      setRelayState(resp.result);
+      setRelayToken("");
+      setSession(null);
+    } catch {
+      if (openRef.current) setError(t("connectPhone.relaySaveFailed"));
+    } finally {
+      if (openRef.current) setRelayBusy(false);
+    }
+  };
+
+  const handleOpenDevices = async () => {
+    setView("devices");
+    setConfirmRevokeId(null);
+    // 刚扫码配对的设备不在打开弹窗时读到的列表里。
+    try {
+      const resp = await fetchCompanionDevices();
+      if (openRef.current && resp.ok) {
+        devicesLoadedRef.current = true;
+        setDevices(resp.result.devices.filter((d) => !d.revoked_at));
+      }
+    } catch {
+      // 读取失败时保留已有列表
+    }
+  };
+
   const handleRevokePairing = async () => {
     if (revokingQr || creatingQr || !session) return;
     setRevokingQr(true);
@@ -545,6 +680,7 @@ export function ConnectPhoneModal({
         return;
       }
       setDevices((prev) => prev.filter((d) => d.device_id !== deviceId));
+      setConfirmRevokeId(null);
     } catch {
       if (openRef.current) setError(t("connectPhone.revokeFailed"));
     } finally {
@@ -558,6 +694,14 @@ export function ConnectPhoneModal({
   const expired = Boolean(session) && (qrRevoked || remainingSeconds <= 0);
   const lanReachable = session ? session.lan_reachable !== false : false;
   const relayReachable = Boolean(session?.relay_reachable);
+  const lanReady =
+    !needsSetup &&
+    !reachActive &&
+    (session ? lanReachable : isRemoteReachableFromState(remoteState, null, autoBaseUrl));
+  const relayUnchanged =
+    Boolean(relayState?.enabled && relayState.connected) &&
+    relayUrl.trim() === relayState?.relay_url &&
+    !relayToken.trim();
 
   const inputClass = classNames(
     "w-full rounded-lg border px-3 py-2 text-sm outline-none transition-colors",
@@ -585,67 +729,13 @@ export function ConnectPhoneModal({
           className="glass-modal flex max-h-[90dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--color-bg-elevated)] shadow-2xl"
         >
           {/* 顶部极简标题栏 */}
-          <div className="flex items-start justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-5 py-4">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <Smartphone
-                  className="h-[18px] w-[18px] shrink-0 text-[var(--color-text-secondary)]"
-                  strokeWidth={1.7}
-                  aria-hidden="true"
-                />
-                <h2
-                  id="connect-phone-modal-title"
-                  className="truncate text-[15px] font-semibold text-[var(--color-text-primary)]"
-                >
-                  {view === "devices" ? t("connectPhone.devicesTitle") : t("connectPhone.title")}
-                </h2>
-              </div>
-              {showStepper && view !== "devices" ? (
-                <div className="mt-2.5 flex items-center gap-2 text-xs" data-connect-phone-stepper>
-                  <span
-                    className={classNames(
-                      "inline-flex items-center gap-1.5 font-medium",
-                      view === "connect"
-                        ? "text-[var(--color-text-primary)]"
-                        : "text-[var(--color-text-tertiary)]",
-                    )}
-                  >
-                    <span
-                      className={classNames(
-                        "inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums",
-                        view === "scan"
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                          : "bg-[var(--color-text-primary)] text-[var(--color-bg-primary)]",
-                      )}
-                    >
-                      {view === "scan" ? <Check className="h-2.5 w-2.5" strokeWidth={2.5} /> : "1"}
-                    </span>
-                    <span>{t("connectPhone.stepConnect")}</span>
-                  </span>
-                  <span aria-hidden="true" className="h-px w-4 bg-[var(--glass-border-subtle)]" />
-                  <span
-                    className={classNames(
-                      "inline-flex items-center gap-1.5 font-medium",
-                      view === "scan"
-                        ? "text-[var(--color-text-primary)]"
-                        : "text-[var(--color-text-tertiary)]",
-                    )}
-                  >
-                    <span
-                      className={classNames(
-                        "inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums",
-                        view === "scan"
-                          ? "bg-[var(--color-text-primary)] text-[var(--color-bg-primary)]"
-                          : "bg-[var(--glass-tab-bg)] text-[var(--color-text-tertiary)]",
-                      )}
-                    >
-                      2
-                    </span>
-                    <span>{t("connectPhone.stepScan")}</span>
-                  </span>
-                </div>
-              ) : null}
-            </div>
+          <div className="flex items-center justify-between gap-3 px-5 pb-1 pt-4">
+            <h2
+              id="connect-phone-modal-title"
+              className="truncate text-[15px] font-semibold text-[var(--color-text-primary)]"
+            >
+              {t("connectPhone.title")}
+            </h2>
             <button
               type="button"
               onClick={handleClose}
@@ -655,9 +745,60 @@ export function ConnectPhoneModal({
               <X className="h-4 w-4" strokeWidth={1.8} />
             </button>
           </div>
+          {!unsupported ? (
+            <UnderlineTabs
+              ariaLabel={t("connectPhone.title")}
+              idBase="connect-phone"
+              className="shrink-0"
+              activation="manual"
+              fill
+              activeId={view === "loading" ? "scan" : view}
+              onChange={handleSelectTab}
+              tabs={[
+                {
+                  id: "scan",
+                  label: t("connectPhone.tabScan"),
+                  panelId: "connect-phone-panel",
+                  disabledReason:
+                    needsSetup && !session && view !== "scan"
+                      ? t("connectPhone.setupFirst")
+                      : undefined,
+                },
+                {
+                  id: "devices",
+                  panelId: "connect-phone-panel",
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      {t("connectPhone.tabDevices")}
+                      {devices.length > 0 ? (
+                        <span className="text-xs tabular-nums text-[var(--color-text-tertiary)]">
+                          {devices.length}
+                        </span>
+                      ) : null}
+                    </span>
+                  ),
+                },
+                {
+                  id: "connect",
+                  label: t("connectPhone.tabMethod"),
+                  panelId: "connect-phone-panel",
+                },
+              ]}
+            />
+          ) : null}
 
           {/* 主体内容区 */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div
+            id="connect-phone-panel"
+            role={unsupported ? undefined : "tabpanel"}
+            aria-labelledby={
+              unsupported ? undefined : `connect-phone-tab-${view === "loading" ? "scan" : view}`
+            }
+            className={classNames(
+              "flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4",
+              !unsupported && "sm:min-h-[27.5rem]",
+            )}
+          >
             {error ? (
               <div
                 role="alert"
@@ -668,7 +809,7 @@ export function ConnectPhoneModal({
             ) : null}
 
             {view === "loading" ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-12 text-xs text-[var(--color-text-tertiary)]">
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-xs text-[var(--color-text-tertiary)]">
                 <RefreshCw className="h-4 w-4 animate-spin opacity-70" />
                 <span>{t("connectPhone.checking")}</span>
               </div>
@@ -677,8 +818,8 @@ export function ConnectPhoneModal({
                 <p>{t("connectPhone.unsupported")}</p>
               </div>
             ) : view === "connect" ? (
-              <div className="space-y-4" data-connect-phone-step="connect">
-                {!reachActive && !autoBaseUrl ? (
+              <div className="flex flex-1 flex-col gap-4" data-connect-phone-step="connect">
+                {needsSetup && !reachActive ? (
                   <p className="text-xs leading-5 text-[var(--color-text-secondary)]">
                     {t("connectPhone.connectIntro")}
                   </p>
@@ -711,9 +852,13 @@ export function ConnectPhoneModal({
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
                           <span>{t("connectPhone.lanTitle")}</span>
-                          <span className="rounded bg-[var(--glass-tab-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text-secondary)]">
-                            {t("connectPhone.recommended")}
-                          </span>
+                          {lanReady ? (
+                            <MethodStatus active label={t("connectPhone.lanReady")} />
+                          ) : !reachActive ? (
+                            <span className="rounded bg-[var(--glass-tab-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text-secondary)]">
+                              {t("connectPhone.recommended")}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="mt-0.5 block text-xs text-[var(--color-text-tertiary)]">
                           {t("connectPhone.lanHint")}
@@ -791,25 +936,27 @@ export function ConnectPhoneModal({
                           </div>
                         ) : (
                           <>
-                            {needsAdminToken ? (
+                            {needsAdminToken && !lanReady ? (
                               <p className="text-xs leading-5 text-[var(--color-text-tertiary)]">
                                 {t("connectPhone.lanAutoTokenHint")}
                               </p>
                             ) : null}
-                            <button
-                              type="button"
-                              disabled={lanBusy}
-                              onClick={() => void handleEnableLan()}
-                              data-connect-enable-lan
-                              className={cn(
-                                buttonVariants({ variant: "default", size: "sm" }),
-                                "w-full",
-                              )}
-                            >
-                              {lanBusy
-                                ? t("connectPhone.enablingLan")
-                                : t("connectPhone.enableLanAction")}
-                            </button>
+                            {!lanReady ? (
+                              <button
+                                type="button"
+                                disabled={lanBusy}
+                                onClick={() => void handleEnableLan()}
+                                data-connect-enable-lan
+                                className={cn(
+                                  buttonVariants({ variant: "default", size: "sm" }),
+                                  "w-full",
+                                )}
+                              >
+                                {lanBusy
+                                  ? t("connectPhone.enablingLan")
+                                  : t("connectPhone.enableLanAction")}
+                              </button>
+                            ) : null}
 
                             <div>
                               <button
@@ -885,8 +1032,25 @@ export function ConnectPhoneModal({
                         strokeWidth={1.75}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-[var(--color-text-primary)]">
-                          {t("connectPhone.relayTitle")}
+                        <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
+                          <span>{t("connectPhone.relayTitle")}</span>
+                          {relayState?.enabled ? (
+                            <span
+                              className="inline-flex"
+                              data-connect-relay-status={
+                                relayState.connected ? "connected" : "disconnected"
+                              }
+                            >
+                              <MethodStatus
+                                active={relayState.connected}
+                                label={
+                                  relayState.connected
+                                    ? t("connectPhone.relayConnected")
+                                    : t("connectPhone.relayDisconnected")
+                                }
+                              />
+                            </span>
+                          ) : null}
                         </span>
                         <span className="mt-0.5 block text-xs text-[var(--color-text-tertiary)]">
                           {t("connectPhone.relayHint")}
@@ -916,60 +1080,123 @@ export function ConnectPhoneModal({
                           aria-label={t("connectPhone.relayTokenLabel")}
                           className={inputClass}
                         />
-                        <button
-                          type="button"
-                          disabled={relayBusy || relayPolling || !relayUrl.trim()}
-                          onClick={() => void handleConnectRelay()}
-                          data-connect-relay-submit
-                          className={cn(
-                            buttonVariants({ variant: "default", size: "sm" }),
-                            "w-full",
-                          )}
-                        >
-                          {relayBusy || relayPolling
-                            ? t("connectPhone.relayConnecting")
-                            : t("connectPhone.relayConnectAction")}
-                        </button>
-
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setShowSelfHostHelp((prev) => !prev)}
-                            className="inline-flex items-center gap-1 text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
-                          >
-                            {showSelfHostHelp ? (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5" />
-                            )}
-                            <span>{t("connectPhone.selfHostToggle")}</span>
-                          </button>
-                          <SmoothDisclosure open={showSelfHostHelp}>
-                            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--glass-border-subtle)] bg-black/[0.03] px-2.5 py-1.5 font-mono text-[11px] dark:bg-white/[0.04]">
-                              <span className="truncate text-[var(--color-text-secondary)]">
-                                {RELAY_SERVE_COMMAND}
-                              </span>
+                        {relayState?.enabled && relayState.e2ee_fingerprint ? (
+                          <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-text-tertiary)]">
+                            <span className="shrink-0">{t("connectPhone.relayFingerprint")}</span>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <code
+                                className="truncate font-mono text-[11px]"
+                                title={relayState.e2ee_fingerprint}
+                              >
+                                {relayState.e2ee_fingerprint}
+                              </code>
                               <button
                                 type="button"
-                                onClick={() => void handleCopyText(RELAY_SERVE_COMMAND, "relay")}
-                                className="shrink-0 text-[11px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+                                onClick={() =>
+                                  void handleCopyText(relayState.e2ee_fingerprint, "fingerprint")
+                                }
+                                className="shrink-0 transition-colors hover:text-[var(--color-text-primary)]"
                               >
-                                {copiedCmd === "relay"
+                                {copiedCmd === "fingerprint"
                                   ? t("connectPhone.copied")
                                   : t("common:copy")}
                               </button>
-                            </div>
-                          </SmoothDisclosure>
-                        </div>
+                            </span>
+                          </div>
+                        ) : null}
+                        {!relayUnchanged ? (
+                          <button
+                            type="button"
+                            disabled={relayBusy || relayPolling || !relayUrl.trim()}
+                            onClick={() => void handleConnectRelay()}
+                            data-connect-relay-submit
+                            className={cn(
+                              buttonVariants({ variant: "default", size: "sm" }),
+                              "w-full",
+                            )}
+                          >
+                            {relayBusy || relayPolling
+                              ? t("connectPhone.relayConnecting")
+                              : t("connectPhone.relayConnectAction")}
+                          </button>
+                        ) : null}
+                        {relayState?.enabled || relayState?.auth_token_configured ? (
+                          <div className="flex items-center gap-4 text-xs">
+                            {relayState.enabled ? (
+                              <button
+                                type="button"
+                                disabled={relayBusy}
+                                onClick={() => void handleChangeRelay({ enabled: false })}
+                                data-connect-relay-off
+                                className="text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text-primary)] disabled:opacity-50"
+                              >
+                                {t("connectPhone.relayTurnOff")}
+                              </button>
+                            ) : null}
+                            {relayState.auth_token_configured ? (
+                              <button
+                                type="button"
+                                disabled={relayBusy}
+                                onClick={() => void handleChangeRelay({ clear_auth_token: true })}
+                                data-connect-relay-clear-token
+                                className="text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)] disabled:opacity-50"
+                              >
+                                {t("connectPhone.relayClearToken")}
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        {!relayState?.enabled ? (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setShowSelfHostHelp((prev) => !prev)}
+                              className="inline-flex items-center gap-1 text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+                            >
+                              {showSelfHostHelp ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                              <span>{t("connectPhone.selfHostToggle")}</span>
+                            </button>
+                            <SmoothDisclosure open={showSelfHostHelp}>
+                              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--glass-border-subtle)] bg-black/[0.03] px-2.5 py-1.5 font-mono text-[11px] dark:bg-white/[0.04]">
+                                <span className="truncate text-[var(--color-text-secondary)]">
+                                  {RELAY_SERVE_COMMAND}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyText(RELAY_SERVE_COMMAND, "relay")}
+                                  className="shrink-0 text-[11px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+                                >
+                                  {copiedCmd === "relay"
+                                    ? t("connectPhone.copied")
+                                    : t("common:copy")}
+                                </button>
+                              </div>
+                            </SmoothDisclosure>
+                          </div>
+                        ) : null}
                       </div>
                     </SmoothDisclosure>
                   </div>
                 </div>
+                {onOpenFullSettings ? (
+                  <button
+                    type="button"
+                    onClick={onOpenFullSettings}
+                    className="mt-auto self-center text-xs text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
+                  >
+                    {t("connectPhone.openRemoteSettings")}
+                  </button>
+                ) : null}
               </div>
             ) : view === "devices" ? (
-              <div className="space-y-3" data-connect-phone-step="devices">
+              <div className="flex flex-1 flex-col" data-connect-phone-step="devices">
                 {devices.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[var(--color-text-tertiary)]">
+                  <p className="m-auto text-center text-xs text-[var(--color-text-tertiary)]">
                     {t("connectPhone.noDevices")}
                   </p>
                 ) : (
@@ -980,27 +1207,74 @@ export function ConnectPhoneModal({
                         className="flex items-center justify-between gap-3 py-2.5"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium text-[var(--color-text-primary)]">
-                            {device.device_name || device.device_id}
+                          <div className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
+                            <span className="truncate">
+                              {device.device_name || device.device_id}
+                            </span>
+                            {justPairedId === device.device_id ? (
+                              <span
+                                role="status"
+                                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+                              >
+                                <Check className="h-3 w-3" strokeWidth={2.5} />
+                                {t("connectPhone.justPaired")}
+                              </span>
+                            ) : null}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-text-tertiary)]">
-                            <span>{device.scopes.join(" / ")}</span>
-                            {device.paired_at ? (
+                            <span>
+                              {device.scopes
+                                .map((scope) => t(`connectPhone.scopes.${scope}`))
+                                .join(" / ")}
+                            </span>
+                            {device.last_seen_at ? (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span>{formatPairedTime(device.paired_at, i18n.language)}</span>
+                                <span>
+                                  {t("connectPhone.lastSeen", {
+                                    time: formatPairedTime(device.last_seen_at, i18n.language),
+                                  })}
+                                </span>
+                              </>
+                            ) : device.paired_at ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {t("connectPhone.pairedAt", {
+                                    time: formatPairedTime(device.paired_at, i18n.language),
+                                  })}
+                                </span>
                               </>
                             ) : null}
                           </div>
                         </div>
+                        {confirmRevokeId === device.device_id ? (
+                          <button
+                            type="button"
+                            disabled={revokingId === device.device_id}
+                            onClick={() => setConfirmRevokeId(null)}
+                            className="h-7 shrink-0 rounded-md px-2 text-xs text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] disabled:opacity-50"
+                          >
+                            {t("common:cancel")}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
-                          disabled={revokingId === device.device_id}
-                          onClick={() => void handleRevokeDevice(device.device_id)}
+                          disabled={Boolean(revokingId)}
+                          onClick={() =>
+                            confirmRevokeId === device.device_id
+                              ? void handleRevokeDevice(device.device_id)
+                              : setConfirmRevokeId(device.device_id)
+                          }
+                          data-connect-revoke-device={device.device_id}
                           className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-rose-600 transition-colors hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400 dark:hover:bg-rose-400/15"
                         >
                           <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          <span>{t("connectPhone.revoke")}</span>
+                          <span>
+                            {confirmRevokeId === device.device_id
+                              ? t("connectPhone.confirmRevoke")
+                              : t("connectPhone.revoke")}
+                          </span>
                         </button>
                       </li>
                     ))}
@@ -1008,7 +1282,7 @@ export function ConnectPhoneModal({
                 )}
               </div>
             ) : (
-              /* 第 2 步：手机扫码配对 */
+              /* 手机扫码配对 */
               <div className="flex flex-col items-center gap-4" data-connect-phone-step="scan">
                 {/* 3 档极简权限分段切换 */}
                 <div
@@ -1042,14 +1316,39 @@ export function ConnectPhoneModal({
 
                 {/* 白底高清矢量二维码：使用 cccc://pair 深链，系统相机与 App 内扫码双通 */}
                 {session ? (
-                  <QrMatrixSvg
-                    value={buildPairingDeepLink(session)}
-                    label={t("connectPhone.qrAriaLabel")}
-                    expired={expired}
-                  />
+                  <div className="relative">
+                    <QrMatrixSvg
+                      value={buildPairingDeepLink(session)}
+                      label={t("connectPhone.qrAriaLabel")}
+                      expired={expired || creatingQr}
+                    />
+                    {expired && !creatingQr ? (
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <button
+                          type="button"
+                          data-connect-refresh-qr
+                          onClick={handleRefreshQr}
+                          className={cn(buttonVariants({ variant: "default", size: "sm" }))}
+                        >
+                          {t("connectPhone.refreshQr")}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : (
-                  <div className="flex h-52 w-52 items-center justify-center rounded-xl border border-[var(--glass-border-subtle)] text-xs text-[var(--color-text-tertiary)]">
-                    <RefreshCw className="h-4 w-4 animate-spin opacity-60" />
+                  <div className="flex h-[216px] w-[216px] items-center justify-center rounded-xl border border-[var(--glass-border-subtle)] text-xs text-[var(--color-text-tertiary)] sm:h-[232px] sm:w-[232px]">
+                    {creatingQr ? (
+                      <RefreshCw className="h-4 w-4 animate-spin opacity-60" />
+                    ) : (
+                      <button
+                        type="button"
+                        data-connect-refresh-qr
+                        onClick={handleRefreshQr}
+                        className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                      >
+                        {t("connectPhone.refreshQr")}
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1096,23 +1395,21 @@ export function ConnectPhoneModal({
                                 time: formatPairingCountdown(remainingSeconds),
                               })}
                       </span>
-                      <button
-                        type="button"
-                        disabled={creatingQr || revokingQr}
-                        data-connect-refresh-qr
-                        onClick={() =>
-                          void generatePairing(activeScopes, {
-                            baseUrlOverride: manualBaseUrl.trim() || autoBaseUrl || undefined,
-                          })
-                        }
-                        aria-label={t("connectPhone.refreshQr")}
-                        title={t("connectPhone.refreshQr")}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
-                      >
-                        <RefreshCw
-                          className={classNames("h-3.5 w-3.5", creatingQr && "animate-spin")}
-                        />
-                      </button>
+                      {!expired ? (
+                        <button
+                          type="button"
+                          disabled={creatingQr || revokingQr}
+                          data-connect-refresh-qr
+                          onClick={handleRefreshQr}
+                          aria-label={t("connectPhone.refreshQr")}
+                          title={t("connectPhone.refreshQr")}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                        >
+                          <RefreshCw
+                            className={classNames("h-3.5 w-3.5", creatingQr && "animate-spin")}
+                          />
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         disabled={expired || !session.qr_payload || revokingQr}
@@ -1144,79 +1441,11 @@ export function ConnectPhoneModal({
                   </div>
                 ) : null}
 
-                {/* 2 步极简扫码指引 */}
-                <ol className="w-full space-y-1.5 border-t border-[var(--glass-border-subtle)] pt-3 text-xs leading-5 text-[var(--color-text-tertiary)]">
-                  <li className="flex items-start gap-2">
-                    <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] text-[10px] font-semibold tabular-nums text-[var(--color-text-secondary)]">
-                      1
-                    </span>
-                    <span>{t("connectPhone.guideStep1")}</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] text-[10px] font-semibold tabular-nums text-[var(--color-text-secondary)]">
-                      2
-                    </span>
-                    <span>{t("connectPhone.guideStep2")}</span>
-                  </li>
-                </ol>
+                <p className="text-center text-xs leading-5 text-[var(--color-text-tertiary)]">
+                  {t("connectPhone.guide")}
+                </p>
               </div>
             )}
-          </div>
-
-          {/* 底部轻量次要操作栏 */}
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--glass-border-subtle)] px-5 py-3 text-xs">
-            <div className="flex items-center gap-3">
-              {view === "scan" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowStepper(true);
-                    setView("connect");
-                  }}
-                  data-connect-switch-method
-                  className="text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
-                >
-                  {t("connectPhone.switchMethod")}
-                </button>
-              ) : view === "devices" ? (
-                <button
-                  type="button"
-                  onClick={() => setView(session ? "scan" : "connect")}
-                  className="text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
-                >
-                  ← {t("connectPhone.backToPairing")}
-                </button>
-              ) : session ? (
-                <button
-                  type="button"
-                  onClick={() => setView("scan")}
-                  className="text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
-                >
-                  {t("connectPhone.backToQr")}
-                </button>
-              ) : null}
-
-              {view !== "devices" && !unsupported ? (
-                <button
-                  type="button"
-                  onClick={() => setView("devices")}
-                  data-connect-open-devices
-                  className="text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
-                >
-                  {t("connectPhone.pairedDevices", { count: devices.length })}
-                </button>
-              ) : null}
-            </div>
-
-            {onOpenFullSettings ? (
-              <button
-                type="button"
-                onClick={onOpenFullSettings}
-                className="text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
-              >
-                {t("connectPhone.openRemoteSettings")}
-              </button>
-            ) : null}
           </div>
         </div>
       </div>
