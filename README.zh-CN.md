@@ -13,8 +13,8 @@
 
 让 Codex 修复问题，Claude Code 审查改动。需要你决定时，手机上就能答复。对话和任务记录保存在你的电脑上。
 
-**[下载 Mac 版 · v0.5.0][dmg]** · [SHA-256 校验][sum]<br>
-Apple 芯片 · macOS 13+ · 未经 Apple 公证
+**[下载 Mac 版 · v0.5.1][dmg]** · [SHA-256 校验][sum]<br>
+Apple 芯片 · macOS 13+ · 已签名并通过 Apple 公证
 
 [命令行和网页端](#命令行和网页端) · [全部下载][all] · [使用文档][docs]
 
@@ -24,7 +24,7 @@ Apple 芯片 · macOS 13+ · 未经 Apple 公证
 
 ### Mac 桌面版
 
-打开 [DMG][dmg]，将 **4C.app** 拖到「应用程序」后启动。此版本使用临时签名。如果 macOS 阻止打开，可以改用下方的命令行和网页端。
+打开 [DMG][dmg]，将 **4C.app** 拖到「应用程序」后启动。使用 v0.5.0 的用户需手动安装一次，之后即可在应用内更新。
 
 默认先连接本机已运行的 4C，通常是 `8848` 端口。找不到时，桌面版会启动内置服务，使用独立的数据目录。想看到浏览器里原来的工作组，请先启动平时使用的服务，再打开桌面版。
 
@@ -36,7 +36,7 @@ Apple 芯片 · macOS 13+ · 未经 Apple 公证
 将[校验文件][sum]与 DMG 放到同一个文件夹，在该目录运行以下命令。看到 `OK` 后再打开安装包。
 
 ```sh
-shasum -a 256 -c 4C_0.5.0_aarch64.dmg.sha256
+shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
 ```
 
 </details>
@@ -193,8 +193,8 @@ cd 4c
 
 [问题反馈][issues] · [参与贡献](CONTRIBUTING.md) · [Discord][discord] · [Telegram][telegram] · [Apache 2.0](LICENSE)
 
-[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg
-[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256
+[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg
+[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg.sha256
 [all]: https://github.com/dweb-channel/4c/releases/latest
 [docs]: https://dweb-channel.github.io/4c/
 [mac-guide]: https://github.com/dweb-channel/4c/tree/main/apps/mac-tauri
@@ -211,7 +211,7 @@ cd 4c
 [mcp]: https://dweb-channel.github.io/4c/reference/cli#mcp-commands
 [arch]: https://dweb-channel.github.io/4c/reference/architecture
 [faq]: https://dweb-channel.github.io/4c/guide/faq
-[notes]: https://dweb-channel.github.io/4c/release/v0.5.0_release_notes
+[notes]: https://dweb-channel.github.io/4c/release/v0.5.1_release_notes
 [sdk]: https://github.com/ChesterRa/cccc-sdk
 [integration]: https://dweb-channel.github.io/4c/sdk/
 [issues]: https://github.com/dweb-channel/4c/issues

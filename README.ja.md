@@ -13,8 +13,8 @@
 
 Codex に修正を、Claude Code にレビューを依頼できます。質問にはスマートフォンから回答でき、会話やタスク、決定事項は自分のホストに残ります。
 
-**[Mac 版をダウンロード · v0.5.0][dmg]** · [SHA-256][sum]<br>
-Apple シリコン · macOS 13 以降 · Apple 公証なし
+**[Mac 版をダウンロード · v0.5.1][dmg]** · [SHA-256][sum]<br>
+Apple シリコン · macOS 13 以降 · 署名・Apple 公証済み
 
 [CLI と Web UI](#cli-と-web-ui) · [全リリース][all] · [ガイド][docs]
 
@@ -24,7 +24,7 @@ Apple シリコン · macOS 13 以降 · Apple 公証なし
 
 ### Mac デスクトップ版
 
-[DMG][dmg] を開き、**4C.app** を「アプリケーション」にドラッグして起動します。アドホック署名のみで Apple の公証を受けていないため、macOS が起動をブロックする場合があります。下記の CLI と Web UI も利用できます。
+[DMG][dmg] を開き、**4C.app** を「アプリケーション」にドラッグして起動します。v0.5.0 をお使いの場合は、一度この DMG からインストールすると、以降はアプリ内で更新できます。
 
 既定では、まずこの Mac で実行中の 4C を探します。通常のポートは `8848` です。見つからなければ、別のデータフォルダーを使う内蔵サーバーが起動します。ブラウザと同じグループを開くには、先に普段のサーバーを起動してください。
 
@@ -36,7 +36,7 @@ Apple シリコン · macOS 13 以降 · Apple 公証なし
 [チェックサムファイル][sum] と DMG を同じフォルダーに保存し、そのフォルダーで次のコマンドを実行します。`OK` と表示されたら DMG を開きます。
 
 ```sh
-shasum -a 256 -c 4C_0.5.0_aarch64.dmg.sha256
+shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
 ```
 
 </details>
@@ -193,8 +193,8 @@ Docker では [docker/](docker/) で `docker compose up -d` を実行します�
 
 [不具合報告][issues] · [開発に参加](CONTRIBUTING.md) · [Discord][discord] · [Telegram][telegram] · [Apache 2.0](LICENSE)
 
-[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg
-[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256
+[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg
+[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg.sha256
 [all]: https://github.com/dweb-channel/4c/releases/latest
 [docs]: https://dweb-channel.github.io/4c/
 [mac-guide]: https://github.com/dweb-channel/4c/tree/main/apps/mac-tauri
@@ -211,7 +211,7 @@ Docker では [docker/](docker/) で `docker compose up -d` を実行します�
 [mcp]: https://dweb-channel.github.io/4c/reference/cli#mcp-commands
 [arch]: https://dweb-channel.github.io/4c/reference/architecture
 [faq]: https://dweb-channel.github.io/4c/guide/faq
-[notes]: https://dweb-channel.github.io/4c/release/v0.5.0_release_notes
+[notes]: https://dweb-channel.github.io/4c/release/v0.5.1_release_notes
 [sdk]: https://github.com/ChesterRa/cccc-sdk
 [integration]: https://dweb-channel.github.io/4c/sdk/
 [issues]: https://github.com/dweb-channel/4c/issues

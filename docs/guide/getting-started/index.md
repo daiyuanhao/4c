@@ -4,12 +4,12 @@ On an Apple Silicon Mac you can use the desktop app. On macOS, Linux and Windows
 
 ## Mac desktop
 
-[Download 4C v0.5.0 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. This build is ad hoc signed and has no Apple notarization. If macOS blocks it, you can use the [CLI and Web UI](#website-installer-recommended).
+[Download 4C v0.5.1 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. The DMG is signed with Developer ID and notarized by Apple. If you are upgrading from v0.5.0, install this DMG once to enable signed updates from the app menu.
 
-1. Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256) next to the DMG. Run the following command in that folder and check for `OK` before opening the disk image.
+1. Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg.sha256) next to the DMG. Run the following command in that folder and check for `OK` before opening the disk image.
 
    ```sh
-   shasum -a 256 -c 4C_0.5.0_aarch64.dmg.sha256
+   shasum -a 256 -c 4C_0.5.1_aarch64.dmg.sha256
    ```
 
 2. Drag **4C.app** to **Applications** and open it. The app first looks for a local 4C server, usually on port `8848`. If it finds none, it starts a bundled server with a separate data folder. To keep using your browser's groups, start your usual server before opening the app.
@@ -148,7 +148,7 @@ select prereleases. To install a specific version, set `CCCC_VERSION` on the
 installer process, for example:
 
 ```bash
-curl -fsSL https://dweb-channel.github.io/4c/install.sh | CCCC_VERSION=0.5.0 sh
+curl -fsSL https://dweb-channel.github.io/4c/install.sh | CCCC_VERSION=0.5.1 sh
 ```
 
 On Windows, set `$env:CCCC_VERSION` before running the installer. If latest-release

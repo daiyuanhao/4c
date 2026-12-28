@@ -6,7 +6,7 @@ hero:
   actions:
     - theme: brand
       text: Download Mac DMG
-      link: https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg
+      link: https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg
     - theme: alt
       text: Install CLI & Web UI
       link: /guide/getting-started/#website-installer-recommended
@@ -17,8 +17,8 @@ import overview from '../screenshots/overview.webp'
 </script>
 
 <div class="mac-download">
-  <span>4C v0.5.0 · Apple Silicon · macOS 13+</span>
-  <span>Ad hoc signed, without Apple notarization · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.0/4C_0.5.0_aarch64.dmg.sha256">SHA-256</a></span>
+  <span>4C v0.5.1 · Apple Silicon · macOS 13+</span>
+  <span>Developer ID signed · Apple notarized · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.1/4C_0.5.1_aarch64.dmg.sha256">SHA-256</a></span>
   <a href="./guide/getting-started/#mac-desktop">Mac setup and verification</a>
 </div>
 
