@@ -78,7 +78,6 @@ public final class CompanionStore {
 
     // 筛选与搜索
     public var selectedHostId: String? = nil
-    public var selectedGroupKey: String? = nil
     public var searchQuery: String = ""
     private var archivedGroupIdsByHost: [String: Set<String>] = [:]
 
@@ -442,9 +441,6 @@ public final class CompanionStore {
         guard ids != archivedGroupIdsByHost[hostId, default: []] else { return }
         archivedGroupIdsByHost[hostId] = ids.isEmpty ? nil : ids
         preferencesStore.saveArchivedGroups(archivedGroupIdsByHost)
-        if let selectedGroupKey, ids.contains(where: { "\(hostId)::\($0)" == selectedGroupKey }) {
-            self.selectedGroupKey = nil
-        }
     }
 
     public var filteredGroups: [GroupSummary] {
@@ -462,7 +458,6 @@ public final class CompanionStore {
     public var chatGroups: [GroupSummary] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         return filteredGroups.filter { group in
-            if let selectedGroupKey, group.id != selectedGroupKey { return false }
             if !query.isEmpty {
                 return group.title.localizedCaseInsensitiveContains(query)
                     || group.hostName.localizedCaseInsensitiveContains(query)
@@ -628,9 +623,6 @@ public final class CompanionStore {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         return allRows(for: bucket).filter { row in
             if let selectedHostId, row.item.hostId != selectedHostId {
-                return false
-            }
-            if let selectedGroupKey, "\(row.item.hostId)::\(row.item.groupId)" != selectedGroupKey {
                 return false
             }
             if !query.isEmpty {
@@ -1130,7 +1122,6 @@ public final class CompanionStore {
         }
         if let selectedHostId, demoIds.contains(selectedHostId) {
             self.selectedHostId = nil
-            self.selectedGroupKey = nil
         }
 
         hosts = try await hostStore.upsert(record)
@@ -1197,9 +1188,6 @@ public final class CompanionStore {
         }
         if selectedHostId == host.hostId {
             selectedHostId = nil
-            selectedGroupKey = nil
-        } else if selectedGroupKey?.hasPrefix("\(host.hostId)::") == true {
-            selectedGroupKey = nil
         }
         if let updated = try? await hostStore.remove(hostId: host.hostId) {
             hosts = updated

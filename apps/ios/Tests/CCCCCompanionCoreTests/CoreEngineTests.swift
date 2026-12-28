@@ -232,9 +232,7 @@ struct CoreEngineTests {
         }
         let store = makeStore()
         await store.bootstrap()
-        store.selectedGroupKey = "studio::g1"
         store.updateArchivedGroups(["g1", " g1 "], forHostId: "studio")
-        #expect(store.selectedGroupKey == nil)
         #expect(store.workingGroups.map(\.id) == ["laptop::g1"])
         #expect(store.idleChatGroups.count == 2)
         #expect(store.needsYouRows.count == 6)
@@ -572,10 +570,9 @@ struct CoreEngineTests {
         )
         await store.bootstrap()
         let firstHost = store.hosts.first!
-        store.selectedHostId = nil
-        store.selectedGroupKey = "\(firstHost.hostId)::g_any"
+        store.selectedHostId = firstHost.hostId
         await store.revokeAndRemoveHost(firstHost)
-        #expect(store.selectedGroupKey == nil)
+        #expect(store.selectedHostId == nil)
     }
 
     @Test("Drafts persist across store reloads, clear on reply, and CompanionDeepLink round-trips widget items")

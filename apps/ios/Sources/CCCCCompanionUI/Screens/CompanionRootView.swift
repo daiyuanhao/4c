@@ -31,6 +31,8 @@ public struct CompanionRootView: View {
     @State private var webSession = WebWorkspaceSession()
     /// iPhone 上当前显示的页面；宽屏并排时不使用。
     @State private var page: CompanionPage = .workspace
+    /// 底部胶囊是否展开成主机列表。
+    @State private var isCapsuleExpanded = false
     /// 切换页面的滑动距离：整屏宽度，含左右安全区（折叠屏外屏、横屏）。量到之前先放到屏幕外。
     @State private var pageWidth: CGFloat = 2000
     @State private var keyboard = KeyboardOverlap()
@@ -98,13 +100,9 @@ public struct CompanionRootView: View {
                     NeedsYouInboxView(
                         store: store,
                         updateChecker: updateChecker,
-                        activeWebHostId: activeWebHostId,
                         isSplit: isWide,
                         selectedRowId: selectedGroupChat == nil ? selectedRow?.id : nil,
                         selectedGroupId: selectedGroupChat?.id,
-                        onSwitchWebHost: { host in
-                            switchWebHost(to: host, explicitURL: nil)
-                        },
                         onSelectRow: { row in
                             showDetail(row)
                         },
@@ -328,12 +326,29 @@ public struct CompanionRootView: View {
                     .offset(x: page == .inbox ? 0 : pageWidth)
                     .accessibilityHidden(page != .inbox)
 
-                PageCapsule(page: $page, needsYouCount: store.totalNeedsYouCount) {
+                Color.black.opacity(isCapsuleExpanded ? 0.18 : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(CompanionMotion.page) { isCapsuleExpanded = false }
+                    }
+                    .allowsHitTesting(isCapsuleExpanded)
+                    .accessibilityHidden(true)
+
+                PageCapsule(
+                    page: $page,
+                    isExpanded: $isCapsuleExpanded,
+                    store: store,
+                    activeHostId: activeWebHostId,
+                    onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
+                    onOpenHosts: { isShowingHosts = true }
+                ) {
                     WebWorkspaceMenuItems(
                         store: store,
                         appearance: appearance,
                         session: webSession,
                         activeHostId: activeWebHostId,
+                        listsHosts: false,
                         onSwitchHost: { switchWebHost(to: $0, explicitURL: nil) },
                         onOpenHosts: { isShowingHosts = true },
                         onOpenPairing: { pairingSession = PairingSheetSession(initialPayload: nil) }
@@ -355,6 +370,9 @@ public struct CompanionRootView: View {
         }
         .background(CompanionTheme.groupedCanvas.ignoresSafeArea())
         .onChange(of: page) { _, _ in dismissKeyboard() }
+        .onChange(of: keyboard.isVisible || isWide) { _, hidesCapsule in
+            if hidesCapsule { isCapsuleExpanded = false }
+        }
         .onAppear { keyboard.start() }
     }
 
@@ -389,11 +407,7 @@ public struct CompanionRootView: View {
             NeedsYouInboxView(
                 store: store,
                 updateChecker: updateChecker,
-                activeWebHostId: activeWebHostId,
                 isSplit: isDocked,
-                onSwitchWebHost: { host in
-                    switchWebHost(to: host, explicitURL: nil)
-                },
                 onSelectRow: { row in
                     showDetail(row)
                 },
@@ -454,7 +468,8 @@ public struct CompanionRootView: View {
             webTarget = WebWorkspaceTarget(hostId: host.hostId, url: explicitURL)
         }
 
-        if didChangeHost && webHosts.count >= 2 {
+        // iPhone 的胶囊上已经写着主机名
+        if didChangeHost && webHosts.count >= 2 && isWide {
             showHostSwitchNotice(host.displayName)
         }
     }

@@ -205,7 +205,6 @@ public enum L10n {
 
         // Inbox
         "inbox.title": "Needs you",
-        "inbox.hosts_button": "Hosts",
         "inbox.empty_no_hosts": "No hosts paired",
         "inbox.empty_pair_action": "Pair a host",
         "inbox.empty_all_clear": "All clear",
@@ -219,8 +218,6 @@ public enum L10n {
         "inbox.working_active_count": "%d active",
         "inbox.other_groups": "Other groups",
         "inbox.more": "More",
-        "inbox.filter": "Filter",
-        "inbox.host_menu_a11y": "Hosts and filters",
         "hosts.device_id": "Device ID",
 
         // Actions & detail sheet
@@ -497,7 +494,6 @@ public enum L10n {
 
         // Inbox
         "inbox.title": "待你处理",
-        "inbox.hosts_button": "主机",
         "inbox.empty_no_hosts": "尚未配对主机",
         "inbox.empty_pair_action": "配对主机",
         "inbox.empty_all_clear": "暂无待处理事项",
@@ -511,8 +507,6 @@ public enum L10n {
         "inbox.working_active_count": "%d 个运行中",
         "inbox.other_groups": "其他工作组",
         "inbox.more": "更多",
-        "inbox.filter": "筛选",
-        "inbox.host_menu_a11y": "主机与筛选",
         "hosts.device_id": "设备 ID",
 
         // Actions & detail sheet
@@ -789,7 +783,6 @@ public enum L10n {
 
         // Inbox
         "inbox.title": "要対応",
-        "inbox.hosts_button": "ホスト",
         "inbox.empty_no_hosts": "ホストが未接続です",
         "inbox.empty_pair_action": "ホストを追加",
         "inbox.empty_all_clear": "対応待ちはありません",
@@ -803,8 +796,6 @@ public enum L10n {
         "inbox.working_active_count": "%d 件稼働中",
         "inbox.other_groups": "その他のグループ",
         "inbox.more": "その他",
-        "inbox.filter": "絞り込み",
-        "inbox.host_menu_a11y": "ホストと絞り込み",
         "hosts.device_id": "デバイス ID",
 
         // Actions & detail sheet

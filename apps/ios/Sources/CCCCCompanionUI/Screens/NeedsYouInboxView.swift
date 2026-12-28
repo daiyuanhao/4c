@@ -5,18 +5,16 @@ import SwiftUI
 ///
 /// 布局克制聚焦：
 /// - 浅色系统浅灰画布 + 纯白无描边大圆角分组容器 + 极细分隔线；深色纯黑画布 + 温润深灰容器；
-/// - 主机切换、筛选、配对与管理收进标题旁的同一个菜单；搜索点图标才展开；
+/// - 多台主机时标题下方一排直接切换，管理按钮常驻右上角；搜索点图标才展开；
 /// - 只有断线或有离线操作待发时，顶部才出现一行「圆点 + 短句」；
 /// - 主体只呈现「现在要你拍板的事」；进行中、其他工作组与已处理收进底部一行「更多」。
 public struct NeedsYouInboxView: View {
     @Bindable var store: CompanionStore
     let updateChecker: AppUpdateChecker?
-    let activeWebHostId: String?
     /// 分栏时右侧正在显示的条目 / 工作组 ID；窄屏不高亮。
     let isSplit: Bool
     let selectedRowId: String?
     let selectedGroupId: String?
-    let onSwitchWebHost: ((HostRecord) -> Void)?
     let onSelectRow: (InboxRowModel) -> Void
     let onSelectGroup: (GroupSummary) -> Void
     let onOpenHosts: () -> Void
@@ -34,11 +32,9 @@ public struct NeedsYouInboxView: View {
     public init(
         store: CompanionStore,
         updateChecker: AppUpdateChecker? = nil,
-        activeWebHostId: String? = nil,
         isSplit: Bool = false,
         selectedRowId: String? = nil,
         selectedGroupId: String? = nil,
-        onSwitchWebHost: ((HostRecord) -> Void)? = nil,
         onSelectRow: @escaping (InboxRowModel) -> Void,
         onSelectGroup: @escaping (GroupSummary) -> Void = { _ in },
         onOpenHosts: @escaping () -> Void,
@@ -46,27 +42,18 @@ public struct NeedsYouInboxView: View {
     ) {
         self.store = store
         self.updateChecker = updateChecker
-        self.activeWebHostId = activeWebHostId
         self.isSplit = isSplit
         self.selectedRowId = selectedRowId
         self.selectedGroupId = selectedGroupId
-        self.onSwitchWebHost = onSwitchWebHost
         self.onSelectRow = onSelectRow
         self.onSelectGroup = onSelectGroup
         self.onOpenHosts = onOpenHosts
         self.onOpenPairing = onOpenPairing
     }
 
-    /// 平时只写工作组名；同名工作组出现在多台主机上时才补主机名，避免点错。
-    private var ambiguousGroupTitles: Set<String> {
-        guard store.hosts.count > 1, store.selectedHostId == nil else { return [] }
-        let hostIdsByTitle = Dictionary(grouping: store.allGroups, by: \.title)
-            .mapValues { Set($0.map(\.hostId)) }
-        return Set(hostIdsByTitle.filter { $0.value.count > 1 }.keys)
-    }
-
+    /// 几台主机混排时写明来自哪台；只看一台时不重复。
     private func showsHostName(forGroupTitle title: String) -> Bool {
-        title.isEmpty || ambiguousGroupTitles.contains(title)
+        title.isEmpty || (store.hosts.count > 1 && store.selectedHostId == nil)
     }
 
     private var needsConnectionNotice: Bool {
@@ -80,6 +67,11 @@ public struct NeedsYouInboxView: View {
             VStack(alignment: .leading, spacing: CompanionTheme.Spacing.md) {
                 if isSearching {
                     searchField
+                }
+
+                if store.hosts.count > 1 {
+                    InboxHostBar(store: store)
+                        .padding(.vertical, -5)
                 }
 
                 if needsConnectionNotice {
@@ -121,12 +113,12 @@ public struct NeedsYouInboxView: View {
                     .accessibilityLabel(L10n.t("common.search"))
                 }
 
-                InboxHostMenu(
-                    store: store,
-                    activeWebHostId: activeWebHostId,
-                    onSwitchWebHost: onSwitchWebHost,
-                    onOpenHosts: onOpenHosts
-                )
+                Button(action: onOpenHosts) {
+                    Image(systemName: "gearshape")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(CompanionTheme.inkPrimary)
+                }
+                .accessibilityLabel(L10n.t("web.manage_hosts"))
             }
         }
         .onAppear {

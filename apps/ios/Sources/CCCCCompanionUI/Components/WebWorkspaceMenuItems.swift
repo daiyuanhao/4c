@@ -23,6 +23,8 @@ struct WebWorkspaceMenuItems: View {
     let appearance: AppearanceCoordinator
     let session: WebWorkspaceSession
     let activeHostId: String?
+    /// iPhone 的底部胶囊自带主机列表，菜单里不再重复。
+    var listsHosts = true
     let onSwitchHost: (HostRecord) -> Void
     let onOpenHosts: () -> Void
     let onOpenPairing: () -> Void
@@ -39,7 +41,7 @@ struct WebWorkspaceMenuItems: View {
 
     var body: some View {
         // 仅多台 Web 主机时直接平铺秒切，单主机完全隐藏
-        if webHosts.count >= 2 {
+        if listsHosts, webHosts.count >= 2 {
             Section(L10n.t("web.switch_workspace_section")) {
                 ForEach(webHosts) { candidate in
                     let pending = store.needsYouCount(forHostId: candidate.hostId)
