@@ -1,0 +1,40 @@
+/* The update card rests at the bottom right, just above whichever message box is on screen, so
+   it never covers the send control. Without anchor support it clears a one-line message box. */
+[data-composer-surface] {
+  anchor-name: --cccc-composer;
+}
+
+.update-card {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right, 0px));
+  bottom: 9.5rem;
+  z-index: 45;
+  width: min(21rem, calc(100vw - 2rem));
+  animation: update-card-in var(--motion-duration-base, 200ms)
+    var(--motion-ease-decelerate, ease-out);
+}
+
+@supports (bottom: anchor(--cccc-composer top, 1rem)) {
+  .update-card {
+    bottom: calc(anchor(--cccc-composer top, 2rem) + 0.75rem);
+  }
+}
+
+.update-card[data-leaving] {
+  pointer-events: none;
+  animation: update-card-out var(--motion-duration-fast, 140ms) ease-in forwards;
+}
+
+@keyframes update-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes update-card-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

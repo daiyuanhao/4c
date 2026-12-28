@@ -1430,6 +1430,8 @@
     "noPackage": "No CCCC package is published for this platform.",
     "nothingToUpdate": "There is nothing to update.",
     "releaseNotes": "Release notes",
+    "notices": "Update reminders",
+    "noticesHelp": "Show new versions at the bottom right. Only affects this device.",
     "automaticCheck": "Check for updates automatically",
     "automaticHelp": "Check about once a day. You choose when to update.",
     "automaticEnvironment": "Disabled by CCCC_DISABLE_UPDATE_CHECK.",

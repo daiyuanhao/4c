@@ -484,7 +484,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_shell_status,
@@ -514,6 +513,11 @@ pub fn run() {
             rename_workspace_host,
             delete_workspace_host,
         ])
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                updater::sync_page(webview, payload.url());
+            }
+        })
         .on_menu_event(|app_handle, event| {
             let state = app_handle.state::<AppState>();
             handle_app_or_tray_menu(app_handle, &state, event.id().as_ref());
@@ -536,21 +540,14 @@ pub fn run() {
             // 初始化原生 macOS 应用顶栏菜单（「主机」+ ⌘1~⌘9 秒切，单主机自动保持克制）
             let initial_hosts = workspace_switcher::sync_hosts_ui(app.handle(), &state);
 
-            // 更新通知只打开确认框，待办通知仍跳转到「待你决定」。
+            // 点击待办通知跳转到「待你决定」。
             let notify_app = app.handle().clone();
             let notify_state = state.clone();
-            if let Err(err) = app.notification().on_action(move |performed| {
-                let update = performed
-                    .notification()
-                    .is_some_and(|n| n.id() == updater::NOTIFICATION_ID);
+            if let Err(err) = app.notification().on_action(move |_| {
                 let app_handle = notify_app.clone();
                 let app_state = notify_state.clone();
                 let _ = notify_app.run_on_main_thread(move || {
-                    if update {
-                        updater::open_update(&app_handle, &app_state);
-                    } else {
-                        open_pending_inbox(&app_handle, &app_state);
-                    }
+                    open_pending_inbox(&app_handle, &app_state);
                 });
             }) {
                 eprintln!("[4c-mac-tauri] 注册通知点击回调失败: {err}");
@@ -745,7 +742,7 @@ fn handle_app_or_tray_menu(app: &AppHandle, state: &AppState, menu_id: &str) {
             }
         }
         MENU_CHECK_UPDATES => updater::manual_check(app),
-        MENU_UPDATE_NOTIFICATIONS => updater::toggle_notifications(app, state),
+        MENU_UPDATE_NOTIFICATIONS => updater::toggle_automatic(app),
         MENU_QUIT => {
             state.quitting.store(true, Ordering::SeqCst);
             state.bridge.stop_core();

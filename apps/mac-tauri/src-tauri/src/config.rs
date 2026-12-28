@@ -67,6 +67,9 @@ pub struct PersistedShellConfig {
     pub update_notifications_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_update_notice: Option<String>,
+    /// 已提醒过的后台新构建。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_backend_notice: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_update: Option<crate::updater::Workspace>,
     #[serde(default = "default_true")]
@@ -96,6 +99,7 @@ impl Default for PersistedShellConfig {
             notifications_enabled: true,
             update_notifications_enabled: true,
             last_update_notice: None,
+            last_backend_notice: None,
             after_update: None,
             keep_in_tray_on_close: true,
             custom_hosts: Vec::new(),

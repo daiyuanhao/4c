@@ -21,6 +21,12 @@ pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
 
   const STYLE_ID = "cccc-macos-desktop-chrome";
   const CSS = `
+    /* 4C 菜单关闭自动更新后，网页也不再提醒；本机后台的新版由 4C 自己提醒 */
+    :root[data-update-notices="off"] [data-update-card],
+    :root[data-shell-updates] [data-update-card="release"] {
+      display: none !important;
+    }
+
     @media (min-width: 768px) {
       /* 桌面顶栏统一 44px，消除左右分栏底部横线错位 */
       :root[data-desktop-shell="macos"] aside.glass-sidebar > div:first-child,

@@ -245,7 +245,21 @@ impl SidecarManager {
             if probe.version.is_some() {
                 guard.status.version = probe.version;
             }
+            if lost_external(&guard.status) {
+                guard.status.connection = ConnectionState::ConnectedExternal;
+            }
             guard.status.last_error = None;
+            return guard.status.clone();
+        }
+        // 外部后台重启时会短暂离线。只等它回来，不另起一个空的内置后台把窗口带走。
+        if snapshot.connection == ConnectionState::ConnectedExternal || lost_external(&snapshot) {
+            let candidates = self.lock_config().external_candidates();
+            if let Some(status) = self.try_connect_external(&candidates).await {
+                return status;
+            }
+            let mut guard = self.lock();
+            guard.status.connection = ConnectionState::Disconnected;
+            guard.status.last_error = Some("CCCC 后台暂时离线，正在等它恢复。".to_owned());
             return guard.status.clone();
         }
         // 连接断开后自动走一次策略恢复
@@ -523,6 +537,13 @@ fn pick_available_port(preferred: Option<u16>) -> Result<u16, String> {
 
 fn is_loopback_port_free(port: u16) -> bool {
     port > 0 && TcpListener::bind((DEFAULT_WEB_HOST, port)).is_ok()
+}
+
+/// 曾连上外部后台、现在离线：保留原地址等待恢复。
+fn lost_external(status: &DaemonStatus) -> bool {
+    status.connection == ConnectionState::Disconnected
+        && status.base_url.is_some()
+        && status.managed_pid.is_none()
 }
 
 /// 拉起隔离配置的 `cccc --headless` sidecar 子进程。

@@ -17,6 +17,7 @@ import type {
   UpdateTarget,
 } from "../../../services/api";
 import { copyTextToClipboard } from "../../../utils/copy";
+import { setUpdateNotices, useUpdateNotices } from "../../../utils/updateNotices";
 import { CommandWords } from "../../CommandWords";
 import {
   SettingsCard,
@@ -71,6 +72,7 @@ export function UpdateTab({
   onOpenMember?: (groupId: string, actorId: string) => void;
 }) {
   const { t, i18n } = useTranslation("settings");
+  const updateNotices = useUpdateNotices();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [inPlace, setInPlace] = useState(false);
   const [localRestart, setLocalRestart] = useState(false);
@@ -338,6 +340,17 @@ export function UpdateTab({
             {t("update.automaticUnavailable")}
           </p>
         ) : null}
+        <SettingsRow
+          label={t("update.notices")}
+          labelId="update-notices-label"
+          help={t("update.noticesHelp")}
+        >
+          <SettingsSwitch
+            checked={updateNotices}
+            labelledBy="update-notices-label"
+            onChange={setUpdateNotices}
+          />
+        </SettingsRow>
         <SettingsRow label={t("update.installed")}>
           <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
             {status?.current || "—"}

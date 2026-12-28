@@ -1,5 +1,5 @@
 //! 只在用户确认后等待可重启时机。复用正常退出流程，不操作外部服务。
-use super::{Updates, bundle_path, confirm};
+use super::{Updates, bundle_path, card};
 use crate::AppState;
 use crate::sidecar::ConnectionState;
 use crate::workspace_switcher;
@@ -142,7 +142,7 @@ async fn idle(state: &AppState) -> Result<bool, &'static str> {
 
 async fn wait_until_idle(state: &AppState, updates: &Updates) -> Result<bool, &'static str> {
     updates.waiting.store(true, Ordering::SeqCst);
-    updates.menu("取消空闲后重启", true);
+    updates.menu("取消空闲后更新", true);
     loop {
         if state.quitting.load(Ordering::SeqCst) || !updates.waiting.load(Ordering::SeqCst) {
             return Ok(false);
@@ -166,8 +166,9 @@ pub(super) async fn confirm_install(
     state: &AppState,
     updates: &Updates,
     update: &Update,
+    accepted: bool,
 ) -> Result<(), &'static str> {
-    let title = format!("4C {} 已下载", update.version);
+    let title = format!("更新到 4C {}", update.version);
     let initially_idle = idle(state).await?;
     {
         let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
@@ -177,33 +178,37 @@ pub(super) async fn confirm_install(
         }
     }
     let (body, button) = if initially_idle {
-        ("重启 4C 后会回到当前主机和工作组。", "重启并更新")
+        ("4C 会重新打开，并回到当前工作组。", "更新")
     } else {
         (
-            "还有智能体在工作。可以等它们空闲后自动重启 4C，也可以随时在菜单中取消等待。",
-            "空闲后重启",
+            "还有智能体在工作。等它们空闲后会自动更新，可在「4C」菜单中取消。",
+            "空闲后更新",
         )
     };
-    if !confirm(app, title, body, button).await {
+    // 卡片上已经同意过，只有情况不同时才再问。
+    let agreed = accepted && initially_idle;
+    if !agreed && !card::ask(app, title, body, button).await {
         return Ok(());
     }
     if !idle(state).await? {
         if initially_idle
-            && !confirm(
+            && !card::ask(
                 app,
                 "有新的任务开始了".into(),
-                "空闲后会自动重启 4C。你可以随时在菜单中取消等待。",
-                "空闲后重启",
+                "等智能体空闲后会自动更新，可在「4C」菜单中取消。",
+                "空闲后更新",
             )
             .await
         {
             return Ok(());
         }
+        card::brief(app, "空闲后会自动更新".into(), "可在「4C」菜单中取消。");
         if !wait_until_idle(state, updates).await? {
             return Ok(());
         }
     }
     updates.menu("正在安装更新…", false);
+    card::busy(app, "正在安装更新…".into());
     let path = bundle_path(app)?;
     let workspace = current_workspace(app, state, &update.version).await;
     let bytes = std::fs::read(&path).map_err(|_| "更新包已被清理，请重新检查更新。")?;

@@ -18,6 +18,7 @@ const loadAppModals = () => {
   return import("./components/AppModals").then((m) => ({ default: m.AppModals }));
 };
 import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdateNotice";
+import { setUpdateNotices, useUpdateNotices } from "./utils/updateNotices";
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
 import { useCodexVoiceShell } from "./features/codexVoice/useCodexVoiceShell";
@@ -146,6 +147,7 @@ export default function App({
   const webReadOnly = useUIStore((s) => s.webReadOnly);
   const isWebAdmin = useUIStore((s) => s.isWebAdmin);
   const showError = useUIStore((s) => s.showError);
+  const showNotice = useUIStore((s) => s.showNotice);
   const dismissError = useUIStore((s) => s.dismissError);
   const dismissNotice = useUIStore((s) => s.dismissNotice);
   const setSidebarOpen = useUIStore((s) => s.setSidebarOpen);
@@ -592,12 +594,22 @@ export default function App({
   // Whole-host figures are for a confirmed administrator of this private Web. Settings access
   // alone is not enough: a remote Web that still awaits its first administrator grants it.
   const hostStatusAllowed = webModeKnown && !webReadOnly && isWebAdmin === true && !connectEmbedded;
+  const updateNotices = useUpdateNotices();
   const releaseUpdate = useReleaseNotice(
-    webModeKnown && !webReadOnly && isWebAdmin === true,
+    updateNotices && webModeKnown && !webReadOnly && isWebAdmin === true,
     sseStatus,
     showError,
   );
-  const hasNotice = Boolean(daemonVersionMismatch || webUpdateAvailable || releaseUpdate.notice);
+  const turnOffUpdateNotices = () => {
+    setUpdateNotices(false);
+    showNotice({
+      message: i18n.t("layout:updateNoticesOff"),
+      actionLabel: i18n.t("layout:updateNoticesUndo"),
+      onAction: () => setUpdateNotices(true),
+      durationMs: 6000,
+    });
+  };
+  const hasNotice = Boolean(daemonVersionMismatch);
   const topNoticeRef = React.useRef<HTMLDivElement>(null);
   const [topNoticeHeight, setTopNoticeHeight] = React.useState(0);
 
@@ -653,18 +665,6 @@ export default function App({
               difference={daemonVersionMismatch}
               onDismiss={dismissDaemonVersionMismatch}
             />
-          ) : webUpdateAvailable ? (
-            <WebUpdateNotice onDismiss={dismissWebUpdate} onReload={reloadPage} />
-          ) : releaseUpdate.notice ? (
-            <Suspense fallback={null}>
-              <ReleaseUpdateNotice
-                notice={releaseUpdate.notice}
-                onOpenUpdate={() =>
-                  openSettingsTarget({ scope: "global", tab: "update", checkRelease: true })
-                }
-                onDismiss={releaseUpdate.dismiss}
-              />
-            </Suspense>
           ) : null}
         </div>
       ) : null}
@@ -881,6 +881,25 @@ export default function App({
             onConfirmDeleteFolder={() => void confirmDeleteDialog("delete")}
             onConfirmKeepFolder={() => void confirmDeleteDialog("keep")}
             onCancel={cancelDeleteDialog}
+          />
+        </Suspense>
+      ) : null}
+
+      {updateNotices && webUpdateAvailable ? (
+        <WebUpdateNotice
+          onDismiss={dismissWebUpdate}
+          onTurnOff={turnOffUpdateNotices}
+          onReload={reloadPage}
+        />
+      ) : releaseUpdate.notice ? (
+        <Suspense fallback={null}>
+          <ReleaseUpdateNotice
+            notice={releaseUpdate.notice}
+            onOpenUpdate={() =>
+              openSettingsTarget({ scope: "global", tab: "update", checkRelease: true })
+            }
+            onDismiss={releaseUpdate.dismiss}
+            onTurnOff={turnOffUpdateNotices}
           />
         </Suspense>
       ) : null}

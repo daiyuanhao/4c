@@ -9,7 +9,7 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "macOSPrivateApi": false,
+    "macOSPrivateApi": true,
     "security": {
       "csp": null
     },

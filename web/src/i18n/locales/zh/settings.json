@@ -1427,6 +1427,8 @@
     "noPackage": "这个平台没有发布 CCCC 安装包。",
     "nothingToUpdate": "没有可更新的内容。",
     "releaseNotes": "更新说明",
+    "notices": "更新提醒",
+    "noticesHelp": "有新版时在右下角提醒。只影响这台设备。",
     "automaticCheck": "自动检查更新",
     "automaticHelp": "大约每天检查一次，由你决定何时更新。",
     "automaticEnvironment": "环境变量 CCCC_DISABLE_UPDATE_CHECK 已关闭自动检查。",

@@ -1430,6 +1430,8 @@
     "noPackage": "このプラットフォーム向けの CCCC パッケージは公開されていません。",
     "nothingToUpdate": "更新するものはありません。",
     "releaseNotes": "リリースノート",
+    "notices": "更新のお知らせ",
+    "noticesHelp": "新しいバージョンを右下に表示します。この端末だけの設定です。",
     "automaticCheck": "アップデートを自動確認",
     "automaticHelp": "およそ 1 日に 1 回確認し、更新するタイミングは自分で選べます。",
     "automaticEnvironment": "CCCC_DISABLE_UPDATE_CHECK により無効になっています。",
