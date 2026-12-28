@@ -125,8 +125,7 @@ public struct NeedsYouInboxView: View {
                     store: store,
                     activeWebHostId: activeWebHostId,
                     onSwitchWebHost: onSwitchWebHost,
-                    onOpenHosts: onOpenHosts,
-                    onOpenPairing: onOpenPairing
+                    onOpenHosts: onOpenHosts
                 )
             }
         }
