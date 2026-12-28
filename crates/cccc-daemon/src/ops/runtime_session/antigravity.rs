@@ -74,19 +74,6 @@ fn session_id(value: &Value) -> std::io::Result<String> {
     Ok(id.to_owned())
 }
 
-#[cfg(test)]
-pub(crate) fn record(
-    home: &HomeLayout,
-    group: &str,
-    actor: &str,
-    cwd: &Path,
-    command: &[String],
-    data_dir: &Path,
-    session: (&str, bool),
-) -> std::io::Result<()> {
-    record_launch(home, group, actor, cwd, command, data_dir, session, None)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn record_launch(
     home: &HomeLayout,

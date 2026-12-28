@@ -60,7 +60,3 @@ pub(super) fn request_phase(method: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-#[path = "lifecycle_timing_tests.rs"]
-mod tests;

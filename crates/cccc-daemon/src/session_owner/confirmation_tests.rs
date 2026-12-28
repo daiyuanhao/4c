@@ -3,9 +3,9 @@
 use super::{ShutdownMode, controller};
 use crate::ops::local_headless::gateway_fixture::GatewayFixture;
 use crate::ops::{actor_runtime, local_headless};
-use cccc_contracts::{Actor, ActorRuntime, DaemonRequest, RuntimeMode};
+use cccc_contracts::{Actor, ActorRuntime, RuntimeMode};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
@@ -92,20 +92,6 @@ impl Fixture {
             assert!(Instant::now() < deadline, "fixture event deadline");
             std::thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    fn request(&self, op: &str, args: Value) -> cccc_contracts::DaemonResponse {
-        let mut args = args.as_object().expect("arguments").clone();
-        args.insert("group_id".into(), json!(self.group.group_id));
-        args.insert("by".into(), json!("user"));
-        crate::handle_request(
-            &self.home,
-            &DaemonRequest {
-                v: 1,
-                op: op.into(),
-                args,
-            },
-        )
     }
 }
 
