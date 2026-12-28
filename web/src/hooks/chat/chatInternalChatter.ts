@@ -1,10 +1,15 @@
 import type { ChatMessageData, LedgerEvent, Task } from "../../types";
+import { groupUpdates, updateDetailKey, updateFoldKey } from "../../utils/timelineUpdates";
+import { CHET_PRINCIPAL, CHET_SELECTOR } from "../../utils/chetIdentity";
+import { projectMessageMode } from "../../utils/crossGroupRecipients";
+import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "../../utils/crossInstanceMessages";
 import { isInboundCopy } from "../../utils/inboundCopy";
 
 export interface InternalChatterGroupMeta {
   /** 基于组内首条消息 ID 生成的稳定标识，用于单组展开/收起状态追踪。 */
   groupId: string;
+  open: boolean;
   /** 该连续协作段包含的全部原始消息（保持原时间顺序）。 */
   events: LedgerEvent[];
   /** 去重后的参与发言者标识（含已格式化的跨群对象，按出现顺序）。 */
@@ -17,17 +22,10 @@ export interface InternalChatterGroupMeta {
   hasSharedGroup?: boolean;
 }
 
-export interface InternalChatterExpandedHeader {
-  groupId: string;
-  count: number;
-  senders: string[];
-}
-
 export type ChatDisplayEvent = LedgerEvent & {
-  /** 折叠态占位行元数据；存在时列表渲染为紧凑折叠横条而非普通气泡。 */
+  /** A header keeps its own row while expanded members keep their original event IDs. */
   _chatterGroup?: InternalChatterGroupMeta;
-  /** 展开态首条消息附带的轻收起栏元数据，便于看完后一键折回。 */
-  _chatterExpandedHeader?: InternalChatterExpandedHeader;
+  _chatterMember?: { key: string; open: boolean };
 };
 
 const USER_VISIBLE_TARGETS = new Set(["user", "@user", "@all", "all"]);
@@ -101,11 +99,6 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
   }
 
   return to.length > 0;
-}
-
-function buildGroupId(firstEvent: LedgerEvent, fallbackIndex: number): string {
-  const rawId = String(firstEvent.id || "").trim();
-  return rawId ? `chatter:${rawId}` : `chatter:idx:${fallbackIndex}`;
 }
 
 function shortGroupLabel(title: unknown, groupId: unknown): string {
@@ -190,126 +183,106 @@ function collectParticipants(events: readonly LedgerEvent[]): {
   return { senders, recipients, hasCrossGroup, hasSharedGroup };
 }
 
-/**
- * 将主时间线中连续的 Agent 内部协作消息（含跨群协同）折叠为轻量占位项。
- * - `enabled === false` 时直接原样返回；
- * - 命中 `expandedGroupIds` 或 `keepVisibleIds`（跳转/高亮目标）的协作段保持展开并附带轻收起头。
- */
+function progressOnly(event: LedgerEvent): boolean {
+  return (event.data as ChatMessageData | undefined)?.progress_only === true;
+}
+
+function deliveryProblem(state?: string) {
+  return state === "failed" || state === "ambiguous" || state === "unconfirmed";
+}
+
+/** Audience classification is shared with MessageBubble. Only the timeline decides what can fold. */
+function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean {
+  if (
+    !event.id ||
+    !isInternalAgentChatter(event) ||
+    event._user_request ||
+    event.by === CHET_PRINCIPAL
+  )
+    return false;
+  const data = event.data as ChatMessageData;
+  if (
+    data.pending_placeholder ||
+    data.stream_phase === "final_answer" ||
+    data.message_mode === "request_reply" ||
+    projectMessageMode(data) === "request_reply"
+  )
+    return false;
+  if (
+    normalizeStringList(data.to).some((to) => to === CHET_PRINCIPAL || to === CHET_SELECTOR) &&
+    !progressOnly(event)
+  )
+    return false;
+  return (
+    !deliveryProblem(event._connect_delivery?.state) &&
+    !deliveryProblem(event._connect_cancellation?.state) &&
+    !deliveryProblem(event._web_model_delivery_status?.state) &&
+    !deliveryProblem(delivery?.state) &&
+    !Object.values(event._obligation_status ?? {}).some(
+      (status) => status.reply_requested || deliveryProblem(status.delivery_state),
+    )
+  );
+}
+
+/** Preserve the raw list for replies and navigation. A lone update needs no disclosure. */
 export function collapseInternalAgentChatter(
   messages: readonly LedgerEvent[],
   options: {
     enabled: boolean;
-    expandedGroupIds?: ReadonlySet<string>;
+    choices?: ReadonlyMap<string, boolean>;
     keepVisibleIds?: ReadonlySet<string>;
+    deliveryById?: Readonly<Record<string, WebModelDeliveryStatus>>;
   },
 ): ChatDisplayEvent[] {
-  if (!options.enabled || messages.length === 0) {
-    return messages as ChatDisplayEvent[];
-  }
-  const expanded = options.expandedGroupIds;
-  const keepVisible = options.keepVisibleIds;
-  const result: ChatDisplayEvent[] = [];
-
-  let i = 0;
-  while (i < messages.length) {
-    if (!isInternalAgentChatter(messages[i])) {
-      result.push(messages[i]);
-      i += 1;
-      continue;
-    }
-    const start = i;
-    while (i < messages.length && isInternalAgentChatter(messages[i])) {
-      i += 1;
-    }
-    const segment = messages.slice(start, i);
-    const groupId = buildGroupId(segment[0], start);
-    const { senders, recipients, hasCrossGroup, hasSharedGroup } = collectParticipants(segment);
-    const forceReveal =
-      Boolean(expanded?.has(groupId)) ||
-      (keepVisible != null &&
-        keepVisible.size > 0 &&
-        segment.some((event) => {
-          const id = String(event.id || "").trim();
-          return id.length > 0 && keepVisible.has(id);
-        }));
-
-    if (forceReveal) {
-      result.push({
-        ...segment[0],
-        _chatterExpandedHeader: { groupId, count: segment.length, senders },
-      });
-      for (let j = 1; j < segment.length; j += 1) {
-        result.push(segment[j]);
-      }
-    } else {
-      const first = segment[0];
-      const last = segment[segment.length - 1];
-      result.push({
-        id: groupId,
-        ts: last.ts ?? first.ts,
-        kind: "chat.message",
-        group_id: first.group_id,
-        by: first.by,
-        data: { text: "", to: recipients },
-        _chatterGroup: {
-          groupId,
-          events: segment,
-          senders,
-          recipients,
-          hasCrossGroup,
-          hasSharedGroup,
+  if (!options.enabled || !messages.length) return messages as ChatDisplayEvent[];
+  const choices = options.choices ?? new Map<string, boolean>();
+  const visible = options.keepVisibleIds;
+  return groupUpdates(
+    messages,
+    (event) =>
+      canFold(event, event.id ? options.deliveryById?.[event.id] : undefined) ? event : undefined,
+    (events): ChatDisplayEvent[] => {
+      const first = events[0];
+      const ids = events.map((event) => event.id!);
+      const groupId = updateFoldKey(ids, choices);
+      const open = choices.get(groupId) ?? (!!visible?.size && ids.some((id) => visible.has(id)));
+      const group = { groupId, open, events, ...collectParticipants(events) };
+      const rows: ChatDisplayEvent[] = [
+        {
+          id: groupId,
+          ts: events[events.length - 1].ts ?? first.ts,
+          kind: "chat.message",
+          group_id: first.group_id,
+          by: first.by,
+          data: { text: "", to: group.recipients },
+          _chatterGroup: group,
         },
-      });
-    }
-  }
-  return result;
+      ];
+      if (open) {
+        for (const event of events) {
+          const key = updateDetailKey(event.id!);
+          rows.push({
+            ...event,
+            _chatterMember: { key, open: choices.get(key) ?? !!visible?.has(event.id!) },
+          });
+        }
+      }
+      return rows;
+    },
+    (a, b) => progressOnly(a) === progressOnly(b),
+  );
 }
 
-/** 统计当前消息列表中存在多少个可折叠的 Agent 内部协作段和总条数。 */
-export function countInternalAgentChatter(messages: readonly LedgerEvent[]): {
-  groups: number;
-  messages: number;
-} {
-  let groups = 0;
-  let count = 0;
-  let i = 0;
-  while (i < messages.length) {
-    if (!isInternalAgentChatter(messages[i])) {
-      i += 1;
-      continue;
-    }
-    groups += 1;
-    while (i < messages.length && isInternalAgentChatter(messages[i])) {
-      count += 1;
-      i += 1;
-    }
-  }
-  return { groups, messages: count };
-}
-
-/** 根据目标消息 ID 查找其所属的内部协作折叠组 ID（用于引用跳转自动展开）。 */
+/** Look up the exact displayed fold, including after a prepend or delivery status change. */
 export function findChatterGroupIdForEvent(
-  messages: readonly LedgerEvent[],
+  displayed: readonly ChatDisplayEvent[],
   targetEventId: string,
 ): string | null {
-  const target = String(targetEventId || "").trim();
-  if (!target) return null;
-  let i = 0;
-  while (i < messages.length) {
-    if (!isInternalAgentChatter(messages[i])) {
-      i += 1;
-      continue;
-    }
-    const start = i;
-    const groupId = buildGroupId(messages[start], start);
-    while (i < messages.length && isInternalAgentChatter(messages[i])) {
-      if (String(messages[i].id || "").trim() === target) {
-        return groupId;
-      }
-      i += 1;
-    }
-  }
-  return null;
+  if (!targetEventId) return null;
+  return (
+    displayed.find((row) => row._chatterGroup?.events.some((event) => event.id === targetEventId))
+      ?._chatterGroup?.groupId ?? null
+  );
 }
 
 function buildEventTitleFallbackMap(
@@ -340,6 +313,13 @@ function resolveActorLabel(id: string, displayNameMap: ReadonlyMap<string, strin
     if (handle) return handle;
   }
   return clean;
+}
+
+export function chatterSender(event: LedgerEvent, names: ReadonlyMap<string, string>): string {
+  const token = formatEventSenderToken(event);
+  const data = event.data as ChatMessageData;
+  const fallback = token === event.by ? data.sender_title || data.source_user_name : undefined;
+  return names.get(token) || fallback || token;
 }
 
 function uniqueLabels(
@@ -436,7 +416,7 @@ export function formatInternalChatterTooltip(
 
 const MAX_SUMMARY_CHARS = 42;
 
-function cleanSnippetText(raw: string): string {
+export function cleanSnippetText(raw: string): string {
   const firstLine = raw
     .split(/\r?\n/)
     .map((line) => line.trim())

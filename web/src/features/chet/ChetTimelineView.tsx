@@ -2,18 +2,26 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/ui/button";
+import { useUpdateDisclosure } from "../../components/timelineUpdates/useUpdateDisclosure";
+import type { ToggleUpdate } from "../../components/timelineUpdates/UpdateFold";
+import { groupUpdates, updateDetailKey, updateFoldKey } from "../../utils/timelineUpdates";
 import { useUIStore } from "../../stores";
 import type { ChetLiveTurn } from "../../services/api/chet";
 import type { ChetBriefing, ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
 import { classNames } from "../../utils/classNames";
 import type { VoiceConversationTurn } from "../codexVoice/codexVoiceProtocol";
 import { ChetBriefingLines } from "./ChetBriefingLines";
+import { ChetProgressUpdates, GroupProgressLine } from "./ChetProgressUpdates";
 import { useChetName } from "./chetScope";
-import type { ChetRequestItem, ChetTimelineItem, ChetTranscriptItem } from "./chetTimeline";
+import type {
+  ChetProgressItem,
+  ChetRequestItem,
+  ChetTimelineItem,
+  ChetTranscriptItem,
+} from "./chetTimeline";
 import { answerGroupId, liveTurnOwnerInputId } from "./chetTimeline";
 import {
   ChetBlock,
-  GroupProgressLine,
   RequestEntry,
   Time,
   TranscriptEntry,
@@ -130,6 +138,11 @@ export function ChetTimeline({
   const [turnChoices, setTurnChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followRef = useRef(true);
+  const { choices, setOpen } = useUpdateDisclosure(() => {
+    const list = scrollRef.current;
+    if (list && list.scrollHeight - list.scrollTop - list.clientHeight < 2)
+      followRef.current = true;
+  });
   const anchorRef = useRef<{
     height: number;
     top: number;
@@ -205,9 +218,39 @@ export function ChetTimeline({
   };
 
   const [jump, setJump] = useState<{ id: string; requested?: boolean } | null>(null);
+  // Place briefings first: they interrupt a run just like a reply or a voice turn.
+  const rows = groupUpdates(
+    loaded ? withBriefings(timelineRows(items), allBriefings, hasOlder) : [],
+    (row) => (row.kind === "entry" && row.item.kind === "progress" ? row.item : undefined),
+    (updates: ChetProgressItem[]) => [
+      {
+        kind: "updates" as const,
+        updates,
+        foldKey: updateFoldKey(
+          updates.map((item) => item.id),
+          choices,
+        ),
+      },
+    ],
+  );
+  const toggleUpdate: ToggleUpdate = (key, open) => {
+    if (open) followRef.current = false;
+    setOpen(key, open);
+  };
   useLayoutEffect(() => {
     const list = scrollRef.current;
     if (!jump || !list || loadingOlder) return;
+    for (const row of rows) {
+      if (row.kind !== "updates" || !row.updates.some((item) => item.id === jump.id)) continue;
+      const detail = updateDetailKey(jump.id);
+      if (!choices.get(row.foldKey) || !choices.get(detail)) {
+        followRef.current = false;
+        setOpen(row.foldKey, true);
+        setOpen(detail, true);
+        return;
+      }
+      break;
+    }
     const target = Array.from(
       list.querySelectorAll<HTMLElement>(
         "[data-chet-input-id], [data-chet-answer][data-chet-result-ids]",
@@ -233,10 +276,9 @@ export function ChetTimeline({
     target.scrollIntoView({ block: "center", inline: "nearest" });
     target.classList.add("lcd-row-highlighted");
     window.setTimeout(() => target.classList.remove("lcd-row-highlighted"), 1600);
-  }, [jump, hasOlder, loadingOlder, onLoadOlder, t]);
+  }, [jump, hasOlder, loadingOlder, onLoadOlder, t, rows, choices, setOpen]);
 
   const empty = loaded && !items.length && !liveTurns.length && !allBriefings.length;
-  const rows = loaded ? withBriefings(timelineRows(items), allBriefings, hasOlder) : [];
   let speakingRow = -1;
   let latestSeq = -Infinity;
   rows.forEach((row, index) => {
@@ -294,6 +336,18 @@ export function ChetTimeline({
           </div>
         ) : null}
         {rows.map((row, index) => {
+          if (row.kind === "updates") {
+            return (
+              <ChetProgressUpdates
+                key={row.foldKey}
+                updates={row.updates}
+                foldKey={row.foldKey}
+                choices={choices}
+                onToggle={toggleUpdate}
+                onOpen={onOpenGroupMessage}
+              />
+            );
+          }
           if (row.kind === "briefing") {
             const { briefing, kind } = row.entry;
             return (

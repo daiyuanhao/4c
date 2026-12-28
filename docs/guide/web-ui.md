@@ -329,6 +329,13 @@ indicator leaves the current tool steps visible. A progress note in chat also
 keeps those steps open until the turn finishes. The timer starts at the first
 visible event and carries on as new steps arrive.
 
+With **Fold internal agent chatter** on, two or more consecutive internal updates
+share a row in **Messages**. The row shows the count and the latest preview.
+Open it to see the senders, then open an update to read and act on the original
+message. A link to a folded message opens it for you. Messages to you, requests
+for replies and failed deliveries stay visible. Filtering the list shows the
+matching messages individually.
+
 ### Group terminal
 
 The terminal tile in the Runtime Dock shows the Group terminal in the current **Terminals** layout.
@@ -845,9 +852,12 @@ PDF the reader cannot open, **Copy URL/path** copies its URL or workspace path.
 
 ### Chet global assistant (Experimental)
 
-Members can mark a routine update to Chet as progress only. It appears on
-one line without starting a reply. Chet receives the update when it next
-handles a request. Results, blockers and questions should be sent normally.
+Members can mark a routine update to Chet as progress only. Chet receives it
+when it next handles a request. A single update links directly to its Group.
+Consecutive progress updates share one row, even across Groups. Open the row
+and select an update to see its details and the link to the original message.
+A reply, question or briefing starts a new section. Send results, blockers
+and questions normally so Chet can act on them right away.
 
 When you quote a long message, the conversation shows a short preview.
 Chet receives up to 16 KiB of the original text as reference material.

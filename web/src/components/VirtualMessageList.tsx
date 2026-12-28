@@ -12,6 +12,8 @@ import { createPortal } from "react-dom";
 import { measureElement as measureVirtualElement, useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import { ArrowDownIcon } from "./Icons";
+import { useUpdateDisclosure } from "./timelineUpdates/useUpdateDisclosure";
+import { updateDetailKey } from "../utils/timelineUpdates";
 import { LcdSpinner } from "./LcdSpinner";
 import { getChatTailMutationSnapshot, getChatTailSnapshot } from "../utils/chatAutoFollow";
 import {
@@ -157,7 +159,12 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   const captureScrollSnapshotRef = useRef<() => ChatScrollSnapshot | null>(() => null);
   const remeasureRafRef = useRef<number | null>(null);
   const contentWidthRef = useRef<number | null>(null);
-  const [expandedChatterIds, setExpandedChatterIds] = useState<Set<string>>(() => new Set());
+  const { choices, setOpen } = useUpdateDisclosure(() => {
+    if (!checkIsAtBottom()) return;
+    setAtBottom(true);
+    setFollowMode("follow");
+    onScrollChange?.(true);
+  });
   const [pendingReplyRevealId, setPendingReplyRevealId] = useState("");
   const keepVisibleIds = useMemo(() => {
     const ids = new Set<string>();
@@ -172,36 +179,23 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     }
     return ids;
   }, [highlightEventId, initialScrollAnchorId, initialScrollTargetId, pendingReplyRevealId]);
-  const handleExpandChatterGroup = useCallback((chatterGroupId: string) => {
-    setExpandedChatterIds((prev) => {
-      if (prev.has(chatterGroupId)) return prev;
-      const next = new Set(prev);
-      next.add(chatterGroupId);
-      return next;
-    });
-  }, []);
-  const handleCollapseChatterGroup = useCallback((chatterGroupId: string) => {
-    setExpandedChatterIds((prev) => {
-      if (!prev.has(chatterGroupId)) return prev;
-      const next = new Set(prev);
-      next.delete(chatterGroupId);
-      return next;
-    });
-  }, []);
   // Message ordering is resolved upstream in useChatTab; internal agent chatter
   // folds in place while metadata reads raw messages so reply quotes never break.
   const displayMessages = useMemo(
     () =>
       collapseInternalAgentChatter(messages, {
         enabled: collapseInternalChatter,
-        expandedGroupIds: expandedChatterIds,
+        choices,
+        deliveryById: webModelDeliveryStatusByEventId,
         keepVisibleIds,
       }),
-    [collapseInternalChatter, expandedChatterIds, keepVisibleIds, messages],
+    [collapseInternalChatter, choices, keepVisibleIds, messages, webModelDeliveryStatusByEventId],
   );
   const { messageTextById, agentStateById, actorById, displayNameMap, sharedNames } =
     useVirtualMessageMetadata(messages, actors, agentStates, groupId);
-  const shouldVirtualize = shouldUseVirtualizedMessageList(displayMessages.length);
+  // Disclosure only changes the visible rows. Switching list implementations on
+  // the same click would discard the reader's viewport and the focused header.
+  const shouldVirtualize = shouldUseVirtualizedMessageList(messages.length);
   const topInset = Math.max(0, Number(topInsetPx) || 0);
   const bottomInset = Math.max(0, bottomInsetPx);
   const ownerViewKey = String(viewKey ?? groupId);
@@ -260,6 +254,10 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         // Switching to Terminals hides these rows. A zero-size notification is
         // not a new message height and must not collapse the virtual history.
         if (height === 0) return getEstimatedSize(index);
+        // The compact preview and its nested body must not replace the full message's
+        // cached height used by filters and direct links.
+        if (displayMessages[index]._chatterMember || displayMessages[index]._chatterGroup)
+          return height;
         const stableKey = getStableMessageKey(displayMessages[index], index);
         cacheMessageRowHeight(resetKey, stableKey, height);
         if (groupId && groupId !== resetKey) {
@@ -356,8 +354,12 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   const [unscrollable, setUnscrollable] = useState(false);
   useLayoutEffect(() => {
     const el = parentRef.current;
-    setUnscrollable(!!el && !shouldVirtualize && el.scrollHeight - el.clientHeight < 8);
-  }, [bottomInset, displayMessages, shouldVirtualize]);
+    setUnscrollable(
+      !!el &&
+        !shouldUseVirtualizedMessageList(displayMessages.length) &&
+        el.scrollHeight - el.clientHeight < 8,
+    );
+  }, [bottomInset, displayMessages]);
 
   // A stand-in for a message the reader did not see here is marked once the view opens on it,
   // as long as a reply jump's mark.
@@ -390,7 +392,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       if (!didInitialScrollRef.current || initialScrollRafRef.current !== null) return false;
       const el = parentRef.current;
       const row = getMessageRowById(eventId);
-      if (!el || !row || el.clientHeight <= 0) return false;
+      if (!el || !row || row.dataset.updatePreviewOnly || el.clientHeight <= 0) return false;
       const box = el.getBoundingClientRect();
       const item = row.getBoundingClientRect();
       if (item.top < box.top + topInset - 1 || item.bottom > box.bottom - bottomInset + 1)
@@ -997,29 +999,50 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     setFollowMode,
   });
 
+  const toggleUpdate = useCallback(
+    (key: string, open: boolean) => {
+      if (open) {
+        cancelPendingBottomScroll();
+        cancelPendingReplyFollow();
+        detachForPendingReply();
+        // Supersede any outstanding end correction from the virtualizer's first
+        // measurements before newly expanded rows give it room to scroll.
+        if (shouldVirtualize && parentRef.current)
+          scrollToVirtualOffset(parentRef.current.scrollTop);
+      }
+      setOpen(key, open);
+    },
+    [
+      cancelPendingBottomScroll,
+      cancelPendingReplyFollow,
+      detachForPendingReply,
+      setOpen,
+      shouldVirtualize,
+      scrollToVirtualOffset,
+    ],
+  );
+
   const handleOpenReplyTarget = useCallback(
     (replyToEventId: string) => {
-      if (collapseInternalChatter) {
-        const groupId = findChatterGroupIdForEvent(messages, replyToEventId);
-        if (groupId && !expandedChatterIds.has(groupId)) {
-          handleExpandChatterGroup(groupId);
-          setPendingReplyRevealId(replyToEventId);
-          window.requestAnimationFrame(() => {
-            rawOpenReplyTarget(replyToEventId);
-          });
-          return;
-        }
+      const key =
+        collapseInternalChatter && findChatterGroupIdForEvent(displayMessages, replyToEventId);
+      if (key) {
+        toggleUpdate(key, true);
+        setOpen(updateDetailKey(replyToEventId), true);
+        setPendingReplyRevealId(replyToEventId);
+        return;
       }
       rawOpenReplyTarget(replyToEventId);
     },
-    [
-      collapseInternalChatter,
-      expandedChatterIds,
-      handleExpandChatterGroup,
-      messages,
-      rawOpenReplyTarget,
-    ],
+    [collapseInternalChatter, displayMessages, toggleUpdate, setOpen, rawOpenReplyTarget],
   );
+
+  // Navigation needs the new indices and the original target mounted before it can measure.
+  useLayoutEffect(() => {
+    if (!pendingReplyRevealId) return;
+    rawOpenReplyTarget(pendingReplyRevealId);
+    setPendingReplyRevealId("");
+  }, [pendingReplyRevealId, rawOpenReplyTarget]);
 
   const handleScroll = useCallback(() => {
     setUnscrollable(false);
@@ -1854,10 +1877,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
               onOpenPresentationRef={onOpenPresentationRef}
               onOpenTaskRef={onOpenTaskRef}
               onOpenReplyTarget={handleOpenReplyTarget}
-              onExpandChatterGroup={collapseInternalChatter ? handleExpandChatterGroup : undefined}
-              onCollapseChatterGroup={
-                collapseInternalChatter ? handleCollapseChatterGroup : undefined
-              }
+              onToggleUpdate={toggleUpdate}
               measureElement={measureElement}
             />
             {liveTurnFooter ? (

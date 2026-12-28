@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { ChevronRightIcon } from "../Icons";
+import { classNames } from "../../utils/classNames";
+
+export type ToggleUpdate = (key: string, open: boolean) => void;
+
+type Head = { count: number; senders: readonly string[]; preview: string };
+
+const HEAD_INTERVAL = 1500;
+
+/** Hold a fixed deadline during bursts. Only the heading waits, never the open list. */
+function useUpdateHead(next: Head) {
+  const [head, setHead] = useState(next);
+  const lastChange = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const now = Date.now();
+    lastChange.current ??= now;
+    if (
+      next.count === head.count &&
+      next.preview === head.preview &&
+      head.senders.length === next.senders.length &&
+      head.senders.every((name, i) => name === next.senders[i])
+    )
+      return;
+    const show = () => {
+      lastChange.current = Date.now();
+      setHead(next);
+    };
+    const delay = lastChange.current + HEAD_INTERVAL - now;
+    if (delay <= 0) {
+      show();
+      return;
+    }
+    const timer = window.setTimeout(show, delay);
+    return () => window.clearTimeout(timer);
+  }, [head, next]);
+  return head;
+}
+
+const rowClass =
+  "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] motion-reduce:transition-none";
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <ChevronRightIcon
+      aria-hidden="true"
+      size={14}
+      className={classNames(
+        "ml-auto shrink-0 text-[var(--color-text-tertiary)] transition-transform duration-150 motion-reduce:transition-none",
+        open && "rotate-90",
+      )}
+    />
+  );
+}
+
+function SenderTile({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="lcd-tile inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-tertiary)] text-[10px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-[var(--color-bg-primary)]"
+    >
+      {Array.from(name.trim())[0]?.toUpperCase() || "·"}
+    </span>
+  );
+}
+
+export function UpdateFoldHeader({
+  foldKey,
+  count,
+  open,
+  onToggle,
+  senders,
+  preview,
+  title,
+}: Head & { foldKey: string; open: boolean; onToggle: ToggleUpdate; title?: string }) {
+  const { t } = useTranslation("chat");
+  const head = useUpdateHead({ count, preview, senders });
+  const countLabel = t("timelineUpdates.count", { count: head.count });
+  return (
+    <button
+      type="button"
+      data-update-fold={foldKey}
+      onClick={() => onToggle(foldKey, !open)}
+      className={rowClass}
+      aria-expanded={open}
+      aria-label={`${countLabel} · ${head.preview}`}
+      title={title}
+    >
+      <span className="flex shrink-0 -space-x-1.5" aria-hidden="true">
+        {head.senders.map((name) => (
+          <SenderTile key={name} name={name} />
+        ))}
+      </span>
+      <span
+        key={`count:${head.count}`}
+        className="shrink-0 font-medium tabular-nums text-[var(--color-text-primary)] motion-safe:animate-[fade-in_160ms_ease-out]"
+      >
+        {countLabel}
+      </span>
+      <span
+        key={`line:${head.preview}`}
+        data-update-preview=""
+        className="truncate text-[var(--color-text-secondary)] motion-safe:animate-[fade-in_160ms_ease-out]"
+      >
+        {head.preview}
+      </span>
+      <Chevron open={open} />
+    </button>
+  );
+}
+
+export function UpdateMember({
+  detailKey,
+  sender,
+  context,
+  preview,
+  title,
+  open,
+  onToggle,
+  detailIncludesSender = false,
+  children,
+}: {
+  detailKey: string;
+  sender: string;
+  context?: string;
+  preview: string;
+  title?: string;
+  open: boolean;
+  onToggle?: ToggleUpdate;
+  detailIncludesSender?: boolean;
+  children?: ReactNode;
+}) {
+  const compact = open && detailIncludesSender;
+  const label = (
+    <>
+      <SenderTile name={sender} />
+      <span
+        className={classNames(
+          "truncate font-medium text-[var(--color-text-primary)]",
+          !open && "max-w-[40%] shrink-0",
+        )}
+      >
+        {sender}
+        {context ? (
+          <span className={open ? undefined : "sr-only @sm/update:not-sr-only"}> · {context}</span>
+        ) : null}
+      </span>
+      <span className={open ? "sr-only" : "min-w-0 truncate text-[var(--color-text-secondary)]"}>
+        {preview}
+      </span>
+    </>
+  );
+  return (
+    <div
+      data-update-member={detailKey}
+      className="@container/update relative ml-3 min-w-0 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3"
+    >
+      {onToggle ? (
+        <button
+          type="button"
+          className={classNames(
+            rowClass,
+            compact && "absolute top-1 right-0 z-10 max-w-8 justify-center",
+          )}
+          title={title}
+          aria-label={[sender, context, preview].filter(Boolean).join(" · ")}
+          aria-expanded={open}
+          onClick={() => onToggle(detailKey, !open)}
+        >
+          {!compact && label}
+          <Chevron open={open} />
+        </button>
+      ) : (
+        <div className="flex min-h-8 min-w-0 items-center gap-2 px-1 text-[13px] text-[var(--color-text-secondary)]">
+          {label}
+        </div>
+      )}
+      {open ? (
+        <div
+          className={classNames(
+            "min-w-0 pl-1 motion-safe:animate-[fade-in_160ms_ease-out]",
+            compact ? "pr-8" : "py-1.5 sm:pl-7",
+          )}
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}

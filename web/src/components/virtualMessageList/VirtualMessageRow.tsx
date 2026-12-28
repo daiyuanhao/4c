@@ -10,10 +10,12 @@ import type {
 } from "../../types";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 import { MessageBubble, type MessageBubbleProps } from "../MessageBubble";
-import { InternalChatterCollapseBar, InternalChatterCollapsedRow } from "./InternalChatterRow";
+import type { ToggleUpdate } from "../timelineUpdates/UpdateFold";
+import { InternalChatterRow } from "./InternalChatterRow";
 
 type VirtualMessageRowProps = {
-  virtualRow: { key: React.Key; index: number; start: number };
+  index: number;
+  start?: number;
   message: ChatDisplayEvent;
   resolvedReplyQuoteText?: string;
   suppressAdjacentReplyQuote?: boolean;
@@ -46,13 +48,13 @@ type VirtualMessageRowProps = {
   ) => void;
   onOpenTaskRef?: (ref: TaskMessageRef, event: LedgerEvent) => void;
   onOpenReplyTarget?: (replyToEventId: string) => void;
-  onExpandChatterGroup?: (groupId: string) => void;
-  onCollapseChatterGroup?: (groupId: string) => void;
+  onToggleUpdate: ToggleUpdate;
   measureElement: (node: Element | null) => void;
 };
 
 export const VirtualMessageRow = memo(function VirtualMessageRow({
-  virtualRow,
+  index,
+  start,
   message,
   resolvedReplyQuoteText,
   suppressAdjacentReplyQuote,
@@ -64,47 +66,39 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
   highlightEventId,
   onReply,
   onShowRecipients,
-  onExpandChatterGroup,
-  onCollapseChatterGroup,
+  onToggleUpdate,
   ...messageBubbleProps
 }: VirtualMessageRowProps) {
   const attachMeasuredRow = useCallback(
     (node: HTMLDivElement | null) => measureElement(node),
     [measureElement],
   );
-  if (message._chatterGroup && onExpandChatterGroup) {
-    return (
-      <div
-        data-index={virtualRow.index}
-        data-message-row="true"
-        data-message-id={message.id ? String(message.id) : ""}
-        ref={attachMeasuredRow}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          width: "100%",
-          transform: `translateY(${virtualRow.start}px)`,
-        }}
-        className="pb-2"
-      >
-        <InternalChatterCollapsedRow
-          group={message._chatterGroup}
-          displayNameMap={
-            messageBubbleProps.sharedNames?.names ?? messageBubbleProps.displayNameMap
-          }
-          taskById={messageBubbleProps.taskById}
-          onExpand={onExpandChatterGroup}
-        />
-      </div>
-    );
-  }
+  const grouped = message._chatterGroup || message._chatterMember;
+  const visible = !grouped || message._chatterMember?.open;
+  const bubble = visible ? (
+    <MessageBubble
+      {...messageBubbleProps}
+      event={message}
+      resolvedReplyQuoteText={resolvedReplyQuoteText}
+      suppressAdjacentReplyQuote={suppressAdjacentReplyQuote}
+      suppressDirectRoute={suppressDirectRoute}
+      collapseHeader={collapseHeader}
+      sameSender={sameSender}
+      isHighlighted={!!highlightEventId && String(message.id || "") === String(highlightEventId)}
+      onReply={() => onReply(message)}
+      onShowRecipients={() => {
+        if (message.id) onShowRecipients(String(message.id));
+      }}
+    />
+  ) : null;
   return (
     <div
-      data-index={virtualRow.index}
+      data-index={index}
       data-message-row="true"
-      data-message-id={message.id ? String(message.id) : ""}
+      data-message-id={message.id || ""}
+      data-update-preview-only={grouped && !visible ? "true" : undefined}
       data-voice-viewable={
+        visible &&
         message.kind === "chat.message" &&
         message.by !== "user" &&
         !message._streaming &&
@@ -112,36 +106,34 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
           ? "true"
           : undefined
       }
-      ref={attachMeasuredRow}
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        width: "100%",
-        transform: `translateY(${virtualRow.start}px)`,
-      }}
-      className={compactSpacing ? "pb-2" : "pb-4"}
+      ref={start === undefined ? undefined : attachMeasuredRow}
+      style={
+        start === undefined
+          ? undefined
+          : {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              transform: `translateY(${start}px)`,
+            }
+      }
+      className={grouped ? "!pb-0" : compactSpacing ? "pb-2" : "pb-4"}
     >
-      {message._chatterExpandedHeader && onCollapseChatterGroup ? (
-        <InternalChatterCollapseBar
-          header={message._chatterExpandedHeader}
-          onCollapse={onCollapseChatterGroup}
-        />
-      ) : null}
-      <MessageBubble
-        {...messageBubbleProps}
-        event={message}
-        resolvedReplyQuoteText={resolvedReplyQuoteText}
-        suppressAdjacentReplyQuote={suppressAdjacentReplyQuote}
-        suppressDirectRoute={suppressDirectRoute}
-        collapseHeader={collapseHeader}
-        sameSender={sameSender}
-        isHighlighted={!!highlightEventId && String(message.id || "") === String(highlightEventId)}
-        onReply={() => onReply(message)}
-        onShowRecipients={() => {
-          if (message.id) onShowRecipients(String(message.id));
-        }}
-      />
+      {grouped ? (
+        <InternalChatterRow
+          message={message}
+          displayNameMap={
+            messageBubbleProps.sharedNames?.names ?? messageBubbleProps.displayNameMap
+          }
+          taskById={messageBubbleProps.taskById}
+          onToggle={onToggleUpdate}
+        >
+          {bubble}
+        </InternalChatterRow>
+      ) : (
+        bubble
+      )}
     </div>
   );
 });

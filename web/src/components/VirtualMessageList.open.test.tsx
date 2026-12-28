@@ -11,9 +11,20 @@ import type { VirtualMessageListProps } from "./virtualMessageList/types";
 // first scheduled scroll. Checking only the eventual position misses a second render.
 const mounted = vi.hoisted(() => [] as string[]);
 vi.mock("./MessageBubble", () => ({
-  MessageBubble: ({ event }: { event: LedgerEvent }) => {
+  MessageBubble: ({
+    event,
+    onOpenReplyTarget,
+  }: {
+    event: LedgerEvent;
+    onOpenReplyTarget?: (id: string) => void;
+  }) => {
     mounted.push(String(event.id));
-    return null;
+    const target = (event.data as { reply_to?: string })?.reply_to;
+    return target ? (
+      <button data-jump={target} onClick={() => onOpenReplyTarget?.(target)}>
+        jump
+      </button>
+    ) : null;
   },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -148,4 +159,89 @@ it("respects a scroll gesture before the first messages arrive", async () => {
   await openList();
   expect(mounted).toContain("m0");
   expect(mounted).not.toContain("m119");
+});
+
+function update(id: string): LedgerEvent {
+  return {
+    id,
+    kind: "chat.message",
+    by: "dev",
+    data: { text: "Completed " + id, to: ["lead"], message_mode: "mail" },
+  };
+}
+
+it.each([21, 22])(
+  "keeps the same renderer and focused header when toggling near the virtual threshold with %i older rows",
+  async (older) => {
+    await openList({
+      collapseInternalChatter: true,
+      messages: [...messages.slice(0, older), update("a"), update("b")],
+    });
+    const head = host.querySelector<HTMLButtonElement>("[data-update-fold]")!;
+    const row = head.closest<HTMLElement>("[data-message-row]")!;
+    const position = row.style.position;
+    head.focus();
+    for (const open of [true, false]) {
+      await act(async () => head.click());
+      expect(head.getAttribute("aria-expanded")).toBe(String(open));
+      expect(host.querySelector("[data-update-fold]")).toBe(head);
+      expect(document.activeElement).toBe(head);
+      expect(row.style.position).toBe(position);
+    }
+  },
+);
+
+it.each([0, 110])(
+  "discloses individual messages without losing their IDs with %i older rows",
+  async (count) => {
+    const onScrollChange = vi.fn();
+    const options = {
+      collapseInternalChatter: true,
+      onScrollChange,
+      messages: [...messages.slice(0, count), update("u1"), update("u2")],
+    };
+    await openList(options);
+    const head = host.querySelector<HTMLButtonElement>("[data-update-fold]")!;
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(head.textContent).toContain("Completed u2");
+    expect(mounted).not.toContain("u1");
+    await act(async () => head.click());
+    expect(onScrollChange).toHaveBeenCalledWith(false);
+    expect(host.querySelectorAll("[data-update-member]")).toHaveLength(2);
+    expect(mounted).not.toContain("u2");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-message-id="u2"] button')!.click(),
+    );
+    expect(mounted).toContain("u2");
+    expect(mounted).not.toContain("u1");
+    await openList({ ...options, messages: [...options.messages, update("u3")] });
+    expect(host.querySelectorAll("[data-update-member]")).toHaveLength(3);
+    expect(host.querySelector('[data-message-id="u2"] button')?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    await act(async () => head.click());
+    expect(host.querySelector("[data-update-member]")).toBeNull();
+  },
+);
+
+it("opens both the fold and a quoted message before navigating to it", async () => {
+  await openList({
+    collapseInternalChatter: true,
+    messages: [
+      update("u1"),
+      update("u2"),
+      {
+        id: "response",
+        kind: "chat.message",
+        by: "user",
+        data: { to: ["dev"], text: "Thanks", reply_to: "u2" },
+      },
+    ],
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-jump="u2"]')!.click());
+  expect(host.querySelector('[data-message-id="u2"] button')?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(mounted).toContain("u2");
+  expect(mounted).not.toContain("u1");
 });

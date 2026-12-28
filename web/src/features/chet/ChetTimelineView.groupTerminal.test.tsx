@@ -27,7 +27,7 @@ vi.mock("../../components/LazyMarkdownRenderer", () => ({
   ),
 }));
 
-const available: ChetGroupSource = {
+const available: Extract<ChetGroupSource, { status: "available" }> = {
   status: "available",
   group_title: "Design",
   sender_title: "Member",
@@ -178,4 +178,119 @@ it("shows a single progress line that can open its Group but never offers a send
     "chet.groupMessageUnavailable",
   );
   expect(host.querySelector("button")).toBeNull();
+});
+
+function progressItem(id: string, minute: number): ChetProgressItem {
+  const createdAt = `2026-12-08T12:0${minute}:00Z`;
+  return {
+    kind: "progress",
+    id,
+    createdAt,
+    input: {
+      group_id: "group-" + id,
+      group_generation: "gen",
+      event_id: "event-" + id,
+      sender: { kind: "actor", actor_id: id },
+      reply_to: null,
+    },
+    message: {
+      ...available,
+      sender_title: id,
+      sent_at: createdAt,
+      text: "Step " + id + "\nDetails for " + id,
+    },
+  };
+}
+
+it("folds only adjacent progress and keeps disclosure across appends and older history", () => {
+  const open = vi.fn();
+  const a = progressItem("a", 1),
+    b = progressItem("b", 2),
+    c = progressItem("c", 3);
+  render([a, b], undefined, false, open);
+  const head = host.querySelector<HTMLButtonElement>("[data-update-fold]")!;
+  expect(head.textContent).toContain("Step b");
+  expect(head.textContent).not.toContain("Details");
+  expect(host.querySelector("[data-chet-progress]")).toBeNull();
+  act(() => head.click());
+  expect(host.querySelectorAll("[data-chet-progress]")).toHaveLength(2);
+  act(() => host.querySelector<HTMLButtonElement>('[data-chet-progress="b"] button')!.click());
+  expect(open).not.toHaveBeenCalled();
+  const link = Array.from(host.querySelectorAll("button")).find(
+    (button) => button.textContent === "chet.openInGroup",
+  );
+  act(() => link!.click());
+  expect(open).toHaveBeenCalledWith("group-b", "event-b");
+  render([progressItem("older", 0), a, b, c], undefined, false, open);
+  expect(host.querySelector("[data-update-fold]")).toBe(head);
+  expect(host.querySelectorAll("[data-chet-progress]")).toHaveLength(4);
+  expect(host.querySelector('[data-chet-progress="b"] button')?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(
+    host.querySelector("[data-chet-request], [data-chet-state], [data-chet-answer]"),
+  ).toBeNull();
+  act(() => head.click());
+  expect(host.querySelector("[data-chet-progress]")).toBeNull();
+  render([a, answered("normal"), b], undefined, false, open);
+  expect(host.querySelector("[data-update-fold]")).toBeNull();
+  expect(host.querySelectorAll("[data-chet-progress]")).toHaveLength(2);
+});
+
+it("keeps a briefing in its chronological position and inaccessible sources passive", () => {
+  const a = progressItem("a", 1),
+    b = { ...progressItem("b", 3), message: null };
+  act(() =>
+    root.render(
+      <ChetTimeline
+        items={[a, b]}
+        briefings={[{ created_at: "2026-12-08T12:02:00Z", id: "brief", items: [], more: 0 }]}
+        liveTurns={[]}
+        loaded
+        hasOlder={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        isDark={false}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(host.querySelector("[data-update-fold]")).toBeNull();
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-chet-progress],[data-chet-briefing]")].map(
+      (n) => n.dataset.chetProgress ?? "report",
+    ),
+  ).toEqual(["a", "report", "b"]);
+  render([a, b], undefined, false, vi.fn());
+  act(() => host.querySelector<HTMLButtonElement>("[data-update-fold]")!.click());
+  expect(host.querySelector('[data-chet-progress="b"] button')).toBeNull();
+  expect(host.querySelector('[data-chet-progress="b"]')?.textContent).toContain(
+    "chet.groupMessageUnavailable",
+  );
+});
+
+it("pauses following while reading and resumes on close only at the bottom", () => {
+  const updates = [progressItem("a", 1), progressItem("b", 2)];
+  render(updates);
+  const list = host.querySelector<HTMLElement>("[data-chet-timeline]")!;
+  const head = host.querySelector<HTMLButtonElement>("[data-update-fold]")!;
+  let height = 700;
+  Object.defineProperties(list, {
+    clientHeight: { value: 300 },
+    scrollHeight: { get: () => height },
+  });
+  list.scrollTop = 400;
+  act(() => head.click());
+  height = 800;
+  render([...updates, progressItem("c", 3)]);
+  expect(list.scrollTop).toBe(400);
+  act(() => head.click());
+  render([...updates, answered("earlier")]);
+  expect(list.scrollTop).toBe(400);
+  act(() => head.click());
+  height = 700;
+  act(() => head.click());
+  height = 900;
+  render([...updates, answered("latest")]);
+  expect(list.scrollTop).toBe(900);
 });

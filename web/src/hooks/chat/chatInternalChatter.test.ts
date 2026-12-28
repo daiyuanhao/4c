@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { LedgerEvent } from "../../types";
 import {
   collapseInternalAgentChatter,
-  countInternalAgentChatter,
   findChatterGroupIdForEvent,
   formatInternalChatterParticipants,
   formatInternalChatterTooltip,
@@ -242,8 +241,7 @@ describe("chatInternalChatter", () => {
     expect(collapsed[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["e2", "e3"]);
     expect(collapsed[1]._chatterGroup?.senders).toEqual(["claude-1", "design"]);
     expect(collapsed[2].id).toBe("e4");
-    expect(collapsed[3]._chatterGroup?.groupId).toBe("chatter:e5");
-    expect(collapsed[3]._chatterGroup?.events.map((e) => e.id)).toEqual(["e5"]);
+    expect(collapsed[3]).toBe(events[4]);
   });
 
   it("reveals segments that are explicitly expanded or contain a jump/highlight target", () => {
@@ -256,24 +254,22 @@ describe("chatInternalChatter", () => {
 
     const expanded = collapseInternalAgentChatter(events, {
       enabled: true,
-      expandedGroupIds: new Set(["chatter:e2"]),
+      choices: new Map([["chatter:e2", true]]),
     });
-    expect(expanded.map((e) => e.id)).toEqual(["e1", "e2", "e3", "e4"]);
-    expect(expanded[1]._chatterExpandedHeader).toEqual({
-      groupId: "chatter:e2",
-      count: 2,
-      senders: ["claude-1", "design"],
-    });
+    expect(expanded.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e2", "e3", "e4"]);
+    expect(expanded[1]._chatterGroup?.open).toBe(true);
+    expect(expanded[2]._chatterMember?.open).toBe(false);
 
     const revealedByJump = collapseInternalAgentChatter(events, {
       enabled: true,
       keepVisibleIds: new Set(["e3"]),
     });
-    expect(revealedByJump.map((e) => e.id)).toEqual(["e1", "e2", "e3", "e4"]);
-    expect(revealedByJump[1]._chatterExpandedHeader?.groupId).toBe("chatter:e2");
+    expect(revealedByJump[1]._chatterGroup?.open).toBe(true);
+    expect(revealedByJump[2]._chatterMember?.open).toBe(false);
+    expect(revealedByJump[3]._chatterMember?.open).toBe(true);
   });
 
-  it("counts internal chatter segments and resolves target event ids back to their group id", () => {
+  it("resolves only members of an actual fold to its stable header", () => {
     const events = [
       msg("e1", "user", ["claude-1"]),
       msg("e2", "claude-1", ["design"]),
@@ -281,10 +277,45 @@ describe("chatInternalChatter", () => {
       msg("e4", "claude-1", ["user"]),
       msg("e5", "testagy", ["claude-1"]),
     ];
-    expect(countInternalAgentChatter(events)).toEqual({ groups: 2, messages: 3 });
-    expect(findChatterGroupIdForEvent(events, "e3")).toBe("chatter:e2");
-    expect(findChatterGroupIdForEvent(events, "e5")).toBe("chatter:e5");
-    expect(findChatterGroupIdForEvent(events, "e1")).toBeNull();
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(findChatterGroupIdForEvent(rows, "e3")).toBe("chatter:e2");
+    expect(findChatterGroupIdForEvent(rows, "e5")).toBeNull();
+    expect(findChatterGroupIdForEvent(rows, "e1")).toBeNull();
+    expect(collapseInternalAgentChatter(events, { enabled: false })).toBe(events);
+  });
+
+  it("keeps routine Chet progress separate from other mail and requests", () => {
+    const progress = (id: string) =>
+      msg(id, "agent", ["svc:chet"], { dataExtra: { progress_only: true, message_mode: "send" } });
+    const plain = msg("c", "agent", ["svc:chet"], { dataExtra: { text: "Progress" } });
+    const events = [
+      progress("a"),
+      progress("b"),
+      plain,
+      progress("d"),
+      msg("e", "one", ["two"]),
+      msg("f", "two", ["one"]),
+    ];
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "d", "chatter:e"]);
+    expect(rows[1]).toBe(plain);
+  });
+
+  it.each([
+    msg("b", "agent", ["peer"], { dataExtra: { message_mode: "request_reply" } }),
+    msg("b", "agent", ["peer"], {
+      dataExtra: { dst_group_id: "other", dst_message_mode: "request_reply" },
+    }),
+    msg("b", "agent", ["peer"], { dataExtra: { question: { prompt: "Which?" } } }),
+    msg("b", "agent", ["peer"], { dataExtra: { stream_phase: "final_answer" } }),
+    msg("b", "agent", ["peer"], { dataExtra: { pending_placeholder: true } }),
+    msg("b", "agent", ["peer"], { _connect_delivery: { state: "failed" } }),
+    msg("b", "agent", ["peer"], { _web_model_delivery_status: { state: "ambiguous" } }),
+    msg("b", "agent", ["user"]),
+    msg("b", "svc:chet", ["peer"]),
+  ])("does not let a visible event join or bridge a fold ($by)", (boundary) => {
+    const events = [msg("a", "agent", ["peer"]), boundary, msg("c", "agent", ["peer"])];
+    expect(collapseInternalAgentChatter(events, { enabled: true })).toEqual(events);
   });
 
   it("formats sender-to-recipient directions clearly for single, multi-recipient, fan-in, and two-way chatter", () => {

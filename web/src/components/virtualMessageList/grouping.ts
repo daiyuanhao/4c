@@ -24,7 +24,12 @@ export function getMessageRowGrouping(
 ): { collapseHeader: boolean; compactSpacing: boolean; sameSender: boolean } {
   const separate = { collapseHeader: false, compactSpacing: false, sameSender: false };
   if (!previousMessage || !message) return separate;
-  if (previousMessage._chatterGroup || message._chatterGroup || message._chatterExpandedHeader) {
+  if (
+    previousMessage._chatterGroup ||
+    message._chatterGroup ||
+    previousMessage._chatterMember ||
+    message._chatterMember
+  ) {
     return separate;
   }
   if (previousMessage.kind !== "chat.message" || message.kind !== "chat.message") {

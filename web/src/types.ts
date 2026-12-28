@@ -298,6 +298,8 @@ export type ChatMessageData = {
   insight?: string;
   to?: string[];
   message_mode?: MessageMode;
+  /** A routine Group update for Chet, recorded without asking for a reply. */
+  progress_only?: boolean;
   question?: unknown;
   sender_title?: string;
   sender_runtime?: string;

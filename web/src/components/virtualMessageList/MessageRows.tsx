@@ -1,14 +1,14 @@
 import type { MutableRefObject } from "react";
 import type { ChatDisplayEvent } from "../../hooks/chat/chatInternalChatter";
 import type { Actor, AgentState, LedgerEvent } from "../../types";
-import { MessageBubble, type MessageBubbleProps } from "../MessageBubble";
+import type { MessageBubbleProps } from "../MessageBubble";
 import {
   getReplyQuoteText,
   getStableMessageKey,
   isAdjacentReply,
   shouldSuppressDirectRoute,
 } from "../virtualMessageListHelpers";
-import { InternalChatterCollapseBar, InternalChatterCollapsedRow } from "./InternalChatterRow";
+import type { ToggleUpdate } from "../timelineUpdates/UpdateFold";
 import { VirtualMessageRow } from "./VirtualMessageRow";
 import { getMessageRowGrouping } from "./grouping";
 import type { VirtualMessageListProps } from "./types";
@@ -47,8 +47,7 @@ type MessageRowsProps = Pick<
   sharedNames?: MessageBubbleProps["sharedNames"];
   effectiveHighlightEventId?: string;
   onOpenReplyTarget: (eventId: string) => void;
-  onExpandChatterGroup?: (groupId: string) => void;
-  onCollapseChatterGroup?: (groupId: string) => void;
+  onToggleUpdate: ToggleUpdate;
   measureElement: (node: Element | null) => void;
 };
 
@@ -84,8 +83,7 @@ export function MessageRows({
   onOpenPresentationRef,
   onOpenTaskRef,
   onOpenReplyTarget,
-  onExpandChatterGroup,
-  onCollapseChatterGroup,
+  onToggleUpdate,
   measureElement,
 }: MessageRowsProps) {
   const common = {
@@ -111,6 +109,36 @@ export function MessageRows({
     message.id ? webModelDeliveryStatusByEventId?.[String(message.id)] : undefined;
   const nonInternalActorCount = actors.filter((actor) => actor && !actor.internal_kind).length;
 
+  const renderRow = (index: number, key: React.Key, start?: number) => {
+    const message = messages[index];
+    const previous = messages[index - 1];
+    const grouping = getMessageRowGrouping(previous, message);
+    return (
+      <VirtualMessageRow
+        {...common}
+        {...grouping}
+        key={key}
+        index={index}
+        start={start}
+        message={message}
+        resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
+        suppressAdjacentReplyQuote={isAdjacentReply(previous, message)}
+        suppressDirectRoute={shouldSuppressDirectRoute(
+          message,
+          nonInternalActorCount,
+          directMemberId,
+        )}
+        agentState={agentStateById.get(String(message.by || "")) || null}
+        webModelDeliveryStatus={deliveryStatus(message)}
+        highlightEventId={effectiveHighlightEventId}
+        onReply={onReply}
+        onShowRecipients={onShowRecipients}
+        onToggleUpdate={onToggleUpdate}
+        measureElement={measureElement}
+      />
+    );
+  };
+
   if (shouldVirtualize) {
     return (
       <div
@@ -127,37 +155,7 @@ export function MessageRows({
           overflowClipMargin: "0.5rem",
         }}
       >
-        {virtualItems.map((virtualRow) => {
-          const message = messages[virtualRow.index];
-          const previous = virtualRow.index > 0 ? messages[virtualRow.index - 1] : undefined;
-          const grouping = getMessageRowGrouping(previous, message);
-          return (
-            <VirtualMessageRow
-              {...common}
-              key={virtualRow.key}
-              virtualRow={virtualRow}
-              message={message}
-              resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
-              suppressAdjacentReplyQuote={isAdjacentReply(previous, message)}
-              suppressDirectRoute={shouldSuppressDirectRoute(
-                message,
-                nonInternalActorCount,
-                directMemberId,
-              )}
-              collapseHeader={grouping.collapseHeader}
-              compactSpacing={grouping.compactSpacing}
-              sameSender={grouping.sameSender}
-              agentState={agentStateById.get(String(message.by || "")) || null}
-              webModelDeliveryStatus={deliveryStatus(message)}
-              highlightEventId={effectiveHighlightEventId}
-              onReply={onReply}
-              onShowRecipients={onShowRecipients}
-              onExpandChatterGroup={onExpandChatterGroup}
-              onCollapseChatterGroup={onCollapseChatterGroup}
-              measureElement={measureElement}
-            />
-          );
-        })}
+        {virtualItems.map(({ index, key, start }) => renderRow(index, key, start))}
       </div>
     );
   }
@@ -169,75 +167,7 @@ export function MessageRows({
       data-message-column
       style={{ marginTop: nonVirtualTopMargin }}
     >
-      {messages.map((message, index) => {
-        if (message._chatterGroup && onExpandChatterGroup) {
-          return (
-            <div
-              key={String(getStableMessageKey(message, index))}
-              data-index={index}
-              data-message-row="true"
-              data-message-id={message.id ? String(message.id) : ""}
-              className="pb-2"
-            >
-              <InternalChatterCollapsedRow
-                group={message._chatterGroup}
-                displayNameMap={sharedNames?.names ?? displayNameMap}
-                taskById={taskById}
-                onExpand={onExpandChatterGroup}
-              />
-            </div>
-          );
-        }
-        const previous = index > 0 ? messages[index - 1] : undefined;
-        const grouping = getMessageRowGrouping(previous, message);
-        return (
-          <div
-            key={String(getStableMessageKey(message, index))}
-            data-index={index}
-            data-message-row="true"
-            data-message-id={message.id ? String(message.id) : ""}
-            data-voice-viewable={
-              message.kind === "chat.message" &&
-              message.by !== "user" &&
-              !message._streaming &&
-              !readOnly
-                ? "true"
-                : undefined
-            }
-            className={grouping.compactSpacing ? "pb-2" : "pb-4"}
-          >
-            {message._chatterExpandedHeader && onCollapseChatterGroup ? (
-              <InternalChatterCollapseBar
-                header={message._chatterExpandedHeader}
-                onCollapse={onCollapseChatterGroup}
-              />
-            ) : null}
-            <MessageBubble
-              {...common}
-              event={message}
-              resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
-              suppressAdjacentReplyQuote={isAdjacentReply(previous, message)}
-              suppressDirectRoute={shouldSuppressDirectRoute(
-                message,
-                nonInternalActorCount,
-                directMemberId,
-              )}
-              agentState={agentStateById.get(String(message.by || "")) || null}
-              webModelDeliveryStatus={deliveryStatus(message)}
-              isHighlighted={
-                !!effectiveHighlightEventId &&
-                String(message.id || "") === String(effectiveHighlightEventId)
-              }
-              collapseHeader={grouping.collapseHeader}
-              sameSender={grouping.sameSender}
-              onReply={() => onReply(message)}
-              onShowRecipients={() => {
-                if (message.id) onShowRecipients(String(message.id));
-              }}
-            />
-          </div>
-        );
-      })}
+      {messages.map((message, index) => renderRow(index, getStableMessageKey(message, index)))}
       {nonVirtualBottomInset > 0 && (
         <div aria-hidden="true" style={{ height: nonVirtualBottomInset }} />
       )}

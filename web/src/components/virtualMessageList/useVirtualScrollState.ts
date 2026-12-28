@@ -1,6 +1,6 @@
 import { useCallback, useRef } from "react";
 import type { ChatFollowMode, ChatScrollSnapshot } from "../../stores/useUIStore";
-import type { LedgerEvent } from "../../types";
+import type { ChatDisplayEvent } from "../../hooks/chat/chatInternalChatter";
 import { getChatTailMutationSnapshot, getChatTailSnapshot } from "../../utils/chatAutoFollow";
 import { estimateMessageRowHeight } from "../messageBubble/estimate";
 import { getStableMessageKey } from "../virtualMessageListHelpers";
@@ -8,7 +8,7 @@ import { getMessageRowGrouping } from "./grouping";
 import { getCachedMessageRowHeight } from "./rowHeightCache";
 
 export function useVirtualScrollState(
-  messages: LedgerEvent[],
+  messages: ChatDisplayEvent[],
   viewKey: string,
   fallbackViewKey?: string,
 ) {
@@ -38,6 +38,8 @@ export function useVirtualScrollState(
   const getEstimatedSize = useCallback(
     (index: number) => {
       const message = messages[index];
+      // A disclosure has a one-line height even if a previous visit cached its full bubble.
+      if (message._chatterGroup || message._chatterMember?.open === false) return 32;
       const messageKey = getStableMessageKey(message, index);
       const measuredHeight =
         getCachedMessageRowHeight(viewKey, messageKey) ??
