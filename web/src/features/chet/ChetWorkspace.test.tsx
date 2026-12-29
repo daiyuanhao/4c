@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ChetWorkspace } from "./ChetWorkspace";
-import { chetConversationStub, chetPanelSettingsProps } from "./chetTestSupport";
+import {
+  chetConversationStub,
+  chetPanelSettingsProps,
+  chetSettingsFormStub,
+} from "./chetTestSupport";
 import { voiceController } from "../codexVoice/voiceControllerTestSupport";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -316,5 +320,94 @@ describe("ChetWorkspace", () => {
     expect(pill).toContain("Antigravity");
     expect(pill).not.toContain("ACP");
     expect(pill).not.toContain("CLI");
+  });
+
+  it("includes the configured model and reasoning effort in the Chet composer runtime pill", () => {
+    const customHtml = renderToStaticMarkup(
+      <ChetWorkspace
+        {...chetPanelSettingsProps()}
+        settingsForm={chetSettingsFormStub({
+          mode: "custom",
+          settings: {
+            runtime: "codex",
+            command: "codex -m gpt-5.4 -c model_reasoning_effort=high",
+            profile_id: "",
+            profile_scope: "global",
+            profile_owner: "",
+          },
+        })}
+        chet={chetConversationStub({
+          status: {
+            generation: "gen-1",
+            preparing: [],
+            queued: [],
+            working: [],
+            history_write_failed: false,
+            start_problem: null,
+            owner_busy: false,
+            runtime: "codex",
+            restart_required: false,
+            manually_stopped: false,
+            im_channels: [],
+          },
+        })}
+        isActive
+        isDark={false}
+        isSmallScreen={false}
+        controller={controller()}
+        onOpenSidebar={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    const customPill =
+      customHtml.match(/data-chet-runtime-pill[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(customPill).toContain("Codex · gpt-5.4 · high");
+    expect(customPill).not.toContain("ACP");
+    expect(customPill).not.toContain("CLI");
+
+    const profileHtml = renderToStaticMarkup(
+      <ChetWorkspace
+        {...chetPanelSettingsProps()}
+        settingsForm={chetSettingsFormStub({
+          mode: "profile",
+          selectedProfile: {
+            id: "prof-claude",
+            name: "Claude Opus",
+            runtime: "claude",
+            runner: "headless",
+            command: ["claude", "--model", "opus", "--effort", "max"],
+            submit: "enter",
+            env: {},
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+            revision: 1,
+          },
+        })}
+        chet={chetConversationStub({
+          status: {
+            generation: "gen-2",
+            preparing: [],
+            queued: [],
+            working: [],
+            history_write_failed: false,
+            start_problem: null,
+            owner_busy: false,
+            runtime: "claude",
+            restart_required: false,
+            manually_stopped: false,
+            im_channels: [],
+          },
+        })}
+        isActive
+        isDark={false}
+        isSmallScreen={false}
+        controller={controller()}
+        onOpenSidebar={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    const profilePill =
+      profileHtml.match(/data-chet-runtime-pill[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(profilePill).toContain("Claude Code · opus · max");
   });
 });

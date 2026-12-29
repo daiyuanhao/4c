@@ -20,7 +20,7 @@ import { GroupTerminalTargetDialog } from "../groupTerminal/GroupTerminalTargetD
 import { ChetTimersPanel } from "../timers/ChetTimersPanel";
 import { openTimerSettings } from "../timers/openTimerSettings";
 import { structuredVoiceRuntimeLabel } from "../voice/voiceRuntimeOptions";
-import { RUNTIME_INFO } from "../../types";
+import { formatComposerRuntimeSummary } from "../../components/modals/runtimeModelCommand";
 import type { TerminalInterrupt } from "../voice/NativeSessionTerminal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
@@ -330,9 +330,14 @@ export function ChetWorkspace({
     : "";
   const composerRuntime =
     runningRuntime || controller.readiness?.analyst_runtime || settingsForm.settings.runtime || "";
-  const composerRuntimeLabel = composerRuntime
-    ? (RUNTIME_INFO[composerRuntime]?.label || composerRuntime).replace(/\s+CLI$/i, "")
-    : "";
+  const composerCommand =
+    settingsForm.mode === "profile"
+      ? settingsForm.selectedProfile?.command
+      : settingsForm.settings.command;
+  const composerRuntimeLabel = formatComposerRuntimeSummary({
+    runtime: composerRuntime,
+    command: composerCommand,
+  });
   const attentionCount = analyst?.permissions?.length || 0;
   // Chet 已全面走后台结构化/ACP，平时不再展示右上角终端/工作过程切换入口；
   // 仅当需要 Claude 目录信任一次性确认或权限审批时才按需露出并自动收口。

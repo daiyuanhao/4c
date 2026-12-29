@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { readEffort, readModel, withModelSelection } from "./runtimeModelCommand";
+import {
+  formatComposerRuntimeSummary,
+  readEffort,
+  readModel,
+  withModelSelection,
+} from "./runtimeModelCommand";
 
 const codex =
   "codex -c shell_environment_policy.inherit=all --dangerously-bypass-approvals-and-sandbox --search";
@@ -61,5 +66,54 @@ describe("Antigravity model arguments", () => {
     });
     expect(chosen).toBe(`${base} --model gemini-4-neon-high`);
     expect(readEffort("antigravity", chosen)).toBe("");
+  });
+});
+
+describe("formatComposerRuntimeSummary", () => {
+  it("formats runtime, model, and reasoning effort for string and array commands", () => {
+    expect(
+      formatComposerRuntimeSummary({
+        runtime: "codex",
+        command: `${codex} -m gpt-5.4 -c model_reasoning_effort=high`,
+      }),
+    ).toBe("Codex · gpt-5.4 · high");
+
+    expect(
+      formatComposerRuntimeSummary({
+        runtime: "codex",
+        command: ["codex", "-m", "gpt-5.4", "-c", 'model_reasoning_effort="xhigh"'],
+      }),
+    ).toBe("Codex · gpt-5.4 · xhigh");
+
+    expect(
+      formatComposerRuntimeSummary({
+        runtime: "claude",
+        command: ["claude", "--model", "opus", "--effort", "max"],
+      }),
+    ).toBe("Claude Code · opus · max");
+
+    expect(
+      formatComposerRuntimeSummary({
+        runtime: "antigravity",
+        command: "agy --dangerously-skip-permissions --model claude-opus-4-6-thinking",
+      }),
+    ).toBe("Antigravity · claude-opus-4-6-thinking");
+  });
+
+  it("omits CLI suffixes, falls back to distinct modelLabel, and handles defaults cleanly", () => {
+    expect(formatComposerRuntimeSummary({ runtime: "antigravity", command: "" })).toBe(
+      "Antigravity",
+    );
+    expect(
+      formatComposerRuntimeSummary({
+        runtime: "codex",
+        command: "codex",
+        modelLabel: "gpt-5.4-codex",
+      }),
+    ).toBe("Codex · gpt-5.4-codex");
+    expect(
+      formatComposerRuntimeSummary({ runtime: "codex", command: "codex", modelLabel: "Codex CLI" }),
+    ).toBe("Codex");
+    expect(formatComposerRuntimeSummary({ runtime: "" })).toBe("");
   });
 });

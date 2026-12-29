@@ -741,16 +741,17 @@ export function ChetComposer({
                     data-chet-runtime-pill
                     disabled={isUploading}
                     onClick={onEditRuntime}
-                    title={t("modals:chet.edit.menu")}
+                    title={`${t("modals:chet.edit.menu")} · ${runtimeLabel}`}
                     aria-label={`${t("modals:chet.edit.menu")}: ${runtimeLabel}`}
-                    className="inline-flex h-7 max-w-[10rem] items-center rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
+                    className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[12rem] items-center rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
                   >
                     <span className="truncate">{runtimeLabel}</span>
                   </button>
                 ) : (
                   <span
                     data-chet-runtime-pill
-                    className="inline-flex h-7 max-w-[10rem] items-center px-2 text-xs font-medium text-[var(--color-text-secondary)]"
+                    title={runtimeLabel}
+                    className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[12rem] items-center px-2 text-xs font-medium text-[var(--color-text-secondary)]"
                   >
                     <span className="truncate">{runtimeLabel}</span>
                   </span>

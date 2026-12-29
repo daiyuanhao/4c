@@ -3,7 +3,8 @@ import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useComposerStore } from "../../stores/useComposerStore";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useModalStore } from "../../stores";
+import type { Actor } from "../../types";
 import type { DirectMemberWake } from "../../hooks/chat/useDirectMemberWake";
 import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
 import { ChatComposer } from "./ChatComposer";
@@ -25,8 +26,20 @@ function DesktopHarness({
   sharedChat = false,
   mentionSuggestions = [],
   actors = [
-    { id: "claude-1", title: "claude-1", runtime: "claude", role: "foreman" },
-    { id: "design", title: "design", runtime: "antigravity", role: "peer" },
+    {
+      id: "claude-1",
+      title: "claude-1",
+      runtime: "claude",
+      role: "foreman",
+      command: ["claude", "--model", "opus", "--effort", "high"],
+    },
+    {
+      id: "design",
+      title: "design",
+      runtime: "antigravity",
+      role: "peer",
+      command: ["agy", "--model", "claude-opus-4-6-thinking"],
+    },
   ],
 }: {
   initialTokens?: string[];
@@ -39,7 +52,7 @@ function DesktopHarness({
   destGroupId?: string;
   sharedChat?: boolean;
   mentionSuggestions?: ComposerMentionSuggestion[];
-  actors?: Array<{ id: string; title: string; runtime: string; role: "foreman" | "peer" }>;
+  actors?: Actor[];
 }) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -191,12 +204,58 @@ describe("ChatComposer desktop slim layout", () => {
     expect(button.getAttribute("aria-label")).toBe("sendMessage");
   });
 
-  it("普通工作组聊天输入框不再展示引擎模式胶囊（仅 Chet 对话框展示）", async () => {
-    await act(async () => root.render(<DesktopHarness key="default" />));
-    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+  it("工作组聊天输入框按唯一目标展示引擎、模型与思考强度，点击打开成员配置，多目标时隐藏", async () => {
+    const openActorEditor = vi.fn();
+    const originalOpenActorEditor = useModalStore.getState().openActorEditor;
+    useModalStore.setState({ openActorEditor });
+    try {
+      await act(async () => root.render(<DesktopHarness key="default" />));
+      const defaultPill = host.querySelector<HTMLButtonElement>("[data-composer-runtime-pill]")!;
+      expect(defaultPill).not.toBeNull();
+      expect(defaultPill.textContent).toBe("Claude Code · opus · high");
+      expect(defaultPill.textContent).not.toContain("ACP");
+      expect(defaultPill.textContent).not.toContain("CLI");
+      await act(async () => defaultPill.click());
+      expect(openActorEditor).toHaveBeenCalledWith(expect.objectContaining({ id: "claude-1" }));
 
-    await act(async () => root.render(<DesktopHarness key="design" initialTokens={["design"]} />));
-    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+      await act(async () =>
+        root.render(<DesktopHarness key="design" initialTokens={["design"]} />),
+      );
+      const designPill = host.querySelector<HTMLButtonElement>("[data-composer-runtime-pill]")!;
+      expect(designPill.textContent).toBe("Antigravity · claude-opus-4-6-thinking");
+
+      await act(async () =>
+        root.render(
+          <DesktopHarness
+            key="codex-direct"
+            directRecipientId="codex-1"
+            directRecipientName="codex-1"
+            actors={[
+              {
+                id: "codex-1",
+                title: "codex-1",
+                runtime: "codex",
+                role: "foreman",
+                command: ["codex", "-m", "gpt-5.4", "-c", "model_reasoning_effort=xhigh"],
+              },
+            ]}
+          />,
+        ),
+      );
+      expect(host.querySelector("[data-composer-runtime-pill]")?.textContent).toBe(
+        "Codex · gpt-5.4 · xhigh",
+      );
+
+      await act(async () =>
+        root.render(<DesktopHarness key="multi" initialTokens={["claude-1", "design"]} />),
+      );
+      expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+
+      await act(async () => root.render(<DesktopHarness key="all" initialTokens={["@all"]} />));
+      expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
+    } finally {
+      useModalStore.setState({ openActorEditor: originalOpenActorEditor });
+    }
   });
 
   it("共享工作组的成员直聊 Tab 下点击或回车 @ 成员直接插入正文，不吞掉 @ 也不改隐藏收件人", async () => {

@@ -78,6 +78,7 @@ import {
 } from "../../utils/suggestedUserMessage";
 import { ComposerRecipientsRow } from "./ComposerRecipientsRow";
 import { useComposerTextareaAutoResize } from "./useComposerTextareaAutoResize";
+import { formatComposerRuntimeSummary } from "../../components/modals/runtimeModelCommand";
 import { mergeVoiceComposerDraftText } from "./voice-secretary/voiceComposerDraftRouting";
 import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { clipboardFiles } from "../../utils/clipboardFiles";
@@ -291,6 +292,7 @@ export function ChatComposer({
   // re-render per keystroke.
   const composerText = useComposerStore((s) => s.composerText);
   const isWebAdmin = useUIStore((s) => s.isWebAdmin);
+  const webReadOnly = useUIStore((s) => s.webReadOnly);
   const composerHistoryRef = useRef<ComposerHistorySession | null>(null);
   const [mentionComposing, setMentionComposing] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -1044,6 +1046,55 @@ export function ChatComposer({
     nonInternalLocalActors.length <= 1 &&
     toTokens.length === 0 &&
     visibleUnavailableRecipients.length === 0;
+  // 与 Chet 输入栏一致：仅当目标成员唯一且属于本机工作组时，展示当前引擎、模型与思考强度。
+  const primaryTargetActor = useMemo(() => {
+    if (fixedReply || (destGroupId && destGroupId !== selectedGroupId)) return null;
+    if (directRecipientId) {
+      return actors.find((actor) => actor.id === directRecipientId) ?? null;
+    }
+    if (toTokens.length > 0) {
+      if (toTokens.length !== 1) return null;
+      const token = toTokens[0];
+      if (!token.startsWith("@")) {
+        return actors.find((actor) => actor.id === token) ?? null;
+      }
+      if (token === "@foreman") {
+        return nonInternalLocalActors.find((actor) => actor.role === "foreman") ?? null;
+      }
+      if (token === "@all" && nonInternalLocalActors.length === 1) {
+        return nonInternalLocalActors[0];
+      }
+      return null;
+    }
+    if (sharedChat) {
+      return sharedDefaultRecipientId
+        ? (actors.find((actor) => actor.id === sharedDefaultRecipientId) ?? null)
+        : null;
+    }
+    if (nonInternalLocalActors.length === 1) return nonInternalLocalActors[0];
+    return nonInternalLocalActors.find((actor) => actor.role === "foreman") ?? null;
+  }, [
+    actors,
+    destGroupId,
+    directRecipientId,
+    fixedReply,
+    nonInternalLocalActors,
+    selectedGroupId,
+    sharedChat,
+    sharedDefaultRecipientId,
+    toTokens,
+  ]);
+  const composerRuntimePill = useMemo(() => {
+    if (!primaryTargetActor) return null;
+    const summary = formatComposerRuntimeSummary({
+      runtime: String(primaryTargetActor.effective_runtime || primaryTargetActor.runtime || ""),
+      command: primaryTargetActor.command,
+      modelLabel: primaryTargetActor.model_label,
+    });
+    if (!summary) return null;
+    const actorTitle = memberNames.get(primaryTargetActor.id) || primaryTargetActor.id;
+    return { actor: primaryTargetActor, summary, actorTitle };
+  }, [memberNames, primaryTargetActor]);
   const composerToolButtonClassName = classNames(
     "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
     !attachDisabled
@@ -1541,7 +1592,32 @@ export function ChatComposer({
                   {t("workView.memberWaking", { name: directMemberDisplayName })}
                 </span>
               ) : null}
-              <div className="ml-auto flex shrink-0 items-center @min-[480px]/composer:ml-0">
+              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 @min-[480px]/composer:ml-0">
+                {composerRuntimePill ? (
+                  !webReadOnly ? (
+                    <button
+                      type="button"
+                      data-composer-runtime-pill
+                      disabled={!selectedGroupId || busy === "send"}
+                      onClick={() =>
+                        useModalStore.getState().openActorEditor(composerRuntimePill.actor)
+                      }
+                      title={`${composerRuntimePill.actorTitle} · ${composerRuntimePill.summary}`}
+                      aria-label={`${composerRuntimePill.actorTitle}: ${composerRuntimePill.summary}`}
+                      className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[11rem] items-center rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
+                    >
+                      <span className="truncate">{composerRuntimePill.summary}</span>
+                    </button>
+                  ) : (
+                    <span
+                      data-composer-runtime-pill
+                      title={`${composerRuntimePill.actorTitle} · ${composerRuntimePill.summary}`}
+                      className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[11rem] items-center px-2 text-xs font-medium text-[var(--color-text-secondary)]"
+                    >
+                      <span className="truncate">{composerRuntimePill.summary}</span>
+                    </span>
+                  )
+                ) : null}
                 <ComposerSendControl
                   wakeOnSend={wakeOnSend}
                   onSend={onSendMessage}

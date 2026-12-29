@@ -4,7 +4,8 @@
 // - Claude: `--model <model>` and `--effort <effort>`
 // - Antigravity: `--model <model>`; a reasoning level is part of the model ID.
 
-import type { Actor } from "../../types";
+import { RUNTIME_INFO, type Actor } from "../../types";
+import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
 
 export type ModelRuntime = "codex" | "claude" | "antigravity";
 
@@ -70,4 +71,30 @@ export function canSwitchActorModel(actor: Actor): boolean {
     // A linked Runtime Profile owns the command; it is changed in the Profile.
     !String(actor.profile_id || "").trim()
   );
+}
+
+/**
+ * 格式化输入栏右下角统一的运行时摘要：`引擎 · 模型 · 思考强度`（不含 CLI / ACP 后缀）。
+ * Chet 与 Group 共用，优先从有效启动命令提取模型与思考强度。
+ */
+export function formatComposerRuntimeSummary(args: {
+  runtime: string;
+  command?: string | string[] | null;
+  modelLabel?: string | null;
+}): string {
+  const runtime = String(args.runtime || "").trim();
+  if (!runtime) return "";
+  const baseLabel = (RUNTIME_INFO[runtime]?.label || runtime).replace(/\s+CLI$/i, "");
+  const commandStr = formatRuntimeCommand(args.command);
+  const model = readModel(commandStr);
+  const effort = isModelRuntime(runtime) ? readEffort(runtime, commandStr) : "";
+  const fallbackModel = !model
+    ? String(args.modelLabel || "")
+        .trim()
+        .replace(/\s+CLI$/i, "")
+    : "";
+  const effectiveModel =
+    model ||
+    (fallbackModel && fallbackModel.toLowerCase() !== baseLabel.toLowerCase() ? fallbackModel : "");
+  return [baseLabel, effectiveModel, effort].filter(Boolean).join(" · ");
 }
