@@ -1378,8 +1378,11 @@
     "contextIncomplete": "Some earlier context is not loaded."
   },
   "timelineUpdates": {
+    "send_one": "{{count}} message",
     "send": "{{count}} messages",
+    "mail_one": "{{count}} mail item",
     "mail": "{{count}} mail items",
+    "progress_one": "{{count}} progress update",
     "progress": "{{count}} progress updates"
   },
   "internalChatter": {
@@ -1598,5 +1601,25 @@
     "multiWorkingMore": "{{names}} and {{count}} total working",
     "delegationDone": "{{name}} finished",
     "delegationSent": "Dispatched to {{name}}"
+  },
+  "branchInNewChat": "Branch in new chat",
+  "chetSessions": {
+    "tabListLabel": "{{name}} sessions",
+    "newTab": "New session",
+    "untitled": "New session",
+    "closeTab": "Archive {{title}}",
+    "rename": "Rename session",
+    "archived": "Archived sessions",
+    "restore": "Restore",
+    "branchedFrom": "Branched from {{source}}",
+    "viewSource": "Open source",
+    "limitReached": "All concurrent session slots are busy. Wait for one to finish or stop one first.",
+    "sessionsFull": "The maximum number of sessions has been reached. Reuse an existing session.",
+    "sessionArchived": "This session is archived. Restore it before sending a message.",
+    "sessionNotFound": "This session could not be found.",
+    "sessionInvalid": "Invalid session title or action.",
+    "branchNotReady": "Wait for this turn to finish before branching.",
+    "branchInvalid": "This message cannot be branched.",
+    "actionFailed": "Session action failed."
   }
 }

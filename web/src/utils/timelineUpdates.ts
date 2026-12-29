@@ -12,14 +12,16 @@ export function groupUpdates<Row, Update, Fold>(
   select: (row: Row) => Update | undefined,
   fold: (updates: Update[]) => readonly Fold[],
   keyOf: (update: Update) => string | undefined,
+  minRun = 2,
 ): (Row | Fold)[] {
   const result: (Row | Fold)[] = [];
   let run: Update[] = [];
   let key: string | undefined;
   const flush = (end: number) => {
-    if (run.length === 1) result.push(rows[end - 1]);
-    if (run.length > 1) {
+    if (run.length >= minRun) {
       for (const row of fold(run)) result.push(row);
+    } else if (run.length > 0) {
+      for (let i = end - run.length; i < end; i++) result.push(rows[i]);
     }
     run = [];
   };

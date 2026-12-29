@@ -58,13 +58,23 @@ export function InternalChatterRow({
           open={group.open}
           onToggle={onToggle}
           senders={recentSenders(group.events, sender)}
-          preview={[sender(latest), line(latest)].filter(Boolean).join(" · ")}
+          preview={[participants || sender(latest), line(latest)].filter(Boolean).join(" · ")}
           title={title}
         />
       </div>
     );
   }
   const member = message._chatterMember!;
+  if (member.solo) {
+    return (
+      <div
+        data-update-member={member.key}
+        className="relative ml-3 min-w-0 border-l border-[var(--glass-border-subtle)] pl-2 py-1.5 sm:pl-3 motion-safe:animate-[fade-in_160ms_ease-out]"
+      >
+        {children}
+      </div>
+    );
+  }
   return (
     <UpdateMember
       detailKey={member.key}

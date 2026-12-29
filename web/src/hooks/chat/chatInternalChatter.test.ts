@@ -279,7 +279,9 @@ describe("chatInternalChatter", () => {
       { ...connect, dst_instance_id: "host-2" },
       connect,
     ].map((dataExtra, i) => msg(String(i), "agent", ["peer"], { dataExtra }));
-    expect(collapseInternalAgentChatter(entries, { enabled: true })).toEqual(entries);
+    expect(collapseInternalAgentChatter(entries, { enabled: true }).map((row) => row.id)).toEqual(
+      entries.map((entry) => `chatter:${entry.id}`),
+    );
     const rows = collapseInternalAgentChatter(
       [
         msg("1", "dev", ["peer"], { dataExtra: remote }),
@@ -297,7 +299,11 @@ describe("chatInternalChatter", () => {
       msg("b", "dev", ["lead"], { dataExtra: foreign }),
       msg("c", "dev", ["lead"], { dataExtra: foreign }),
     ];
-    expect(collapseInternalAgentChatter(messages, { enabled: true })).toEqual(messages);
+    expect(collapseInternalAgentChatter(messages, { enabled: true }).map((row) => row.id)).toEqual([
+      "chatter:a",
+      "b",
+      "c",
+    ]);
   });
 
   it("matches the exact task set across senders without absorbing unrelated or untagged updates", () => {
@@ -321,9 +327,9 @@ describe("chatInternalChatter", () => {
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
     expect(rows.map((row) => row.id)).toEqual([
-      "a",
-      "b",
-      "c",
+      "chatter:a",
+      "chatter:b",
+      "chatter:c",
       "chatter:d",
       "chatter:f",
       "chatter:h",
@@ -344,13 +350,13 @@ describe("chatInternalChatter", () => {
       entry("d", "checked T23 as well", "T22"),
     ];
     expect(collapseInternalAgentChatter(events, { enabled: true }).map((row) => row.id)).toEqual([
-      "a",
-      "b",
+      "chatter:a",
+      "chatter:b",
       "chatter:c",
     ]);
   });
 
-  it("collapses contiguous internal segments into single placeholder rows and preserves surrounding user messages", () => {
+  it("collapses contiguous and solo internal segments into compact fold rows while preserving user messages", () => {
     const events = [
       msg("e1", "user", ["claude-1"]),
       msg("e2", "claude-1", ["design"]),
@@ -365,7 +371,16 @@ describe("chatInternalChatter", () => {
     expect(collapsed[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["e2", "e3"]);
     expect(collapsed[1]._chatterGroup?.senders).toEqual(["claude-1", "design"]);
     expect(collapsed[2].id).toBe("e4");
-    expect(collapsed[3]).toBe(events[4]);
+    expect(collapsed[3]._chatterGroup?.groupId).toBe("chatter:e5");
+    expect(collapsed[3]._chatterGroup?.events.map((e) => e.id)).toEqual(["e5"]);
+
+    // 展开单条折叠行时直接展示全文（solo=true, open=true），无需点击第二层。
+    const expandedSolo = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices: new Map([["chatter:e5", true]]),
+    });
+    expect(expandedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "chatter:e5", "e5"]);
+    expect(expandedSolo[4]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
   });
 
   it("reveals segments that are explicitly expanded or contain a jump/highlight target", () => {
@@ -393,7 +408,7 @@ describe("chatInternalChatter", () => {
     expect(revealedByJump[3]._chatterMember?.open).toBe(true);
   });
 
-  it("resolves only members of an actual fold to its stable header", () => {
+  it("resolves members of folded chatter segments to their stable header", () => {
     const events = [
       msg("e1", "user", ["claude-1"]),
       msg("e2", "claude-1", ["design"]),
@@ -403,7 +418,7 @@ describe("chatInternalChatter", () => {
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
     expect(findChatterGroupIdForEvent(rows, "e3")).toBe("chatter:e2");
-    expect(findChatterGroupIdForEvent(rows, "e5")).toBeNull();
+    expect(findChatterGroupIdForEvent(rows, "e5")).toBe("chatter:e5");
     expect(findChatterGroupIdForEvent(rows, "e1")).toBeNull();
     expect(collapseInternalAgentChatter(events, { enabled: false })).toBe(events);
   });
@@ -421,7 +436,7 @@ describe("chatInternalChatter", () => {
       msg("f", "two", ["one"]),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "d", "chatter:e"]);
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "chatter:d", "chatter:e"]);
     expect(rows[1]).toBe(plain);
   });
 
@@ -439,7 +454,9 @@ describe("chatInternalChatter", () => {
     msg("b", "svc:chet", ["peer"]),
   ])("does not let a visible event join or bridge a fold ($by)", (boundary) => {
     const events = [msg("a", "agent", ["peer"]), boundary, msg("c", "agent", ["peer"])];
-    expect(collapseInternalAgentChatter(events, { enabled: true })).toEqual(events);
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "b", "chatter:c"]);
+    expect(rows[1]).toBe(boundary);
   });
 
   it("keeps a fold steady while its message waits for a busy member and is tried again", () => {
@@ -463,7 +480,7 @@ describe("chatInternalChatter", () => {
       ).map((row) => row.id);
     expect(rows("failed", "actor_busy")).toEqual(["chatter:a"]);
     expect(rows("claimed", "actor_busy")).toEqual(["chatter:a"]);
-    expect(rows("failed")).toEqual(["a", "b"]);
+    expect(rows("failed")).toEqual(["chatter:a", "b"]);
   });
 
   it("formats sender-to-recipient directions clearly for single, multi-recipient, fan-in, and two-way chatter", () => {

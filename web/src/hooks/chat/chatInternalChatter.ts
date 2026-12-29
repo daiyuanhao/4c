@@ -32,7 +32,7 @@ export interface InternalChatterGroupMeta {
 export type ChatDisplayEvent = LedgerEvent & {
   /** A header keeps its own row while expanded members keep their original event IDs. */
   _chatterGroup?: InternalChatterGroupMeta;
-  _chatterMember?: { key: string; open: boolean };
+  _chatterMember?: { key: string; open: boolean; solo?: boolean };
 };
 
 const USER_VISIBLE_TARGETS = new Set(["user", "@user", "@all", "all"]);
@@ -299,7 +299,7 @@ function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean
   );
 }
 
-/** Preserve the raw list for replies and navigation. A lone update needs no disclosure. */
+/** Preserve the raw list for replies and navigation. Single agent-to-agent updates also fold into one compact row. */
 export function collapseInternalAgentChatter(
   messages: readonly LedgerEvent[],
   options: {
@@ -321,6 +321,7 @@ export function collapseInternalAgentChatter(
       const ids = events.map((event) => event.id!);
       const groupId = updateFoldKey(ids, choices);
       const open = choices.get(groupId) ?? (!!visible?.size && ids.some((id) => visible.has(id)));
+      const solo = events.length === 1;
       const group = { groupId, open, events, ...collectParticipants(events) };
       const rows: ChatDisplayEvent[] = [
         {
@@ -338,13 +339,19 @@ export function collapseInternalAgentChatter(
           const key = updateDetailKey(event.id!);
           rows.push({
             ...event,
-            _chatterMember: { key, open: choices.get(key) ?? !!visible?.has(event.id!) },
+            // 单条协作展开折叠头后直接展示全文，避免再点第二层开关。
+            _chatterMember: {
+              key,
+              open: solo ? true : (choices.get(key) ?? !!visible?.has(event.id!)),
+              solo,
+            },
           });
         }
       }
       return rows;
     },
     chatterKey,
+    1,
   );
 }
 
