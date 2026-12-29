@@ -193,7 +193,7 @@ describe("ChetWorkspace", () => {
     const html = renderToStaticMarkup(
       <ChetWorkspace
         {...chetPanelSettingsProps()}
-        chet={chetConversationStub()}
+        chet={chetConversationStub({ lifecycle: "running" })}
         isActive
         isDark
         isSmallScreen={false}
@@ -213,10 +213,30 @@ describe("ChetWorkspace", () => {
     expect(html).not.toContain("codexVoiceStop");
     expect(html).toContain("embedded-analyst-terminal");
     expect(html).toContain('data-visible="false"');
-    expect(html).toContain("data-codex-voice-analyst-bar");
+    // 与工作组 AppHeader 对齐：正常运行态顶部不再展示编辑铅笔、运行状态下拉和活动摘要文字。
+    expect(html).not.toContain("data-chet-header-edit");
+    expect(html).not.toContain("data-codex-voice-analyst-bar");
+    expect(html).not.toContain("data-chet-state-pill");
     expect(html).not.toContain("codexVoiceHideAnalyst");
     expect(html).not.toContain("External terminal diagnostics");
     expect(html).not.toContain("Alpha");
+  });
+
+  it("shows a compact state pill in the header only when Chet is stopped or transitioning", () => {
+    const html = renderToStaticMarkup(
+      <ChetWorkspace
+        {...chetPanelSettingsProps()}
+        chet={chetConversationStub({ lifecycle: "stopped" })}
+        isActive
+        isDark={false}
+        isSmallScreen={false}
+        controller={controller()}
+        onOpenSidebar={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    expect(html).toContain('data-chet-state-pill="stop"');
+    expect(html).not.toContain("data-chet-header-edit");
   });
 
   it("shows a call's lines saved to Chet's history, and nothing a member call keeps on the page", () => {

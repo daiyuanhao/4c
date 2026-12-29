@@ -356,4 +356,70 @@ describe("ChetSidebarSection", () => {
       "modals:chet.state.working",
     );
   });
+
+  it("offers New session in the sidebar Chet menu and confirms it in-app without window.confirm", async () => {
+    const newSession = vi.fn();
+    const confirm = vi.fn(() => false);
+    const originalConfirm = window.confirm;
+    Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
+    useChetsStore.setState({
+      controls: {
+        __default__: {
+          lifecycle: "running",
+          busy: false,
+          starting: false,
+          stopping: false,
+          restarting: false,
+          callEngaged: false,
+          analystWorking: false,
+          restartRequired: false,
+          hasSession: true,
+          hasAnalyst: true,
+          start: vi.fn(),
+          stop: vi.fn(),
+          restart: vi.fn(),
+          newSession,
+          edit: vi.fn(),
+        },
+      },
+    });
+    try {
+      await act(async () =>
+        root.render(
+          <ChetSidebarSection
+            voice={makeVoice()}
+            isCollapsed={false}
+            isDark
+            onSelectChet={vi.fn()}
+          />,
+        ),
+      );
+      const row = host.querySelector('[data-sidebar-chet-id="default"]')!;
+      const trigger = row.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+      expect(trigger).not.toBeNull();
+      await act(async () => trigger!.click());
+
+      const menuItem = [
+        ...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.includes("actors:newSession"));
+      expect(menuItem).toBeDefined();
+      await act(async () => menuItem!.click());
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(newSession).not.toHaveBeenCalled();
+      const dialog = document.body.querySelector<HTMLElement>("[data-chet-new-session-confirm]");
+      expect(dialog?.textContent).toContain("modals:codexVoiceNewAnalystConfirm");
+
+      const confirmButton = [...dialog!.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "actors:newSession",
+      );
+      expect(confirmButton).toBeDefined();
+      await act(async () => confirmButton!.click());
+
+      expect(newSession).toHaveBeenCalledTimes(1);
+      expect(document.body.querySelector("[data-chet-new-session-confirm]")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "confirm", { configurable: true, value: originalConfirm });
+    }
+  });
 });

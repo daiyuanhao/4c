@@ -264,7 +264,9 @@ describe("ChetWorkspace settings navigation", () => {
     expect(
       host.querySelector('header button[aria-controls="codex-voice-analyst-pane"]'),
     ).toBeNull();
-    expect(host.querySelector("header button[data-group-run-controls]")).not.toBeNull();
+    // 正常运行态顶部不再展示编辑铅笔与运行状态下拉（对齐工作组 AppHeader，控制入口统一在侧栏菜单）。
+    expect(host.querySelector("header button[data-group-run-controls]")).toBeNull();
+    expect(host.querySelector("header [data-chet-header-edit]")).toBeNull();
     expect(terminal?.getAttribute("data-visible")).toBe("false");
     await act(async () => root.unmount());
   });

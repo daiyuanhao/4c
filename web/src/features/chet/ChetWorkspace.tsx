@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
-import { ClockIcon, EditIcon } from "../../components/Icons";
+import { ClockIcon } from "../../components/Icons";
 import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
 import { ProcessRecoveryDialog } from "../../components/modals/ProcessRecoveryDialog";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
@@ -10,11 +10,7 @@ import { Button } from "../../components/ui/button";
 import { IconButton } from "../../components/ui/icon-button";
 import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import { isAutoRecoveringAnalystDisconnect } from "../codexVoice/codexVoiceAttention";
-import {
-  ChetActivitySummary,
-  ChetActivityToggle,
-  CodexVoiceAnalystPane,
-} from "../codexVoice/CodexVoiceConsolePanes";
+import { ChetActivityToggle, CodexVoiceAnalystPane } from "../codexVoice/CodexVoiceConsolePanes";
 import { codexVoiceAnalystReadinessProblem } from "../codexVoice/codexVoiceControllerText";
 import { CodexVoiceSplitLayout } from "../codexVoice/CodexVoiceSplitLayout";
 import type { useCodexVoiceAnalystSettings } from "../codexVoice/useCodexVoiceAnalystSettings";
@@ -40,7 +36,7 @@ import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetEditDialog } from "./ChetEditDialog";
 import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./ChetPersonalDialog";
 import { ChetHead } from "./ChetHead";
-import { ChetHeadActions, ChetUnattendedSwitch } from "./ChetHeadActions";
+import { ChetUnattendedSwitch } from "./ChetHeadActions";
 import { ChetImChannelsBadge } from "./ChetImChannelsBadge";
 import { ChetLinkedGroupsPicker, ChetLinkedGroupsStrip } from "./ChetLinkedGroupsBar";
 import { chetConfirmationGeneration } from "./chetLifecycle";
@@ -141,9 +137,16 @@ export function ChetWorkspace({
     void chet.stopChet();
   }, [chet]);
 
+  const handleNewSession = useCallback(() => {
+    void controller.startNewAnalyst();
+  }, [controller]);
+
   // Register control handles for the sidebar menu so this Chet can be edited or controlled from any view.
   const lifecycleBusy = chet.lifecycleAction !== null || Boolean(controller.startingNewAnalyst);
   const hasSession = Boolean(chet.status?.generation);
+  const hasAnalyst = Boolean(controller.analyst);
+  const startingNewSession = Boolean(controller.startingNewAnalyst);
+  const restartRequired = Boolean(chet.status?.restart_required);
   useEffect(() => {
     setControls(controlKey, {
       lifecycle: chet.lifecycle,
@@ -151,25 +154,35 @@ export function ChetWorkspace({
       starting: chet.lifecycleAction === "start",
       stopping: chet.lifecycleAction === "stop",
       restarting: chet.lifecycleAction === "restart",
+      startingNewSession,
       callEngaged: controller.isEngaged,
+      analystWorking: controller.analystWorking,
+      restartRequired,
       hasSession,
+      hasAnalyst,
       start: handleStart,
       stop: handleStop,
       restart,
+      newSession: handleNewSession,
       edit: openEditor,
     });
   }, [
     chet.lifecycle,
     chet.lifecycleAction,
     controlKey,
+    controller.analystWorking,
     controller.isEngaged,
+    handleNewSession,
     handleStart,
     handleStop,
+    hasAnalyst,
     hasSession,
     lifecycleBusy,
     openEditor,
     restart,
+    restartRequired,
     setControls,
+    startingNewSession,
   ]);
 
   useEffect(() => () => clearControls(controlKey), [clearControls, controlKey]);
@@ -328,6 +341,56 @@ export function ChetWorkspace({
       }
     : undefined;
 
+  // 与工作组 AppHeader 对齐：正常运行态顶部保持零噪音，仅在非运行态或切换中展示克制微胶囊。
+  const headerStatePill = useMemo(() => {
+    if (chet.lifecycleAction === "start") {
+      return { key: "transition" as const, text: t("actors:launching"), tone: "muted" as const };
+    }
+    if (chet.lifecycleAction === "stop") {
+      return {
+        key: "transition" as const,
+        text: t("modals:codexVoicePhase.stopping"),
+        tone: "muted" as const,
+      };
+    }
+    if (chet.lifecycleAction === "restart") {
+      return {
+        key: "transition" as const,
+        text: t("modals:chet.restarting"),
+        tone: "muted" as const,
+      };
+    }
+    if (startingNewSession) {
+      return {
+        key: "transition" as const,
+        text: t("modals:chet.startingNewSession"),
+        tone: "muted" as const,
+      };
+    }
+    if (chet.lifecycle === "stopped" || chet.lifecycle === "not_started") {
+      return {
+        key: "stop" as const,
+        text: t("layout:statusStopped"),
+        tone: "muted" as const,
+        actionLabel: t("actors:launch"),
+        onClick: handleStart,
+      };
+    }
+    if (chet.lifecycle === "stop_pending") {
+      return {
+        key: "paused" as const,
+        text: t("layout:statusPaused"),
+        tone: "amber" as const,
+        actionLabel: t("modals:chet.lifecycle.retryStop"),
+        onClick: handleStop,
+      };
+    }
+    if (chet.lifecycle === "paused_busy") {
+      return { key: "paused" as const, text: t("layout:statusPaused"), tone: "amber" as const };
+    }
+    return null;
+  }, [chet.lifecycle, chet.lifecycleAction, handleStart, handleStop, startingNewSession, t]);
+
   return (
     <>
       {isActive ? (
@@ -370,39 +433,59 @@ export function ChetWorkspace({
               >
                 {name}
               </h1>
-              {!isSmallScreen ? (
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
-                  onClick={openEditor}
-                  label={t("modals:chet.edit.menu")}
-                  data-chet-header-edit
-                >
-                  <EditIcon size={15} strokeWidth={1.35} aria-hidden="true" />
-                </IconButton>
+              {headerStatePill ? (
+                !webReadOnly && headerStatePill.onClick ? (
+                  <button
+                    type="button"
+                    data-chet-state-pill={headerStatePill.key}
+                    disabled={lifecycleBusy}
+                    title={headerStatePill.actionLabel}
+                    aria-label={`${headerStatePill.text} · ${headerStatePill.actionLabel}`}
+                    onClick={headerStatePill.onClick}
+                    className={
+                      headerStatePill.tone === "amber"
+                        ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/20 disabled:opacity-50 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300 dark:hover:bg-amber-400/20"
+                        : "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/70 px-2 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
+                    }
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={
+                        headerStatePill.tone === "amber"
+                          ? "h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
+                          : "h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)]"
+                      }
+                    />
+                    <span>{headerStatePill.text}</span>
+                  </button>
+                ) : (
+                  <span
+                    role="status"
+                    data-chet-state-pill={headerStatePill.key}
+                    title={headerStatePill.text}
+                    className={
+                      headerStatePill.tone === "amber"
+                        ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+                        : "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/70 px-2 text-[11px] font-medium text-[var(--color-text-secondary)]"
+                    }
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={
+                        headerStatePill.tone === "amber"
+                          ? "h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
+                          : "h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)]"
+                      }
+                    />
+                    <span>{headerStatePill.text}</span>
+                  </span>
+                )
               ) : null}
-              <ChetHeadActions
-                controller={controller}
-                chet={chet}
-                onEdit={isSmallScreen ? openEditor : undefined}
-              />
               <ChetImChannelsBadge
                 channels={chet.status?.im_channels || []}
                 onOpenSettings={openImChannelSettings}
                 onRetried={() => void controller.refresh()}
               />
-              {splitLayout ? (
-                <ChetActivitySummary
-                  controller={controller}
-                  analystPhase={analystPhase}
-                  notReady={Boolean(analystProblem)}
-                  attentionCount={attentionCount}
-                  expanded={effectiveAnalystExpanded}
-                  lifecycle={chet.lifecycle}
-                />
-              ) : null}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">

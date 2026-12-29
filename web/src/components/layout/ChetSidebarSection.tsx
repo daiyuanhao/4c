@@ -10,6 +10,8 @@ import {
   StopIcon,
 } from "../Icons";
 import { IconButton } from "../ui/icon-button";
+import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { ChetHead } from "../../features/chet/ChetHead";
 
 const ChetCreateDialog = lazy(() =>
@@ -56,9 +58,13 @@ export function ChetSidebarSection({
   isDark: boolean;
   onSelectChet: (chetId: string | null) => void;
 }) {
-  const { t } = useTranslation(["layout", "modals", "actors"]);
+  const { t } = useTranslation(["layout", "modals", "actors", "common"]);
   const [creating, setCreating] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [newSessionTarget, setNewSessionTarget] = useState<{
+    name: string;
+    run: () => void;
+  } | null>(null);
   const deleting =
     voice.canManageChets && voice.furtherChets.find((entry) => entry.id === deleteId);
   const summaries = useChetsStore((state) => state.summaries);
@@ -160,11 +166,39 @@ export function ChetSidebarSection({
             isActive={row.active}
             isCollapsed={isCollapsed}
             onSelect={() => onSelectChet(row.id)}
+            onRequestNewSession={(run) => setNewSessionTarget({ name: row.name, run })}
             onDelete={row.onDelete}
           />
         ))}
       </div>
 
+      {newSessionTarget ? (
+        <Dialog open onOpenChange={(open) => !open && setNewSessionTarget(null)}>
+          <DialogContent className="max-w-md gap-4 p-5" data-chet-new-session-confirm>
+            <DialogTitle className="pr-8">
+              {t("actors:newSession")} · {newSessionTarget.name}
+            </DialogTitle>
+            <DialogDescription className="leading-relaxed text-[var(--color-text-secondary)]">
+              {t("modals:codexVoiceNewAnalystConfirm")}
+            </DialogDescription>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setNewSessionTarget(null)}>
+                {t("common:cancel")}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const run = newSessionTarget.run;
+                  setNewSessionTarget(null);
+                  run();
+                }}
+              >
+                {t("actors:newSession")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {deleting ? (
         <ChetDeleteDialog key={deleting.id} chet={deleting} onClose={() => setDeleteId(null)} />
       ) : null}
@@ -194,6 +228,7 @@ function ChetSidebarItem({
   isActive,
   isCollapsed,
   onSelect,
+  onRequestNewSession,
   onDelete,
 }: {
   chetKey: string;
@@ -204,6 +239,7 @@ function ChetSidebarItem({
   isActive: boolean;
   isCollapsed: boolean;
   onSelect: () => void;
+  onRequestNewSession: (run: () => void) => void;
   /** Only a Chet the user added can be deleted. */
   onDelete?: () => void;
 }) {
@@ -229,6 +265,31 @@ function ChetSidebarItem({
         onClick: controls.stop,
       });
     } else if (lifecycle === "running") {
+      if (controls.hasAnalyst && controls.newSession) {
+        const runNewSession = controls.newSession;
+        const newSessionHint = controls.restartRequired
+          ? t("modals:chet.edit.restartRequired")
+          : controls.callEngaged
+            ? t("modals:chet.callHoldsChet")
+            : controls.analystWorking
+              ? t("modals:chet.newSessionWorking")
+              : undefined;
+        actions.push({
+          label: controls.startingNewSession
+            ? t("modals:chet.startingNewSession")
+            : t("actors:newSession"),
+          itemKey: "new-session",
+          icon: <PlusIcon size={15} />,
+          disabled:
+            controls.busy ||
+            controls.callEngaged ||
+            Boolean(controls.analystWorking) ||
+            Boolean(controls.restartRequired),
+          title: newSessionHint,
+          section: "run",
+          onClick: () => onRequestNewSession(runNewSession),
+        });
+      }
       if (controls.hasSession) {
         actions.push({
           label: controls.restarting ? t("modals:chet.restarting") : t("actors:relaunch"),

@@ -217,7 +217,7 @@ describe("Voice ACP console in ChetWorkspace", () => {
     expect(host.textContent).toContain("Synthetic provider failure");
   });
 
-  it("treats plain analyst_disconnected as calm auto-recovery in both collapsed bar and expanded pane", async () => {
+  it("treats plain analyst_disconnected as calm auto-recovery in the expanded pane", async () => {
     controller.analyst = {
       ...controller.analyst!,
       phase: "needs_attention",
@@ -228,11 +228,8 @@ describe("Voice ACP console in ChetWorkspace", () => {
     controller.analystWarning = "Analyst disconnected";
     backend.analyst = controller.analyst;
     await render(true, false);
-    const bar = host.querySelector("[data-codex-voice-analyst-bar]")!;
-    expect(bar.textContent).toContain("codexVoiceAnalystPhase.disconnected");
-    expect(bar.textContent).not.toContain("codexVoiceAnalystPhase.needs_attention");
-    expect(bar.querySelector('[data-status-tone="error"]')).toBeNull();
-    expect(bar.querySelector("[data-codex-voice-analyst-error-detail]")).toBeNull();
+    expect(host.querySelector("[data-codex-voice-analyst-bar]")).toBeNull();
+    expect(host.querySelector('[data-status-tone="error"]')).toBeNull();
 
     // Expanded pane stays calm as well and hides the top warning banner.
     await render(true, true);
