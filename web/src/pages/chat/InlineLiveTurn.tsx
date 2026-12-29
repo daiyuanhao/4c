@@ -1,10 +1,11 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Check, ChevronDown, ChevronRight, Circle, ListChecks, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { InlineTurnStopButton } from "./InlineTurnStopButton";
 import type { TurnStopControl } from "./useTurnStop";
 
 import { ActorAvatar } from "../../components/ActorAvatar";
+import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
 import { WorkStepTimeline } from "../../components/messageBubble/WorkStepTimeline";
@@ -28,7 +29,7 @@ import {
   type InlineToolStep,
 } from "./inlineLiveTurnModel";
 
-type InlineLiveTurnProps = {
+export type InlineLiveTurnProps = {
   groupId: string;
   model: InlineLiveTurnModel;
   isDark: boolean;
@@ -267,10 +268,9 @@ function DelegationInlineRow({ row, isDark }: { row: InlineDelegationRow; isDark
   );
 }
 
-function ActorLiveTurnRow({
+const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
   groupId,
   turn,
-  nowMs,
   isDark,
   readOnly,
   stopControl,
@@ -278,7 +278,6 @@ function ActorLiveTurnRow({
 }: {
   groupId: string;
   turn: InlineLiveActorTurn;
-  nowMs: number;
   isDark: boolean;
   readOnly?: boolean;
   stopControl?: TurnStopControl;
@@ -289,7 +288,6 @@ function ActorLiveTurnRow({
   const [thoughtExpanded, setThoughtExpanded] = useTurnDisclosure(disclosureKey, false);
   const [planExpanded, setPlanExpanded] = useState(false);
   const markdownContainerRef = useRef<HTMLDivElement | null>(null);
-  const elapsed = formatElapsedSeconds(turn.startedAtMs, nowMs);
   const completedCount = turn.completedTools.length;
   const completedPlanCount = turn.planSteps.filter((step) => step.status === "completed").length;
   const badge = useMemo(() => normalizeAvatarBadge(turn.avatarBadge), [turn.avatarBadge]);
@@ -480,17 +478,13 @@ function ActorLiveTurnRow({
                 >
                   {calmActionHeadline}
                 </span>
-                {elapsed ? (
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
-                    data-inline-live-elapsed
-                  >
-                    <span aria-hidden="true" className="opacity-50">
-                      ·
-                    </span>
-                    <span>{elapsed}</span>
-                  </span>
-                ) : null}
+                <LiveElapsedTimer
+                  startedAtMs={turn.startedAtMs}
+                  format={formatElapsedSeconds}
+                  showDot
+                  dataElapsed
+                  className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
+                />
                 {canToggleHeaderProcess ? (
                   headerDisclosureExpanded ? (
                     <ChevronDown className="h-3 w-3 shrink-0 text-[var(--color-text-tertiary)] opacity-70" />
@@ -643,7 +637,7 @@ function ActorLiveTurnRow({
       </div>
     </div>
   );
-}
+});
 
 function isDetailedLiveTurn(turn: InlineLiveActorTurn): boolean {
   return (
@@ -669,15 +663,13 @@ function isTurnAttention(turn: InlineLiveActorTurn): boolean {
  * 避免纵向重复堆叠多块占用聊天空间；点击可平滑展开查看每个成员状态并直达对应终端，
  * 若有成员等待权限确认或报错则在主行末尾直接透出轻量入口。
  */
-function CompactMultiTurnRow({
+const CompactMultiTurnRow = memo(function CompactMultiTurnRow({
   turns,
-  nowMs,
   isDark,
   stopControl,
   onOpenRuntimeActor,
 }: {
   turns: readonly InlineLiveActorTurn[];
-  nowMs: number;
   isDark: boolean;
   stopControl?: TurnStopControl;
   onOpenRuntimeActor: (actorId: string) => void;
@@ -701,7 +693,6 @@ function CompactMultiTurnRow({
     if (turn.startedAtMs === null) return min;
     return min === null ? turn.startedAtMs : Math.min(min, turn.startedAtMs);
   }, null);
-  const elapsed = formatElapsedSeconds(earliestStartedAtMs, nowMs);
 
   const visibleNames = turns.slice(0, 2).map((turn) => turn.actorLabel);
   const extraCount = turns.length - visibleNames.length;
@@ -783,17 +774,13 @@ function CompactMultiTurnRow({
                   {namesSummary}
                 </span>
 
-                {elapsed ? (
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
-                    data-inline-live-elapsed
-                  >
-                    <span aria-hidden="true" className="opacity-50">
-                      ·
-                    </span>
-                    <span>{elapsed}</span>
-                  </span>
-                ) : null}
+                <LiveElapsedTimer
+                  startedAtMs={earliestStartedAtMs}
+                  format={formatElapsedSeconds}
+                  showDot
+                  dataElapsed
+                  className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
+                />
 
                 {expanded ? (
                   <ChevronDown className="h-3 w-3 shrink-0 text-[var(--color-text-tertiary)] opacity-70" />
@@ -829,7 +816,6 @@ function CompactMultiTurnRow({
               >
                 {turns.map((turn) => {
                   const badge = normalizeAvatarBadge(turn.avatarBadge);
-                  const turnElapsed = formatElapsedSeconds(turn.startedAtMs, nowMs);
                   const turnAttention = isTurnAttention(turn);
                   const turnError = turn.phase === "error";
                   return (
@@ -864,11 +850,11 @@ function CompactMultiTurnRow({
                       >
                         {statusTextForTurn(turn, t)}
                       </span>
-                      {turnElapsed ? (
-                        <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
-                          {turnElapsed}
-                        </span>
-                      ) : null}
+                      <LiveElapsedTimer
+                        startedAtMs={turn.startedAtMs}
+                        format={formatElapsedSeconds}
+                        className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                      />
                       <InlineTurnStopButton turn={turn} control={stopControl} compact />
                       {turn.needsTerminalFallback ? (
                         <button
@@ -900,7 +886,7 @@ function CompactMultiTurnRow({
       </div>
     </div>
   );
-}
+});
 
 export const InlineLiveTurn = memo(function InlineLiveTurn({
   groupId,
@@ -910,15 +896,6 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
   stopControl,
   onOpenRuntimeActor,
 }: InlineLiveTurnProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (model.activeCount <= 0) return;
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [model.activeCount]);
-
   if (model.activeCount <= 0) return null;
 
   const detailedTurns: InlineLiveActorTurn[] = [];
@@ -935,7 +912,7 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
 
   return (
     <div
-      className="chat-reading-width animate-in fade-in-0 duration-150 ease-out motion-reduce:animate-none"
+      className="chat-reading-width [contain:layout_style] animate-in fade-in-0 duration-150 ease-out motion-reduce:animate-none"
       aria-live="polite"
       data-inline-live-turn
     >
@@ -944,7 +921,6 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
           key={turn.actorId}
           groupId={groupId}
           turn={turn}
-          nowMs={nowMs}
           isDark={isDark}
           readOnly={readOnly}
           stopControl={readOnly ? undefined : stopControl}
@@ -954,7 +930,6 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
       {collapseCompactGroup ? (
         <CompactMultiTurnRow
           turns={compactTurns}
-          nowMs={nowMs}
           isDark={isDark}
           stopControl={readOnly ? undefined : stopControl}
           onOpenRuntimeActor={onOpenRuntimeActor}
@@ -969,4 +944,22 @@ export const InlineLiveTurn = memo(function InlineLiveTurn({
       )}
     </div>
   );
+});
+
+export interface InlineLiveTurnChannel {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => InlineLiveTurnProps;
+}
+
+/**
+ * 稳定引用外壳：通过外部订阅通道接收流式更新，避免流式吐字期间每次生成新 JSX
+ * 击穿 VirtualMessageList 的 React.memo 引发整屏消息列表重渲染。
+ */
+export const SubscribedInlineLiveTurn = memo(function SubscribedInlineLiveTurn({
+  channel,
+}: {
+  channel: InlineLiveTurnChannel;
+}) {
+  const props = useSyncExternalStore(channel.subscribe, channel.getSnapshot, channel.getSnapshot);
+  return <InlineLiveTurn {...props} />;
 });

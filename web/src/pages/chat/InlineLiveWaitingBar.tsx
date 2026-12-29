@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { InlineTurnStopButton } from "./InlineTurnStopButton";
 import type { TurnStopControl } from "./useTurnStop";
 import { ActorAvatar } from "../../components/ActorAvatar";
+import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
 import { classNames } from "../../utils/classNames";
@@ -148,16 +149,11 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
   const { t } = useTranslation("chat");
   const { renderedTurns, leaving } = useStabilizedWaitingTurns(turns, streamActorIds);
   const [expanded, setExpanded] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (renderedTurns.length === 0) {
       setExpanded(false);
-      return;
     }
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
   }, [renderedTurns.length]);
 
   const structuredWaitingIds = useMemo(
@@ -181,7 +177,6 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
     if (turn.startedAtMs === null) return min;
     return min === null ? turn.startedAtMs : Math.min(min, turn.startedAtMs);
   }, null);
-  const elapsed = formatElapsedSeconds(earliestStartedAtMs, nowMs);
 
   const visibleNames = renderedTurns.slice(0, 2).map((turn) => turn.actorLabel);
   const extraCount = Math.max(0, renderedTurns.length - visibleNames.length);
@@ -254,16 +249,15 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                 : "translate-y-0 opacity-100 animate-in fade-in-0 slide-in-from-bottom-1 duration-200",
             )}
           >
-            {/* 多成员展开卡片：向上浮出，绝不推挤消息流 */}
+            {/* 多成员展开卡片：向上浮出，绝不推挤消息流（去掉高频区 backdrop-blur-xl 降低 GPU 重采样） */}
             {isMulti && expanded ? (
               <div
-                className="absolute bottom-full left-0 mb-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-black/[0.08] bg-[var(--color-bg-elevated)]/95 p-2 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.22)] backdrop-blur-xl dark:border-white/[0.1] dark:shadow-[0_14px_36px_-8px_rgba(0,0,0,0.68)]"
+                className="absolute bottom-full left-0 mb-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-black/[0.08] bg-[var(--color-bg-elevated)] p-2 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.22)] dark:border-white/[0.1] dark:shadow-[0_14px_36px_-8px_rgba(0,0,0,0.68)]"
                 data-inline-live-waiting-popover
               >
                 <ul className="space-y-1">
                   {renderedTurns.map((turn) => {
                     const badge = normalizeAvatarBadge(turn.avatarBadge);
-                    const turnElapsed = formatElapsedSeconds(turn.startedAtMs, nowMs);
                     const turnError = turn.phase === "error";
                     const turnAttention = isWaitingAttention(turn);
                     return (
@@ -297,11 +291,11 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                         >
                           {waitingStatusText(turn, t)}
                         </span>
-                        {turnElapsed ? (
-                          <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
-                            {turnElapsed}
-                          </span>
-                        ) : null}
+                        <LiveElapsedTimer
+                          startedAtMs={turn.startedAtMs}
+                          format={formatElapsedSeconds}
+                          className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                        />
                         <InlineTurnStopButton turn={turn} control={control} compact />
                         {turn.needsTerminalFallback ? (
                           <button
@@ -323,7 +317,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
               </div>
             ) : null}
 
-            <div className="inline-flex h-7 max-w-full items-center gap-2 rounded-full border border-black/[0.07] bg-[var(--color-chat-bg)]/90 px-2.5 text-[12px] leading-4 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.12)] backdrop-blur-md dark:border-white/[0.09] dark:shadow-[0_4px_14px_-4px_rgba(0,0,0,0.45)]">
+            <div className="inline-flex h-7 max-w-full items-center gap-2 rounded-full border border-black/[0.08] bg-[var(--color-chat-bg)] px-2.5 text-[12px] leading-4 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.12)] dark:border-white/[0.1] dark:shadow-[0_4px_14px_-4px_rgba(0,0,0,0.45)]">
               {isMulti ? (
                 <button
                   type="button"
@@ -351,11 +345,11 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                   <span className="min-w-0 truncate font-medium text-[var(--color-text-primary)]">
                     {multiLabel}
                   </span>
-                  {elapsed ? (
-                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
-                      {elapsed}
-                    </span>
-                  ) : null}
+                  <LiveElapsedTimer
+                    startedAtMs={earliestStartedAtMs}
+                    format={formatElapsedSeconds}
+                    className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                  />
                   {expanded ? (
                     <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
                   ) : (
@@ -393,11 +387,12 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                   >
                     {waitingStatusText(single, t)}
                   </span>
-                  {elapsed ? (
-                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
-                      · {elapsed}
-                    </span>
-                  ) : null}
+                  <LiveElapsedTimer
+                    startedAtMs={earliestStartedAtMs}
+                    format={formatElapsedSeconds}
+                    prefix="· "
+                    className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                  />
                   <InlineTurnStopButton turn={single} control={control} compact />
                   {single.needsTerminalFallback ? (
                     <button

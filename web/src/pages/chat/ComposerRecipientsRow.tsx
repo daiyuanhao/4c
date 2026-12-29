@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CloseIcon } from "../../components/Icons";
@@ -27,7 +27,7 @@ interface ComposerRecipientsRowProps {
   onClearRecipients: () => void;
 }
 
-export function ComposerRecipientsRow({
+export const ComposerRecipientsRow = memo(function ComposerRecipientsRow({
   isDark,
   isSmallScreen,
   selectedGroupId,
@@ -281,4 +281,4 @@ export function ComposerRecipientsRow({
       )}
     </div>
   );
-}
+});

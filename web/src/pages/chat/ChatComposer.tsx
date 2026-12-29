@@ -103,6 +103,8 @@ import { useComposerStore } from "../../stores/useComposerStore";
 const SLASH_COMMAND_PAGE_SIZE = 8;
 const MENTION_MENU_DESKTOP_WIDTH = 320;
 const COLLAPSE_AFTER_TAP_MS = 350;
+const EMPTY_TASK_IDS: string[] = [];
+const EMPTY_SLASH_SUGGESTIONS: ReturnType<typeof filterSlashCommands> = [];
 
 /** A tap moves focus just before its click. Collapsing the composer at once
  *  would slide the controls above it out from under that click. */
@@ -487,10 +489,13 @@ export function ChatComposer({
     isComposerTaskMentionFilter(taskMentionFilter)
       ? taskMentionFilter
       : undefined;
-  const draftTaskIds = useMemo(
-    () => (composerGroupSettled ? extractMessageTaskCandidateIds(composerText) : []),
-    [composerGroupSettled, composerText],
-  );
+  const draftTaskIds = useMemo(() => {
+    if (!composerGroupSettled || (!composerText.includes("T") && !composerText.includes("t"))) {
+      return EMPTY_TASK_IDS;
+    }
+    const ids = extractMessageTaskCandidateIds(composerText);
+    return ids.length > 0 ? ids : EMPTY_TASK_IDS;
+  }, [composerGroupSettled, composerText]);
   const {
     ready: taskIndexReady,
     entries: taskIndex,
@@ -564,10 +569,11 @@ export function ChatComposer({
     () => (quotedVoiceDocumentRef ? getVoiceDocumentRefLabel(quotedVoiceDocumentRef) : ""),
     [quotedVoiceDocumentRef],
   );
-  const slashSuggestions = useMemo(
-    () => filterSlashCommands(slashCommands, composerText),
-    [composerText, slashCommands],
-  );
+  const slashSuggestions = useMemo(() => {
+    if (!showSlashMenu && !composerText.trimStart().startsWith("/")) return EMPTY_SLASH_SUGGESTIONS;
+    const filtered = filterSlashCommands(slashCommands, composerText);
+    return filtered.length > 0 ? filtered : EMPTY_SLASH_SUGGESTIONS;
+  }, [composerText, showSlashMenu, slashCommands]);
   const visibleSlashSuggestions = useMemo(
     () => getVisibleSlashCommandPage(slashSuggestions, slashVisibleCount),
     [slashSuggestions, slashVisibleCount],
@@ -583,12 +589,22 @@ export function ChatComposer({
     (showMentionMenu && visibleMentions.length > 0);
   const liveGroupMentionTokens = useMemo(
     () =>
-      pruneComposerGroupMentionTokens({ text: composerText, tokens: composerGroupMentionTokens }),
+      composerGroupMentionTokens.length === 0
+        ? composerGroupMentionTokens
+        : pruneComposerGroupMentionTokens({
+            text: composerText,
+            tokens: composerGroupMentionTokens,
+          }),
     [composerGroupMentionTokens, composerText],
   );
   const liveAgentMentionTokens = useMemo(
     () =>
-      pruneComposerAgentMentionTokens({ text: composerText, tokens: composerAgentMentionTokens }),
+      composerAgentMentionTokens.length === 0
+        ? composerAgentMentionTokens
+        : pruneComposerAgentMentionTokens({
+            text: composerText,
+            tokens: composerAgentMentionTokens,
+          }),
     [composerAgentMentionTokens, composerText],
   );
 

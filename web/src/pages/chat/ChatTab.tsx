@@ -57,7 +57,11 @@ import {
 } from "./GroupWorkArea";
 import type { ActorTabActions } from "./GroupTopTabsBar";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
-import { InlineLiveTurn } from "./InlineLiveTurn";
+import {
+  SubscribedInlineLiveTurn,
+  type InlineLiveTurnChannel,
+  type InlineLiveTurnProps,
+} from "./InlineLiveTurn";
 import { InlineLiveWaitingBar } from "./InlineLiveWaitingBar";
 import {
   activeTurnStreams,
@@ -183,6 +187,10 @@ const SetupChecklist = lazy(() =>
   import("./SetupChecklist").then((module) => ({ default: module.SetupChecklist })),
 );
 
+const EMPTY_WEB_MODEL_DELIVERY_STATUSES: ReturnType<typeof chatWebModelDeliveryStatuses> = {
+  live: {},
+  rows: {},
+};
 const EMPTY_PRESENTATION_ATTENTION: Record<string, boolean> = {};
 function ChatLazyFallback({ className }: { className?: string }) {
   return <div className={classNames("min-h-0", className)} />;
@@ -604,19 +612,26 @@ export function ChatTab({
       ? state.presentationAttention[selectedGroupId] || EMPTY_PRESENTATION_ATTENTION
       : EMPTY_PRESENTATION_ATTENTION,
   );
-  const webModelDeliveryStatuses = useMemo(
-    () =>
-      chatWebModelDeliveryStatuses(
-        [...(liveWorkBucket?.events || []), ...(liveWorkBucket?.chatWindow?.events || [])],
-        chatMessages,
-        new Set(
-          actors
-            .filter((actor) => isBrowserWebModelRuntime(actor.runtime))
-            .map((actor) => actor.id),
-        ),
-      ),
-    [actors, chatMessages, liveWorkBucket?.chatWindow?.events, liveWorkBucket?.events],
-  );
+  const browserWebModelActorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const actor of actors) {
+      if (isBrowserWebModelRuntime(actor.runtime)) ids.add(actor.id);
+    }
+    return ids;
+  }, [actors]);
+  const webModelDeliveryStatuses = useMemo(() => {
+    if (browserWebModelActorIds.size === 0) return EMPTY_WEB_MODEL_DELIVERY_STATUSES;
+    return chatWebModelDeliveryStatuses(
+      [...(liveWorkBucket?.events || []), ...(liveWorkBucket?.chatWindow?.events || [])],
+      chatMessages,
+      browserWebModelActorIds,
+    );
+  }, [
+    browserWebModelActorIds,
+    chatMessages,
+    liveWorkBucket?.chatWindow?.events,
+    liveWorkBucket?.events,
+  ]);
   const [appPermissionHintDismissed, setAppPermissionHintDismissed] = useState(
     readChatGptAppPermissionHintDismissed,
   );
@@ -731,6 +746,56 @@ export function ChatTab({
   const cancellableTurns = useMemo(
     () => visibleInlineLiveModel.turns.filter((turn) => turn.canCancel),
     [visibleInlineLiveModel.turns],
+  );
+  const handleOpenRuntimeActor = useCallback(
+    (actorId: string) => {
+      if (!selectedGroupId) return;
+      useUIStore.getState().revealTerminal(selectedGroupId, actorId);
+    },
+    [selectedGroupId],
+  );
+  const liveTurnProps: InlineLiveTurnProps = useMemo(
+    () => ({
+      groupId: selectedGroupId,
+      model: streamInlineLiveModel,
+      stopControl,
+      isDark,
+      readOnly,
+      onOpenRuntimeActor: handleOpenRuntimeActor,
+    }),
+    [selectedGroupId, streamInlineLiveModel, stopControl, isDark, readOnly, handleOpenRuntimeActor],
+  );
+  const [liveTurnChannelState] = useState<{
+    snapshot: InlineLiveTurnProps;
+    listeners: Set<() => void>;
+    channel: InlineLiveTurnChannel;
+  }>(() => {
+    const listeners = new Set<() => void>();
+    const state = {
+      snapshot: liveTurnProps,
+      listeners,
+      channel: {
+        subscribe(listener: () => void) {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        getSnapshot() {
+          return state.snapshot;
+        },
+      },
+    };
+    return state;
+  });
+  useLayoutEffect(() => {
+    if (liveTurnChannelState.snapshot === liveTurnProps) return;
+    liveTurnChannelState.snapshot = liveTurnProps;
+    for (const listener of liveTurnChannelState.listeners) listener();
+  }, [liveTurnChannelState, liveTurnProps]);
+  const stableLiveTurnFooterElement = useMemo(
+    () => <SubscribedInlineLiveTurn channel={liveTurnChannelState.channel} />,
+    [liveTurnChannelState.channel],
   );
   const handleStopActiveTurn = useCallback(() => {
     for (const turn of cancellableTurns) void requestStop(turn);
@@ -2187,20 +2252,9 @@ export function ChatTab({
                                 !hasChatFilter &&
                                 selectedGroupId &&
                                 (streamInlineLiveModel.activeCount > 0 ||
-                                  streamInlineLiveModel.delegations.length > 0) ? (
-                                  <InlineLiveTurn
-                                    groupId={selectedGroupId}
-                                    model={streamInlineLiveModel}
-                                    stopControl={stopControl}
-                                    isDark={isDark}
-                                    readOnly={readOnly}
-                                    onOpenRuntimeActor={(actorId) => {
-                                      useUIStore
-                                        .getState()
-                                        .revealTerminal(selectedGroupId, actorId);
-                                    }}
-                                  />
-                                ) : undefined
+                                  streamInlineLiveModel.delegations.length > 0)
+                                  ? stableLiveTurnFooterElement
+                                  : undefined
                               }
                               onLoadMore={loadMoreHistory}
                             />
@@ -2217,9 +2271,7 @@ export function ChatTab({
                         streamActorIds={streamInlineLiveModel.activeActorIds}
                         isDark={isDark}
                         readOnly={readOnly}
-                        onOpenRuntimeActor={(actorId) => {
-                          useUIStore.getState().revealTerminal(selectedGroupId, actorId);
-                        }}
+                        onOpenRuntimeActor={handleOpenRuntimeActor}
                       />
                     ) : null}
 

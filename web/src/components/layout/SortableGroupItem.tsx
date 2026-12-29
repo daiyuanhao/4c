@@ -11,7 +11,7 @@ import {
 import { GroupArchiveIcon, GroupArchiveRestoreIcon } from "../Icons";
 import { useGroupConnectionMenuItem } from "../../features/connect/groupConnectionMenuItem";
 import type { GroupConnectionCount } from "../../features/connect/protocol";
-import { useCallback } from "react";
+import { memo, useCallback } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GroupMeta } from "../../types";
@@ -50,7 +50,7 @@ interface SortableGroupItemProps {
   onWarm?: () => void;
 }
 
-export function SortableGroupItem({
+export const SortableGroupItem = memo(function SortableGroupItem({
   group,
   isActive,
   isDark: _isDark,
@@ -299,4 +299,4 @@ export function SortableGroupItem({
       {menu.menu}
     </div>
   );
-}
+});

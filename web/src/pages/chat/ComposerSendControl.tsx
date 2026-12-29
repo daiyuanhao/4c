@@ -1,10 +1,11 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpIcon, SendIcon, StopIcon } from "../../components/Icons";
 import { Button } from "../../components/ui/button";
 import { LcdSpinner } from "../../components/LcdSpinner";
 import { preserveComposerFocusOnSend } from "./composerSendFocus";
 
-export function ComposerSendControl({
+export const ComposerSendControl = memo(function ComposerSendControl({
   onSend,
   wakeOnSend = false,
   onStopUploadWaiting,
@@ -105,4 +106,4 @@ export function ComposerSendControl({
       )}
     </div>
   );
-}
+});

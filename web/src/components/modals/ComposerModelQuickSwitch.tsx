@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronLeft, ChevronRight, RotateCw, Zap } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -70,7 +70,7 @@ const EMPTY_MODELS: RuntimeModel[] = [];
  * - 挂载后静默预热模块级模型列表缓存，使默认配置成员也能在胶囊直接展示真实默认模型与思考强度；
  * - Codex / Claude 及带多档思考强度的 Antigravity 模型系列均支持同款离散分档滑块与简洁模型选择列表。
  */
-export function ComposerModelQuickSwitch({
+export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
   runtime,
   runtimeMode,
   command,
@@ -826,4 +826,4 @@ export function ComposerModelQuickSwitch({
       </PopoverContent>
     </Popover>
   );
-}
+});
