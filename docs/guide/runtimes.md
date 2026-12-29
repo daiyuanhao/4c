@@ -691,6 +691,12 @@ presets use the same managed defaults for search and startup update checks.
 You can resume the saved conversation with any of these presets. Custom
 settings, accounts and endpoints are still checked.
 
+For older Codex conversations saved before reasoning settings were tracked
+separately, you can set a reasoning effort on the first switch back if the
+previous command left it at the default. CCCC verifies the previous command
+and checks that Codex resumed the same thread with the selected effort before
+delivering messages.
+
 Claude Code stores launch options in its background job. To change models,
 CCCC verifies that the job belongs to this agent, has stopped, has no
 worktree and has no remaining work. It can then remove the job record and

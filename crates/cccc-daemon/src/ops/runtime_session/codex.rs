@@ -140,6 +140,8 @@ fn settings_fingerprint(
 struct Split {
     model: String,
     effort: String,
+    /// Argument positions of a single explicit effort, including its flag.
+    effort_range: Option<std::ops::Range<usize>>,
     address: Vec<String>,
     settings: Vec<String>,
 }
@@ -151,6 +153,7 @@ impl Split {
         let mut efforts = Vec::new();
         let mut index = 0;
         while index < arguments.len() {
+            let start = index;
             let argument = arguments[index].as_str();
             index += 1;
             let (flag, inline) = match argument.split_once('=') {
@@ -183,6 +186,7 @@ impl Split {
                     let key = key.trim();
                     let entry = format!("-c {key}={}", setting.trim());
                     if key == EFFORT_KEY {
+                        split.effort_range = efforts.is_empty().then_some(start..index);
                         efforts.push(unquote(setting));
                     } else if ADDRESS_KEYS.contains(&key)
                         || ADDRESS_TABLES.iter().any(|table| {
@@ -302,14 +306,37 @@ fn decide(document: &Map<String, Value>, launch: &CodexLaunch) -> Result<Option<
         return Err(Conflict::Storage);
     }
     let saved_model = string(document, "model");
-    let matches = decision::legacy_matches(
-        RUNTIME,
-        launch.server,
+    let fingerprint = string(document, "command_fingerprint");
+    let matches = |server: &[String]| {
+        decision::legacy_matches(
+            RUNTIME,
+            server,
+            (&saved_model, &current.model),
+            &fingerprint,
+            |command| Some(app_thread_command_fingerprint(command)),
+        )
+    };
+    if matches(launch.server) {
+        return decision::compare_legacy(&saved_model, &current.model, true, APPLIES);
+    }
+    // Old records kept no separate effort. An added effort is provable only
+    // if removing that one option restores the entire saved command (with
+    // its saved model). Never guess a previous effort or edit the real launch.
+    let server_args = Split::of(launch.server.get(1..).ok_or(Conflict::Settings)?);
+    let range = server_args.effort_range.ok_or(Conflict::Settings)?;
+    if current.effort.is_empty() || server_args.effort != current.effort {
+        return Err(Conflict::Settings);
+    }
+    let mut original = launch.server.to_vec();
+    original.drain(1 + range.start..1 + range.end);
+    if !matches(&original) {
+        return Err(Conflict::Settings);
+    }
+    decision::change(
         (&saved_model, &current.model),
-        &string(document, "command_fingerprint"),
-        |command| Some(app_thread_command_fingerprint(command)),
-    );
-    decision::compare_legacy(&saved_model, &current.model, matches, APPLIES)
+        ("", &current.effort),
+        APPLIES,
+    )
 }
 
 /// The saved thread this launch resumes, with any change it must apply and
@@ -813,6 +840,45 @@ mod tests {
     }
 
     #[test]
+    fn first_switch_to_a_legacy_codex_thread_can_add_a_confirmed_effort() {
+        use crate::ops::codex_voice_analyst::{codex_app_server_command, codex_member_arguments};
+
+        let (_temp, home, group_id, cwd) = fixture();
+        let environment = storage("/tmp/codex-a");
+        let executable = std::env::current_exe().expect("test executable");
+        let preset = |extra: &[&str]| {
+            let mut configured = cccc_runtime::default_command(RUNTIME);
+            configured.extend(extra.iter().map(|s| s.to_string()));
+            Command {
+                server: codex_app_server_command(&configured, &environment, Some(&executable))
+                    .expect("app-server command"),
+                arguments: codex_member_arguments(&configured).expect("arguments"),
+            }
+        };
+        record(&home, &group_id, &cwd, &preset(&[]));
+        let mut legacy = paths::read(&home, &group_id, "peer1", RUNTIME)
+            .expect("read")
+            .expect("record");
+        legacy.remove(Parts::KEY);
+        paths::write(&home, &group_id, "peer1", RUNTIME, &legacy).expect("legacy record");
+
+        let target = preset(&["-c", "model_reasoning_effort=max"]);
+        let launch = target.launch(&cwd, &environment);
+        assert_eq!(precheck(&legacy, &launch), None);
+        let attempt = prepare(&home, &group_id, &launch)
+            .expect("first start")
+            .expect("original thread");
+        assert_eq!(attempt.session_id, "thread-1");
+        let change = attempt.change.expect("effort requires confirmation");
+        assert_eq!(change.target_effort, "max");
+        let reply = |id: &str, effort: &str| json!({"thread":{"id":id},"reasoningEffort":effort});
+        assert!(confirm(&change, "thread-1", &reply("thread-1", "max")).is_ok());
+        assert!(confirm(&change, "thread-1", &reply("thread-2", "max")).is_err());
+        assert!(confirm(&change, "thread-1", &reply("thread-1", "high")).is_err());
+        assert!(confirm(&change, "thread-1", &json!({"thread":{"id":"thread-1"}})).is_err());
+    }
+
+    #[test]
     fn a_record_saved_before_parts_resumes_only_what_it_can_prove() {
         let (_temp, home, group_id, cwd) = fixture();
         let command = Command::new(&["-m", "gpt-a", "-c", "a=1"]);
@@ -848,9 +914,8 @@ mod tests {
             )),
             Conflict::Storage
         );
-        // Given the app-server command the launch runs, a precheck decides as
-        // the launch does: a reasoning change refuses before a running member
-        // stops. Without it, only the workspace and storage are known.
+        // A single newly added effort can be verified with the original
+        // command. Other options and ambiguous efforts still block the switch.
         let effort = Command::new(&[
             "-m",
             "gpt-a",
@@ -861,8 +926,65 @@ mod tests {
         ]);
         assert_eq!(precheck(&legacy, &command.launch(&cwd, &environment)), None);
         assert_eq!(precheck(&legacy, &model.launch(&cwd, &environment)), None);
+        assert_eq!(precheck(&legacy, &effort.launch(&cwd, &environment)), None);
+        let both = Command::new(&[
+            "-m",
+            "gpt-b",
+            "--config=model_reasoning_effort=max",
+            "-c",
+            "a=1",
+        ]);
+        let change = decide(&legacy, &both.launch(&cwd, &environment))
+            .expect("old command verified")
+            .expect("validate both settings");
+        assert_eq!(change.target_model, "gpt-b");
+        assert_eq!(change.target_effort, "max");
+        let wrong_model =
+            json!({"thread":{"id":"thread-1"}, "model":"gpt-a", "reasoningEffort":"max"});
+        assert!(confirm(&change, "thread-1", &wrong_model).is_err());
+        for extra in [
+            &["-c", "a=2", "-c", "model_reasoning_effort=max"][..],
+            &[
+                "-c",
+                "a=1",
+                "-c",
+                "model_reasoning_effort=max",
+                "--profile",
+                "other",
+            ],
+            &[
+                "-c",
+                "a=1",
+                "-c",
+                "model_reasoning_effort=max",
+                "--config=model_reasoning_effort=low",
+            ],
+            &["-c", "a=1", "-c", "model_reasoning_effort="],
+        ] {
+            let changed = Command::new(&[&["-m", "gpt-a"][..], extra].concat());
+            let launch = changed.launch(&cwd, &environment);
+            assert_eq!(precheck(&legacy, &launch), Some(Conflict::Settings));
+            assert_eq!(
+                refusal(prepare(&home, &group_id, &launch)),
+                Conflict::Settings
+            );
+        }
+        // An older explicit choice cannot be inferred from its fingerprint.
+        let mut explicit = legacy.clone();
+        explicit.insert(
+            "command_fingerprint".into(),
+            json!(app_thread_command_fingerprint(&effort.server)),
+        );
         assert_eq!(
-            precheck(&legacy, &effort.launch(&cwd, &environment)),
+            decide(&explicit, &effort.launch(&cwd, &environment)),
+            Ok(None)
+        );
+        assert_eq!(
+            precheck(&explicit, &both.launch(&cwd, &environment)),
+            Some(Conflict::Settings)
+        );
+        assert_eq!(
+            precheck(&explicit, &command.launch(&cwd, &environment)),
             Some(Conflict::Settings)
         );
         let unresolved = CodexLaunch::new(&cwd, &[], &effort.arguments, &environment);

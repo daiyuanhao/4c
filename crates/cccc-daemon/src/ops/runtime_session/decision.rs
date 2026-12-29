@@ -331,7 +331,7 @@ pub(crate) fn restore_model(
     Some(restored)
 }
 
-fn change(
+pub(super) fn change(
     (saved_model, model): (&str, &str),
     (saved_effort, effort): (&str, &str),
     applies: Applies,

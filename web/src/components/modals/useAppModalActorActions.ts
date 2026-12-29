@@ -596,8 +596,10 @@ export function useAppModalActorActions(args: {
           target,
         });
         if (!response.ok) {
+          const { error } = response;
+          const message = runtimeSwitchErrorMessage(error, (key) => t(key));
           throw new Error(
-            `${response.error.code}: ${runtimeSwitchErrorMessage(response.error, (key) => t(key))}`,
+            error.code === RESUME_REFUSED_CODE ? message : `${error.code}: ${message}`,
           );
         }
         const notices = [

@@ -302,6 +302,33 @@ describe("useAppModalActorActions runtimeSwitch", () => {
       expect(update).not.toHaveBeenCalled();
       expect(restart).not.toHaveBeenCalled();
 
+      // A real resume refusal keeps the editor open. Surface the translated
+      // recovery steps once, without the protocol code or a second request.
+      switchRuntime.mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "resume_settings_changed",
+          message: "raw diagnostic",
+          details: { reason: "resume_settings" },
+        },
+      });
+      const closed = vi.mocked(args.setEditingActor).mock.calls.length;
+      await act(async () => {
+        await expect(actions.handleSaveEditActorAndRestart(switchPayload)).rejects.toThrow(
+          new Error(
+            [
+              args.t("runtimeSwitch.failed"),
+              args.t("common:resumeRefused.reasons.resume_settings"),
+              args.t("common:resumeRefused.switchNext"),
+            ].join(" "),
+          ),
+        );
+      });
+      expect(switchRuntime).toHaveBeenCalledTimes(2);
+      expect(args.setEditingActor).toHaveBeenCalledTimes(closed);
+      expect(update).not.toHaveBeenCalled();
+      expect(restart).not.toHaveBeenCalled();
+
       args.editActorRuntime = "vibe";
       for (const [command, expected] of [
         ["vibe --auto-approve", ""],
