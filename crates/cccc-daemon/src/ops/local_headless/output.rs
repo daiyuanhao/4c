@@ -455,9 +455,7 @@ fn handle_announced_message(session: &Session, message: Value) {
     if is_foreign_thread(session.managed.thread_id(), &message) {
         return;
     }
-    if message["method"] == "cccc/pendingInput"
-        && session.managed.runtime() == cccc_contracts::ActorRuntime::Deepseek
-    {
+    if message["method"] == "cccc/pendingInput" {
         let id = message["params"]["turnId"].as_str().map(str::to_owned);
         session.set_status(if id.is_some() { "working" } else { "idle" }, id);
         return;

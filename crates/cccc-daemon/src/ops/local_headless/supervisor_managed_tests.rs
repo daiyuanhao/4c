@@ -1150,6 +1150,12 @@ mod structured_admission {
         // The provider has reported nothing, yet the written prompt is shown as
         // work the cancel control can stop.
         fixture.wait(working);
+        let status = || {
+            local_headless::status(&group, "worker")
+                .expect("status")
+                .status
+        };
+        fixture.wait(|| status() == "working");
         assert!(
             !fixture
                 .journal()
@@ -1603,6 +1609,10 @@ mod structured_admission {
 
         let uncertain = fixture.send("REJECT_BEFORE_RECEIPT");
         fixture.wait(|| fixture.outcome(&uncertain).as_deref() == Some("ambiguous"));
+        fixture.wait(|| {
+            local_headless::status(&fixture.group.group_id, "worker")
+                .is_some_and(|state| state.status == "idle")
+        });
         let accepted = fixture.send("AFTER_UNCONFIRMED_ADMISSION");
         fixture.wait(|| fixture.outcome(&accepted).as_deref() == Some("accepted"));
         let later = fixture.send("AFTER_CONFIRMED_ADMISSION");

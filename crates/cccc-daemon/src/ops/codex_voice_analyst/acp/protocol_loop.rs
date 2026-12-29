@@ -219,12 +219,10 @@ pub(super) async fn run(
                         Ok(()) => {
                             if deepseek.is_some() {
                                 silence.progress(Instant::now());
-                                // Show work immediately. Only admission can open a journal turn.
-                                super::events::publish(&events, &generation, json!({
-                                    "method":"cccc/pendingInput",
-                                    "params":{"threadId":session_id,"turnId":turn_id}
-                                }));
                             }
+                            // Show work immediately. Agents report nothing until the model
+                            // answers, and only admission can open a journal turn.
+                            publish_pending_input(&events, &generation, &session_id, Some(&turn_id));
                             pending.insert(id, PendingKind::Prompt {
                                 turn_id: turn_id.clone(),
                                 delegation_id: request.delegation_id,
@@ -722,10 +720,7 @@ pub(super) async fn run(
                             && let Some(response) = response
                         {
                             clear_unadmitted_turn(&mut active, &turn_id);
-                            super::events::publish(&events, &generation, json!({
-                                "method":"cccc/pendingInput",
-                                "params":{"threadId":session_id,"turnId":null}
-                            }));
+                            publish_pending_input(&events, &generation, &session_id, None);
                             cancelling_turn_id = None;
                             let _ = response.send(Err(error));
                             if gate {
@@ -736,6 +731,7 @@ pub(super) async fn run(
                         match result {
                             Err(error) if response.is_some() && deepseek.is_none() => {
                                 clear_unadmitted_turn(&mut active, &turn_id);
+                                publish_pending_input(&events, &generation, &session_id, None);
                                 let cancelled = cancelling_turn_id.as_deref() == Some(turn_id.as_str());
                                 let error = if cancelled {
                                     cancelling_turn_id = None;
@@ -1028,6 +1024,23 @@ async fn expire_permissions(
         cancel_permission(stdin, &request.message["id"]).await?;
     }
     Ok(())
+}
+
+/// A written prompt the provider has not yet acted on, or `None` once it was refused.
+fn publish_pending_input(
+    events: &broadcast::Sender<AnalystEvent>,
+    generation: &str,
+    session_id: &str,
+    turn_id: Option<&str>,
+) {
+    super::events::publish(
+        events,
+        generation,
+        json!({
+            "method":"cccc/pendingInput",
+            "params":{"threadId":session_id,"turnId":turn_id}
+        }),
+    );
 }
 
 fn admit_activity_prompt(
