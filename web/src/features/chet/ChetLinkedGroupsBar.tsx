@@ -294,16 +294,23 @@ export function ChetLinkedGroupsPicker({
           aria-label={label}
           title={label}
           className={classNames(
-            "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
-            compact
-              ? "h-7 w-7 px-0 pointer-coarse:min-h-[40px] pointer-coarse:min-w-[40px]"
-              : "h-7 px-2.5",
+            "relative inline-flex !min-h-0 !min-w-0 shrink-0 items-center justify-center gap-1.5 text-xs font-medium transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
+            compact ? "h-7 w-7 rounded-md px-0 after:-inset-1.5" : "h-7 rounded-full border px-2.5",
             open
-              ? "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-              : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
+              ? compact
+                ? "bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+                : "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+              : compact
+                ? "text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
           )}
         >
-          <Link2 size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+          <Link2
+            size={compact ? 15 : 14}
+            strokeWidth={1.6}
+            aria-hidden="true"
+            className="shrink-0"
+          />
           {!compact ? <span className="whitespace-nowrap">{label}</span> : null}
         </button>
       }

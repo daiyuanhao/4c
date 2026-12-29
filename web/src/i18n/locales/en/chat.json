@@ -676,7 +676,7 @@
   "audioPlaybackUnavailable": "Can't play {{name}}. Try again or download it.",
   "imagePreviewUnavailable": "Image preview unavailable",
   "downloadOriginalImage": "Open the original image",
-  "imagePreviewHint": "Click blank space or press Esc to close",
+  "imagePreviewHint": "Use × at the top right or press Esc to close",
   "videoPreviewHint": "Use Close or press Escape to return",
   "previewFile": "Open {{name}}",
   "documentPdfHint": "The browser shows this PDF. If it stays blank, use the buttons above.",

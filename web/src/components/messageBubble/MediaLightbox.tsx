@@ -236,7 +236,11 @@ export function MediaLightbox({
             )}
             data-media-header
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2" data-media-title>
+            <div
+              className="flex min-w-0 flex-1 items-center gap-2"
+              data-media-title
+              data-tauri-drag-region="deep"
+            >
               <div className="min-w-0">
                 <p className="flex min-w-0 items-baseline gap-2">
                   {/* A phone's header is too narrow for most file names on one line. */}
@@ -246,6 +250,7 @@ export function MediaLightbox({
                       "max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere]",
                       "text-[var(--color-text-primary)]",
                     )}
+                    title={title}
                   >
                     {title}
                   </span>
@@ -319,6 +324,8 @@ export function MediaLightbox({
                 onClick={onClose}
                 className={dialogIconKey}
                 aria-label={t("common:close")}
+                title={t("common:close")}
+                data-media-close
                 data-lcd-key
               >
                 <CloseIcon size={18} />

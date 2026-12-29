@@ -676,7 +676,7 @@
   "audioPlaybackUnavailable": "无法播放 {{name}}，可以重试或下载。",
   "imagePreviewUnavailable": "无法预览图片",
   "downloadOriginalImage": "打开原始图片",
-  "imagePreviewHint": "点空白处或按 Esc 关闭",
+  "imagePreviewHint": "点右上角 × 或按 Esc 关闭",
   "videoPreviewHint": "点关闭键或按 Esc 返回",
   "previewFile": "打开 {{name}}",
   "documentPdfHint": "PDF 由浏览器显示。如果这里是空白，请用上方的按钮。",

@@ -586,7 +586,14 @@ export function ChetWorkspace({
               />
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
+              {further ? null : <ChetUnattendedSwitch />}
+              {!further && (splitLayout || showHeaderLinkedPicker) ? (
+                <span
+                  aria-hidden="true"
+                  className="mx-1 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
+                />
+              ) : null}
               {showHeaderLinkedPicker ? (
                 <ChetLinkedGroupsPicker
                   open={linkedPickerOrigin === "header"}
@@ -594,17 +601,12 @@ export function ChetWorkspace({
                   linkedGroups={linkedGroups}
                   saving={chet.linkedGroups.saving}
                   disabled={webReadOnly || chet.linkedGroups.loadState !== "ready"}
-                  compact={isSmallScreen}
+                  compact
                   onToggle={chet.linkedGroups.toggleGroup}
                 />
               ) : null}
-              {further ? null : <ChetUnattendedSwitch />}
               {splitLayout ? (
                 <>
-                  <span
-                    aria-hidden="true"
-                    className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
-                  />
                   <IconButton
                     type="button"
                     variant="ghost"
@@ -614,8 +616,8 @@ export function ChetWorkspace({
                     aria-controls={domId("chet-timers")}
                     className={
                       timersOpen
-                        ? "bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                        ? "h-7 w-7 !min-h-0 !min-w-0 rounded-md bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+                        : "h-7 w-7 !min-h-0 !min-w-0 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
                     }
                     label={t(timersOpen ? "chat:timers.close" : "chat:timers.open")}
                     onClick={() => {
@@ -624,7 +626,7 @@ export function ChetWorkspace({
                       setTimersOpen((open) => !open);
                     }}
                   >
-                    <ClockIcon size={17} aria-hidden="true" />
+                    <ClockIcon size={15} aria-hidden="true" />
                   </IconButton>
                   <IconButton
                     type="button"
@@ -635,8 +637,8 @@ export function ChetWorkspace({
                     aria-controls={domId("chet-personal")}
                     className={
                       personalOpen
-                        ? "relative bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-                        : "relative text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                        ? "relative h-7 w-7 !min-h-0 !min-w-0 rounded-md bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+                        : "relative h-7 w-7 !min-h-0 !min-w-0 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
                     }
                     label={t("modals:chet.personal.title", { name })}
                     onClick={() => {
@@ -647,7 +649,7 @@ export function ChetWorkspace({
                       }
                     }}
                   >
-                    <FileText size={16} aria-hidden="true" />
+                    <FileText size={15} strokeWidth={1.6} aria-hidden="true" />
                     {personalAttention && !personalOpen ? (
                       <span
                         aria-hidden="true"

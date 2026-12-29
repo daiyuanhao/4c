@@ -46,7 +46,7 @@ export function MessageLinkPreview({
       actionsRef={setActionsTarget}
     >
       {kind === "image" ? (
-        <GraphicViewer src={href} alt={label} onBlankClick={onClose} />
+        <GraphicViewer src={href} alt={label} />
       ) : kind === "video" || kind === "audio" ? (
         <WorkspaceMediaPreview
           src={href}

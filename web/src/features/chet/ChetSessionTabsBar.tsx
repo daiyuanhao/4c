@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArchiveRestore, CornerDownRight, X } from "lucide-react";
+import { CornerDownRight, History, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PlusIcon } from "../../components/Icons";
 import { ScrollFade } from "../../components/ScrollFade";
@@ -238,7 +238,7 @@ export function ChetSessionTabsBar({
             title={t("chat:chetSessions.newTab")}
             className="relative inline-flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
           >
-            <PlusIcon size={15} strokeWidth={1.8} aria-hidden="true" />
+            <PlusIcon size={14} strokeWidth={1.65} aria-hidden="true" />
           </button>
         ) : null}
 
@@ -250,9 +250,14 @@ export function ChetSessionTabsBar({
                 data-chet-session-archived=""
                 aria-label={t("chat:chetSessions.archived")}
                 title={t("chat:chetSessions.archived")}
-                className="relative inline-flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-[var(--color-text-tertiary)] shadow-none transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                className={classNames(
+                  "relative inline-flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md border-0 shadow-none transition-colors after:absolute after:-inset-1 after:content-['']",
+                  archivedOpen
+                    ? "bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+                    : "bg-transparent text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
+                )}
               >
-                <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
+                <History size={14} strokeWidth={1.6} aria-hidden="true" />
               </button>
             </PopoverTrigger>
             <PopoverContent align="end" side="bottom" className="w-60 p-1.5" data-lcd-menu>

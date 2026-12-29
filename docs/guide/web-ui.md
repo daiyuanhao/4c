@@ -1954,7 +1954,8 @@ Click an image, a video's first frame, or a previewable file name. It opens in t
 [resource panel](#resource-panel) while that panel is visible. When the panel is collapsed or
 you are on a phone, the attachment opens in a full-screen preview. **View full screen** on an
 attachment tab opens a new preview, starting a PDF at its first page or a video at the beginning.
-Close the preview to return to the original tab and its reading or playback position.
+Select **Close** at the top right or press **Esc** to return to the original tab and its
+reading or playback position. Clicking or tapping the blank space around an image keeps it open.
 
 Use the previous and next buttons to browse the previewable attachments in the same message in
 order. On a wide screen the buttons flank the preview. On a narrow screen they sit beneath it.

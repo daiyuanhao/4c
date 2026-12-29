@@ -7,6 +7,7 @@ import { chetConversationStub } from "./chetTestSupport";
 import { ChetHeadActions, ChetUnattendedSwitch } from "./ChetHeadActions";
 import type { ChetConversation } from "./useChetConversation";
 import type { ChetStatus } from "../../services/api/chet";
+import { useUnattendedStore } from "../../stores/useUnattendedStore";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -226,9 +227,34 @@ it("includes Edit before destructive Stop in the status menu when provided for c
   expect(onEdit).toHaveBeenCalledOnce();
 });
 
-it("keeps clear spacing between the unattended label and the switch focus ring on narrow headers", async () => {
+it("renders unattended control as a compact monochrome mini-switch matching the header rhythm", async () => {
+  const setEnabled = vi.fn(async () => undefined);
+  useUnattendedStore.setState({
+    unattended: { enabled: false, since: null },
+    saving: false,
+    error: "",
+    setEnabled,
+  });
   await act(async () => root.render(<ChetUnattendedSwitch />));
-  const label = host.querySelector<HTMLLabelElement>("label[data-unattended]");
-  expect(label?.className).toContain("gap-1.5");
-  expect(label?.className).toContain("sm:gap-2");
+  const toggle = host.querySelector<HTMLLabelElement>("label[data-unattended]");
+  const input = host.querySelector<HTMLInputElement>('input[role="switch"]');
+  expect(toggle).not.toBeNull();
+  expect(input?.checked).toBe(false);
+  expect(toggle?.getAttribute("data-unattended")).toBe("off");
+  expect(toggle?.className).toContain("h-7");
+  expect(toggle?.className).toContain("!min-h-0 !min-w-0");
+  expect(toggle?.querySelector("[data-unattended-track]")).not.toBeNull();
+  await act(async () => input!.click());
+  expect(setEnabled).toHaveBeenCalledWith(true);
+
+  await act(async () => {
+    useUnattendedStore.setState({
+      unattended: { enabled: true, since: "2026-12-29T00:00:00Z" },
+      saving: false,
+      error: "",
+    });
+    root.render(<ChetUnattendedSwitch />);
+  });
+  const activeToggle = host.querySelector<HTMLLabelElement>('label[data-unattended="on"]');
+  expect(activeToggle?.querySelector<HTMLInputElement>('input[role="switch"]')?.checked).toBe(true);
 });

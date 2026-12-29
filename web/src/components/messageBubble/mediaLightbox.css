@@ -1,6 +1,33 @@
 [data-media-header] {
   padding: max(0.75rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px))
-    0.75rem max(1rem, env(safe-area-inset-left, 0px));
+    0.75rem max(var(--media-title-inset, 1rem), env(safe-area-inset-left, 0px));
+}
+
+/* The Mac window controls sit above the page. Match the shell's 44px
+   title bar and return the left edge to the file name in full screen. */
+:root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"]) [data-media-lightbox] {
+  --media-title-inset: 88px;
+}
+
+:root[data-desktop-shell="macos"] [data-media-header] {
+  min-height: 44px;
+  padding-block: 0;
+}
+
+:root[data-desktop-shell="macos"] [data-media-title] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Still referenced by the dialog's aria-describedby. */
+:root[data-desktop-shell="macos"] [data-media-hint] {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  [data-media-actions] [data-media-close] {
+    margin-inline-start: 0.75rem;
+  }
 }
 
 [data-media-lightbox] [data-graphic-image] {
@@ -115,7 +142,8 @@
     display: flex;
     min-width: 0;
     align-items: center;
-    padding: 0.25rem 0.5rem 0.25rem max(1rem, env(safe-area-inset-left, 0px));
+    padding: 0.25rem 0.5rem 0.25rem
+      max(var(--media-title-inset, 1rem), env(safe-area-inset-left, 0px));
     border-bottom: 1px solid var(--glass-border-subtle);
   }
 

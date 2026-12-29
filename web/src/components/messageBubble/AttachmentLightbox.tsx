@@ -142,7 +142,6 @@ export function AttachmentLightbox({
         visible
         resourceKey={resourceKey(resource)}
         actionsTarget={actions}
-        onBlankClick={resource.media === "image" ? close : undefined}
         onImageStep={sequence ? step : undefined}
         imageStepEdges={
           sequence

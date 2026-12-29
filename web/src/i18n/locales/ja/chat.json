@@ -676,7 +676,7 @@
   "audioPlaybackUnavailable": "{{name}} を再生できません。もう一度試すか、ダウンロードしてください。",
   "imagePreviewUnavailable": "画像をプレビューできません",
   "downloadOriginalImage": "元の画像を開く",
-  "imagePreviewHint": "余白か Esc で閉じます",
+  "imagePreviewHint": "右上の × または Esc キーで閉じます",
   "videoPreviewHint": "閉じるボタンまたは Esc キーで戻ります",
   "previewFile": "{{name}} を開く",
   "documentPdfHint": "PDF はブラウザーが表示します。空白のままなら、上のボタンを使ってください。",
