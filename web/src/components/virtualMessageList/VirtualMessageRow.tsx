@@ -133,9 +133,13 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
       {grouped ? (
         <InternalChatterRow
           message={message}
+          actorById={messageBubbleProps.actorById}
           displayNameMap={
             messageBubbleProps.sharedNames?.names ?? messageBubbleProps.displayNameMap
           }
+          groupId={messageBubbleProps.groupId}
+          groupLabelById={messageBubbleProps.groupLabelById}
+          isDark={messageBubbleProps.isDark}
           taskById={messageBubbleProps.taskById}
           onToggle={onToggleUpdate}
         >

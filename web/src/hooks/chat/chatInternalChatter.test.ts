@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { LedgerEvent } from "../../types";
 import {
+  chatterFoldKind,
+  chatterSender,
   collapseInternalAgentChatter,
   findChatterGroupIdForEvent,
   formatInternalChatterParticipants,
@@ -294,7 +296,41 @@ describe("chatInternalChatter", () => {
     expect(formatInternalChatterParticipants(meta, new Map())).toBe("waterbang ↔ Dispatch · tibo");
   });
 
-  it("separates delivery modes, local, shared, cross-Group and Connect traffic in place", () => {
+  it("matches MessageBubble cross-group sender labels using groupLabelById and sender_title", () => {
+    const events = [
+      msg("x1", "developer", ["user"], {
+        dataExtra: {
+          dst_group_id: "g_270b888bc63e",
+          dst_to: ["developer"],
+          dst_message_mode: "mail",
+          text: "查过了，d2f 没受影响",
+        },
+      }),
+      msg("x2", "g_270b888bc63e::developer", ["developer"], {
+        dataExtra: {
+          message_mode: "mail",
+          src_group_id: "g_270b888bc63e",
+          sender_title: "网关开发",
+          sender_runtime: "claude",
+          text: "敏感字段的新规则已合入网关的 develop",
+        },
+      }),
+    ];
+    const collapsed = collapseInternalAgentChatter(events, { enabled: true });
+    const meta = collapsed[0]._chatterGroup!;
+    const names = new Map([["developer", "d2f 开发"]]);
+    const groupLabelById = { g_270b888bc63e: "approval-gateway" };
+
+    expect(chatterSender(events[1], names, groupLabelById)).toBe("approval-gateway::网关开发");
+    expect(formatInternalChatterParticipants(meta, names, "、", groupLabelById)).toBe(
+      "d2f 开发 ↔ approval-gateway::网关开发",
+    );
+    expect(formatInternalChatterTooltip(meta, names, "、", groupLabelById)).toBe(
+      "d2f 开发 → approval-gateway::网关开发\napproval-gateway::网关开发 → d2f 开发",
+    );
+  });
+
+  it("separates local, shared, cross-Group and Connect traffic in place", () => {
     const local = { message_mode: "send" };
     const remote = {
       dst_group_id: "other",
@@ -305,12 +341,9 @@ describe("chatInternalChatter", () => {
     const connect = { ...remote, dst_instance_id: "host-1" };
     const entries = [
       local,
-      { message_mode: "mail" },
-      local,
       { sg: { wire_group: "room-1" } },
       { sg: { wire_group: "room-2" } },
       remote,
-      { ...remote, dst_message_mode: "send" },
       { ...remote, dst_group_id: "another" },
       connect,
       { ...connect, dst_instance_id: "host-2" },
@@ -365,54 +398,29 @@ describe("chatInternalChatter", () => {
     );
   });
 
-  it("matches the exact task set across senders without absorbing unrelated or untagged updates", () => {
-    const update = (id: string, ...ids: string[]) =>
+  it("merges adjacent updates across senders, tasks and delivery modes", () => {
+    const update = (id: string, mode: string, text: string, ...ids: string[]) =>
       msg(id, "agent-" + id, ["lead"], {
         dataExtra: {
-          text: "Same preview",
+          message_mode: mode,
+          text,
+          sg: { wire_group: "room" },
           refs: ids.map((task_id) => ({ kind: "task_ref", task_id })),
         },
       });
     const events = [
-      update("a", "T1"),
-      update("b", "T2"),
-      update("c", "T1"),
-      update("d"),
-      update("e"),
-      update("f", "T1", "T2"),
-      update("g", "T2", "T1", "T2"),
-      update("h", "T2"),
-      update("i", "T2"),
+      update("a", "send", "done", "T1"),
+      update("b", "mail", "merged", "T2"),
+      update("c", "mail", "T39 is ready"),
+      msg("d", "user", ["lead"]),
+      update("e", "mail", "T40 is ready"),
+      update("f", "mail", "T41 is ready"),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual([
-      "chatter:a",
-      "chatter:b",
-      "chatter:c",
-      "chatter:d",
-      "chatter:f",
-      "chatter:h",
-    ]);
-    expect(findChatterGroupIdForEvent(rows, "g")).toBe("chatter:f");
-    expect(rows[4]._chatterGroup?.events).toEqual(events.slice(5, 7));
-  });
-
-  it("splits unlinked task mentions and gives structured references precedence", () => {
-    const entry = (id: string, text: string, task?: string) =>
-      msg(id, "dev", ["lead"], {
-        dataExtra: { text, refs: task ? [{ kind: "task_ref", task_id: task }] : [] },
-      });
-    const events = [
-      entry("a", "T21 is ready"),
-      entry("b", "T22 is ready"),
-      entry("c", "T22 is ready", "T22"),
-      entry("d", "checked T23 as well", "T22"),
-    ];
-    expect(collapseInternalAgentChatter(events, { enabled: true }).map((row) => row.id)).toEqual([
-      "chatter:a",
-      "chatter:b",
-      "chatter:c",
-    ]);
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "d", "chatter:e"]);
+    expect(findChatterGroupIdForEvent(rows, "c")).toBe("chatter:a");
+    expect(chatterFoldKind(rows[0]._chatterGroup!.events)).toBe("send");
+    expect(chatterFoldKind(rows[2]._chatterGroup!.events)).toBe("mail");
   });
 
   it("collapses contiguous and solo internal segments into compact fold rows while preserving user messages", () => {
@@ -482,7 +490,7 @@ describe("chatInternalChatter", () => {
     expect(collapseInternalAgentChatter(events, { enabled: false })).toBe(events);
   });
 
-  it("keeps routine Chet progress separate from other mail and requests", () => {
+  it("folds routine Chet progress but keeps other messages to Chet visible", () => {
     const progress = (id: string) =>
       msg(id, "agent", ["svc:chet"], { dataExtra: { progress_only: true, message_mode: "send" } });
     const plain = msg("c", "agent", ["svc:chet"], { dataExtra: { text: "Progress" } });
@@ -495,7 +503,7 @@ describe("chatInternalChatter", () => {
       msg("f", "two", ["one"]),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "chatter:d", "chatter:e"]);
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "chatter:d"]);
     expect(rows[1]).toBe(plain);
   });
 

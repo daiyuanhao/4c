@@ -65,7 +65,13 @@ export function shouldShowPreviewTimeDivider(
   previousMessage: ChatDisplayEvent | undefined,
   message: ChatDisplayEvent | undefined,
 ): boolean {
-  if (!message || message._chatterGroup || message.kind !== "chat.message" || !message.ts) {
+  if (
+    !message ||
+    message._chatterGroup ||
+    message._chatterMember ||
+    message.kind !== "chat.message" ||
+    !message.ts
+  ) {
     return false;
   }
   const currentTime = new Date(String(message.ts)).getTime();

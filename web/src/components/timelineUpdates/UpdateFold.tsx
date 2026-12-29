@@ -6,9 +6,19 @@ import type { UpdateKind } from "../../utils/timelineUpdates";
 
 export type ToggleUpdate = (key: string, open: boolean) => void;
 
-type Head = { count: number; senders: readonly string[]; preview: string };
+export type UpdateSenderItem = string | { key: string; name: string; avatar?: ReactNode };
+
+type Head = { count: number; senders: readonly UpdateSenderItem[]; preview: string };
 
 const HEAD_INTERVAL = 1500;
+
+function senderItemKey(item: UpdateSenderItem): string {
+  return typeof item === "string" ? item : item.key;
+}
+
+function senderItemName(item: UpdateSenderItem): string {
+  return typeof item === "string" ? item : item.name;
+}
 
 /** Hold a fixed deadline during bursts. Only the heading waits, never the open list. */
 function useUpdateHead(next: Head) {
@@ -21,7 +31,11 @@ function useUpdateHead(next: Head) {
       next.count === head.count &&
       next.preview === head.preview &&
       head.senders.length === next.senders.length &&
-      head.senders.every((name, i) => name === next.senders[i])
+      head.senders.every(
+        (item, i) =>
+          senderItemKey(item) === senderItemKey(next.senders[i]) &&
+          senderItemName(item) === senderItemName(next.senders[i]),
+      )
     )
       return;
     const show = () => {
@@ -55,7 +69,14 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-function SenderTile({ name }: { name: string }) {
+function SenderTile({ name, avatar }: { name: string; avatar?: ReactNode }) {
+  if (avatar) {
+    return (
+      <span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center">
+        {avatar}
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden="true"
@@ -84,6 +105,12 @@ export function UpdateFoldHeader({
 }) {
   const { t } = useTranslation("chat");
   const head = useUpdateHead({ count, preview, senders });
+  const liveAvatarByKey = new Map<string, ReactNode>();
+  for (const item of senders) {
+    if (typeof item !== "string" && item.avatar !== undefined) {
+      liveAvatarByKey.set(item.key, item.avatar);
+    }
+  }
   const countLabel = t(`timelineUpdates.${kind}`, { count: head.count });
   return (
     <button
@@ -96,9 +123,12 @@ export function UpdateFoldHeader({
       title={title}
     >
       <span className="flex shrink-0 -space-x-1.5" aria-hidden="true">
-        {head.senders.map((name) => (
-          <SenderTile key={name} name={name} />
-        ))}
+        {head.senders.map((item) => {
+          const key = senderItemKey(item);
+          const avatar =
+            liveAvatarByKey.get(key) ?? (typeof item === "string" ? undefined : item.avatar);
+          return <SenderTile key={key} name={senderItemName(item)} avatar={avatar} />;
+        })}
       </span>
       <span
         key={`count:${head.count}`}
@@ -121,6 +151,7 @@ export function UpdateFoldHeader({
 export function UpdateMember({
   detailKey,
   sender,
+  avatar,
   context,
   preview,
   title,
@@ -131,6 +162,7 @@ export function UpdateMember({
 }: {
   detailKey: string;
   sender: string;
+  avatar?: ReactNode;
   context?: string;
   preview: string;
   title?: string;
@@ -142,7 +174,7 @@ export function UpdateMember({
   const compact = open && detailIncludesSender;
   const label = (
     <>
-      <SenderTile name={sender} />
+      <SenderTile name={sender} avatar={avatar} />
       <span
         className={classNames(
           "truncate font-medium text-[var(--color-text-primary)]",

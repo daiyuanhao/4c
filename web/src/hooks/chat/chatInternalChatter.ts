@@ -3,10 +3,8 @@ import {
   groupUpdates,
   updateDetailKey,
   updateFoldKey,
-  updateGroupKey,
   type UpdateKind,
 } from "../../utils/timelineUpdates";
-import { getTaskMessageRefs } from "../../utils/taskRefs";
 import { CHET_PRINCIPAL, CHET_SELECTOR } from "../../utils/chetIdentity";
 import { projectMessageMode } from "../../utils/crossGroupRecipients";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
@@ -132,31 +130,45 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
   return to.length > 0;
 }
 
-function shortGroupLabel(title: unknown, groupId: unknown): string {
+function shortGroupLabel(
+  title: unknown,
+  groupId: unknown,
+  groupLabelById?: Readonly<Record<string, string>>,
+): string {
   const cleanTitle = String(title || "").trim();
   if (cleanTitle) return cleanTitle;
   const cleanId = String(groupId || "").trim();
+  if (cleanId && groupLabelById) {
+    const mapped = String(groupLabelById[cleanId] || "").trim();
+    if (mapped) return mapped;
+  }
   return cleanId;
 }
 
-function formatEventSenderToken(event: LedgerEvent): string {
+function formatEventSenderToken(
+  event: LedgerEvent,
+  groupLabelById?: Readonly<Record<string, string>>,
+): string {
   const rawBy = String(event.by || "").trim();
   const data = event.data as ChatMessageData | undefined;
   const connectSender = data?.connect_message?.sender;
+  const remoteSourceName = String(data?.source_user_name || "").trim();
   const remoteSenderLabel = String(
-    data?.sender_title || data?.source_user_name || connectSender?.id || "",
+    data?.sender_title || remoteSourceName || connectSender?.id || "",
   ).trim();
-  const srcGroup = shortGroupLabel(data?.src_group_title, data?.src_group_id);
+  const srcGroup = shortGroupLabel(data?.src_group_title, data?.src_group_id, groupLabelById);
 
   if (rawBy.startsWith("connect:") || rawBy.startsWith("group_bridge:")) {
+    if (remoteSourceName) return remoteSourceName;
     if (srcGroup && remoteSenderLabel) return `${srcGroup} · ${remoteSenderLabel}`;
     if (remoteSenderLabel) return remoteSenderLabel;
     if (srcGroup) return srcGroup;
   }
   if (rawBy.includes("::")) {
     const [groupPart, actorPart] = rawBy.split("::", 2);
-    const label = shortGroupLabel(data?.src_group_title, groupPart);
-    if (label && actorPart) return `${label} · ${actorPart}`;
+    const label = shortGroupLabel(data?.src_group_title, groupPart, groupLabelById);
+    const actorLabel = String(data?.sender_title || "").trim() || actorPart;
+    if (label && actorLabel) return `${label}::${actorLabel}`;
   }
   if (data && hasExternalSourceMetadata(rawBy, data)) {
     const externalLabel = String(
@@ -171,9 +183,12 @@ function formatEventSenderToken(event: LedgerEvent): string {
   return rawBy;
 }
 
-function formatEventRecipientTokens(event: LedgerEvent): string[] {
+function formatEventRecipientTokens(
+  event: LedgerEvent,
+  groupLabelById?: Readonly<Record<string, string>>,
+): string[] {
   const data = event.data as ChatMessageData | undefined;
-  const dstGroup = shortGroupLabel(data?.dst_group_title, data?.dst_group_id);
+  const dstGroup = shortGroupLabel(data?.dst_group_title, data?.dst_group_id, groupLabelById);
   const dstTo = normalizeStringList(data?.dst_to);
   if (dstGroup) {
     if (dstTo.length > 0) {
@@ -233,30 +248,28 @@ export function chatterKind(event: LedgerEvent): UpdateKind {
   return projectMessageMode(event.data as ChatMessageData) === "mail" ? "mail" : "send";
 }
 
-function chatterKey(event: LedgerEvent): string | undefined {
+/** A fold with several kinds counts them all as messages. */
+export function chatterFoldKind(events: readonly LedgerEvent[]): UpdateKind {
+  const kind = chatterKind(events[0]);
+  return events.every((event) => chatterKind(event) === kind) ? kind : "send";
+}
+
+/**
+ * Adjacent updates from the same place share one row, whatever their kind or task:
+ * parallel tasks and mixed mail would otherwise fill the page with single-message folds.
+ */
+function chatterKey(event: LedgerEvent): string {
   const data = event.data as ChatMessageData;
-  const kind = chatterKind(event);
-  const tasks = getTaskMessageRefs(data.refs).map((ref) => String(ref.task_id));
   const sender = String(event.by || "").trim();
   if (!isCrossGroupAgentEvent(event, data)) {
     if (hasExternalSourceMetadata(sender, data)) {
       const platform = String(data.source_platform || "external").trim();
-      return updateGroupKey(
-        kind,
-        [event.group_id, "external", platform, formatEventSenderToken(event)],
-        tasks,
-        data.text ?? "",
-      );
+      return JSON.stringify([event.group_id, "external", platform, formatEventSenderToken(event)]);
     }
-    return updateGroupKey(
-      kind,
-      [event.group_id, data.sg ? "shared" : "local", data.sg?.wire_group],
-      tasks,
-      data.text ?? "",
-    );
+    return JSON.stringify([event.group_id, data.sg ? "shared" : "local", data.sg?.wire_group]);
   }
   // A cross-Group exchange can change direction. Keep both sides together
-  // only for the same remote Group. Task references belong to the authoring Group.
+  // only for the same remote Group.
   const inbound =
     isInboundCopy(event) ||
     isCrossInstanceInboundMessage(event.by, data) ||
@@ -277,20 +290,9 @@ function chatterKey(event: LedgerEvent): string | undefined {
   // Incomplete legacy routes still fold individually so remote messages do not stay expanded,
   // while never merging two messages whose remote origin cannot be confirmed identical.
   if (!remote || (connect && !instance)) {
-    return updateGroupKey(kind, [event.group_id, "remote_solo", event.id], tasks, data.text ?? "");
+    return JSON.stringify([event.group_id, "remote_solo", event.id]);
   }
-  return updateGroupKey(
-    kind,
-    [
-      event.group_id,
-      connect ? "connect" : "cross",
-      instance,
-      remote,
-      tasks.length && inbound ? "remote" : "local",
-    ],
-    tasks,
-    data.text ?? "",
-  );
+  return JSON.stringify([event.group_id, connect ? "connect" : "cross", instance, remote]);
 }
 
 function deliveryProblem(state?: string) {
@@ -410,17 +412,36 @@ export function findChatterGroupIdForEvent(
 function buildEventTitleFallbackMap(
   events: readonly LedgerEvent[] | undefined,
   displayNameMap: ReadonlyMap<string, string>,
+  groupLabelById?: Readonly<Record<string, string>>,
 ): ReadonlyMap<string, string> {
   if (!events || events.length === 0) return displayNameMap;
   let merged: Map<string, string> | null = null;
+  const ensureMerged = () => {
+    if (!merged) merged = new Map(displayNameMap);
+    return merged;
+  };
   for (const event of events) {
     const id = String(event.by || "").trim();
-    if (!id || displayNameMap.has(id)) continue;
+    if (!id) continue;
     const data = event.data as ChatMessageData | undefined;
     const title = String(data?.sender_title || data?.source_user_name || "").trim();
     if (!title) continue;
-    if (!merged) merged = new Map(displayNameMap);
-    if (!merged.has(id)) merged.set(id, title);
+    if (id.includes("::")) {
+      const [groupPart, actorPart] = id.split("::", 2);
+      const groupLabel = shortGroupLabel(data?.src_group_title, groupPart, groupLabelById);
+      if (groupLabel && actorPart) {
+        const canonical = `${groupLabel}::${title}`;
+        const map = ensureMerged();
+        if (!map.has(`${groupLabel} · ${actorPart}`))
+          map.set(`${groupLabel} · ${actorPart}`, canonical);
+        if (!map.has(`${groupPart} · ${actorPart}`))
+          map.set(`${groupPart} · ${actorPart}`, canonical);
+      }
+      continue;
+    }
+    if (displayNameMap.has(id)) continue;
+    const map = ensureMerged();
+    if (!map.has(id)) map.set(id, title);
   }
   return merged ?? displayNameMap;
 }
@@ -437,8 +458,12 @@ function resolveActorLabel(id: string, displayNameMap: ReadonlyMap<string, strin
   return clean;
 }
 
-export function chatterSender(event: LedgerEvent, names: ReadonlyMap<string, string>): string {
-  const token = formatEventSenderToken(event);
+export function chatterSender(
+  event: LedgerEvent,
+  names: ReadonlyMap<string, string>,
+  groupLabelById?: Readonly<Record<string, string>>,
+): string {
+  const token = formatEventSenderToken(event, groupLabelById);
   const data = event.data as ChatMessageData;
   const fallback = token === event.by ? data.sender_title || data.source_user_name : undefined;
   return names.get(token) || fallback || token;
@@ -478,10 +503,19 @@ export function formatInternalChatterParticipants(
   },
   displayNameMap: ReadonlyMap<string, string>,
   separator = "、",
+  groupLabelById?: Readonly<Record<string, string>>,
 ): string {
-  const effectiveNames = buildEventTitleFallbackMap(group.events, displayNameMap);
-  const senderLabels = uniqueLabels(group.senders, effectiveNames);
-  const recipientLabels = uniqueLabels(group.recipients, effectiveNames);
+  const effectiveNames = buildEventTitleFallbackMap(group.events, displayNameMap, groupLabelById);
+  const rawSenders =
+    group.events && groupLabelById
+      ? group.events.map((event) => formatEventSenderToken(event, groupLabelById))
+      : group.senders;
+  const rawRecipients =
+    group.events && groupLabelById
+      ? group.events.flatMap((event) => formatEventRecipientTokens(event, groupLabelById))
+      : group.recipients;
+  const senderLabels = uniqueLabels(rawSenders, effectiveNames);
+  const recipientLabels = uniqueLabels(rawRecipients, effectiveNames);
 
   if (senderLabels.length === 1 && recipientLabels.length >= 1) {
     return `${senderLabels[0]} → ${formatNameList(recipientLabels, 2, separator)}`;
@@ -517,13 +551,14 @@ export function formatInternalChatterTooltip(
   group: Pick<InternalChatterGroupMeta, "events">,
   displayNameMap: ReadonlyMap<string, string>,
   separator = "、",
+  groupLabelById?: Readonly<Record<string, string>>,
 ): string | undefined {
-  const effectiveNames = buildEventTitleFallbackMap(group.events, displayNameMap);
+  const effectiveNames = buildEventTitleFallbackMap(group.events, displayNameMap, groupLabelById);
   const lines: string[] = [];
   const maxLines = 6;
   for (const event of group.events.slice(0, maxLines)) {
-    const by = resolveActorLabel(formatEventSenderToken(event), effectiveNames);
-    const targets = uniqueLabels(formatEventRecipientTokens(event), effectiveNames);
+    const by = resolveActorLabel(formatEventSenderToken(event, groupLabelById), effectiveNames);
+    const targets = uniqueLabels(formatEventRecipientTokens(event, groupLabelById), effectiveNames);
     if (by && targets.length > 0) {
       lines.push(`${by} → ${targets.join(separator)}`);
     } else if (by) {

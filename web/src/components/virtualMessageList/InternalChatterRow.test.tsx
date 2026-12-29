@@ -1,0 +1,125 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { Actor, LedgerEvent } from "../../types";
+import { collapseInternalAgentChatter } from "../../hooks/chat/chatInternalChatter";
+import { InternalChatterRow } from "./InternalChatterRow";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { count?: number }) =>
+      options?.count !== undefined ? `${options.count} ${key}` : key,
+    i18n: { language: "zh" },
+  }),
+}));
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("InternalChatterRow", () => {
+  it("renders real runtime avatars and consistent cross-group sender names in both fold header and member rows", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "m1",
+        kind: "chat.message",
+        ts: "2026-12-29T11:35:00Z",
+        by: "developer",
+        group_id: "g_local",
+        data: {
+          dst_group_id: "g_270b888bc63e",
+          dst_to: ["developer"],
+          dst_message_mode: "mail",
+          message_mode: "send",
+          to: ["user"],
+          text: "查过了，d2f 没受影响",
+        },
+      },
+      {
+        id: "m2",
+        kind: "chat.message",
+        ts: "2026-12-29T11:54:00Z",
+        by: "g_270b888bc63e::developer",
+        group_id: "g_local",
+        data: {
+          message_mode: "mail",
+          src_group_id: "g_270b888bc63e",
+          sender_title: "网关开发",
+          sender_runtime: "claude",
+          to: ["developer"],
+          text: "敏感字段的新规则已合入网关的 develop",
+        },
+      },
+    ];
+    const choices = new Map<string, boolean>([["chatter:m1", true]]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+    const actorById = new Map<string, Actor>([
+      [
+        "developer",
+        {
+          id: "developer",
+          title: "d2f 开发",
+          runtime: "claude",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+    ]);
+    const displayNameMap = new Map([["developer", "d2f 开发"]]);
+    const groupLabelById = { g_270b888bc63e: "approval-gateway" };
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={groupLabelById}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    const header = host.querySelector('[data-update-fold="chatter:m1"]')!;
+    const member1 = host.querySelector('[data-update-member="detail:m1"]')!;
+    const member2 = host.querySelector('[data-update-member="detail:m2"]')!;
+
+    // 聚合头与展开行均显示解析后的跨组名，绝不退回裸 groupId
+    expect(header.textContent).toContain("approval-gateway::网关开发");
+    expect(header.textContent).not.toContain("g_270b888bc63e");
+    expect(member2.textContent).toContain("approval-gateway::网关开发");
+    expect(member2.textContent).not.toContain("g_270b888bc63e");
+
+    // 聚合头（2 位发件人）与单行成员均使用真实 Claude SVG 图标而非首字母圆圈 .lcd-tile
+    expect(header.querySelectorAll(".lcd-tile")).toHaveLength(0);
+    expect(member1.querySelectorAll(".lcd-tile")).toHaveLength(0);
+    expect(member2.querySelectorAll(".lcd-tile")).toHaveLength(0);
+    // 每个 Claude ActorAvatar 都渲染了内联 ClaudeLogo SVG（加上右侧折叠箭头 SVG）
+    expect(header.querySelectorAll("svg").length).toBeGreaterThanOrEqual(3);
+    expect(member1.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
+    expect(member2.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
+  });
+});

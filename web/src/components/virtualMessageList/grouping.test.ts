@@ -247,3 +247,24 @@ describe("message row grouping", () => {
     expect(computeMessageTurnDurations([prompt, human, reply])).toEqual(["", "", "8s"]);
   });
 });
+
+describe("shouldShowPreviewTimeDivider", () => {
+  it("never inserts a centered time divider above expanded chatter members", () => {
+    const header = {
+      ...message("a", "2026-11-02T19:54:00Z"),
+      _chatterGroup: {
+        groupId: "chatter:m1",
+        open: true,
+        events: [message("a", "2026-11-02T19:35:00Z")],
+        senders: ["a"],
+        recipients: ["b"],
+      },
+    };
+    const expandedMember = {
+      ...message("a", "2026-11-02T19:35:00Z"),
+      _chatterMember: { key: "detail:m1", open: true },
+    };
+    expect(shouldShowPreviewTimeDivider(header, expandedMember)).toBe(false);
+    expect(shouldShowPreviewTimeDivider(undefined, expandedMember)).toBe(false);
+  });
+});

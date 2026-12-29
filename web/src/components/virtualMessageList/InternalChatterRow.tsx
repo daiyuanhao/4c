@@ -1,11 +1,18 @@
-import { recentSenders } from "../../utils/timelineUpdates";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import type { ChatMessageData, LedgerEvent, Task } from "../../types";
-import { UpdateFoldHeader, UpdateMember, type ToggleUpdate } from "../timelineUpdates/UpdateFold";
+import type { Actor, ChatMessageData, LedgerEvent, Task } from "../../types";
+import { getGroupBlobUrl } from "../../services/api/groups";
+import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
+import { ActorAvatar } from "../ActorAvatar";
+import {
+  UpdateFoldHeader,
+  UpdateMember,
+  type ToggleUpdate,
+  type UpdateSenderItem,
+} from "../timelineUpdates/UpdateFold";
 import {
   chatterSender,
-  chatterKind,
+  chatterFoldKind,
   cleanSnippetText,
   formatInternalChatterParticipants,
   formatInternalChatterTooltip,
@@ -13,23 +20,98 @@ import {
   type ChatDisplayEvent,
 } from "../../hooks/chat/chatInternalChatter";
 
+function renderChatterAvatar(
+  event: LedgerEvent,
+  senderName: string,
+  options: {
+    actorById: ReadonlyMap<string, Actor>;
+    groupId: string;
+    isDark: boolean;
+    stacked?: boolean;
+  },
+): ReactNode {
+  const data = event.data as ChatMessageData | undefined;
+  const senderId = String(event.by || "").trim();
+  const senderActor =
+    senderId && senderId !== "user" ? (options.actorById.get(senderId) ?? null) : null;
+  const blobGroupId = String(event.group_id || "").trim() || options.groupId;
+  const snapshotAvatarPath =
+    typeof data?.sender_avatar_path === "string"
+      ? String(data.sender_avatar_path || "").trim()
+      : "";
+  const snapshotAvatarUrl = getGroupBlobUrl(blobGroupId, snapshotAvatarPath);
+  const snapshotBadge = normalizeAvatarBadge(data?.sender_avatar_badge);
+  const hasSnapshot = Boolean(snapshotAvatarUrl || snapshotBadge);
+  const avatarUrl = snapshotAvatarUrl
+    ? snapshotAvatarUrl
+    : hasSnapshot
+      ? ""
+      : String(senderActor?.avatar_url || "").trim();
+  const avatarBadge = snapshotAvatarUrl
+    ? null
+    : snapshotBadge || (hasSnapshot ? null : normalizeAvatarBadge(senderActor?.avatar_badge));
+  const snapshotRuntime =
+    typeof data?.sender_runtime === "string" ? String(data.sender_runtime || "").trim() : "";
+  const runtime = snapshotRuntime || String(senderActor?.runtime || "").trim();
+
+  return (
+    <ActorAvatar
+      avatarUrl={avatarUrl || null}
+      avatarBadge={avatarBadge}
+      runtime={runtime || null}
+      title={senderName}
+      isUser={senderId === "user"}
+      isDark={options.isDark}
+      sizeClassName="size-[18px]"
+      textClassName="text-[10px]"
+      className={options.stacked ? "ring-1 ring-[var(--color-bg-primary)]" : undefined}
+    />
+  );
+}
+
+/** 取聚合段中最近最多 3 位不重复发件人，并保留各自最新一条事件的真实头像/Runtime 图标。 */
+function recentSenderItems(
+  events: readonly LedgerEvent[],
+  resolveName: (event: LedgerEvent) => string,
+  renderAvatar: (event: LedgerEvent, name: string) => ReactNode,
+): UpdateSenderItem[] {
+  const seen = new Set<string>();
+  const picked: UpdateSenderItem[] = [];
+  for (let i = events.length - 1; i >= 0 && picked.length < 3; i -= 1) {
+    const event = events[i];
+    const name = resolveName(event);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    picked.push({ key: name, name, avatar: renderAvatar(event, name) });
+  }
+  return picked.reverse();
+}
+
 /** Shared by short lists and measured rows. The full bubble is mounted only when opened. */
 export function InternalChatterRow({
   message,
+  actorById,
   displayNameMap,
+  groupId,
+  groupLabelById,
+  isDark,
   taskById,
   onToggle,
   children,
 }: {
   message: ChatDisplayEvent;
+  actorById: ReadonlyMap<string, Actor>;
   displayNameMap: ReadonlyMap<string, string>;
+  groupId: string;
+  groupLabelById: Readonly<Record<string, string>>;
+  isDark: boolean;
   taskById: ReadonlyMap<string, Task>;
   onToggle: ToggleUpdate;
   children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("chat");
   const separator = /^(zh|ja)/i.test(i18n?.language || "") ? "、" : ", ";
-  const sender = (event: LedgerEvent) => chatterSender(event, displayNameMap);
+  const sender = (event: LedgerEvent) => chatterSender(event, displayNameMap, groupLabelById);
   const line = (event: LedgerEvent) =>
     cleanSnippetText(String((event.data as ChatMessageData).text || "")) ||
     summarizeInternalChatter({ events: [event] }, taskById) ||
@@ -37,7 +119,12 @@ export function InternalChatterRow({
   const group = message._chatterGroup;
   if (group) {
     const latest = group.events[group.events.length - 1];
-    const participants = formatInternalChatterParticipants(group, displayNameMap, separator);
+    const participants = formatInternalChatterParticipants(
+      group,
+      displayNameMap,
+      separator,
+      groupLabelById,
+    );
     const summaryKey = group.hasCrossGroup
       ? "internalChatter.collapsedCrossGroup"
       : group.hasSharedGroup
@@ -45,7 +132,7 @@ export function InternalChatterRow({
         : "internalChatter.collapsed";
     const title = [
       t(summaryKey, { participants, count: group.events.length }),
-      formatInternalChatterTooltip(group, displayNameMap, separator),
+      formatInternalChatterTooltip(group, displayNameMap, separator, groupLabelById),
     ]
       .filter(Boolean)
       .join("\n");
@@ -53,11 +140,13 @@ export function InternalChatterRow({
       <div data-internal-chatter-group={group.groupId}>
         <UpdateFoldHeader
           foldKey={group.groupId}
-          kind={chatterKind(latest)}
+          kind={chatterFoldKind(group.events)}
           count={group.events.length}
           open={group.open}
           onToggle={onToggle}
-          senders={recentSenders(group.events, sender)}
+          senders={recentSenderItems(group.events, sender, (event, name) =>
+            renderChatterAvatar(event, name, { actorById, groupId, isDark, stacked: true }),
+          )}
           preview={[participants || sender(latest), line(latest)].filter(Boolean).join(" · ")}
           title={title}
         />
@@ -75,15 +164,22 @@ export function InternalChatterRow({
       </div>
     );
   }
+  const senderName = sender(message);
   return (
     <UpdateMember
       detailKey={member.key}
       detailIncludesSender
-      sender={sender(message)}
+      sender={senderName}
+      avatar={renderChatterAvatar(message, senderName, { actorById, groupId, isDark })}
       preview={line(message)}
       open={member.open}
       onToggle={onToggle}
-      title={formatInternalChatterTooltip({ events: [message] }, displayNameMap, separator)}
+      title={formatInternalChatterTooltip(
+        { events: [message] },
+        displayNameMap,
+        separator,
+        groupLabelById,
+      )}
     >
       {children}
     </UpdateMember>
