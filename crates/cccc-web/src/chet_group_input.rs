@@ -612,7 +612,11 @@ fn addressed_to_chet(event: &Event) -> bool {
 /// each registration by the same rule; reading the mode here keeps messages
 /// that cannot qualify from being sent there and retried on every sweep.
 fn is_input(unattended: Option<&UnattendedSettings>, group: &GroupDoc, event: &Event) -> bool {
-    addressed_to_chet(event)
+    let shared_replicated = group
+        .extra
+        .contains_key(cccc_core::shared_group::store::SHARED_GROUP_KEY)
+        && event.data.contains_key("sg");
+    (addressed_to_chet(event) && !shared_replicated)
         || unattended.is_some_and(|settings| unattended::copies(settings, group, event))
 }
 

@@ -672,6 +672,7 @@ export const MessageBubble = memo(
     const remoteBadgeLabel = isRemoteSource ? t("remoteBadge", { defaultValue: "Remote" }) : "";
     // Only the host writes this: ordinary sends that carry it are refused.
     const voiceRelayOrigin = isUserMessage && msgData?.origin === "voice_relay";
+    const isLocalOnlyMessage = msgData?.local_only === true;
 
     const readPreviewEntries = visibleReadStatusEntries.slice(0, 3);
     const readPreviewOverflow = Math.max(
@@ -869,6 +870,7 @@ export const MessageBubble = memo(
       !externalSender.platformBadge &&
       !remoteBadgeLabel &&
       !voiceRelayOrigin &&
+      !isLocalOnlyMessage &&
       !toLabel &&
       !isMail &&
       !hasSource &&
@@ -938,6 +940,7 @@ export const MessageBubble = memo(
       !remoteBadgeLabel &&
       !externalSender.platformBadge &&
       !voiceRelayOrigin &&
+      !isLocalOnlyMessage &&
       !toLabel &&
       !isMail &&
       !hasSource &&
@@ -1056,6 +1059,11 @@ export const MessageBubble = memo(
           {voiceRelayOrigin ? (
             <span className="lcd-tag" title={t("voiceRelay.originTitle")} data-voice-relay-origin>
               {t("voiceRelay.origin")}
+            </span>
+          ) : null}
+          {isLocalOnlyMessage ? (
+            <span className="lcd-tag" title={t("sharedChat.localOnlyHint")} data-local-only>
+              {t("sharedChat.localOnly")}
             </span>
           ) : null}
           <span className="lcd-row-route">

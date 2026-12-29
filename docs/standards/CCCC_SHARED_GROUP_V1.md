@@ -43,8 +43,13 @@ Non-goals for v1:
   running another member's tools.
 - Large Groups. v1 is sized for at most 64 member instances and 256 agents
   per Group (§19).
-- Chet participation. Chet stays local to each instance and does not read or
-  write shared Groups in v1.
+- Cross-instance Chet participation. Chet stays local to each instance: it may
+  read the local replica of a shared Group (as untrusted Group data, never new
+  user authorization) and exchange messages or tracked sends with the local
+  user and local agents only. Those Chet messages are stored locally with
+  `data.local_only = true`, never enter the signed event chain (`data.sg`), and
+  never replicate to other members; addressing remote members or remote agents
+  as Chet is refused.
 
 ## 2. Terms
 

@@ -7,7 +7,9 @@
     "count_other": "エージェント {{count}} 件",
     "everyone_one": "@全員 · エージェント {{count}} 件",
     "everyone_other": "@全員 · エージェント {{count}} 件",
-    "remove": "{{name}} の指定を解除"
+    "remove": "{{name}} の指定を解除",
+    "localOnly": "ローカルのみ",
+    "localOnlyHint": "Chet とのローカルなやり取りで、共有グループの他メンバーには同期されません"
   },
   "memberList": {
     "title": "メンバー",

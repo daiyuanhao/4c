@@ -293,6 +293,8 @@ export type UserReplyRequestStatus = {
 
 export type ChatMessageData = {
   sg?: { author?: string; seq?: number; wire_group?: string; hlc?: string };
+  /** 共享工作组中仅落本机的 Chet 往来消息，不进签名链、不同步给其他成员。 */
+  local_only?: boolean;
   group_chat?: boolean;
   connect_message?: ConnectMessageRouting;
   /** Host-written; "voice_relay" marks a user message the Group voice relay composed. */

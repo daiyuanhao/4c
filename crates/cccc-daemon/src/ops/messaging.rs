@@ -135,6 +135,7 @@ fn send_files(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     message_validation::check_reply_participants(home, &group, None, &preflight)?;
     apply_local_default(home, &group, &by, &mut preflight);
     super::messaging_recipients::normalize_chat_preflight(&group, &by, &mut preflight, false)?;
+    validate_shared_group_chat(&group, &by, &preflight)?;
 
     let files = files::read(&group, &authority_by, paths, u64::MAX)?;
     let mut forwarded = request.clone();
@@ -798,6 +799,7 @@ fn send_with_audience_policy(
         if by == cccc_core::actors::CHET_SERVICE_PRINCIPAL {
             verify_chet_reply_recipient(home, &group, &data)?;
         }
+        validate_shared_group_chat(&group, &by, &data)?;
         let wakes =
             in_place.is_none() || data.get("transport").and_then(Value::as_str) == Some("im");
         if wakes && data.get("message_mode").and_then(Value::as_str) != Some("mail") {
@@ -857,9 +859,14 @@ fn send_with_audience_policy(
     };
     let event = append_in_scope(home, &group.group_id, kind, &by, data, scope_key, origin)?;
     // Other members pull a shared Group's new message on their next sync; start
-    // that round now rather than at the next tick (§8).
-    if let Ok(Some(shared)) =
-        cccc_core::shared_group::SharedGroupStore::for_local(home, &group.group_id)
+    // that round now rather than at the next tick (§8). Purely local Chet
+    // messages stay on this replica and do not trigger replication.
+    if event
+        .data
+        .get(cccc_core::shared_group::append::LOCAL_ONLY_FIELD)
+        != Some(&Value::Bool(true))
+        && let Ok(Some(shared)) =
+            cccc_core::shared_group::SharedGroupStore::for_local(home, &group.group_id)
     {
         // A message often tells of files that were just changed.
         if let Ok(roster) = shared.roster() {
@@ -1835,6 +1842,21 @@ fn append_in_scope(
             }
         }
     }
+    if cccc_core::shared_group::append::is_local_chet_chat(&event)
+        && store(home)
+            .ok()
+            .and_then(|groups| groups.load(group_id).ok())
+            .is_some_and(|group| {
+                group
+                    .extra
+                    .contains_key(cccc_core::shared_group::store::SHARED_GROUP_KEY)
+            })
+    {
+        event.data.insert(
+            cccc_core::shared_group::append::LOCAL_ONLY_FIELD.into(),
+            Value::Bool(true),
+        );
+    }
     let path = store(home)?.ledger_path(group_id).map_err(OpError::io)?;
     let stored = if message_origin == MessageOrigin::LocalRelay {
         cccc_core::ledger::append_local_relay(&path, &event).map(|()| None)
@@ -1917,7 +1939,118 @@ pub(super) fn reject_host_provenance(data: &Map<String, Value>) -> Result<(), Op
     if data.contains_key(cccc_contracts::codex_voice::relay::ORIGIN_FIELD) {
         return Err(OpError::new("invalid_args", "Message origin is host-owned"));
     }
+    if data.contains_key(cccc_core::shared_group::append::LOCAL_ONLY_FIELD) {
+        return Err(OpError::new(
+            "invalid_args",
+            "local_only visibility is host-owned",
+        ));
+    }
     Ok(())
+}
+
+/// 共享工作组发送前统一预检（供 send / reply / send_files / tracked_send 共用）：
+/// - 共享组处于 read_only 时直接拒绝；
+/// - Chet 仅留在本机：禁止发给其他成员（`user:<handle>`）、远端组员、或涉及远端组员的选择器；
+/// - 发往 `@chet` 时仅允许本机用户或本机活跃组员。
+///
+/// 返回 `Ok(true)` 表示本次为共享组本机 Chet 私有往来消息。
+pub(super) fn validate_shared_group_chat(
+    group: &GroupDoc,
+    by: &str,
+    data: &Map<String, Value>,
+) -> Result<bool, OpError> {
+    let Some(shared) = group
+        .extra
+        .get(cccc_core::shared_group::store::SHARED_GROUP_KEY)
+    else {
+        return Ok(false);
+    };
+    if shared.get("read_only").and_then(Value::as_bool) == Some(true) {
+        return Err(OpError::new(
+            "permission_denied",
+            "this shared Group is read-only on this instance",
+        ));
+    }
+    let recipients = recipient_tokens(data);
+    let to_chet = recipients.as_slice() == [cccc_core::actors::CHET_SERVICE_PRINCIPAL];
+    if by == cccc_core::actors::CHET_SERVICE_PRINCIPAL {
+        if !data.contains_key(cccc_core::voice_notifications::ORIGIN_ARG) {
+            return Err(OpError::new("permission_denied", "Chet origin is required"));
+        }
+        let remote_agents: Vec<&Value> = cccc_core::actors::shared_agents(group)
+            .filter(|card| card.get("enabled").and_then(Value::as_bool) == Some(true))
+            .collect();
+        let has_local_foreman = cccc_core::actors::visible(group).any(|actor| {
+            cccc_core::actors::effective_role(group, &actor.id)
+                == Some(cccc_contracts::ActorRole::Foreman)
+        });
+        let has_remote_foreman = remote_agents
+            .iter()
+            .any(|card| card.get("foreman").and_then(Value::as_bool) == Some(true));
+        let has_remote_peers = remote_agents
+            .iter()
+            .any(|card| card.get("foreman").and_then(Value::as_bool) != Some(true));
+        for token in &recipients {
+            match token.as_str() {
+                "user" => {}
+                other if other.starts_with("user:") => {
+                    return Err(OpError::new(
+                        "invalid_recipient",
+                        format!(
+                            "Chet stays local to this computer and cannot message other shared Group members ({other}). Address a local member or ask the user instead."
+                        ),
+                    ));
+                }
+                "@foreman" => {
+                    if !has_local_foreman || has_remote_foreman {
+                        return Err(OpError::new(
+                            "invalid_recipient",
+                            "Chet stays local to this computer and cannot address @foreman because the foreman is not local. Address a local member or ask the user instead.",
+                        ));
+                    }
+                }
+                "@all" => {
+                    if !remote_agents.is_empty() {
+                        return Err(OpError::new(
+                            "invalid_recipient",
+                            "Chet stays local to this computer and cannot broadcast @all while remote shared Group members are present. Specify local member IDs directly instead.",
+                        ));
+                    }
+                }
+                "@peers" => {
+                    if has_remote_peers {
+                        return Err(OpError::new(
+                            "invalid_recipient",
+                            "Chet stays local to this computer and cannot broadcast @peers while remote peers are present in this shared Group. Specify local member IDs directly instead.",
+                        ));
+                    }
+                }
+                id => {
+                    if !cccc_core::actors::visible(group).any(|actor| actor.id == id) {
+                        return Err(OpError::new(
+                            "invalid_recipient",
+                            format!(
+                                "Chet stays local to this computer and cannot message remote shared Group member {id}. Address a local member or ask the user instead."
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        return Ok(true);
+    }
+    if to_chet {
+        let local_sender =
+            by == "user" || cccc_core::actors::visible(group).any(|actor| actor.id == by);
+        if !local_sender {
+            return Err(OpError::new(
+                "permission_denied",
+                "Only the local user or a local member can address Chet in a shared Group",
+            ));
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 pub(super) fn load(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError> {

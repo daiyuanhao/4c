@@ -7,7 +7,9 @@
     "count_other": "{{count}} 个 Agent",
     "everyone_one": "@全体成员 · {{count}} 个 Agent",
     "everyone_other": "@全体成员 · {{count}} 个 Agent",
-    "remove": "取消点名 {{name}}"
+    "remove": "取消点名 {{name}}",
+    "localOnly": "仅本机可见",
+    "localOnlyHint": "与 Chet 的本机往来，不同步给共享工作组其他成员"
   },
   "memberList": {
     "title": "成员",

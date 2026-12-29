@@ -7,7 +7,9 @@
     "count_other": "{{count}} agents",
     "everyone_one": "@Everyone · {{count}} agent",
     "everyone_other": "@Everyone · {{count}} agents",
-    "remove": "Remove {{name}}"
+    "remove": "Remove {{name}}",
+    "localOnly": "Local only",
+    "localOnlyHint": "Local conversation with Chet; not synced to other shared Group members"
   },
   "memberList": {
     "title": "Members",

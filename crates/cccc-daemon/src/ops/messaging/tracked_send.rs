@@ -85,6 +85,8 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .collect();
     super::message_validation::normalize(home, &group, Some(&by), &mut data)?;
     super::super::messaging_recipients::normalize_chat_data(&group, &message_by, &mut data, false)?;
+    // 建任务前先过共享组权限与本机受众校验，避免发送必然被拒时留下孤儿任务。
+    super::validate_shared_group_chat(&group, &message_by, &data)?;
     let task_assignee = assignee(request, &data, &group);
     authorize_task_create(&group, &by, &task_assignee)?;
 

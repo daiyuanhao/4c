@@ -21,6 +21,33 @@ use std::path::Path;
 /// A member's agent as other members see it: no command, environment or path.
 pub const AGENT_KIND: &str = "x.cccc.shared.agent";
 
+/// Host-owned marker for shared-Group Chet messages that stay strictly on this replica.
+pub const LOCAL_ONLY_FIELD: &str = "local_only";
+
+/// Whether a chat message is a local-only Chet exchange on a shared Group replica:
+/// either authored by this instance's Chet service (with host generation provenance)
+/// or addressed exclusively to `svc:chet` from a local principal.
+#[must_use]
+pub fn is_local_chet_chat(event: &Event) -> bool {
+    if event.kind != "chat.message" {
+        return false;
+    }
+    if event.by == crate::actors::CHET_SERVICE_PRINCIPAL {
+        return event
+            .data
+            .get(cccc_contracts::chet::GROUP_AUTHOR_GENERATION_FIELD)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty());
+    }
+    let to_chet =
+        event.data.get("to") == Some(&serde_json::json!([crate::actors::CHET_SERVICE_PRINCIPAL]));
+    to_chet
+        && !event.by.is_empty()
+        && !event.by.starts_with("user:")
+        && !event.by.contains("::")
+        && !event.by.starts_with("connect:")
+}
+
 /// Kinds replicated to other members in v1. Everything else stays local.
 #[must_use]
 pub fn replicated(kind: &str) -> bool {
@@ -380,9 +407,11 @@ fn cancels_local_predating_request(
 
 /// 校验本地事件能否追加到共享工作组账本；返回 `Ok(true)` 表示仅落本机副本（不签名、不复制）。
 pub(crate) fn preflight(ledger: &Path, event: &Event) -> io::Result<bool> {
+    let local_chet = is_local_chet_chat(event);
     if !replicated(&event.kind)
         || event.kind == AGENT_KIND
-        || (event.kind != "chat.reply_request.cancelled"
+        || (!local_chet
+            && event.kind != "chat.reply_request.cancelled"
             && !event.data.contains_key("reply_to")
             && matches!(event.by.as_str(), "user" | "system"))
     {
@@ -399,14 +428,39 @@ pub(crate) fn preflight(ledger: &Path, event: &Event) -> io::Result<bool> {
             "not a shared Group member",
         ));
     };
+    if local_chet {
+        if event.by != crate::actors::CHET_SERVICE_PRINCIPAL
+            && event.by != "user"
+            && own.key != roster.owner_key
+            && super::agent_owner(&event.by, &roster) != own.handle
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "agent belongs to another member",
+            ));
+        }
+        if let Some(id) = event.data.get("reply_to").and_then(Value::as_str)
+            && let Some(source) = crate::ledger::find_event(ledger, id)?
+            && !belongs_to(&source, &roster.group_id)
+            && !is_local_chet_chat(&source)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "this message predates the current share; send a new message instead",
+            ));
+        }
+        return Ok(true);
+    }
     if let Some(id) = event.data.get("reply_to").and_then(Value::as_str)
         && let Some(source) = crate::ledger::find_event(ledger, id)?
         && !belongs_to(&source, &roster.group_id)
     {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "this message predates the current share; send a new message instead",
-        ));
+        let reason = if source.data.get(LOCAL_ONLY_FIELD) == Some(&Value::Bool(true)) {
+            "cannot reply to a local-only Chet message on the shared chain; address @chet instead"
+        } else {
+            "this message predates the current share; send a new message instead"
+        };
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
     }
     if event.kind == "chat.reply_request.cancelled" {
         if cancels_local_predating_request(ledger, event, &roster.group_id)? {

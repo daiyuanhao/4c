@@ -904,3 +904,33 @@ it("keeps data-plain-ai-head active on consecutive single-actor AI messages whil
   expect(host.querySelector("[data-lcd-row]")?.getAttribute("data-single-actor-chat")).toBeNull();
   expect(host.querySelector("[data-lcd-row]")?.getAttribute("data-plain-ai-head")).toBeNull();
 });
+
+it("marks local-only Chet messages in a shared Group with a local-only tag and keeps the header visible", async () => {
+  await act(async () =>
+    root.render(
+      <MessageBubble
+        event={{
+          id: "local-chet-1",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-29T06:00:00Z",
+          data: { text: "ping chet", to: ["svc:chet"], local_only: true },
+        }}
+        actorById={new Map()}
+        actors={[]}
+        displayNameMap={new Map([["svc:chet", "Chet"]])}
+        agentState={null}
+        taskById={new Map()}
+        isDark={false}
+        groupId="g_shared"
+        groupLabelById={{}}
+        onReply={() => undefined}
+        onShowRecipients={() => undefined}
+      />,
+    ),
+  );
+  const badge = host.querySelector("[data-local-only]");
+  expect(badge).not.toBeNull();
+  expect(badge?.textContent).toBe("sharedChat.localOnly");
+  expect(host.querySelector("[data-lcd-row]")?.getAttribute("data-plain-user-head")).toBeNull();
+});
