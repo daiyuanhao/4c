@@ -569,6 +569,7 @@ pub(crate) async fn delete_workspace_host(
                 config.custom_hosts.remove(index);
             }
             config.host_stage_hidden.remove(host_id);
+            config.host_stage_order.retain(|id| id != host_id);
             Ok(())
         })?;
     }

@@ -12,17 +12,17 @@
   #rail.away { transform: translateX(-100%); opacity: 0; }
   .host { position: absolute; }
   .go { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; outline: none; }
-  .pic { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: 8px; background: var(--bg) center / cover no-repeat; box-shadow: 0 0 0 1px var(--edge), 0 6px 18px rgba(0, 0, 0, 0.28); transform-origin: 0 50%; transform: perspective(900px) rotateY(-20deg); transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); display: grid; place-items: center; }
+  .pic { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: 8px; background: var(--bg) center / cover no-repeat; box-shadow: 0 0 0 1px var(--edge), 0 6px 18px rgba(0, 0, 0, 0.28); transition: box-shadow 160ms; transform-origin: 0 50%; display: grid; place-items: center; }
   .pic b { font-size: 26px; font-weight: 600; color: var(--quiet); }
-  .host.on .pic { transform: perspective(900px) rotateY(0deg) scale(1.05); }
-  .go:active .pic { transform: perspective(900px) rotateY(0deg) scale(1.01); }
+  .host.held { z-index: 2; }
+  .host.held .pic { box-shadow: 0 0 0 1px var(--edge), 0 10px 22px rgba(0, 0, 0, 0.42); }
   .host.off .pic { filter: grayscale(1) opacity(0.7); }
   .cap { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 1px 4px rgba(0, 0, 0, 0.14); white-space: nowrap; }
   .cap span { overflow: hidden; text-overflow: ellipsis; }
   .cap i { flex: none; font-style: normal; font-size: 11px; font-weight: 600; min-width: 16px; padding: 0 5px; line-height: 16px; border-radius: 8px; text-align: center; background: var(--ink); color: var(--panel); }
   .cap small { flex: none; font-size: 11px; color: var(--quiet); }
   .hide { position: absolute; right: -10px; top: -10px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 12px; display: grid; place-items: center; background: var(--panel); color: var(--quiet); box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(0, 0, 0, 0.24); outline: none; opacity: 0; transform: scale(0.8); pointer-events: none; transition: opacity 120ms ease-out, transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .host.on .hide { opacity: 1; transform: none; pointer-events: auto; }
+  .host.on:not(.held) .hide { opacity: 1; transform: none; pointer-events: auto; }
   .hide.on, .hide:active { color: var(--ink); }
   .hide svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .fly { position: absolute; left: 0; top: 0; transform-origin: 0 50%; overflow: hidden; background: var(--bg) center / 100% 100% no-repeat; will-change: transform; display: grid; place-items: center; }
@@ -49,10 +49,10 @@
     for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty("--" + name, value);
   }
 
-  function thumb(host, index, box) {
+  function thumb(host, box) {
     const el = document.createElement("div");
     el.className = "host" + (host.online ? "" : " off");
-    Object.assign(el.style, { left: box.left + "px", top: box.top + index * box.pitch + "px", width: box.tw + "px", height: box.th + 30 + "px" });
+    Object.assign(el.style, { left: box.left + "px", top: box.top + "px", width: box.tw + "px", height: box.th + 30 + "px" });
     const go = document.createElement("button");
     go.className = "go";
     go.setAttribute("aria-label", "切换到" + host.name);
@@ -73,8 +73,154 @@
     return el;
   }
 
+  // 每张缩略图的位置和姿态都朝目标缓动，随时可以改目标，中途打断也不跳。
+  const CALM = matchMedia("(prefers-reduced-motion: reduce)");
+  const REST = { x: 0, turn: -20, tiltX: 0, tiltY: 0, scale: 1 };
+  const poses = new Map();
+  let drag = null;
+  let frame = 0;
+  let before = 0;
+
+  function slotY(index) { return index * state.box.pitch; }
+
+  function draw(el, pose) {
+    const { now } = pose;
+    const half = state.box.tw / 2;
+    el.style.transform = `translate(${now.x}px, ${now.y}px)`;
+    // 先以左边为轴摆正，再绕中心朝鼠标倾斜。
+    el.querySelector(".pic").style.transform = `perspective(900px) rotateY(${now.turn}deg) scale(${now.scale}) translateX(${half}px) rotateX(${now.tiltX}deg) rotateY(${now.tiltY}deg) translateX(${-half}px)`;
+  }
+
+  function step(time) {
+    const passed = Math.min(time - before, 40);
+    before = time;
+    let moving = false;
+    [...rail.children].forEach((el, i) => {
+      const pose = poses.get(state.hosts[i].key);
+      let busy = false;
+      for (const name in pose.goal) {
+        const left = pose.goal[name] - pose.now[name];
+        // 拿在手里的那张上下紧跟鼠标，其余缓动。
+        const near = Math.abs(left) < (name === "scale" ? 0.0005 : 0.05);
+        if (near || CALM.matches || (name === "y" && drag?.pose === pose)) pose.now[name] = pose.goal[name];
+        else { pose.now[name] += left * (1 - Math.exp(-passed / (name === "y" || name === "x" ? 65 : 75))); busy = true; }
+      }
+      draw(el, pose);
+      if (!busy && drag?.pose !== pose) el.classList.remove("held");
+      moving ||= busy;
+    });
+    frame = moving ? requestAnimationFrame(step) : 0;
+  }
+
+  function wake() {
+    if (frame) return;
+    before = performance.now();
+    frame = requestAnimationFrame(step);
+  }
+
+  // 点按钮和点中的瞬间都摆正，切换动画从这个样子起飞。
+  function lean(pose, x, y) {
+    const { box } = state;
+    const flat = CALM.matches || pose.still;
+    const nx = flat ? 0 : Math.max(-1, Math.min(1, ((x - box.left) / box.tw) * 2 - 1));
+    const ny = flat ? 0 : Math.max(-1, Math.min(1, ((y - box.top - pose.goal.y) / box.th) * 2 - 1));
+    Object.assign(pose.goal, { x: nx * 4, turn: 0, tiltX: -ny * 14, tiltY: nx * 17, scale: pose.pressed ? 1.02 : 1.05 });
+  }
+
+  function settle() {
+    state.hosts.forEach((host, i) => { poses.get(host.key).goal.y = slotY(i); });
+  }
+
+  function reorder(list, from, to) {
+    const next = [...list];
+    next.splice(to, 0, ...next.splice(from, 1));
+    return next;
+  }
+
+  function grab(el, key) {
+    const go = el.firstChild;
+    const pose = poses.get(key);
+    let down = null;
+    let moved = false;
+    go.onpointerdown = (event) => {
+      if (event.button !== 0 || drag) return;
+      go.setPointerCapture(event.pointerId);
+      down = { x: event.clientX, y: event.clientY };
+      moved = false;
+      pose.pressed = pose.still = true;
+      lean(pose, 0, 0);
+      wake();
+    };
+    go.onpointermove = (event) => {
+      if (!down) return;
+      const dx = event.clientX - down.x;
+      const dy = event.clientY - down.y;
+      if (!moved) {
+        if (state.hosts.length < 2 || Math.hypot(dx, dy) < 5) return;
+        moved = true;
+        const from = state.hosts.findIndex((host) => host.key === key);
+        drag = { pose, key, from, to: from, start: pose.now.y - dy, last: event.clientY };
+        el.classList.add("held");
+        // 拖动经过空白处时，别把鼠标让给后面的窗口。
+        signal("hold");
+      }
+      const { pitch } = state.box;
+      const end = slotY(state.hosts.length - 1);
+      const y = Math.max(-10, Math.min(end + 10, drag.start + dy));
+      const speed = event.clientY - drag.last;
+      drag.last = event.clientY;
+      Object.assign(pose.goal, { x: Math.max(-8, Math.min(6, dx * 0.2)), y, turn: 0, tiltY: 0, tiltX: CALM.matches ? 0 : Math.max(-9, Math.min(9, -speed * 1.2)), scale: 1.05 });
+      drag.to = Math.max(0, Math.min(state.hosts.length - 1, Math.round(y / pitch)));
+      reorder(state.hosts, drag.from, drag.to).forEach((host, i) => { if (host.key !== key) poses.get(host.key).goal.y = slotY(i); });
+      wake();
+      // 停住不动时慢慢放平。
+      clearTimeout(drag.idle);
+      drag.idle = setTimeout(() => { if (drag) { pose.goal.tiltX = 0; wake(); } }, 60);
+    };
+    const release = (event) => {
+      if (!down) return;
+      down = null;
+      pose.pressed = false;
+      // 松手后等鼠标再动才倾斜，不会一放下就歪。
+      rest = last = [event.clientX, event.clientY];
+      if (!moved) { pose.goal.scale = 1.05; wake(); return; }
+      drop(event.type === "pointerup", event.clientX, event.clientY);
+    };
+    go.onpointerup = go.onpointercancel = go.onlostpointercapture = release;
+    go.onclick = () => { if (!moved) signal(`open?key=${key}`); moved = false; };
+  }
+
+  function drop(keep, x, y) {
+    const { pose, from, to, waiting, idle } = drag;
+    clearTimeout(idle);
+    drag = null;
+    const changed = keep && from !== to;
+    if (changed) {
+      state = { ...state, hosts: reorder(state.hosts, from, to) };
+      rail.insertBefore(rail.children[from], rail.children[to + (to > from ? 1 : 0)] ?? null);
+    }
+    settle();
+    rest = null;
+    hover(x, y);
+    rest = [x, y];
+    Object.assign(pose.goal, { x: 0, tiltX: 0, tiltY: 0 });
+    wake();
+    const order = state.hosts.map((host) => host.key);
+    // 拖动期间收到的内容按新顺序补上。
+    if (waiting) {
+      const rank = (host) => { const at = order.indexOf(host.key); return at < 0 ? order.length : at; };
+      render({ ...waiting, hosts: [...waiting.hosts].sort((a, b) => rank(a) - rank(b)) });
+    }
+    signal(changed ? `order?keys=${order.join(",")}` : "release");
+  }
+
   // 左侧缩略图栏
   function render(next) {
+    if (drag) {
+      if ("away" in next) reveal(!next.away);
+      drag.waiting = next;
+      return;
+    }
     const same = JSON.stringify([state.box, state.hosts.map((h) => h.key)]) === JSON.stringify([next.box, next.hosts.map((h) => h.key)]);
     const old = same ? [...rail.children] : [];
     const on = old.map((button) => button.classList.contains("on"));
@@ -86,8 +232,16 @@
       return;
     }
     state = next;
+    const kept = new Map(poses);
+    poses.clear();
+    next.hosts.forEach((host, i) => {
+      const y = slotY(i);
+      const pose = same ? kept.get(host.key) : null;
+      if (pose) pose.pressed = false;
+      poses.set(host.key, pose ?? { now: { ...REST, y }, goal: { ...REST, y }, pressed: false, still: false });
+    });
     rail.replaceChildren(...next.hosts.map((host, i) => {
-      const button = thumb(host, i, next.box);
+      const button = thumb(host, next.box);
       const hide = document.createElement("button");
       hide.className = "hide";
       hide.setAttribute("aria-label", "从左侧隐藏" + host.name);
@@ -95,9 +249,11 @@
       hide.onclick = () => signal(`hide?key=${host.key}`);
       button.append(hide);
       button.classList.toggle("on", Boolean(on[i]));
-      button.firstChild.onclick = () => signal(`open?key=${host.key}`);
+      grab(button, host.key);
+      draw(button, poses.get(host.key));
       return button;
     }));
+    wake();
   }
 
   async function paint(pic, host) {
@@ -112,15 +268,25 @@
   let rest = null;
   function hover(x, y) {
     const { box } = state;
+    if (drag) return;
     last = [x, y];
     // 刚换上的缩略图保持落地时的样子，鼠标真正移动后才响应悬停。
     if (rest && Math.hypot(x - rest[0], y - rest[1]) < 5) return;
     rest = null;
     [...rail.children].forEach((el, i) => {
       const top = box.top + i * box.pitch;
-      el.classList.toggle("on", x >= box.left - 8 && x <= box.left + box.tw + 12 && y >= top - 12 && y <= top + box.th + 30);
-      el.lastChild.classList.toggle("on", Math.hypot(x - box.left - box.tw + 2, y - top - 2) < 13);
+      const on = x >= box.left - 8 && x <= box.left + box.tw + 12 && y >= top - 12 && y <= top + box.th + 30;
+      const hide = Math.hypot(x - box.left - box.tw + 2, y - top - 2) < 13;
+      const pose = poses.get(state.hosts[i].key);
+      el.classList.toggle("on", on);
+      el.lastChild.classList.toggle("on", hide);
+      if (!pose.pressed) {
+        pose.still = hide;
+        if (on) lean(pose, x, y);
+        else Object.assign(pose.goal, REST);
+      }
     });
+    wake();
   }
 
   // 点中的那张由动画层接手，原位先空出来。换好内容后会重新画出。
