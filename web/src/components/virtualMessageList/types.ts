@@ -45,6 +45,7 @@ export interface VirtualMessageListProps {
   /** Place the return key alongside the Group's member controls, outside the scroll area. */
   scrollLatestHost?: HTMLElement | null;
   onReply: (event: LedgerEvent) => void;
+  onQuoteSelection?: (text: string) => void;
   onShowRecipients: (eventId: string) => void;
   onCopyLink?: (eventId: string) => void;
   /** Pin or unpin a message; absent where pins are not offered. */

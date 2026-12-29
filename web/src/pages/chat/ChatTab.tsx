@@ -26,6 +26,7 @@ import {
   isBrowserWebModelRuntime,
 } from "../../types";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
+import { formatQuotedSelectionForComposer } from "../../components/virtualMessageList/selectionQuote";
 import type { MessageSearchProps } from "../../components/MessageSearch";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
 import { getReadingTopAnchorOffset } from "../../components/virtualMessageListAnchorRestore";
@@ -1119,6 +1120,21 @@ export function ChatTab({
     [actors, composerRef],
   );
 
+  /** 将消息列表中划词选中的文本作为 Markdown 引用块添加到输入框，并把光标移到末尾。 */
+  const handleQuoteSelection = useCallback(
+    (selectedText: string) => {
+      setComposerText((previous) => formatQuotedSelectionForComposer(previous, selectedText));
+      requestAnimationFrame(() => {
+        const el = composerRef.current;
+        if (!el) return;
+        el.focus();
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      });
+    },
+    [composerRef, setComposerText],
+  );
+
   /** Drops a workspace-relative path into the composer so the next message can name the file. */
   const attachWorkspacePath = useCallback(
     (path: string) => {
@@ -2137,6 +2153,7 @@ export function ChatTab({
                               highlightVisibleMessageRef={highlightVisibleMessageRef}
                               scrollLatestHost={scrollLatestHost}
                               onReply={startReply}
+                              onQuoteSelection={readOnly ? undefined : handleQuoteSelection}
                               onShowRecipients={showRecipients}
                               onCopyLink={copyMessageLink}
                               onTogglePin={toggleMessagePin}
