@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { collapseInternalAgentChatter } from "../../hooks/chat/chatInternalChatter";
 import type { LedgerEvent } from "../../types";
 import {
   computeMessageTurnDurations,
   getMessageRowGrouping,
+  resolveMessageRowPaddingClass,
   shouldShowPreviewTimeDivider,
 } from "./grouping";
 
@@ -266,5 +268,74 @@ describe("shouldShowPreviewTimeDivider", () => {
     };
     expect(shouldShowPreviewTimeDivider(header, expandedMember)).toBe(false);
     expect(shouldShowPreviewTimeDivider(undefined, expandedMember)).toBe(false);
+  });
+});
+
+describe("resolveMessageRowPaddingClass", () => {
+  it("gives trailing collapsed rows 12px (!pb-3), trailing expanded rows 16px (!pb-4), and keeps inner fold rows flush (!pb-0)", () => {
+    const events: LedgerEvent[] = [
+      {
+        ...message("claude-1", "2026-12-29T05:20:00Z", {
+          to: ["ethanai-developer"],
+          text: "first",
+        }),
+        id: "m1",
+        group_id: "g_local",
+      },
+      {
+        ...message("ethanai-developer", "2026-12-29T05:20:05Z", {
+          to: ["claude-1"],
+          text: "second",
+        }),
+        id: "m2",
+        group_id: "g_local",
+      },
+      {
+        ...message("user", "2026-12-29T05:20:10Z", { to: ["ethanai-developer"], text: "hello" }),
+        id: "u1",
+        group_id: "g_local",
+      },
+      {
+        ...message("ethanai-developer", "2026-12-29T05:20:15Z", { to: ["claude-1"], text: "solo" }),
+        id: "s1",
+        group_id: "g_local",
+      },
+    ];
+
+    // 1. 多条折叠收起态 + 普通主对话 + 单条折叠收起态
+    const collapsed = collapseInternalAgentChatter(events, { enabled: true });
+    expect(collapsed).toHaveLength(3);
+    expect(resolveMessageRowPaddingClass(collapsed[0], false)).toBe("!pb-3");
+    expect(resolveMessageRowPaddingClass(collapsed[1], false)).toBe("pb-4");
+    expect(resolveMessageRowPaddingClass(collapsed[1], true)).toBe("pb-2");
+    expect(resolveMessageRowPaddingClass(collapsed[2], false)).toBe("!pb-3");
+
+    // 2. 多条折叠展开（非末条展开，末条仍收起）+ 单条折叠展开
+    const groupOpenInnerExpanded = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices: new Map([
+        ["chatter:m1", true],
+        ["detail:m1", true],
+        ["detail:s1", true],
+      ]),
+    });
+    expect(groupOpenInnerExpanded).toHaveLength(5);
+    expect(resolveMessageRowPaddingClass(groupOpenInnerExpanded[0], false)).toBe("!pb-0");
+    expect(resolveMessageRowPaddingClass(groupOpenInnerExpanded[1], false)).toBe("!pb-0");
+    expect(resolveMessageRowPaddingClass(groupOpenInnerExpanded[2], false)).toBe("!pb-3");
+    expect(resolveMessageRowPaddingClass(groupOpenInnerExpanded[3], false)).toBe("pb-4");
+    expect(resolveMessageRowPaddingClass(groupOpenInnerExpanded[4], false)).toBe("!pb-4");
+
+    // 3. 多条折叠展开且末条子行也展开：末条段末升级为 16px (!pb-4)
+    const lastMemberExpanded = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices: new Map([
+        ["chatter:m1", true],
+        ["detail:m2", true],
+      ]),
+    });
+    expect(resolveMessageRowPaddingClass(lastMemberExpanded[0], false)).toBe("!pb-0");
+    expect(resolveMessageRowPaddingClass(lastMemberExpanded[1], false)).toBe("!pb-0");
+    expect(resolveMessageRowPaddingClass(lastMemberExpanded[2], false)).toBe("!pb-4");
   });
 });

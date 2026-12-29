@@ -213,3 +213,29 @@ export function computeMessageTurnDurations(messages: readonly ChatDisplayEvent[
     return "";
   });
 }
+
+/**
+ * Keep rows inside an expanded fold flush (`!pb-0`) so the left guide rail stays unbroken,
+ * while giving the trailing row of each fold block breathing room before the next message:
+ * - collapsed trailing row (closed group header, solo collapsed row, or collapsed last member): `!pb-3` (12px)
+ * - expanded trailing row (open solo row or open last member card): `!pb-4` (16px)
+ * Uses `!important` to override `previewTheme.css` `[data-message-row="true"]` baseline padding.
+ */
+export function resolveMessageRowPaddingClass(
+  message: ChatDisplayEvent,
+  compactSpacing?: boolean,
+): string {
+  const grouped = Boolean(message._chatterGroup || message._chatterMember);
+  if (!grouped) {
+    return compactSpacing ? "pb-2" : "pb-4";
+  }
+  const isFoldTrail = Boolean(
+    (message._chatterGroup && !message._chatterGroup.open) ||
+    message._chatterMember?.solo ||
+    message._chatterMember?.last,
+  );
+  if (!isFoldTrail) {
+    return "!pb-0";
+  }
+  return message._chatterMember?.open ? "!pb-4" : "!pb-3";
+}

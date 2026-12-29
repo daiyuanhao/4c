@@ -30,7 +30,7 @@ export interface InternalChatterGroupMeta {
 export type ChatDisplayEvent = LedgerEvent & {
   /** A header keeps its own row while expanded members keep their original event IDs. */
   _chatterGroup?: InternalChatterGroupMeta;
-  _chatterMember?: { key: string; open: boolean; solo?: boolean };
+  _chatterMember?: { key: string; open: boolean; solo?: boolean; last?: boolean };
 };
 
 export interface ChatterViewerContext {
@@ -430,11 +430,16 @@ export function collapseInternalAgentChatter(
         },
       ];
       if (open) {
-        for (const event of events) {
+        for (let i = 0; i < events.length; i += 1) {
+          const event = events[i];
           const key = updateDetailKey(event.id!);
           rows.push({
             ...event,
-            _chatterMember: { key, open: choices.get(key) ?? !!visible?.has(event.id!) },
+            _chatterMember: {
+              key,
+              open: choices.get(key) ?? !!visible?.has(event.id!),
+              ...(i === events.length - 1 ? { last: true } : {}),
+            },
           });
         }
       }
