@@ -4,6 +4,7 @@
 //! repeats that UUID on the first reply and on the result of the turn that
 //! answers it; a turn without one was not submitted here (a finished background
 //! task, for example) and is only shown.
+use super::live_settings::{self, LiveSettings, SharedLiveSettings};
 use super::{AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -80,6 +81,7 @@ pub(super) struct ClaudeStreamClient {
     busy: Arc<AtomicBool>,
     /// Claude accepted an input, so it has a conversation to resume.
     prompted: AtomicBool,
+    live: SharedLiveSettings,
 }
 
 impl ClaudeStreamClient {
@@ -94,6 +96,7 @@ impl ClaudeStreamClient {
         let cards = Cards::default();
         let running = Arc::new(AtomicBool::new(true));
         let busy = Arc::new(AtomicBool::new(false));
+        let live = SharedLiveSettings::default();
         framing::spawn_reader(stdout, frames)?;
         let task = tokio::spawn(protocol_loop::run(
             stdin,
@@ -104,6 +107,7 @@ impl ClaudeStreamClient {
             Arc::clone(&cards),
             Arc::clone(&running),
             Arc::clone(&busy),
+            Arc::clone(&live),
         ));
         Ok(Self {
             commands,
@@ -113,7 +117,12 @@ impl ClaudeStreamClient {
             running,
             busy,
             prompted: AtomicBool::new(false),
+            live,
         })
+    }
+
+    pub(super) fn live_settings(&self) -> LiveSettings {
+        live_settings::read(&self.live)
     }
 
     pub(super) fn running(&self) -> bool {

@@ -1,3 +1,4 @@
+use super::live_settings::{LiveSettings, LiveSwitch};
 use super::{AcpClient, acp};
 use serde_json::{Value, json};
 use std::io;
@@ -5,6 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(40);
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) struct Options {
     pub model: Option<String>,
@@ -65,12 +67,50 @@ pub(super) fn options(command: &[String]) -> io::Result<Options> {
     Ok(result)
 }
 
+/// The model `next` selects when it changes nothing else about the launch, or why
+/// only a restart can apply it.
+pub fn model_change(launched: &[String], next: &[String]) -> Result<String, &'static str> {
+    const RESTART: &str = "needs_restart";
+    let program = |command: &[String]| {
+        command.first().cloned().or_else(|| {
+            cccc_runtime::default_command(cccc_contracts::ActorRuntime::Antigravity)
+                .into_iter()
+                .next()
+        })
+    };
+    let before = options(launched).map_err(|_| RESTART)?;
+    let after = options(next).map_err(|_| RESTART)?;
+    if program(launched) != program(next) || before.unrestricted != after.unrestricted {
+        return Err(RESTART);
+    }
+    // agy has no way back to its own default within a conversation.
+    after.model.ok_or("default_model")
+}
+
+pub(super) async fn switch_model(protocol: &AcpClient, id: &str, model: &str) -> LiveSwitch {
+    if protocol.has_open_prompt() {
+        return LiveSwitch::restart("busy");
+    }
+    match set_option(protocol, id, "model", model, SWITCH_TIMEOUT).await {
+        Ok(reply) => match LiveSettings::from_acp(&reply) {
+            Some(settings) if settings.selects(model) => LiveSwitch::Applied { settings },
+            _ => LiveSwitch::restart("unconfirmed"),
+        },
+        // Only an answer from agy refuses the model; a lost or late one says nothing.
+        Err(error) if error.kind() == io::ErrorKind::Other => LiveSwitch::Rejected {
+            message: error.to_string(),
+        },
+        Err(_) => LiveSwitch::restart("unconfirmed"),
+    }
+}
+
 pub(super) async fn initialize(
     protocol: &AcpClient,
     cwd: &Path,
     resume: Option<&str>,
     mcp: Value,
     options: &Options,
+    confirm_model: bool,
 ) -> io::Result<(String, bool)> {
     protocol.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cccc","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}), HANDSHAKE_TIMEOUT).await?;
     // Without the eager list the server offers CCCC's tools only through a bridge tool.
@@ -101,23 +141,35 @@ pub(super) async fn initialize(
     // Reapply the configured model to loaded sessions as well. agy resolves
     // model IDs that include a thought level.
     if let Some(model) = &options.model {
-        set_option(protocol, &id, "model", model).await?;
+        let reply = set_option(protocol, &id, "model", model, HANDSHAKE_TIMEOUT).await?;
+        if confirm_model
+            && !LiveSettings::from_acp(&reply).is_some_and(|settings| settings.selects(model))
+        {
+            return Err(io::Error::other(
+                crate::ops::runtime_session::decision::UNCONFIRMED,
+            ));
+        }
     }
     // Reset the session mode after new or load. Unrestricted permission is
     // selected by the agy process command line.
-    set_option(protocol, &id, "mode", "default").await?;
+    set_option(protocol, &id, "mode", "default", HANDSHAKE_TIMEOUT).await?;
     Ok((id, resume.is_some()))
 }
 
-async fn set_option(protocol: &AcpClient, id: &str, option: &str, value: &str) -> io::Result<()> {
+async fn set_option(
+    protocol: &AcpClient,
+    id: &str,
+    option: &str,
+    value: &str,
+    timeout: Duration,
+) -> io::Result<Value> {
     protocol
         .request(
             "session/set_config_option",
             json!({"sessionId":id,"configId":option,"value":value}),
-            HANDSHAKE_TIMEOUT,
+            timeout,
         )
         .await
-        .map(|_| ())
 }
 
 pub(super) fn permission_policy(options: &Options) -> acp::PermissionPolicy {

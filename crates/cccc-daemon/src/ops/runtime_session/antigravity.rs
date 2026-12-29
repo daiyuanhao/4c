@@ -33,7 +33,7 @@ pub(crate) fn check(
     command: &[String],
     data_dir: &Path,
     current: &decision::Parts,
-) -> std::io::Result<Option<String>> {
+) -> std::io::Result<Option<(String, Option<decision::Change>)>> {
     if !resume_enabled() {
         return Ok(None);
     }
@@ -51,15 +51,21 @@ pub(crate) fn check(
     if doc["v"] != 1 || doc["identity"]["version"] != CLI_SOURCE {
         return Err(decision::Conflict::Settings.into_io());
     }
-    if saved.contains_key(decision::Parts::KEY) {
+    let change = if saved.contains_key(decision::Parts::KEY) {
         let previous = decision::Parts::from_receipt(&saved)
             .ok_or_else(|| decision::Conflict::Settings.into_io())?;
-        decision::compare(&previous, current, decision::Applies::default())
-            .map_err(decision::Conflict::into_io)?;
+        // The launch reads the new model back before anything is delivered.
+        let applies = decision::Applies {
+            model: true,
+            effort: false,
+        };
+        decision::compare(&previous, current, applies).map_err(decision::Conflict::into_io)?
     } else if doc["identity"] != identity(cwd, command, data_dir) {
         return Err(decision::Conflict::Settings.into_io());
-    }
-    session_id(&doc).map(Some)
+    } else {
+        None
+    };
+    Ok(Some((session_id(&doc)?, change)))
 }
 
 fn session_id(value: &Value) -> std::io::Result<String> {
@@ -100,6 +106,37 @@ pub(crate) fn record_launch(
         doc[decision::Parts::KEY] = json!(parts);
     }
     replaced::write_recorded(&receipt_path(home, group, actor)?, doc)
+}
+
+/// The running conversation now uses the model `command` names. The rest of the
+/// receipt still describes its launch.
+pub(crate) fn record_model(
+    home: &HomeLayout,
+    group: &str,
+    actor: &str,
+    id: &str,
+    command: &[String],
+) -> std::io::Result<()> {
+    let file = receipt_path(home, group, actor)?;
+    let Some(saved) = paths::read_file(&file)? else {
+        return Ok(());
+    };
+    let mut doc = Value::Object(saved);
+    if doc["provider_session_id"] != id || !doc[decision::Parts::KEY].is_object() {
+        return Ok(());
+    }
+    doc[decision::Parts::KEY]["model"] = json!(
+        adapter::parts(
+            cccc_contracts::ActorRuntime::Antigravity,
+            Path::new(""),
+            command,
+            &Default::default()
+        )
+        .model
+    );
+    doc["identity"]["command_fingerprint"] = json!(command_fingerprint(command));
+    doc["updated_at"] = json!(utc_now());
+    replaced::write_recorded(&file, doc)
 }
 
 pub(crate) fn remove(home: &HomeLayout, group: &str, actor: &str) -> std::io::Result<()> {

@@ -217,6 +217,11 @@ fn replacement_response(
         if let Some(error) = crate::codex_voice::start_error::retired_runtime_api_error(&error) {
             return error;
         }
+        if let Some(rejected) =
+            error.downcast_ref::<crate::codex_voice::analyst_settings::ModelRejected>()
+        {
+            return ApiError::bad_code("model_rejected", rejected.0.clone(), json!({}));
+        }
         let message = error.to_string();
         tracing::warn!(%error, "Voice Analyst settings update failed");
         if message.contains("Stop the active") {
@@ -244,6 +249,7 @@ fn replacement_response(
         "restarted":outcome.restarted,
         "started_new_session":outcome.started_new_session,
         "discarded_work":outcome.discarded_work,
+        "applied_live":outcome.applied_live,
     })))
 }
 

@@ -276,6 +276,7 @@ impl Backend {
             | Mutation::Interaction { actor, .. }
             | Mutation::CancelTurn { actor }
             | Mutation::CancelTurnIfCurrent { actor, .. }
+            | Mutation::SwitchModel { actor, .. }
             | Mutation::EnsureViewer { actor }
             | Mutation::DetachViewer { actor }
             | Mutation::PauseConfirmation { actor }
@@ -450,6 +451,7 @@ impl Backend {
             | Mutation::Interaction { actor, .. }
             | Mutation::CancelTurn { actor }
             | Mutation::CancelTurnIfCurrent { actor, .. }
+            | Mutation::SwitchModel { actor, .. }
             | Mutation::EnsureViewer { actor }
             | Mutation::DetachViewer { actor }
             | Mutation::PauseConfirmation { actor }
@@ -910,6 +912,15 @@ impl Backend {
                 &actor.actor_id,
                 generation(&actor)?,
                 Some(&turn_id),
+            )
+            .map(json)
+            .map_err(io_failure),
+            Mutation::SwitchModel { actor, command } => local_headless::switch_model(
+                home,
+                &actor.group_id,
+                &actor.actor_id,
+                generation(&actor)?,
+                &command,
             )
             .map(json)
             .map_err(io_failure),

@@ -208,6 +208,9 @@ impl CodexVoiceSessions {
         status["manually_stopped"] = json!(paused);
         if let Some(owner) = state.and_then(|state| state.analyst.as_ref()) {
             status["runtime"] = json!(owner.launch_runtime.runtime);
+            let settings = owner.analyst.live_settings();
+            status["effective_model"] = json!(settings.model);
+            status["effective_effort"] = json!(settings.effort);
             if owner.restart_required() {
                 status["restart_required"] = json!(true);
             }

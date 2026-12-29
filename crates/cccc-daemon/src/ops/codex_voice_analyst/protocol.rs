@@ -1,5 +1,6 @@
 use super::AnalystEvent;
 use super::codex_events::{CodexPendingInteractions, CodexStreamNormalizer};
+use super::live_settings::LiveSettings;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -72,10 +73,14 @@ enum ProtocolCommand {
     Close,
 }
 
+/// The conversation's thread and what it uses. Codex also reports its subagents' threads.
+type ThreadSettings = Arc<Mutex<(String, LiveSettings)>>;
+
 pub(super) struct ProtocolClient {
     commands: mpsc::Sender<ProtocolCommand>,
     pub(super) events: broadcast::Sender<AnalystEvent>,
     interactions: Arc<Mutex<CodexPendingInteractions>>,
+    live: ThreadSettings,
     task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -104,6 +109,7 @@ impl ProtocolClient {
         let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let interactions = Arc::new(Mutex::new(CodexPendingInteractions::default()));
+        let live = ThreadSettings::default();
         let task = tokio::spawn(protocol_loop(
             socket,
             receiver,
@@ -112,12 +118,31 @@ impl ProtocolClient {
             process,
             structured_stream,
             Arc::clone(&interactions),
+            Arc::clone(&live),
         ));
         Self {
             commands,
             events,
             interactions,
+            live,
             task: Mutex::new(Some(task)),
+        }
+    }
+
+    pub(super) fn live_settings(&self) -> LiveSettings {
+        self.live
+            .lock()
+            .map(|live| live.1.clone())
+            .unwrap_or_default()
+    }
+
+    /// `opened` is the reply that started or resumed the conversation's thread.
+    pub(super) fn record_thread(&self, thread: &str, opened: &Value) {
+        if let Ok(mut live) = self.live.lock() {
+            *live = (
+                thread.to_owned(),
+                LiveSettings::from_codex(opened, "reasoningEffort"),
+            );
         }
     }
 
@@ -225,6 +250,7 @@ impl Drop for ProtocolClient {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn protocol_loop<S>(
     mut socket: tokio_tungstenite::WebSocketStream<S>,
     mut commands: mpsc::Receiver<ProtocolCommand>,
@@ -233,6 +259,7 @@ async fn protocol_loop<S>(
     process: Option<Weak<super::ChildOwner>>,
     structured_stream: bool,
     interactions: Arc<Mutex<CodexPendingInteractions>>,
+    live: ThreadSettings,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
@@ -312,6 +339,12 @@ async fn protocol_loop<S>(
             frame = socket.next() => match frame {
                 Some(Ok(Message::Text(text))) => {
                     let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+                    if message["method"] == "thread/settings/updated"
+                        && let Ok(mut live) = live.lock()
+                        && message["params"]["threadId"] == live.0.as_str()
+                    {
+                        live.1 = LiveSettings::from_codex(&message["params"]["threadSettings"], "effort");
+                    }
                     if message.get("method").is_some() {
                         if pending_turn_start.is_some() {
                             if deferred_events.len() >= EVENT_CAPACITY {

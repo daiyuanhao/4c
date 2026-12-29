@@ -12,6 +12,7 @@ struct Fingerprint {
     terminal_report: Option<(String, u64)>,
     web_model_delivery: Option<String>,
     pending_permission_ids: Vec<String>,
+    settings: [Option<String>; 2],
 }
 
 #[derive(Default)]
@@ -74,6 +75,8 @@ impl Publisher {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
+                let settings = ["effective_model", "effective_effort"]
+                    .map(|key| payload.get(key).and_then(Value::as_str).map(str::to_owned));
                 snapshot.insert(
                     actor.id.clone(),
                     Fingerprint {
@@ -83,6 +86,7 @@ impl Publisher {
                         terminal_report,
                         web_model_delivery,
                         pending_permission_ids,
+                        settings,
                     },
                 );
                 payloads.push(Value::Object(payload));
@@ -107,6 +111,7 @@ impl Publisher {
                         && old.runner == current.runner
                         && old.web_model_delivery == current.web_model_delivery
                         && old.pending_permission_ids == current.pending_permission_ids
+                        && old.settings == current.settings
                 })
             });
         for (actor_id, fingerprint) in &previous {
@@ -336,6 +341,7 @@ mod tests {
                     terminal_report: None,
                     web_model_delivery: None,
                     pending_permission_ids: Vec::new(),
+                    settings: Default::default(),
                 },
             )]),
         );
@@ -505,6 +511,7 @@ mod tests {
             terminal_report: None,
             web_model_delivery: None,
             pending_permission_ids: perms.iter().map(|s| (*s).to_owned()).collect(),
+            settings: Default::default(),
         };
         let idle = BTreeMap::from([("a".into(), base("working", &[]))]);
         let approval = BTreeMap::from([("a".into(), base("working", &["req-1"]))]);

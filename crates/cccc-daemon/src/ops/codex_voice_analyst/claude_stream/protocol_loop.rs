@@ -5,6 +5,7 @@ use super::{
     StreamContext, Value, closed_error, framing, json,
 };
 use crate::ops::codex_voice_analyst::ProtocolEvent;
+use crate::ops::codex_voice_analyst::live_settings::{self, LiveSettings, SharedLiveSettings};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::process::ChildStdin;
@@ -42,6 +43,7 @@ struct Session {
     interactions: BTreeMap<String, Interaction>,
     cards: Cards,
     busy: Arc<AtomicBool>,
+    live: SharedLiveSettings,
     tools_missing: bool,
 }
 
@@ -58,6 +60,7 @@ pub(super) async fn run(
     cards: Cards,
     running: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
+    live: SharedLiveSettings,
 ) {
     let mut session = Session {
         stdin: Arc::new(Mutex::new(stdin)),
@@ -74,6 +77,7 @@ pub(super) async fn run(
         interactions: BTreeMap::new(),
         cards,
         busy,
+        live,
         tools_missing: false,
     };
     let reason = loop {
@@ -517,6 +521,14 @@ impl Session {
             self.session_id = id.to_owned();
             (self.context.save_session)(id);
         }
+        // Claude repeats this at every turn. It names no effort.
+        live_settings::write(
+            &self.live,
+            LiveSettings {
+                model: live_settings::text(&record["model"]),
+                effort: None,
+            },
+        );
         let Some(servers) = record["mcp_servers"].as_array() else {
             return Ok(());
         };

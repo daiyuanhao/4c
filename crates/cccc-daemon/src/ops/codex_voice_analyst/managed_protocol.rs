@@ -148,6 +148,11 @@ pub(super) trait RuntimeProtocol {
         true
     }
 
+    /// What the provider last reported it is using.
+    fn live_settings(&self) -> LiveSettings {
+        LiveSettings::default()
+    }
+
     /// Submits an input and answers with its turn.
     async fn start(&self, session: &AnalystSession, input: &str, text: &str) -> io::Result<String>;
 
@@ -229,6 +234,10 @@ pub(super) trait RuntimeProtocol {
 impl RuntimeProtocol for ProtocolClient {
     fn events(&self) -> &broadcast::Sender<AnalystEvent> {
         &self.events
+    }
+
+    fn live_settings(&self) -> LiveSettings {
+        self.live_settings()
     }
 
     async fn start(&self, session: &AnalystSession, input: &str, text: &str) -> io::Result<String> {
@@ -336,6 +345,10 @@ impl RuntimeProtocol for ProtocolClient {
 impl RuntimeProtocol for AcpClient {
     fn events(&self) -> &broadcast::Sender<AnalystEvent> {
         &self.events
+    }
+
+    fn live_settings(&self) -> LiveSettings {
+        self.live_settings()
     }
 
     fn resumable(&self, _resumed: bool) -> bool {
@@ -545,6 +558,10 @@ impl RuntimeProtocol for ClaudeClient {
 impl RuntimeProtocol for claude_stream::ClaudeStreamClient {
     fn events(&self) -> &broadcast::Sender<AnalystEvent> {
         &self.events
+    }
+
+    fn live_settings(&self) -> LiveSettings {
+        self.live_settings()
     }
 
     fn running(&self) -> bool {

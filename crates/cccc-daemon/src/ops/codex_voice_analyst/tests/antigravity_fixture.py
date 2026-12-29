@@ -15,6 +15,23 @@ launch_ok = args[:2] == ["acp", "--process-per-session"] and set(args[2:]) <= {
 }
 
 session_id = ""
+# agy reports a model and its level apart, takes them joined, and saves both with the session.
+model, level = "gemini-default", "high"
+
+
+def models_file():
+    return Path.cwd() / f"fixture_model_{session_id}.json"
+
+
+def options():
+    if (Path.cwd() / "fixture_hide_models").exists():
+        return {}
+    return {"configOptions": [
+        {"id": "model", "category": "model", "type": "select", "currentValue": model},
+        {"id": "thought_level", "category": "thought_level", "type": "select", "currentValue": level},
+        {"id": "mode", "category": "mode", "type": "select", "currentValue": "default"}]}
+
+
 active = None
 pending_permission = None
 
@@ -74,7 +91,9 @@ for line in sys.stdin:
         continue
     elif method in ("session/new", "session/load"):
         session_id = params.get("sessionId") or str(uuid.uuid4())
-        result = {"sessionId": session_id}
+        if method == "session/load" and models_file().is_file():
+            model, level = json.loads(models_file().read_text())
+        result = {"sessionId": session_id, **options()}
     elif method == "session/set_config_option":
         if params["configId"] == "model" and (Path.cwd() / "fixture_reject_model").exists():
             emit({"id": request["id"], "error": {"code": -32602, "message": "Unavailable model"}})
@@ -82,7 +101,17 @@ for line in sys.stdin:
         if params["configId"] == "mode" and params["value"] == "yolo":
             emit({"id": request["id"], "error": {"code": -32602, "message": "Unknown mode: yolo"}})
             continue
-        result = {}
+        if params["configId"] == "model":
+            model, _, last = params["value"].rpartition("-")
+            if last in ("low", "medium", "high"):
+                level = last
+            else:
+                model = params["value"]
+            models_file().write_text(json.dumps([model, level]))
+        result = options()
+        if result:
+            emit({"method": "session/update", "params": {"sessionId": session_id,
+                "update": {"sessionUpdate": "config_option_update", **result}}})
     elif method == "session/prompt":
         if active is not None:
             emit({"id": request["id"], "error": {"code": -32000, "message": "Concurrent prompt"}})

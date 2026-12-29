@@ -13,6 +13,7 @@ use super::{
     AcpCommand, AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD, PermissionPolicy, PrivateValues,
     PromptCompletion, TurnEnd,
 };
+use crate::ops::codex_voice_analyst::live_settings::{self, LiveSettings, SharedLiveSettings};
 use crate::ops::codex_voice_analyst::{
     MANAGED_AGENT_DELEGATION_ATTACHED_METHOD, ProtocolEvent, native_input,
 };
@@ -65,6 +66,7 @@ pub(super) async fn run(
     prompt_receipt: SharedPromptReceipt,
     private_values: PrivateValues,
     open_prompt: Arc<AtomicBool>,
+    live_settings: SharedLiveSettings,
     deepseek: Option<crate::ops::deepseek_runtime::Policy>,
 ) {
     let mut silence = deepseek::Silence::default();
@@ -145,6 +147,8 @@ pub(super) async fn run(
                     let requested_session_id = (request.method == "session/load")
                         .then(|| request.params.get("sessionId")?.as_str().map(str::to_owned))
                         .flatten();
+                    let sets_model = matches!(request.method.as_str(), "session/new" | "session/load" | "session/set_model")
+                        || (request.method == "session/set_config_option" && request.params["configId"] == "model");
                     let message = json!({
                         "jsonrpc":"2.0", "id":id,
                         "method":request.method, "params":request.params,
@@ -155,6 +159,7 @@ pub(super) async fn run(
                             pending.insert(id, PendingKind::Request {
                                 method,
                                 requested_session_id,
+                                sets_model,
                                 response: request.response,
                             });
                         }
@@ -486,6 +491,12 @@ pub(super) async fn run(
                 let live = loading_request_id.is_none()
                     && message.pointer("/params/_meta/isReplay").and_then(Value::as_bool) != Some(true)
                     && message.pointer("/params/sessionId").and_then(Value::as_str) == Some(session_id.as_str());
+                if live && !session_id.is_empty() && message["method"] == "session/update"
+                    && message["params"]["update"]["sessionUpdate"] == "config_option_update"
+                    && let Some(settings) = LiveSettings::from_acp(&message["params"]["update"])
+                {
+                    live_settings::write(&live_settings, settings);
+                }
                 if deepseek.is_some() && message["method"] == "session/update" {
                     if !live || session_id.is_empty() || message.get("id").is_some() {
                         continue;
@@ -681,7 +692,14 @@ pub(super) async fn run(
                     continue;
                 }
                 match kind {
-                    PendingKind::Request { method, requested_session_id, response } => {
+                    PendingKind::Request { method, requested_session_id, sets_model, response } => {
+                        if let Ok(result) = &result {
+                            match LiveSettings::from_acp(result) {
+                                Some(settings) => live_settings::write(&live_settings, settings),
+                                None if sets_model => live_settings::write(&live_settings, LiveSettings::default()),
+                                None => {}
+                            }
+                        }
                         if let Ok(result) = &result
                             && matches!(method.as_str(), "session/new" | "session/load")
                         {

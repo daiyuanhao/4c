@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, store, string_arg};
+use crate::ops::codex_voice_analyst::LiveSwitch;
 use crate::ops::{
     actor_delivery, actor_profile_runtime, actor_runtime, actor_secrets, runtime_session,
 };
@@ -266,6 +267,13 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     ] {
         patch.remove(key);
     }
+    let apply_live = [
+        patch.remove("apply_live"),
+        request.args.get("apply_live").cloned(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| value == true);
     if patch.remove("runner").is_some() {
         return Err(OpError::new(
             "unsupported_field",
@@ -574,6 +582,18 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         super::local_headless::retry_confirmation(&group_id, &actor_id).map_err(OpError::io)?;
     }
     let mut effect = ActorUpdateEffect::None;
+    let live = apply_live.then(|| switch_model_live(home, &group_id, &original_actor, &actor));
+    if let Some(LiveSwitch::Rejected { message }) = &live {
+        return Err(rollback_actor_update(
+            home,
+            &group,
+            &original_actor,
+            original_secrets.as_ref(),
+            None,
+            ActorUpdateEffect::None,
+            OpError::new("model_rejected", message.clone()),
+        ));
+    }
     if enabled_patched && !actor.enabled {
         actor_delivery::shutdown_actor(&group_id, &actor_id);
         if let Err(error) = actor_runtime::apply(home, &group, &actor_id, "actor.stop") {
@@ -698,10 +718,51 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     let mut actor_json = actor_runtime::actor_response(home, &group_id, &actor);
     actor_runtime::apply_fallback_projection(home, &updated_group, &actor, &mut actor_json);
-    object(
-        json!({"runtime_confirmation_required":actor_json["runtime_confirmation_required"],
-        "actor": actor_json, "event": event}),
-    )
+    let mut result = json!({"runtime_confirmation_required":actor_json["runtime_confirmation_required"],
+        "actor": actor_json, "event": event});
+    match live {
+        Some(LiveSwitch::Applied { settings }) => {
+            result["applied_live"] = json!(true);
+            result["actor"]["effective_model"] = json!(settings.model);
+            result["actor"]["effective_effort"] = json!(settings.effort);
+        }
+        Some(LiveSwitch::NeedsRestart { reason }) => {
+            result["applied_live"] = json!(false);
+            result["live_reason"] = json!(reason);
+        }
+        Some(LiveSwitch::Rejected { .. }) | None => {}
+    }
+    object(result)
+}
+
+/// Move a running member to the model just saved. The save stands whenever the
+/// provider does not refuse the model, so a restart can still apply it.
+fn switch_model_live(
+    home: &HomeLayout,
+    group_id: &str,
+    before: &Actor,
+    after: &Actor,
+) -> LiveSwitch {
+    let mut same_launch = after.clone();
+    same_launch.command.clone_from(&before.command);
+    same_launch.updated_at.clone_from(&before.updated_at);
+    if same_launch != *before || after.runtime != ActorRuntime::Antigravity {
+        return LiveSwitch::restart("needs_restart");
+    }
+    let Some(state) = super::local_headless::structured_state(group_id, &after.id)
+        .filter(|state| state["running"] == true)
+    else {
+        return LiveSwitch::restart("not_running");
+    };
+    if state["working"] == true {
+        return LiveSwitch::restart("busy");
+    }
+    let generation = state["generation"].as_str().unwrap_or_default();
+    super::local_headless::switch_model(home, group_id, &after.id, generation, &after.command)
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "a live model switch was not confirmed");
+            LiveSwitch::restart("unconfirmed")
+        })
 }
 
 #[derive(Clone, Copy)]

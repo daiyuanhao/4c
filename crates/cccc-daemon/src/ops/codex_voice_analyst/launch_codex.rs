@@ -321,6 +321,7 @@ impl AnalystSession {
                 "Codex app-server resumed a different thread",
             ));
         }
+        protocol.record_thread(&thread_id, &started);
         // A changed model or reasoning effort must be reported back before
         // anything is delivered; the caller records the failure otherwise.
         if let (Some(change), Some(requested), true) =

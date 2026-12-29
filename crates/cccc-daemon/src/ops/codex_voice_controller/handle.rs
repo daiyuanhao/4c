@@ -1,4 +1,5 @@
 use super::*;
+use crate::ops::codex_voice_analyst::{LiveSettings, LiveSwitch};
 use crate::ops::codex_voice_lifecycle::GroupWaitDeadline;
 use crate::session_owner::chet::{Action, Remote};
 use anyhow::{Result, ensure};
@@ -140,6 +141,31 @@ impl CodexVoiceAnalyst {
             Binding::Local(l) => l.try_in_flight(),
             Binding::Managed(r) => r.state().in_flight.clone(),
         }
+    }
+    /// What the provider last reported it is using.
+    pub fn live_settings(&self) -> LiveSettings {
+        match &self.0 {
+            Binding::Local(l) => l.live_settings(),
+            Binding::Managed(r) => r.state().settings.clone().unwrap_or_default(),
+        }
+    }
+    /// Move the running conversation to the model of the launch behind `fingerprint`,
+    /// which differs from its own only in that.
+    pub async fn switch_model(&self, model: &str, fingerprint: [u8; 32]) -> LiveSwitch {
+        let switched = match &self.0 {
+            Binding::Local(l) => l.switch_model(model).await,
+            Binding::Managed(r) => r
+                .control(Action::SwitchModel {
+                    model: model.to_owned(),
+                    fingerprint,
+                })
+                .await
+                .unwrap_or_else(|_| LiveSwitch::restart("unconfirmed")),
+        };
+        if let (Binding::Managed(r), LiveSwitch::Applied { settings }) = (&self.0, &switched) {
+            r.state().settings = Some(settings.clone());
+        }
+        switched
     }
     /// What the current turn is doing, when it may be shown.
     pub fn live(&self) -> Option<crate::ops::codex_voice_lifecycle::LiveTurn> {

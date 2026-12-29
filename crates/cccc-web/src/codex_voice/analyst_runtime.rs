@@ -1,4 +1,5 @@
 use super::*;
+use cccc_daemon::experimental_codex_voice::{LiveSwitch, antigravity_model_change};
 
 impl AnalystSnapshot {
     pub(super) fn reusable_for_call(&self) -> bool {
@@ -50,6 +51,7 @@ impl AnalystRuntime {
             workdir,
             analyst: Arc::new(analyst),
             launch_runtime,
+            switched_runtime: StdMutex::new(None),
             provider_workspace_path,
             terminal: Default::default(),
             terminal_retired: AtomicBool::new(false),
@@ -104,15 +106,55 @@ impl AnalystRuntime {
     }
 
     pub(super) fn matches_launch(&self, runtime: &ResolvedAgentRuntime) -> bool {
-        let running = self.analyst.held_launch().map_or_else(
-            || self.launch_runtime.fingerprint(),
-            |held| held.fingerprint,
-        );
+        let running = match (self.switched_runtime(), self.analyst.held_launch()) {
+            (Some(switched), _) => switched.fingerprint(),
+            (None, Some(held)) => held.fingerprint,
+            (None, None) => self.launch_runtime.fingerprint(),
+        };
         runtime.launched_as(running).is_some()
     }
 
     pub(super) fn launch_runtime(&self) -> ResolvedAgentRuntime {
-        self.launch_runtime.clone()
+        self.switched_runtime()
+            .unwrap_or_else(|| self.launch_runtime.clone())
+    }
+
+    fn switched_runtime(&self) -> Option<ResolvedAgentRuntime> {
+        self.switched_runtime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    /// Move the running session to `candidate` when only its model differs. Anything
+    /// but `Applied` or `Rejected` leaves the change to a restart.
+    pub(super) async fn switch_live(&self, candidate: &ResolvedAgentRuntime) -> LiveSwitch {
+        let restart = || LiveSwitch::NeedsRestart {
+            reason: "needs_restart".into(),
+        };
+        let running = self.launch_runtime();
+        if candidate.runtime != cccc_contracts::ActorRuntime::Antigravity
+            || running.runtime != candidate.runtime
+            || running.runtime_mode != candidate.runtime_mode
+            || running.environment != candidate.environment
+            || !self.matches_launch(&running)
+        {
+            return restart();
+        }
+        let Ok(model) = antigravity_model_change(&running.command, &candidate.command) else {
+            return restart();
+        };
+        let switched = self
+            .analyst
+            .switch_model(&model, candidate.fingerprint())
+            .await;
+        if matches!(switched, LiveSwitch::Applied { .. }) {
+            *self
+                .switched_runtime
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some(candidate.clone());
+        }
+        switched
     }
 
     pub(super) fn resume_target(&self) -> super::persistence::ResumeTarget {

@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::ops::codex_voice_analyst::{LiveSettings, LiveSwitch};
+
 impl LocalAnalyst {
     pub async fn launch(
         home: &HomeLayout,
@@ -119,6 +121,15 @@ impl LocalAnalyst {
     /// In-flight lifecycle IDs, or None if their owner is currently busy.
     pub fn try_in_flight(&self) -> Option<(Vec<String>, Vec<String>)> {
         self.lifecycle.try_in_flight()
+    }
+    pub fn live_settings(&self) -> LiveSettings {
+        self.session.live_settings()
+    }
+    pub async fn switch_model(&self, model: &str) -> LiveSwitch {
+        if self.is_busy().await {
+            return LiveSwitch::restart("busy");
+        }
+        self.session.switch_model(model).await
     }
     /// What the current turn is doing, when it may be shown.
     pub fn live(&self) -> Option<LiveTurn> {

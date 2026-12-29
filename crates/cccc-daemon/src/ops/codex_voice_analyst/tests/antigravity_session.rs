@@ -507,12 +507,28 @@ fn antigravity_unconfirmed_model_change_keeps_the_original_conversation() {
             .expect("saved")
     };
     let before = snapshot();
+    // An agy that reports no model leaves the change unconfirmed: nothing is delivered.
+    std::fs::write(temp.path().join("fixture_hide_models"), b"").expect("hide models");
     let error = supervisor::start(&home, &group, &actor).expect_err("unknown model change");
-    assert_eq!(
-        runtime_session::decision::refused(&error),
-        Some(runtime_session::decision::Conflict::UnconfirmedModel)
+    assert!(
+        error
+            .to_string()
+            .contains(runtime_session::decision::UNCONFIRMED),
+        "{error}"
     );
-    assert_eq!(snapshot(), before);
+    let kept = snapshot();
+    for part in ["provider_session_id", "identity", "parts"] {
+        assert_eq!(kept[part], before[part]);
+    }
+    assert!(
+        runtime_session::resume_failure::retry(
+            &home,
+            &group.group_id,
+            "alpha",
+            ActorRuntime::Antigravity
+        )
+        .expect("explicit retry")
+    );
     actor.command.pop();
     group.actors[0] = actor.clone();
     store.save(&group).expect("restore settings");
@@ -623,4 +639,118 @@ async fn antigravity_cancel_before_admission_is_bounded_and_keeps_distinct_outco
         .expect("new input");
     assert_eq!(completion(&mut events).await.0, "after-cancel");
     session.stop(session.generation()).await.expect("stop");
+}
+
+#[test]
+fn antigravity_switches_a_running_member_and_keeps_the_model_after_a_restart() {
+    use crate::ops::local_headless as supervisor;
+    let (temp, home) = fixture();
+    let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("live model", "").expect("group");
+    group.scopes.push(cccc_core::Scope {
+        scope_key: "fixture".into(),
+        url: temp.path().to_string_lossy().into_owned(),
+        label: "fixture".into(),
+        git_remote: String::new(),
+    });
+    group.active_scope_key = "fixture".into();
+    let mut actor = cccc_contracts::Actor::new("alpha");
+    actor.runtime = ActorRuntime::Antigravity;
+    actor.runtime_mode = RuntimeMode::Acp;
+    actor.command = vec![fixture_program(&home)];
+    actor
+        .env
+        .insert("AGY_FIXTURE_CLI".into(), "/bin/true".into());
+    cccc_core::actors::add(&mut group, actor).expect("actor");
+    group.running = true;
+    store.save(&group).expect("persist");
+    let id = group.group_id.clone();
+    struct Stop(String);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            let _ = crate::ops::local_headless::stop(&self.0, "alpha");
+        }
+    }
+    let _stop = Stop(id.clone());
+    let start = || {
+        let group = store.load(&id).expect("group");
+        supervisor::start(&home, &group, &group.actors[0]).expect("start");
+    };
+    let state = || supervisor::structured_state(&id, "alpha").expect("running");
+    let update = |arguments: &[&str]| {
+        let mut command = vec![fixture_program(&home)];
+        command.extend(arguments.iter().map(|value| (*value).to_owned()));
+        crate::dispatch::dispatch(
+            &home,
+            &cccc_contracts::DaemonRequest {
+                v: 1,
+                op: "actor_update".into(),
+                args: json!({"group_id":id,"actor_id":"alpha","by":"user",
+                    "apply_live":true,"patch":{"command":command}})
+                .as_object()
+                .cloned()
+                .expect("arguments"),
+            },
+        )
+    };
+    let saved = || store.load(&id).expect("group").actors[0].command.clone();
+
+    start();
+    assert_eq!(
+        state()["settings"],
+        json!({"model":"gemini-default","effort":"high"})
+    );
+    let generation = state()["generation"].clone();
+    let switched = update(&["--model=gemini-x-low"]);
+    assert!(switched.ok, "{switched:?}");
+    assert_eq!(switched.result["applied_live"], true);
+    assert_eq!(switched.result["actor"]["effective_model"], "gemini-x");
+    assert_eq!(
+        state()["settings"],
+        json!({"model":"gemini-x","effort":"low"})
+    );
+    assert_eq!(state()["generation"], generation, "the process was kept");
+    assert_eq!(fixture_arguments(temp.path()).len(), 1);
+
+    // agy refuses a model: the member keeps its saved command and its session.
+    let before = saved();
+    std::fs::write(temp.path().join("fixture_reject_model"), b"").expect("reject");
+    let refused = update(&["--model=gemini-missing"]);
+    assert_eq!(refused.error.expect("refused").code, "model_rejected");
+    assert_eq!(saved(), before);
+    std::fs::remove_file(temp.path().join("fixture_reject_model")).expect("accept");
+
+    supervisor::stop(&id, "alpha").expect("stop");
+    start();
+    assert_eq!(
+        state()["settings"],
+        json!({"model":"gemini-x","effort":"low"})
+    );
+
+    // Neither the default nor other launch options can be applied live; both are saved.
+    for (arguments, reason) in [
+        (
+            &["--model=gemini-y", "--dangerously-skip-permissions"][..],
+            "needs_restart",
+        ),
+        (&[][..], "default_model"),
+    ] {
+        let kept = update(arguments);
+        assert_eq!(kept.result["applied_live"], false);
+        assert_eq!(kept.result["live_reason"], reason);
+        assert_eq!(saved().len(), arguments.len() + 1);
+    }
+    supervisor::stop(&id, "alpha").expect("stop");
+    // Saved while stopped, a new model is confirmed by the start that resumes.
+    let stopped = update(&["--model=gemini-z-medium"]);
+    assert_eq!(stopped.result["live_reason"], "not_running");
+    start();
+    assert_eq!(
+        state()["settings"],
+        json!({"model":"gemini-z","effort":"medium"})
+    );
+    let requests =
+        std::fs::read_to_string(temp.path().join("fixture_requests.jsonl")).expect("requests");
+    assert_eq!(requests.matches("\"session/new\"").count(), 1);
+    assert_eq!(requests.matches("\"session/load\"").count(), 2);
 }

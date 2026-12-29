@@ -296,6 +296,7 @@ impl Remote {
                                     let mut state = handle.state();
                                     state.in_flight = None;
                                     state.live = None;
+                                    state.settings = None;
                                 }
                                 if let Ok(observed) = Self::discover(&home).await
                                     && observed

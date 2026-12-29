@@ -42,6 +42,8 @@ struct Running {
     writer: history::Writer,
     terminal: terminal::Terminal,
     info: HeldLaunch,
+    /// The saved settings a live model switch brought this session to.
+    switched: Mutex<Option<[u8; 32]>>,
     workdir: PathBuf,
     disconnected: AtomicBool,
     waits: Mutex<HashMap<String, GroupWaitDeadline>>,
@@ -199,6 +201,7 @@ impl Running {
                 expiry: expiry::Expiries::new(home),
                 writer,
                 info,
+                switched: Mutex::default(),
                 workdir,
                 disconnected: AtomicBool::new(false),
                 reader,
@@ -224,6 +227,7 @@ impl Running {
             queued: self.analyst.queued_inputs(),
             in_flight,
             live: self.analyst.live(),
+            settings: Some(self.analyst.live_settings()),
             lost: self.analyst.opencode_connection_lost(),
             disconnected: self.disconnected.load(Ordering::Acquire)
                 || self.retiring.load(Ordering::Acquire),
@@ -243,11 +247,19 @@ impl Running {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             (log.manual.clone(), *self.tail.borrow())
         };
+        let mut launch = self.info.clone();
+        if let Some(fingerprint) = *self
+            .switched
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            launch.fingerprint = fingerprint;
+        }
         Description {
             manual,
             generation: self.analyst.generation().into(),
             thread_id: self.analyst.thread_id().into(),
-            launch: self.info.clone(),
+            launch,
             tui_ready: self.analyst.tui_ready(),
             structured: self.analyst.structured_only(),
             cursor,
@@ -456,6 +468,13 @@ impl Running {
                     .terminal
                     .execute(a, &self.workdir, self.info.runtime, command)
                     .await;
+            }
+            Action::SwitchModel { model, fingerprint } => {
+                let switched = a.switch_model(&model, fingerprint).await;
+                if matches!(switched, codex_voice_analyst::LiveSwitch::Applied { .. }) {
+                    *self.switched.lock().map_err(|_| OwnerUnavailable)? = Some(fingerprint);
+                }
+                return Ok(serde_json::to_value(switched)?);
             }
             Action::Cancel => return Ok(json!(a.cancel_current().await?)),
             Action::CancelInputs { ids } => return Ok(json!(a.cancel_inputs(&ids).await?)),

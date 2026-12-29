@@ -34,7 +34,7 @@ pub(crate) fn terminal_command(actor: &cccc_contracts::Actor) -> Vec<String> {
     provider_cli::base_command(actor)
 }
 pub(crate) use supervisor::{
-    cancel_turn, respond_interaction, respond_permission, structured_state,
+    cancel_turn, respond_interaction, respond_permission, structured_state, switch_model,
 };
 pub(crate) use supervisor::{
     pauses_after_confirmation, registered_generation, registered_running, registered_workspace,

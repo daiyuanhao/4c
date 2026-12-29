@@ -87,7 +87,7 @@ impl AnalystSession {
         );
         let generation = uuid::Uuid::new_v4().simple().to_string();
         add_mcp_session_identity(&mut mcp, &env, purpose, &generation);
-        let resume = if let Some((group, actor)) = actor {
+        let (resume, change) = if let Some((group, actor)) = actor {
             receipts::check(
                 home,
                 group,
@@ -97,8 +97,9 @@ impl AnalystSession {
                 &data_dir,
                 &current,
             )?
+            .map_or((None, None), |(id, change)| (Some(id), change))
         } else {
-            resume
+            (resume, None)
         };
         let attempt = if let (Some((g, a)), Some(id)) = (actor, resume.as_deref()) {
             Some(resume_failure::begin_file(
@@ -127,6 +128,7 @@ impl AnalystSession {
             resume.as_deref(),
             mcp,
             &options,
+            change.is_some(),
         )
         .await
         {
@@ -163,6 +165,7 @@ impl AnalystSession {
                 );
             }
         }
+        protocol.set_launched_command(&command);
         Ok(Self {
             #[cfg(test)]
             binding,

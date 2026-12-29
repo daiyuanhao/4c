@@ -6,6 +6,8 @@ pub(super) enum PendingKind {
     Request {
         method: String,
         requested_session_id: Option<String>,
+        /// It opens a session or sets its model, so an earlier report no longer holds.
+        sets_model: bool,
         response: oneshot::Sender<io::Result<Value>>,
     },
     Prompt {

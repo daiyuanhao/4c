@@ -91,9 +91,10 @@ pub fn inject_claude_terminal_settings(
 /// identity and may change when the upstream private Voice protocol changes.
 pub mod experimental_codex_voice {
     pub use crate::ops::codex_voice_analyst::{
-        AcpAuthenticationRequired, ClaudeConfirmationCommand, LaunchConfig, TurnReceipt,
-        claude_confirmation_command, claude_confirmation_signature, hermes_setup_required,
-        remove_claude_chet_settings, untrusted_claude_workspace,
+        AcpAuthenticationRequired, ClaudeConfirmationCommand, LaunchConfig, LiveSettings,
+        LiveSwitch, TurnReceipt, antigravity_model_change, claude_confirmation_command,
+        claude_confirmation_signature, hermes_setup_required, remove_claude_chet_settings,
+        untrusted_claude_workspace,
     };
     pub use crate::ops::codex_voice_controller::{
         CodexVoiceAnalyst, CodexVoiceCall, DEFAULT_REALTIME_VOICE, FinalProjection,

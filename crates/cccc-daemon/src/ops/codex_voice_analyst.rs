@@ -28,9 +28,12 @@ mod hermes_gateway;
 pub(crate) use grok_voice_auth::{grok_voice_bearer, grok_voice_credentials_available};
 mod kilo_input;
 mod launch;
+mod live_settings;
+pub use antigravity::model_change as antigravity_model_change;
 pub(crate) use launch_secretary::{
     INSTRUCTIONS as SECRETARY_INSTRUCTIONS, cleanup_secretary_runtime, secretary_cleanup_pending,
 };
+pub use live_settings::{LiveSettings, LiveSwitch};
 mod launch_antigravity;
 mod managed_protocol;
 pub(super) use codex_events::INPUT_READ_METHOD;

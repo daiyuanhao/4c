@@ -1,6 +1,7 @@
 use super::*;
 use anyhow::{Context, Result, bail};
 use cccc_contracts::AgentRuntimeSettings;
+use cccc_daemon::experimental_codex_voice::LiveSwitch;
 use std::collections::BTreeMap;
 
 enum AnalystChange {
@@ -171,6 +172,7 @@ impl CodexVoiceSessions {
                 restarted: false,
                 started_new_session: false,
                 discarded_work: false,
+                applied_live: false,
             });
         }
         let candidate_runtime = runtime.context("resolve Chet's Runtime configuration")?;
@@ -184,6 +186,7 @@ impl CodexVoiceSessions {
                 restarted: false,
                 started_new_session: false,
                 discarded_work: false,
+                applied_live: false,
             });
         }
 
@@ -227,6 +230,27 @@ impl CodexVoiceSessions {
             }
             Ok(())
         };
+        if !restart
+            && !analyst_busy
+            && let Some(previous) = previous.as_ref()
+        {
+            match previous.switch_live(&candidate_runtime).await {
+                LiveSwitch::Applied { .. } => {
+                    return Ok(AnalystSettingsOutcome {
+                        analyst: Some(previous.info()),
+                        restarted: false,
+                        started_new_session: false,
+                        discarded_work: false,
+                        applied_live: true,
+                    });
+                }
+                LiveSwitch::Rejected { message } => {
+                    rollback()?;
+                    return Err(ModelRejected(message).into());
+                }
+                LiveSwitch::NeedsRestart { .. } => {}
+            }
+        }
         let Some(previous) = previous else {
             state.fresh_start = None;
             // While Chet is stopped, clear any prior start problem whenever the
@@ -250,6 +274,7 @@ impl CodexVoiceSessions {
                 restarted: false,
                 started_new_session: false,
                 discarded_work: false,
+                applied_live: false,
             });
         };
         // Linked Profiles can change while Chet is running. The old session ID belongs to the
@@ -314,6 +339,7 @@ impl CodexVoiceSessions {
                             restarted: true,
                             started_new_session: identity_changed && materialized,
                             discarded_work: analyst_busy,
+                            applied_live: false,
                         });
                     }
                     Err(error) => {
@@ -368,6 +394,38 @@ impl CodexVoiceSessions {
             return Err(candidate_error.context(start_error::PreviousRuntime::Stopped));
         }
         Err(candidate_error.context(start_error::PreviousRuntime::Restored))
+    }
+}
+
+/// The provider refused the new model; nothing was saved or restarted.
+#[derive(Debug)]
+pub(crate) struct ModelRejected(pub String);
+
+impl std::fmt::Display for ModelRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ModelRejected {}
+
+impl CodexVoiceSessions {
+    /// Move this session to the model Chet's settings now name, if that is all that
+    /// changed and it is idle.
+    pub(super) async fn follow_saved_model(&self, home: &HomeLayout) -> bool {
+        let _registration = self.cleanup_gate.lock().await;
+        let state = self.state.lock().await;
+        let (Some(analyst), Ok(runtime), Ok(())) = (
+            state.analyst.as_ref(),
+            super::persistence::analyst_runtime(home),
+            self.ensure_open(),
+        ) else {
+            return false;
+        };
+        matches!(
+            analyst.switch_live(&runtime).await,
+            LiveSwitch::Applied { .. }
+        )
     }
 }
 

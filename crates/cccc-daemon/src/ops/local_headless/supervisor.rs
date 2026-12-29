@@ -1,5 +1,6 @@
 use super::super::codex_voice_analyst::{
-    AnalystSession, is_bare_runtime_program, lifecycle_timing, sanitize_multiline_diagnostic,
+    AnalystSession, LiveSwitch, is_bare_runtime_program, lifecycle_timing,
+    sanitize_multiline_diagnostic,
 };
 use super::{
     BatchSubmission, HeadlessStatus, Session, managed_reader, poisoned, provider_cli,
@@ -1472,6 +1473,7 @@ pub(crate) fn structured_state(group: &str, actor: &str) -> Option<serde_json::V
         "running": item.running(),
         "working": working,
         "steer_target": item.steer_target(),
+        "settings": item.managed.live_settings(),
     }))
 }
 
@@ -1563,6 +1565,45 @@ pub(crate) fn cancel_turn(
         return super::block_on_managed(item.managed.cancel_written_prompt(generation));
     };
     super::block_on_managed(item.managed.interrupt_if_current(generation, &turn))
+}
+
+/// Give a running member the model `command` names without restarting it.
+pub(crate) fn switch_model(
+    home: &HomeLayout,
+    group: &str,
+    actor: &str,
+    generation: &str,
+    command: &[String],
+) -> io::Result<LiveSwitch> {
+    #[cfg(unix)]
+    if let Some(result) = crate::session_owner::control(
+        group,
+        actor,
+        Some(generation),
+        crate::session_owner::Control::SwitchModel(command.to_vec()),
+    )? {
+        return serde_json::from_value(result).map_err(io::Error::other);
+    }
+    let item = lookup(&(group.to_owned(), actor.to_owned()))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Actor is not running"))?;
+    item.managed.require_generation(generation)?;
+    if item.active_turn.lock().map_err(|_| poisoned())?.is_some() {
+        return Ok(LiveSwitch::restart("busy"));
+    }
+    let switched = super::block_on_managed(item.managed.switch_command(command));
+    if matches!(switched, LiveSwitch::Applied { .. })
+        && let Err(error) = super::super::runtime_session::antigravity::record_model(
+            home,
+            group,
+            actor,
+            item.managed.thread_id(),
+            command,
+        )
+    {
+        // The next start then sees a changed model and confirms it with agy.
+        tracing::warn!(%error, "the switched model is not in the resume receipt");
+    }
+    Ok(switched)
 }
 
 fn working_directory(group: &GroupDoc, actor: &Actor) -> io::Result<std::path::PathBuf> {

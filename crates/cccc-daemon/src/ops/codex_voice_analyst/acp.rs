@@ -1,3 +1,4 @@
+use super::live_settings::{self, LiveSettings, SharedLiveSettings};
 use super::{AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD, kilo_input::KiloUserMessages};
 use serde_json::{Value, json};
 use std::io;
@@ -265,6 +266,9 @@ pub(super) struct AcpClient {
     pub(super) permission_private_values: Vec<String>,
     prompt_receipt: protocol_loop::SharedPromptReceipt,
     open_prompt: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    live: SharedLiveSettings,
+    /// The launch command a live model switch is compared with.
+    launched_command: Mutex<Option<Vec<String>>>,
 }
 
 impl AcpClient {
@@ -345,6 +349,7 @@ impl AcpClient {
         let permissions = std::sync::Arc::new(Mutex::new(std::collections::BTreeMap::new()));
         let prompt_receipt = std::sync::Arc::new(Mutex::new(None));
         let open_prompt = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let live = SharedLiveSettings::default();
         framing::spawn_reader(stdout, frames)?;
         let permission_private_values = if permission_policy == PermissionPolicy::Interactive {
             private_values.diagnostics().to_vec()
@@ -364,6 +369,7 @@ impl AcpClient {
             std::sync::Arc::clone(&prompt_receipt),
             private_values,
             std::sync::Arc::clone(&open_prompt),
+            std::sync::Arc::clone(&live),
             deepseek,
         ));
         Ok(Self {
@@ -376,7 +382,23 @@ impl AcpClient {
             permissions,
             permission_private_values,
             open_prompt,
+            live,
+            launched_command: Mutex::new(None),
         })
+    }
+
+    pub(super) fn live_settings(&self) -> LiveSettings {
+        live_settings::read(&self.live)
+    }
+
+    pub(super) fn launched_command(&self) -> Option<Vec<String>> {
+        self.launched_command.lock().ok()?.clone()
+    }
+
+    pub(super) fn set_launched_command(&self, command: &[String]) {
+        if let Ok(mut launched) = self.launched_command.lock() {
+            *launched = Some(command.to_vec());
+        }
     }
 
     /// Whether a prompt this client wrote was open in its loop when read, from

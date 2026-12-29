@@ -369,6 +369,10 @@ pub(crate) fn control(
             actor: identity.clone(),
             turn_id,
         },
+        Control::SwitchModel(command) => Mutation::SwitchModel {
+            actor: identity.clone(),
+            command,
+        },
         Control::EnsureViewer => Mutation::EnsureViewer {
             actor: identity.clone(),
         },
@@ -396,6 +400,7 @@ pub(crate) enum Control {
         reply: serde_json::Value,
     },
     CancelTurn(Option<String>),
+    SwitchModel(Vec<String>),
     EnsureViewer,
     DetachViewer,
     PauseConfirmation,

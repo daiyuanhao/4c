@@ -292,6 +292,15 @@ fn runtime_actor_snapshot(
         }
     };
     let mut result = fields(home, actor, group, running, runner_effective);
+    // What the running provider reports, null when it does not.
+    let settings = actual
+        .as_ref()
+        .filter(|_| running)
+        .map(|state| &state["settings"]);
+    for (field, key) in [("effective_model", "model"), ("effective_effort", "effort")] {
+        let value = settings.map_or(Value::Null, |settings| settings[key].clone());
+        result.insert(field.into(), value);
+    }
     // This is the member's displayed readiness, not a turn or an admission signal.
     if result["effective_working_state"] == "idle"
         && actual

@@ -19,7 +19,7 @@ mod acp_regression_tests;
 mod active_session;
 mod analyst_events;
 mod analyst_runtime;
-mod analyst_settings;
+pub(crate) mod analyst_settings;
 mod analyst_tasks;
 mod analyst_terminal;
 pub(crate) mod bridge;
@@ -123,6 +123,8 @@ pub(crate) struct AnalystRuntime {
     workdir: PathBuf,
     analyst: Arc<CodexVoiceAnalyst>,
     launch_runtime: ResolvedAgentRuntime,
+    /// The launch a live model switch brought this session to.
+    switched_runtime: StdMutex<Option<ResolvedAgentRuntime>>,
     provider_workspace_path: Option<serde_json::Value>,
     terminal: cccc_daemon::session_owner::chet::terminal::Terminal,
     terminal_retired: AtomicBool,
@@ -211,6 +213,8 @@ pub(crate) struct AnalystSettingsOutcome {
     pub restarted: bool,
     pub started_new_session: bool,
     pub discarded_work: bool,
+    /// The running session took the new model without a restart.
+    pub applied_live: bool,
 }
 
 #[derive(Clone)]

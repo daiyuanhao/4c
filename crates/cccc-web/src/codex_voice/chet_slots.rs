@@ -153,6 +153,12 @@ impl CodexVoiceSessions {
     pub(crate) fn refresh_side_sessions(&self, home: &HomeLayout, restarted: bool) {
         for (home, sessions) in self.own_side_sessions(home) {
             tokio::spawn(async move {
+                if !restarted
+                    && sessions.chet_needs_restart()
+                    && sessions.follow_saved_model(&home).await
+                {
+                    return;
+                }
                 if (restarted || sessions.chet_needs_restart())
                     && let Err(error) = sessions.sleep_chet(&home, false).await
                 {

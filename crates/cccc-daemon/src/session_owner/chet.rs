@@ -110,6 +110,11 @@ pub(crate) enum Action {
     TerminalAllowed,
     Terminal(Value),
     Cancel,
+    /// A holder of an earlier version refuses this, and Chet is then restarted.
+    SwitchModel {
+        model: String,
+        fingerprint: [u8; 32],
+    },
     /// Withdraw or interrupt only these inputs (an IM owner's /stop).
     CancelInputs {
         ids: Vec<String>,
@@ -182,6 +187,9 @@ pub(crate) struct State {
     /// Absent from a holder of an earlier version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<crate::ops::codex_voice_lifecycle::LiveTurn>,
+    /// Absent from a holder of an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<codex_voice_analyst::LiveSettings>,
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Description {

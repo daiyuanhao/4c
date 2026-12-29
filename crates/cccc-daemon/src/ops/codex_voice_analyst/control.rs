@@ -96,6 +96,40 @@ impl AnalystSession {
         dispatch!(&self.protocol, cancel_input(self, delegation_id).await)
     }
 
+    /// What the provider last reported it is using.
+    pub(crate) fn live_settings(&self) -> LiveSettings {
+        dispatch!(&self.protocol, live_settings())
+    }
+
+    /// Give the running conversation the model `command` names, when that is all it
+    /// changes. A session in the middle of an answer is left as it is.
+    pub(crate) async fn switch_command(&self, command: &[String]) -> LiveSwitch {
+        let ManagedProtocol::Acp(client) = &self.protocol else {
+            return LiveSwitch::restart("needs_restart");
+        };
+        let Some(launched) = client.launched_command() else {
+            return LiveSwitch::restart("needs_restart");
+        };
+        let model = match antigravity::model_change(&launched, command) {
+            Ok(model) => model,
+            Err(reason) => return LiveSwitch::restart(reason),
+        };
+        let switched = self.switch_model(&model).await;
+        if matches!(switched, LiveSwitch::Applied { .. }) {
+            client.set_launched_command(command);
+        }
+        switched
+    }
+
+    pub(crate) async fn switch_model(&self, model: &str) -> LiveSwitch {
+        match &self.protocol {
+            ManagedProtocol::Acp(client) if self.runtime == ActorRuntime::Antigravity => {
+                antigravity::switch_model(client, &self.thread_id, model).await
+            }
+            _ => LiveSwitch::restart("needs_restart"),
+        }
+    }
+
     pub(crate) fn permissions(&self) -> Vec<Value> {
         if !self.owns_conversation() {
             return Vec::new();

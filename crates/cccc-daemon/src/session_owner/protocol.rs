@@ -154,6 +154,11 @@ pub(super) enum Mutation {
         actor: ActorRef,
         turn_id: String,
     },
+    // An older retained owner rejects this, and the change then needs a restart.
+    SwitchModel {
+        actor: ActorRef,
+        command: Vec<String>,
+    },
     EnsureViewer {
         actor: ActorRef,
     },
