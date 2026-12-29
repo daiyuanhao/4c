@@ -539,16 +539,25 @@ impl EventStream {
 
 /// Accepts only a plain origin: the Host verifies signatures over the path it
 /// receives, so a proxy that adds a prefix cannot work.
+///
+/// Tolerates CCCC's own `/ui` (and `/ui/...`) browser entry suffix by stripping
+/// it back to the plain origin so users pasting a browser/Reach URL can pair.
 pub(crate) fn parse_base_url(raw: &str) -> Result<Url, ClientError> {
-    let url = Url::parse(raw.trim()).map_err(|_| ClientError::invalid("invalid Host address"))?;
-    let plain = matches!(url.scheme(), "http" | "https")
+    let mut url =
+        Url::parse(raw.trim()).map_err(|_| ClientError::invalid("invalid Host address"))?;
+    let base_ok = matches!(url.scheme(), "http" | "https")
         && url.host_str().is_some()
         && url.username().is_empty()
-        && url.password().is_none()
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none();
+        && url.password().is_none();
+    let path_lower = url.path().to_ascii_lowercase();
+    let plain = base_ok && url.path() == "/" && url.query().is_none() && url.fragment().is_none();
+    let ui_entry = base_ok && (path_lower == "/ui" || path_lower.starts_with("/ui/"));
     if plain {
+        Ok(url)
+    } else if ui_entry {
+        url.set_path("/");
+        url.set_query(None);
+        url.set_fragment(None);
         Ok(url)
     } else {
         Err(ClientError::invalid(
@@ -694,6 +703,24 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn parse_base_url_strips_cccc_ui_suffix_and_rejects_proxy_prefixes() {
+        assert_eq!(
+            parse_base_url("https://d-b1ff455e8c0fc05a.cccc.foo/ui")
+                .expect("ui suffix")
+                .as_str(),
+            "https://d-b1ff455e8c0fc05a.cccc.foo/"
+        );
+        assert_eq!(
+            parse_base_url("https://d-b1ff455e8c0fc05a.cccc.foo/ui/groups/g_1?tab=chat")
+                .expect("ui subpath")
+                .as_str(),
+            "https://d-b1ff455e8c0fc05a.cccc.foo/"
+        );
+        assert!(parse_base_url("https://proxy.example.com/prefix").is_err());
+        assert!(parse_base_url("https://user:pass@d-b1ff455e8c0fc05a.cccc.foo/ui").is_err());
+    }
 
     #[test]
     fn parse_lan_url_accepts_private_and_local_and_rejects_public_or_loopback() {

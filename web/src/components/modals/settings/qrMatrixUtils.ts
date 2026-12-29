@@ -68,11 +68,11 @@ export function buildPairingDeepLink(session: PairingSessionResponse): string {
   params.set("pairing_id", pairingId);
   params.set("pairing_code", pairingCode);
 
-  const baseUrl = pickStr("base_url", session.base_url);
+  const baseUrl = normalizePairingBaseUrl(pickStr("base_url", session.base_url));
   if (baseUrl && session.lan_reachable !== false) {
     params.set("base_url", baseUrl);
   }
-  const lanUrl = pickStr("lan_url", session.lan_url);
+  const lanUrl = normalizePairingBaseUrl(pickStr("lan_url", session.lan_url));
   if (lanUrl && lanUrl !== baseUrl) {
     params.set("lan_url", lanUrl);
   }
@@ -92,6 +92,33 @@ export function buildPairingDeepLink(session: PairingSessionResponse): string {
   if (expiresAt) params.set("expires_at", expiresAt);
 
   return `cccc://pair?${params.toString()}`;
+}
+
+/**
+ * 归一化手机配对用的 Host origin：
+ * - Reach / 远程访问入口常带 `/ui` 或 `/ui/...` 路径，但客户端签名为纯 origin 校验，
+ *   因此自动剥离 `/ui`（及其子路径、query/hash）还原为 `https://host[:port]`；
+ * - 其他自定义反代路径保持原样，避免误改真正带前缀的反代地址。
+ */
+export function normalizePairingBaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      const path = parsed.pathname.toLowerCase();
+      if (path === "" || path === "/" || path === "/ui" || path.startsWith("/ui/")) {
+        return parsed.origin;
+      }
+    }
+  } catch {
+    // 非法 URL 保持原值交给外层校验处理
+  }
+  return trimmed.replace(/\/+$/, "");
 }
 
 /** 校验用户手动填写的手机访问地址：必须为非本机回环的 http:// 或 https:// 地址。 */
@@ -172,7 +199,7 @@ export function resolveConfiguredReachableUrl(
 
   for (const candidate of candidates) {
     if (typeof candidate === "string" && isValidPhoneReachableUrl(candidate)) {
-      return candidate.trim().replace(/\/+$/, "");
+      return normalizePairingBaseUrl(candidate);
     }
   }
   return undefined;

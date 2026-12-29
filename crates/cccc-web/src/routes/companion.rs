@@ -153,9 +153,11 @@ async fn create_pairing(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(str::to_owned);
+        .map(normalize_pairing_base_url);
     let lan_reachable = if let Some(url) = explicit_base_url {
-        !is_loopback_or_unspecified_url(&url)
+        let reachable = !is_loopback_or_unspecified_url(&url);
+        body.base_url = Some(url);
+        reachable
     } else {
         let (derived, reachable) = derive_pairing_base_url(&state, &headers);
         body.base_url = derived;
@@ -237,6 +239,27 @@ fn derive_pairing_base_url(state: &AppState, headers: &HeaderMap) -> (Option<Str
     let (resolved, reachable) =
         resolve_pairing_base_url(&raw, &state.live_binding.host, preferred_lan_ipv4());
     (Some(resolved), reachable)
+}
+
+/// 归一化配对使用的 Host origin：剥离 CCCC 自身的 `/ui`（及子路径）与尾部斜杠，
+/// 避免 Reach/浏览器入口 URL 写入二维码后被移动端纯 origin 校验拒绝。
+fn normalize_pairing_base_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(mut parsed) = url::Url::parse(trimmed) {
+        let path_lower = parsed.path().to_ascii_lowercase();
+        if matches!(parsed.scheme(), "http" | "https")
+            && parsed.host_str().is_some()
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && (path_lower == "/" || path_lower == "/ui" || path_lower.starts_with("/ui/"))
+        {
+            parsed.set_path("");
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            return parsed.as_str().trim_end_matches('/').to_owned();
+        }
+    }
+    trimmed.trim_end_matches('/').to_owned()
 }
 
 fn is_loopback_bind_host(host: &str) -> bool {
@@ -637,6 +660,20 @@ mod tests {
         assert_eq!(
             super::resolve_lan_base_url("10.0.0.8", 8848, lan).as_deref(),
             Some("http://10.0.0.8:8848")
+        );
+        assert_eq!(
+            super::normalize_pairing_base_url("https://d-b1ff455e8c0fc05a.cccc.foo/ui"),
+            "https://d-b1ff455e8c0fc05a.cccc.foo"
+        );
+        assert_eq!(
+            super::normalize_pairing_base_url(
+                "https://d-b1ff455e8c0fc05a.cccc.foo/ui/groups/g_1?a=1"
+            ),
+            "https://d-b1ff455e8c0fc05a.cccc.foo"
+        );
+        assert_eq!(
+            super::normalize_pairing_base_url("https://proxy.example.com/prefix"),
+            "https://proxy.example.com/prefix"
         );
 
         // 2. Companion device exchanges pairing publicly using its Ed25519 keypair.
