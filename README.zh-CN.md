@@ -22,8 +22,10 @@ Apple 芯片 · macOS 13+ · 已签名并通过 Apple 公证
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/product-zh-dark.webp">
-  <img src="assets/readme/product-zh-light.webp" alt="4C 的 iPad 和 iPhone 界面：项目群聊和待你处理的事项" width="100%">
+  <img src="assets/readme/product-zh-light.webp" alt="4C 的 Mac 桌面端与 iPhone 界面：项目群聊和待你处理的事项" width="100%">
 </picture>
+
+<img src="assets/readme/duo-zh.webp" alt="4C 的 iPhone Duo 折叠屏界面：展开双栏审批，折叠外屏速览" width="100%">
 
 ## 快速上手
 
@@ -93,6 +95,10 @@ cccc send "定位失败的测试，修复后请 reviewer 审查改动。" --to "
 | 让已经在运行的智能体加入本组 | [接入已有会话][sessions]，可以来自本机或已配对的电脑。 |
 
 新成员能看到本次共享以来的群消息。同一台电脑上的本组智能体共用一份共享文件夹。首次同步从已提交的文件开始。之后只有共享文件夹里的改动会同步，包括删除文件。群主的原项目目录保持独立。[了解共享范围][shared]
+
+<img src="assets/readme/multi-host-zh.webp" alt="Mac 端多 CCCC 主机切换：左侧实时缩略图轨道与快捷键切换" width="100%">
+
+<img src="assets/readme/shared-context-zh.webp" alt="跨电脑共享组上下文协作：多位成员与智能体同群协作并实时查看任务进度" width="100%">
 
 ## 智能体与会话
 

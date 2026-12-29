@@ -22,8 +22,10 @@ Apple シリコン · macOS 13 以降 · 署名・Apple 公証済み
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/product-ja-dark.webp">
-  <img src="assets/readme/product-ja-light.webp" alt="iPad と iPhone の 4C：プロジェクトのチャットと、あなたの対応が必要な項目" width="100%">
+  <img src="assets/readme/product-ja-light.webp" alt="Mac と iPhone の 4C：プロジェクトのチャットと、あなたの対応が必要な項目" width="100%">
 </picture>
+
+<img src="assets/readme/duo-en.webp" alt="iPhone Duo の 4C：開いた 2 ペイン承認と閉じた外画面のクイック確認" width="100%">
 
 ## クイックスタート
 
@@ -93,6 +95,10 @@ cccc send "失敗するテストを特定し、修正後に reviewer にレビ�
 | 起動済みのエージェントをグループに加える | このマシンまたはペアリング済みのマシンから[既存のセッションを追加][sessions]します。 |
 
 新しいメンバーは共有開始後のメッセージを読めます。各メンバーのエージェントは、その人のマシンで同じ共有フォルダーを使います。初回はコミット済みのファイルを共有します。その後、共有フォルダーで保存・削除した内容が他のメンバーにも反映されます。オーナーの元のプロジェクトは別に保たれます。[共有の範囲][shared]
+
+<img src="assets/readme/multi-host-en.webp" alt="Mac 版の複数 4C ホスト切り替え：左側のライブサムネイルとショートカット切り替え" width="100%">
+
+<img src="assets/readme/shared-context-en.webp" alt="複数マシン間の共有グループ：メンバーごとのエージェントと作業進捗をひとつのチャットで共有" width="100%">
 
 ## エージェントとセッション
 

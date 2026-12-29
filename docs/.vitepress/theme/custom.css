@@ -106,12 +106,39 @@
   margin: 36px auto 0;
 }
 
+.home-screens-duo {
+  margin-top: 24px;
+}
+
 .home-screens img {
   display: block;
   width: 100%;
   height: auto;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
+  border-radius: 12px;
+}
+
+.home-screens figcaption {
+  margin-top: 10px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.home-screen-dark {
+  display: none;
+}
+
+.home-screen-light {
+  display: block;
+}
+
+.dark .home-screen-dark {
+  display: block;
+}
+
+.dark .home-screen-light {
+  display: none;
 }
 
 .dark .VPNavBarTitle .logo {

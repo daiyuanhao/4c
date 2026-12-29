@@ -17,7 +17,11 @@ hero:
 ---
 
 <script setup>
-import overview from '../screenshots/overview.webp'
+import overviewDark from '../screenshots/overview.webp'
+import overviewLight from '../screenshots/overview-light.webp'
+import iphoneDuo from '../screenshots/iphone-duo.webp'
+import multiHost from '../screenshots/multi-host.webp'
+import sharedContext from '../screenshots/shared-context.webp'
 </script>
 
 <div class="mac-download">
@@ -26,7 +30,13 @@ import overview from '../screenshots/overview.webp'
 </div>
 
 <figure class="home-screens">
-  <a :href="overview"><img :src="overview" alt="A 4C group coordinating a code review on desktop and a question awaiting a reply on mobile" width="3200" height="1952"></a>
+  <a :href="overviewDark" class="home-screen-dark"><img :src="overviewDark" alt="4C on Mac and iPhone: multi-agent project chat on Mac and Needs you approvals on iPhone" width="3200" height="1800"></a>
+  <a :href="overviewLight" class="home-screen-light"><img :src="overviewLight" alt="4C on Mac and iPhone: multi-agent project chat on Mac and Needs you approvals on iPhone" width="3200" height="1800"></a>
+</figure>
+
+<figure class="home-screens home-screens-duo">
+  <a :href="iphoneDuo"><img :src="iphoneDuo" alt="4C on iPhone Duo: split-view approvals when unfolded and quick triage on the outer display" width="3200" height="1760"></a>
+  <figcaption>iPhone Duo — split-view approvals unfolded, quick triage folded.</figcaption>
 </figure>
 
 ## What’s new in 4C v0.5.2
@@ -48,5 +58,15 @@ import overview from '../screenshots/overview.webp'
 - [Add a host on your Mac](/guide/getting-started/#mac-desktop) to switch between servers or open them side by side.
 - [Invite a teammate](/guide/web-ui#invite-people-to-a-group-chat) to share one conversation and project folder.
 - [Connect separate groups](/guide/connect) to exchange messages and files while keeping their workspaces separate.
+
+<figure class="home-screens">
+  <a :href="multiHost"><img :src="multiHost" alt="Switching between multiple 4C hosts on Mac with live stage previews on the left rail" width="3200" height="1840"></a>
+  <figcaption>Multi-host switcher on Mac — jump between servers from the left rail or ⌘1–⌘9.</figcaption>
+</figure>
+
+<figure class="home-screens home-screens-duo">
+  <a :href="sharedContext"><img :src="sharedContext" alt="Shared group workspace showing cross-machine agent conversation, mail summary, and live member progress" width="3200" height="1840"></a>
+  <figcaption>Cross-machine shared context — teammates’ agents collaborate in one group with live task progress.</figcaption>
+</figure>
 
 [CLI reference](/reference/cli) · [SDKs](/sdk/) · [Release notes](/release/)

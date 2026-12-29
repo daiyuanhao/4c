@@ -22,8 +22,10 @@ Apple Silicon · macOS 13+ · Developer ID signed · Apple notarized
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/product-en-dark.webp">
-  <img src="assets/readme/product-en-light.webp" alt="4C on iPad and iPhone: project chat on one side, items that need you on the other" width="100%">
+  <img src="assets/readme/product-en-light.webp" alt="4C on Mac and iPhone: project chat on Mac, items that need you on iPhone" width="100%">
 </picture>
+
+<img src="assets/readme/duo-en.webp" alt="4C on iPhone Duo: split-view approvals unfolded and quick triage folded" width="100%">
 
 ## Quick start
 
@@ -93,6 +95,10 @@ cccc send "Find the failing test and ask reviewer to check the fix." --to "@fore
 | Bring a running agent into this group | [Add an existing session][sessions] from this computer or a paired device. |
 
 New members see messages from the start of sharing. Each member’s agents work together in a local copy of the shared folder. It starts with committed files. Edits and deletions in that folder sync across members. The owner’s original checkout stays separate. [Shared group details][shared]
+
+<img src="assets/readme/multi-host-en.webp" alt="Switching between multiple 4C hosts on Mac with live thumbnails on the left rail" width="100%">
+
+<img src="assets/readme/shared-context-en.webp" alt="Shared group across teammates' machines with live member progress and shared context" width="100%">
 
 ## Agents and sessions
 
