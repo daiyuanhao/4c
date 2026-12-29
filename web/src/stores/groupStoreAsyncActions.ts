@@ -828,15 +828,18 @@ export function createGroupStoreAsyncActions(
           );
           return;
         }
-        // 游标原地打转或回到已访问页时，说明没有更早的新记录，关闭分页防止重复请求；
-        // 网络/接口失败时保留 hasMoreHistory 供后续重试。
-        set(
-          (state) =>
+        // 普通群游标原地打转或回到已访问页时，说明没有更早的新记录，关闭分页防止重复请求；
+        // 共享群可能仍在后台同步历史，网络/接口失败时同样保留 hasMoreHistory 供后续重试。
+        set((state) => {
+          const isSharedGroup =
+            state.groupDoc?.group_id === gid && Boolean(state.groupDoc.shared_group);
+          return (
             buildChatBucketPatch(state, gid, {
-              ...(failed ? {} : { hasMoreHistory: false }),
+              ...(!failed && !isSharedGroup ? { hasMoreHistory: false } : {}),
               isLoadingHistory: false,
-            }) ?? state,
-        );
+            }) ?? state
+          );
+        });
       } catch {
         set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: false }) ?? state);
       }
