@@ -163,8 +163,13 @@ Joining:
 3. The owner checks the secret, expiry, remaining uses, and that the key is not
    revoked. It assigns a handle, writes a new roster epoch and replies with the
    roster, settings and the current version vector (§7).
-4. The joiner creates a local replica with the same `group_id` and fetches the
-   history from any member (§8).
+4. The joiner creates a local replica with the same `group_id`. With
+   `background_sync: true`, the Web host returns `joining: false` and
+   `workspace.syncing: true` after verifying admission against the invited
+   owner’s signed roster and the local identity. The member can send immediately.
+   The daemon fetches history from any member (§8) and checks each author’s
+   chain in order. The UI batches pre-join events without replaying live alerts.
+   Clients that request a checkout path still wait for the checkout result.
 5. The Web attaches the verified checkout as the replica's first active
    scope (§14). A member who selected another scope during the download
    keeps that selection. An explicit `path` from the CLI or an older client

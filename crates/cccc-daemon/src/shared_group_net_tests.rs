@@ -186,12 +186,9 @@ async fn a_member_joins_with_a_key_and_both_replicas_converge() {
         .load(&group.group_id)
         .expect("replica");
     assert_eq!(at_bob.title, "Launch");
-    round(&bob).await;
-    assert_eq!(
-        texts(&bob, &group.group_id),
-        vec![("user:alice".into(), "before bob".into())]
-    );
-
+    // Membership alone makes the Group usable. The owner can read Bob's
+    // message before Bob has fetched any of the owner's history.
+    assert!(texts(&bob, &group.group_id).is_empty());
     send(&bob, &group.group_id, "hi from bob");
     round(&alice).await;
     assert_eq!(
@@ -199,6 +196,15 @@ async fn a_member_joins_with_a_key_and_both_replicas_converge() {
         vec![
             ("user".into(), "before bob".into()),
             ("user:bob".into(), "hi from bob".into()),
+        ]
+    );
+
+    round(&bob).await;
+    assert_eq!(
+        texts(&bob, &group.group_id),
+        vec![
+            ("user".into(), "hi from bob".into()),
+            ("user:alice".into(), "before bob".into()),
         ]
     );
 

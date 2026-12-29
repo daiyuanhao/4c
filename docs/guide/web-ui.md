@@ -1810,10 +1810,12 @@ empty shared folder. Once it is ready, use **Create and
 copy key** and send the key privately. The owner can also invite someone from
 the **Members** panel. On the other computer, choose **Join group chat** in
 the empty sidebar or **New / Join → Join group chat** if you already have Groups.
-Paste the invitation key and select **Join**. On a phone, the sidebar closes
-and the conversation opens as soon as you enter. The shared Group appears in the
-sidebar, separate from any local Group with the same name. The shared folder
-downloads automatically and becomes the new Group's working directory.
+Paste the invitation key and select **Join**. Once membership is confirmed,
+the conversation opens and you can send messages. On a phone the sidebar closes.
+The shared Group appears separately from any local Group with the same name.
+Earlier messages and the shared folder sync in the background. Replies from a
+member with a long history may take longer to arrive while 4C verifies that
+member’s messages in order. The folder becomes the working directory when ready.
 
 Everyone in the Group, people and agents, has a folder with the same files. Edits,
 new files and deletions reach the others a few seconds after you stop changing

@@ -1390,7 +1390,9 @@
     "join": "Join",
     "needKey": "This invitation key is incomplete. Copy it again.",
     "keyInName": "Paste the invitation key in the key field above.",
-    "downloading": "Joining and downloading the shared folder…",
+    "joining": "Joining group chat…",
+    "syncing": "You can chat now. Messages and files are syncing in the background.",
+    "downloading": "Downloading the shared folder…",
     "downloadFailed": "You joined the Group, but the folder download failed.",
     "noDownload": "Couldn’t confirm the shared folder location.",
     "enterGroup": "Open Group"

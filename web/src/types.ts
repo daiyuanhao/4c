@@ -103,6 +103,7 @@ export type GroupDoc = {
     owner?: boolean;
     handle: string;
     wire_group?: string;
+    joined_ms?: number;
     /** Local destination for a new, unaddressed human message. Does not grant a role. */
     local_foreman_id?: string | null;
     read_only: boolean;
@@ -291,7 +292,7 @@ export type UserReplyRequestStatus = {
 };
 
 export type ChatMessageData = {
-  sg?: { author?: string; seq?: number; wire_group?: string };
+  sg?: { author?: string; seq?: number; wire_group?: string; hlc?: string };
   group_chat?: boolean;
   connect_message?: ConnectMessageRouting;
   /** Host-written; "voice_relay" marks a user message the Group voice relay composed. */

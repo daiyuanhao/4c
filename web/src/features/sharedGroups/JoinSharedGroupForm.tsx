@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useUIStore } from "../../stores/useUIStore";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
@@ -11,7 +12,7 @@ import {
   type WorkspaceState,
 } from "./sharedGroupApi";
 
-/** Admission and the first checkout run together on the host, even if this tab closes. */
+/** Open a verified replica without waiting for the host to finish its first checkout. */
 export function JoinSharedGroupForm({
   active = true,
   showIntro = true,
@@ -90,14 +91,27 @@ export function JoinSharedGroupForm({
     setError("");
     const result = await sharedAction<{
       group_id: string;
-      workspace?: { path?: string; error?: string };
-    }>("join", { key: key.trim(), name });
+      joining?: boolean;
+      workspace?: { path?: string; error?: string; syncing?: boolean };
+    }>("join", { key: key.trim(), name, background_sync: true });
     if (!mounted.current) return;
     setBusy(false);
     if (!result.ok) return setError(result.error.message);
     setKey("");
     const { group_id, workspace } = result.result;
-    if (!workspace?.path || workspace.error) {
+    if (
+      group_id &&
+      result.result.joining === false &&
+      workspace?.syncing === true &&
+      !workspace.error
+    ) {
+      if (activeRef.current) {
+        onJoined?.(group_id);
+        useUIStore
+          .getState()
+          .showNotice({ message: t("joinShared.syncing"), composerGroupId: group_id });
+      }
+    } else if (!workspace?.path || workspace.error) {
       setRetryGroup(group_id);
       setError(workspace?.error || t("joinShared.noDownload"));
     } else if (activeRef.current) {
@@ -154,7 +168,7 @@ export function JoinSharedGroupForm({
       )}
       {busy && (
         <p role="status" className="text-sm text-[var(--color-text-secondary)]">
-          {t("joinShared.downloading")}
+          {t("joinShared.joining")}
         </p>
       )}
       {failure}

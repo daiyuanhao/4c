@@ -55,7 +55,7 @@ import type {
   GroupState,
 } from "./groupStoreTypes";
 import { useComposerStore } from "./useComposerStore";
-import { mergeOlderLedgerEvents } from "./groupHistoryMerge";
+import { isSharedHistory, mergeOlderLedgerEvents } from "./groupHistoryMerge";
 import { getGroupWarmupRead, startGroupWarmupRead } from "./groupWarmupRead";
 import { recordMessageJumpFailure } from "../features/pushNotifications/messageJumpTrace";
 import {
@@ -603,6 +603,39 @@ export function createGroupStoreAsyncActions(
         .catch((error) => {
           console.error(`Failed to load ledger tail for group=${gid}:`, error);
           commitChatPatch({ hasLoadedTail: true });
+        });
+
+      // Imported history is appended after messages already sent by this
+      // member. A tail alone may miss those recent messages on a reload.
+      // Never delay rendering the initial page for this supplementary read.
+      void Promise.all([showPromise, tailPromise])
+        .then(async ([show, tail]) => {
+          if (!show.ok || !tail.ok || !tail.result.has_more || !isLatestSelection()) return;
+          const group = show.result.group;
+          const joined = group.shared_group?.joined_ms;
+          if (!joined || !tail.result.events.some((event) => isSharedHistory(group, event))) return;
+          const recent = await api.searchChatMessages(
+            gid,
+            "",
+            { since: new Date(joined).toISOString(), limit: INITIAL_LEDGER_TAIL_LIMIT },
+            { signal: loadSignal },
+          );
+          if (!recent.ok || !isLatestSelection()) return;
+          const existing = getGroupChatBucket(get().chatByGroup, gid).events;
+          const ids = new Set(existing.map((event) => event.id));
+          const extra = projectFetchedChatEvents(recent.result.events).filter(
+            (event) =>
+              event.group_id === gid && !ids.has(event.id) && !isSharedHistory(group, event),
+          );
+          if (extra.length)
+            get().setEvents(
+              mergeLedgerEvents(existing, extra, Number.MAX_SAFE_INTEGER),
+              gid,
+              extra,
+            );
+        })
+        .catch(() => {
+          /* The ordinary ledger and its history cursor remain available. */
         });
 
       void actorsPromise

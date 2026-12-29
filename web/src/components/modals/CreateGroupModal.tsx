@@ -17,6 +17,7 @@ import { ActorConfigTabs } from "./ActorConfigTabs";
 import { LocalSessionsPicker } from "../../features/localSessions/LocalSessionsPicker";
 import { JoinSharedGroupForm } from "../../features/sharedGroups/JoinSharedGroupForm";
 import { useGroupStore, useUIStore } from "../../stores";
+import { invalidateGroupsRead } from "../../services/api/base";
 import { revealMessageConversation } from "../../stores/chatMessageNavigation";
 
 export interface CreateGroupModalProps {
@@ -352,6 +353,8 @@ export function CreateGroupModal({
                     showIntro={false}
                     onCancel={onCancelAndReset}
                     onJoined={(groupId) => {
+                      // A roster update can have cached the pre-admission list.
+                      invalidateGroupsRead();
                       onSelectGroup(groupId);
                       revealMessageConversation(groupId, false);
                       onClose();

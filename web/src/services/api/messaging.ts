@@ -81,6 +81,7 @@ export async function searchChatMessages(
     before?: string;
     after?: string;
     includeStatuses?: boolean;
+    since?: string;
     by?: string;
     byAny?: string[];
     /** Member ID for member-scoped 1-on-1 + collaboration history pagination. */
@@ -102,6 +103,7 @@ export async function searchChatMessages(
   params.set("limit", String(opts?.limit ?? 50));
   if (opts?.before) params.set("before", opts.before);
   if (opts?.after) params.set("after", opts.after);
+  if (opts?.since) params.set("since_ts", opts.since);
   if (opts?.by) params.set("by", opts.by);
   if (opts?.byAny?.length) params.set("by_any", JSON.stringify(opts.byAny));
   if (opts?.member) params.set("member", opts.member);

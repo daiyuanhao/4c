@@ -25,6 +25,8 @@ import {
   headlessActorKey,
   translateActorLabel,
 } from "./sse/headlessEventUtils";
+import { isSharedHistory } from "../stores/groupHistoryMerge";
+import { createSharedHistoryBatch } from "./sse/sharedHistory";
 import { processLedgerEvent } from "./sse/ledgerEventProcessor";
 import { signalBacklogChanged } from "../stores/backlogSignals";
 import { reconcileLedgerTail } from "./sse/reconcileLedgerTail";
@@ -92,6 +94,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
   const clearPresentationSlotAttention = useModalStore((s) => s.clearPresentationSlotAttention);
 
   const eventSourceRef = useRef<EventStreamSource | null>(null);
+  const flushSharedHistory = useRef<(() => void) | null>(null);
   const headlessEventSourceRef = useRef<EventStreamSource | null>(null);
   const sseRegistryRef = useRef(createSseConnectionRegistry<EventStreamSource>());
   const contextRefreshTimerRef = useRef<number | null>(null);
@@ -223,9 +226,11 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
           const ids = processedIdsRef.current;
           const ui = useUIStore.getState();
           const chatActive = activeTabRef.current === "chat" && groupMessagesVisible(groupId, ui);
+          const group = useGroupStore.getState().groupDoc;
           const added = newForwardEvents.filter(
             (event) =>
               !ids.has(String(event.id || "").trim()) &&
+              !isSharedHistory(group, event) &&
               shouldIncrementUnread(event, chatActive, chatAtBottomRef.current),
           ).length;
           for (const event of events) {
@@ -1043,6 +1048,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
   }
 
   function closeLedgerStream() {
+    flushSharedHistory.current?.();
+    flushSharedHistory.current = null;
     clearSwitchReconnectingTimer();
     sseRegistryRef.current.close("ledger");
     eventSourceRef.current = null;
@@ -1212,6 +1219,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       if (detail) setSSEError(detail);
     });
 
+    const history = createSharedHistoryBatch(groupId);
+    flushSharedHistory.current = history.flush;
     es.addEventListener("ledger", (e) => {
       if (!sseRegistryRef.current.isCurrent(ledgerToken)) return;
       const msg = e as MessageEvent;
@@ -1221,40 +1230,42 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
         const ids = processedIdsRef.current;
         const alreadyProcessed = !!eventId && ids.has(eventId);
         if (eventId && !alreadyProcessed) ledgerCursorByGroupRef.current.set(groupId, eventId);
-        processLedgerEvent(groupId, event, {
-          alreadyProcessed,
-          actors: actorsRef.current,
-          activeTab: activeTabRef.current,
-          chatAtBottom: chatAtBottomRef.current,
-          onGroupScopeChanged: () => {
-            void refreshGroupScope(groupId, event);
-          },
-          onContextSync: () => {
-            contextRefreshTimerRef.current = scheduleContextOverviewCatchup(groupId, {
-              invalidateContextRead: api.invalidateContextRead,
-              existingTimer: contextRefreshTimerRef.current,
-              clearTimer: (id) => window.clearTimeout(id),
-              setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
-              fetchContextOverview: (gid, options) => void fetchContext(gid, options),
-            });
-          },
-          appendEvent,
-          updateReadStatus,
-          updateObligationStatus,
-          incrementActorUnread,
-          incrementWebModelQueued,
-          updateActorActivity,
-          updateGroupRuntimeState,
-          promoteStreamingEventsByPrefix,
-          removeStreamingEvent,
-          clearEmptyStreamingEventsForActor,
-          refreshActors,
-          refreshPresentation,
-          incrementChatUnread,
-          showError,
-          markPresentationSlotAttention,
-          clearPresentationSlotAttention,
-        });
+        if (!history.consume(event, alreadyProcessed)) {
+          processLedgerEvent(groupId, event, {
+            alreadyProcessed,
+            actors: actorsRef.current,
+            activeTab: activeTabRef.current,
+            chatAtBottom: chatAtBottomRef.current,
+            onGroupScopeChanged: () => {
+              void refreshGroupScope(groupId, event);
+            },
+            onContextSync: () => {
+              contextRefreshTimerRef.current = scheduleContextOverviewCatchup(groupId, {
+                invalidateContextRead: api.invalidateContextRead,
+                existingTimer: contextRefreshTimerRef.current,
+                clearTimer: (id) => window.clearTimeout(id),
+                setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
+                fetchContextOverview: (gid, options) => void fetchContext(gid, options),
+              });
+            },
+            appendEvent,
+            updateReadStatus,
+            updateObligationStatus,
+            incrementActorUnread,
+            incrementWebModelQueued,
+            updateActorActivity,
+            updateGroupRuntimeState,
+            promoteStreamingEventsByPrefix,
+            removeStreamingEvent,
+            clearEmptyStreamingEventsForActor,
+            refreshActors,
+            refreshPresentation,
+            incrementChatUnread,
+            showError,
+            markPresentationSlotAttention,
+            clearPresentationSlotAttention,
+          });
+        }
         if (eventId && !alreadyProcessed) {
           ids.add(eventId);
           if (ids.size > MAX_RECENT_PROCESSED_IDS) ids.delete(ids.values().next().value!);

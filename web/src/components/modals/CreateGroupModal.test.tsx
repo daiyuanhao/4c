@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import enModals from "../../i18n/locales/en/modals.json";
 import enCommon from "../../i18n/locales/en/common.json";
+import * as reads from "../../services/api/base";
 import * as sharedGroups from "../../features/sharedGroups/sharedGroupApi";
 import { useGroupStore, useUIStore } from "../../stores";
 import { CreateGroupModal, type CreateGroupModalProps } from "./CreateGroupModal";
@@ -175,7 +176,7 @@ it("joins with just the folder key and refreshes the sidebar without choosing a 
   expect(button(enModals.joinShared.join).disabled).toBe(true);
   await replaceValue(name, "");
   await act(async () => button(enModals.joinShared.join).click());
-  expect(action).toHaveBeenCalledExactlyOnceWith("join", { key, name: "" });
+  expect(action).toHaveBeenCalledExactlyOnceWith("join", { key, name: "", background_sync: true });
   expect(onSelectGroup).toHaveBeenCalledWith(group_id);
   expect(useUIStore.getState().sidebarOpen).toBe(false);
   expect(useUIStore.getState().chatSessions[group_id].workView).toBe("messages");
@@ -232,7 +233,7 @@ it("retries a failed project download without submitting a second join", async (
   await act(async () => button(enModals.joinShared.tab).click());
   await replaceValue(document.querySelector("textarea")!, key);
   await act(async () => button(enModals.joinShared.join).click());
-  expect(action).toHaveBeenCalledWith("join", { key, name: "" });
+  expect(action).toHaveBeenCalledWith("join", { key, name: "", background_sync: true });
   expect(document.body.textContent).toContain(enModals.joinShared.downloadFailed);
   expect(onSelectGroup).not.toHaveBeenCalled();
   expect(useUIStore.getState().sidebarOpen).toBe(true);
@@ -240,6 +241,31 @@ it("retries a failed project download without submitting a second join", async (
   expect(action).toHaveBeenLastCalledWith("workspace_fetch", { group_id, branch: "main" });
   expect(onSelectGroup).toHaveBeenCalledWith(group_id);
   expect(useUIStore.getState().sidebarOpen).toBe(false);
+});
+
+it("opens the admitted chat before its folder is available and never spends the invitation twice", async () => {
+  useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
+  const invalidate = vi.spyOn(reads, "invalidateGroupsRead");
+  const group_id = "g_syncing";
+  useUIStore.getState().setGroupWorkView(group_id, "terminals");
+  const onSelectGroup = vi.fn();
+  vi.spyOn(useGroupStore.getState(), "refreshGroups").mockResolvedValue();
+  const action = vi
+    .spyOn(sharedGroups, "sharedAction")
+    .mockResolvedValueOnce({
+      ok: true,
+      result: { group_id, joining: false, workspace: { syncing: true } },
+    });
+  await mount({ onSelectGroup, initialTab: "join" });
+  const key = "cccc-group:fixture";
+  await replaceValue(document.querySelector("textarea")!, key);
+  await act(async () => button(enModals.joinShared.join).click());
+  expect(onSelectGroup).toHaveBeenCalledExactlyOnceWith(group_id);
+  expect(invalidate).toHaveBeenCalledBefore(onSelectGroup);
+  expect(action).toHaveBeenCalledExactlyOnceWith("join", { key, name: "", background_sync: true });
+  expect(useUIStore.getState().chatSessions[group_id].workView).toBe("messages");
+  expect(useUIStore.getState().notice?.composerGroupId).toBe(group_id);
+  useUIStore.getState().dismissNotice();
 });
 
 it("does not switch groups when a project finishes downloading after leaving the join tab", async () => {
@@ -267,7 +293,7 @@ it("does not switch groups when a project finishes downloading after leaving the
     "cccc-group:test#workspace=192.168.1.5:3000",
   );
   await act(async () => button(enModals.joinShared.join).click());
-  expect(document.body.textContent).toContain(enModals.joinShared.downloading);
+  expect(document.body.textContent).toContain(enModals.joinShared.joining);
   await act(async () => button(enModals.createGroup.blankStart).click());
   await act(async () => finish());
   expect(onSelectGroup).not.toHaveBeenCalled();

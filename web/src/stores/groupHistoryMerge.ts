@@ -1,4 +1,4 @@
-import type { LedgerEvent } from "../types";
+import type { ChatMessageData, GroupDoc, LedgerEvent } from "../types";
 
 export function mergeOlderLedgerEvents(
   current: LedgerEvent[],
@@ -14,4 +14,27 @@ export function mergeOlderLedgerEvents(
     return true;
   });
   return { events: [...uniqueOlder, ...current], added: uniqueOlder.length };
+}
+
+// Mirror shared_group::import::authored_after. Backfill arrives on the live
+// ledger stream, but must not count as new Mail, a prompt, or a live reply.
+export function isSharedHistory(group: GroupDoc | null, event: LedgerEvent): boolean {
+  const shared = group?.shared_group;
+  if (
+    !group ||
+    !shared?.joined_ms ||
+    group.group_id !== event.group_id ||
+    event.kind !== "chat.message" ||
+    !event.id
+  )
+    return false;
+  const sg = (event.data as ChatMessageData | undefined)?.sg;
+  if (
+    !sg?.author ||
+    sg.author === shared.handle ||
+    (sg.wire_group ?? event.group_id) !== (shared.wire_group ?? group.group_id)
+  )
+    return false;
+  const clock = /^(\d+)-\d+$/.exec(sg.hlc ?? "");
+  return !!clock && Number(clock[1]) < shared.joined_ms;
 }
