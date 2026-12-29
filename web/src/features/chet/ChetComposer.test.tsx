@@ -48,8 +48,8 @@ const renderControlled = (options: {
   uploading?: { completed: number; total: number; currentName: string } | null;
   onSend?: () => void;
   onAppendFiles?: (files: readonly File[]) => void;
+  runtimeControl?: import("react").ReactNode;
   runtimeLabel?: string;
-  onEditRuntime?: () => void;
 }) => {
   const state = {
     draft: options.initialDraft ?? "",
@@ -75,8 +75,8 @@ const renderControlled = (options: {
         onSend={options.onSend ?? (() => undefined)}
         onDismissProblem={() => undefined}
         onReviewRecovery={() => undefined}
+        runtimeControl={options.runtimeControl}
         runtimeLabel={options.runtimeLabel}
-        onEditRuntime={options.onEditRuntime}
       />
     );
   }
@@ -332,9 +332,15 @@ it("wires the Chet attach trigger as a native label for an sr-only file input", 
   expect(input.className).not.toContain("hidden");
 });
 
-it("renders the runtime trigger button in ChetComposer without an ACP suffix and opens edit on click", async () => {
-  const onEditRuntime = vi.fn();
-  const harness = renderControlled({ runtimeLabel: "Antigravity", onEditRuntime });
+it("renders the runtime quick-switch control in ChetComposer without an ACP suffix", async () => {
+  const onClick = vi.fn();
+  const harness = renderControlled({
+    runtimeControl: (
+      <button type="button" data-chet-runtime-pill onClick={onClick}>
+        Antigravity
+      </button>
+    ),
+  });
   await harness.mount();
 
   const pill = host.querySelector<HTMLButtonElement>("button[data-chet-runtime-pill]");
@@ -343,5 +349,5 @@ it("renders the runtime trigger button in ChetComposer without an ACP suffix and
   expect(pill?.textContent).not.toContain("ACP");
 
   await act(async () => pill!.click());
-  expect(onEditRuntime).toHaveBeenCalledTimes(1);
+  expect(onClick).toHaveBeenCalledTimes(1);
 });

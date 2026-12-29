@@ -20,7 +20,11 @@ import { GroupTerminalTargetDialog } from "../groupTerminal/GroupTerminalTargetD
 import { ChetTimersPanel } from "../timers/ChetTimersPanel";
 import { openTimerSettings } from "../timers/openTimerSettings";
 import { structuredVoiceRuntimeLabel } from "../voice/voiceRuntimeOptions";
-import { formatComposerRuntimeSummary } from "../../components/modals/runtimeModelCommand";
+import {
+  ComposerModelQuickSwitch,
+  type ComposerQuickSaveResult,
+} from "../../components/modals/ComposerModelQuickSwitch";
+import { isModelRuntime } from "../../components/modals/runtimeModelCommand";
 import type { TerminalInterrupt } from "../voice/NativeSessionTerminal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
@@ -334,10 +338,38 @@ export function ChetWorkspace({
     settingsForm.mode === "profile"
       ? settingsForm.selectedProfile?.command
       : settingsForm.settings.command;
-  const composerRuntimeLabel = formatComposerRuntimeSummary({
-    runtime: composerRuntime,
-    command: composerCommand,
-  });
+  const chetRunning =
+    chet.lifecycle === "running" ||
+    Boolean(chet.status?.generation) ||
+    Boolean(analyst?.tui_ready || analyst?.structured);
+  const canQuickSwitchChetModel =
+    !webReadOnly &&
+    !controller.isEngaged &&
+    settingsForm.mode === "custom" &&
+    !settingsForm.settingsLoadFailed &&
+    isModelRuntime(composerRuntime);
+  const handleQuickSaveChetCommand = useCallback(
+    async (
+      nextCommand: string,
+      options?: { allowDiscardBusy?: boolean },
+    ): Promise<ComposerQuickSaveResult> => {
+      return settingsForm.saveQuickCommand(nextCommand, options);
+    },
+    [settingsForm],
+  );
+  const composerModelControl = composerRuntime ? (
+    <ComposerModelQuickSwitch
+      runtime={composerRuntime}
+      runtimeMode={settingsForm.settings.runtime_mode}
+      command={composerCommand}
+      subjectLabel={name}
+      canSwitch={canQuickSwitchChetModel}
+      running={chetRunning}
+      disabled={settingsForm.editingDisabled}
+      pillAttribute="data-chet-runtime-pill"
+      onSaveCommand={canQuickSwitchChetModel ? handleQuickSaveChetCommand : undefined}
+    />
+  ) : null;
   const attentionCount = analyst?.permissions?.length || 0;
   // Chet 已全面走后台结构化/ACP，平时不再展示右上角终端/工作过程切换入口；
   // 仅当需要 Claude 目录信任一次性确认或权限审批时才按需露出并自动收口。
@@ -820,7 +852,7 @@ export function ChetWorkspace({
                       splitLayout={splitLayout}
                       mobilePane={effectiveMobilePane}
                       linkedGroupIds={linkedGroups.map((group) => group.group_id)}
-                      runtimeLabel={composerRuntimeLabel}
+                      runtimeControl={composerModelControl}
                       onEditRuntime={openEditor}
                       onReviewRecovery={setRecoveryOwners}
                       onOpenGroup={onOpenGroup}
@@ -868,8 +900,7 @@ export function ChetWorkspace({
                           onOpenGroupMessage={openSource}
                           onBringToTerminal={bringToTerminal}
                           onOpenPersonalTab={openPersonalSidePanel}
-                          runtimeLabel={composerRuntimeLabel}
-                          onEditRuntime={openEditor}
+                          runtimeControl={composerModelControl}
                           scrollKey={`${further?.id ?? "default"}:${MAIN_CHET_SESSION_ID}`}
                           onBranch={
                             chetSessions.supported && !webReadOnly

@@ -130,6 +130,7 @@ export function chetSettingsFormStub(overrides: Partial<ChetSettingsForm> = {}):
     setEnvironmentChanges: vi.fn(),
     saveAsProfile: vi.fn(async () => {}),
     save: vi.fn(async () => {}),
+    saveQuickCommand: vi.fn(async () => ({ ok: true as const })),
     ...overrides,
   } as unknown as ChetSettingsForm;
 }

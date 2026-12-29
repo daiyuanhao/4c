@@ -116,8 +116,8 @@ export function ChetComposer({
   onReviewRecovery,
   working = false,
   onStopWork,
+  runtimeControl,
   runtimeLabel = "",
-  onEditRuntime,
   sendBlocked = "",
   pausedNotice,
 }: {
@@ -152,9 +152,10 @@ export function ChetComposer({
   /** Chet 当前正在处理任务：输入框为空时右下角切换为简洁停止按钮。 */
   working?: boolean;
   onStopWork?: () => void;
-  /** 当前 Chet 的简洁引擎名称（不带 ACP 后缀）；仅在 Chet 输入栏展示。 */
+  /** 输入栏右下角模型与思考强度快切控件（与 Group 共用，不切换 Runtime）。 */
+  runtimeControl?: ReactNode;
+  /** 兼容仅展示文本时的静态标签。 */
   runtimeLabel?: string;
-  onEditRuntime?: () => void;
   /** Why nothing can be sent now (Chet is stopped); the draft stays editable. */
   sendBlocked?: string;
   /** What a stopped Chet says above the box, with the key that lets it take messages again. */
@@ -734,28 +735,16 @@ export function ChetComposer({
               ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {runtimeLabel ? (
-                onEditRuntime ? (
-                  <button
-                    type="button"
-                    data-chet-runtime-pill
-                    disabled={isUploading}
-                    onClick={onEditRuntime}
-                    title={`${t("modals:chet.edit.menu")} · ${runtimeLabel}`}
-                    aria-label={`${t("modals:chet.edit.menu")}: ${runtimeLabel}`}
-                    className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[12rem] items-center rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
-                  >
-                    <span className="truncate">{runtimeLabel}</span>
-                  </button>
-                ) : (
-                  <span
-                    data-chet-runtime-pill
-                    title={runtimeLabel}
-                    className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[12rem] items-center px-2 text-xs font-medium text-[var(--color-text-secondary)]"
-                  >
-                    <span className="truncate">{runtimeLabel}</span>
-                  </span>
-                )
+              {runtimeControl ? (
+                runtimeControl
+              ) : runtimeLabel ? (
+                <span
+                  data-chet-runtime-pill
+                  title={runtimeLabel}
+                  className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[11rem] items-center rounded-full px-2.5 text-xs font-medium text-[var(--color-text-secondary)]"
+                >
+                  <span className="truncate">{runtimeLabel}</span>
+                </span>
               ) : null}
               {working && onStopWork && !draft.trim() && files.length === 0 && !isUploading ? (
                 <Button

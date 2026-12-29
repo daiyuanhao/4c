@@ -78,7 +78,11 @@ import {
 } from "../../utils/suggestedUserMessage";
 import { ComposerRecipientsRow } from "./ComposerRecipientsRow";
 import { useComposerTextareaAutoResize } from "./useComposerTextareaAutoResize";
-import { formatComposerRuntimeSummary } from "../../components/modals/runtimeModelCommand";
+import { ComposerModelQuickSwitch } from "../../components/modals/ComposerModelQuickSwitch";
+import { canSwitchActorModel } from "../../components/modals/runtimeModelCommand";
+import { commandOverrideForRuntime } from "../../components/modals/runtimeProfileControlsModel";
+import { restartActor, updateActor } from "../../services/api/actors";
+import { formatDaemonError } from "../../utils/daemonErrorText";
 import { mergeVoiceComposerDraftText } from "./voice-secretary/voiceComposerDraftRouting";
 import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { clipboardFiles } from "../../utils/clipboardFiles";
@@ -1084,17 +1088,54 @@ export function ChatComposer({
     sharedDefaultRecipientId,
     toTokens,
   ]);
-  const composerRuntimePill = useMemo(() => {
+  const composerRuntimeTarget = useMemo(() => {
     if (!primaryTargetActor) return null;
-    const summary = formatComposerRuntimeSummary({
-      runtime: String(primaryTargetActor.effective_runtime || primaryTargetActor.runtime || ""),
-      command: primaryTargetActor.command,
-      modelLabel: primaryTargetActor.model_label,
-    });
-    if (!summary) return null;
+    const runtime = String(
+      primaryTargetActor.effective_runtime || primaryTargetActor.runtime || "",
+    ).trim();
+    if (!runtime) return null;
     const actorTitle = memberNames.get(primaryTargetActor.id) || primaryTargetActor.id;
-    return { actor: primaryTargetActor, summary, actorTitle };
-  }, [memberNames, primaryTargetActor]);
+    const canSwitch =
+      !webReadOnly &&
+      !primaryTargetActor.runtime_retired &&
+      Boolean(selectedGroupId) &&
+      canSwitchActorModel(primaryTargetActor);
+    return {
+      actor: primaryTargetActor,
+      runtime,
+      runtimeMode: primaryTargetActor.effective_runtime_mode || primaryTargetActor.runtime_mode,
+      actorTitle,
+      canSwitch,
+      running: Boolean(primaryTargetActor.running),
+    };
+  }, [memberNames, primaryTargetActor, selectedGroupId, webReadOnly]);
+  const handleSaveActorQuickModel = useCallback(
+    async (nextCommand: string) => {
+      if (!selectedGroupId || !composerRuntimeTarget) {
+        return { ok: false as const, error: t("common:error") };
+      }
+      const { actor, runtime, runtimeMode, running } = composerRuntimeTarget;
+      const response = await updateActor(
+        selectedGroupId,
+        actor.id,
+        undefined,
+        commandOverrideForRuntime(runtime, runtimeMode || "default", nextCommand),
+      );
+      if (!response.ok) {
+        return { ok: false as const, error: formatDaemonError(response.error) };
+      }
+      if (running) {
+        const restartResponse = await restartActor(selectedGroupId, actor.id);
+        if (!restartResponse.ok) {
+          void useGroupStore.getState().refreshActors(selectedGroupId);
+          return { ok: false as const, error: formatDaemonError(restartResponse.error) };
+        }
+      }
+      await useGroupStore.getState().refreshActors(selectedGroupId);
+      return { ok: true as const };
+    },
+    [composerRuntimeTarget, selectedGroupId, t],
+  );
   const composerToolButtonClassName = classNames(
     "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
     !attachDisabled
@@ -1593,30 +1634,21 @@ export function ChatComposer({
                 </span>
               ) : null}
               <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 @min-[480px]/composer:ml-0">
-                {composerRuntimePill ? (
-                  !webReadOnly ? (
-                    <button
-                      type="button"
-                      data-composer-runtime-pill
-                      disabled={!selectedGroupId || busy === "send"}
-                      onClick={() =>
-                        useModalStore.getState().openActorEditor(composerRuntimePill.actor)
-                      }
-                      title={`${composerRuntimePill.actorTitle} · ${composerRuntimePill.summary}`}
-                      aria-label={`${composerRuntimePill.actorTitle}: ${composerRuntimePill.summary}`}
-                      className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[11rem] items-center rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
-                    >
-                      <span className="truncate">{composerRuntimePill.summary}</span>
-                    </button>
-                  ) : (
-                    <span
-                      data-composer-runtime-pill
-                      title={`${composerRuntimePill.actorTitle} · ${composerRuntimePill.summary}`}
-                      className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[11rem] items-center px-2 text-xs font-medium text-[var(--color-text-secondary)]"
-                    >
-                      <span className="truncate">{composerRuntimePill.summary}</span>
-                    </span>
-                  )
+                {composerRuntimeTarget ? (
+                  <ComposerModelQuickSwitch
+                    runtime={composerRuntimeTarget.runtime}
+                    runtimeMode={composerRuntimeTarget.runtimeMode}
+                    command={composerRuntimeTarget.actor.command}
+                    modelLabel={composerRuntimeTarget.actor.model_label}
+                    subjectLabel={composerRuntimeTarget.actorTitle}
+                    canSwitch={composerRuntimeTarget.canSwitch}
+                    running={composerRuntimeTarget.running}
+                    disabled={!selectedGroupId || busy === "send"}
+                    pillAttribute="data-composer-runtime-pill"
+                    onSaveCommand={
+                      composerRuntimeTarget.canSwitch ? handleSaveActorQuickModel : undefined
+                    }
+                  />
                 ) : null}
                 <ComposerSendControl
                   wakeOnSend={wakeOnSend}

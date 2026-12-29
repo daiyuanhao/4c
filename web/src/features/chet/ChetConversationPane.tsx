@@ -49,8 +49,8 @@ export function ChetConversationPane({
   onOpenGroupMessage,
   onBringToTerminal,
   onOpenPersonalTab,
+  runtimeControl,
   runtimeLabel,
-  onEditRuntime,
   scrollKey,
   branchHeader,
   onBranch,
@@ -75,9 +75,10 @@ export function ChetConversationPane({
   onBringToTerminal?: (command: string, groupId: string | null) => void;
   /** Opens Chet's right-hand Goals & Memory panel on a specific file tab. */
   onOpenPersonalTab?: (tab: ChetFileId) => void;
-  /** 当前 Chet 引擎简称（不含 ACP 后缀）。 */
+  /** 输入栏右下角模型与思考强度快切控件（只切模型/思考强度，不切换 Runtime）。 */
+  runtimeControl?: ReactNode;
+  /** 兼容仅文本展示的简洁引擎名称。 */
   runtimeLabel?: string;
-  onEditRuntime?: () => void;
   /** 按 (chet, session) 记忆滚动位置的键。 */
   scrollKey?: string;
   /** 分叉会话顶部轻来源提示行。 */
@@ -315,8 +316,8 @@ export function ChetConversationPane({
             duplicateRisk={chet.duplicateRisk}
             working={!pause && controller.analystWorking && desktopActivity !== "open"}
             onStopWork={() => void controller.cancelInvestigation()}
+            runtimeControl={runtimeControl}
             runtimeLabel={runtimeLabel}
-            onEditRuntime={readOnly ? undefined : onEditRuntime}
             onText={chet.setText}
             onGroupTokens={chet.setGroupTokens}
             onAppendFiles={chet.appendFiles}

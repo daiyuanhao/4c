@@ -20,7 +20,7 @@ export interface ChetSubSessionPaneProps {
   splitLayout: boolean;
   mobilePane: "conversation" | "analyst" | "timers" | "personal";
   linkedGroupIds: readonly string[];
-  runtimeLabel: string;
+  runtimeControl?: ReactNode;
   branchHeader?: ReactNode;
   onEditRuntime?: () => void;
   onReviewRecovery: (owners: ProcessRecoveryOwner[]) => void;
@@ -44,7 +44,7 @@ export function ChetSubSessionPane({
   splitLayout,
   mobilePane,
   linkedGroupIds,
-  runtimeLabel,
+  runtimeControl,
   branchHeader,
   onEditRuntime,
   onReviewRecovery,
@@ -151,8 +151,7 @@ export function ChetSubSessionPane({
             onOpenGroupMessage={onOpenGroupMessage}
             onBringToTerminal={onBringToTerminal}
             onOpenPersonalTab={onOpenPersonalTab}
-            runtimeLabel={runtimeLabel}
-            onEditRuntime={onEditRuntime}
+            runtimeControl={runtimeControl}
             scrollKey={`${chetId ?? "default"}:${sessionId}`}
             branchHeader={branchHeader}
             onBranch={onBranch}

@@ -22,14 +22,15 @@ export function useChetSession({
   const [analystSettingsActive, setAnalystSettingsActive] = useState(false);
   const controller = useCodexVoiceSessionController(enabled, further?.id);
   const { owned: controllerOwned } = controller;
+  const isWebAdmin = useUIStore((state) => state.isWebAdmin);
+  const webReadOnly = useUIStore((state) => state.webReadOnly);
   const analystSettings = useCodexVoiceAnalystSettings(
-    enabled && analystSettingsActive,
+    enabled && ((open && !webReadOnly && isWebAdmin !== false) || analystSettingsActive),
     controller,
     further,
   );
   // Only a confirmed administrator's page reads Chet's history in the background; any other
   // page would be refused each time.
-  const isWebAdmin = useUIStore((state) => state.isWebAdmin);
   const chet = useChetConversation({
     chet: further?.id,
     enabled,

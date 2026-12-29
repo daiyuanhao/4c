@@ -10,6 +10,7 @@ import {
   copyVoiceAnalystPrivateEnvToProfile,
   fetchCodexVoiceAnalystSettings,
   listActorProfiles,
+  updateCodexVoiceAnalystSettings,
 } from "../../services/api";
 import type { ActorProfile } from "../../types";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../utils/actorProfiles";
@@ -401,6 +402,68 @@ export function useCodexVoiceAnalystSettings(
     [settlePendingConfirmation],
   );
 
+  const saveQuickCommand = useCallback(
+    async (
+      nextCommand: string,
+      options?: { allowDiscardBusy?: boolean },
+    ): Promise<{ ok: true } | { ok: false; error?: string; needsBusyConfirm?: boolean }> => {
+      if (callActive || editingDisabled || settingsLoadFailed || mode !== "custom") {
+        return { ok: false, error: t("codexVoiceAnalystSettingsUnavailable") };
+      }
+      const allowDiscardBusy = Boolean(options?.allowDiscardBusy);
+      if (analystBusy && !allowDiscardBusy) {
+        return { ok: false, needsBusyConfirm: true };
+      }
+      const runtime = loadedSettings.runtime || settings.runtime;
+      const nextSettings = {
+        ...loadedSettings,
+        runtime,
+        command: voiceCommandOverride(runtime, nextCommand),
+      };
+      setSaving(true);
+      setError("");
+      setSaved("");
+      try {
+        const response = await updateCodexVoiceAnalystSettings({
+          settings: nextSettings,
+          environmentSet: {},
+          environmentUnset: [],
+          environmentClear: false,
+          discardCurrentWork: allowDiscardBusy,
+          chet: chetId,
+        });
+        if (!response.ok) {
+          if (response.error.code === "codex_voice_settings_busy" && !allowDiscardBusy) {
+            return { ok: false, needsBusyConfirm: true };
+          }
+          const message = settingsError(response.error);
+          setError(message);
+          return { ok: false, error: message };
+        }
+        if (profileSaveRef.current) profileSaveRef.current.copied = false;
+        await load(true);
+        await controller.refresh(false);
+        return { ok: true };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [
+      analystBusy,
+      callActive,
+      chetId,
+      controller,
+      editingDisabled,
+      load,
+      loadedSettings,
+      mode,
+      settings.runtime,
+      settingsError,
+      settingsLoadFailed,
+      t,
+    ],
+  );
+
   return {
     hasChanges,
     discard,
@@ -434,5 +497,6 @@ export function useCodexVoiceAnalystSettings(
     setEnvironmentChanges,
     saveAsProfile,
     save,
+    saveQuickCommand,
   };
 }

@@ -361,6 +361,8 @@ describe("ChetWorkspace", () => {
     );
     const customPill =
       customHtml.match(/data-chet-runtime-pill[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(customPill).toContain("gpt-5.4");
+    expect(customPill).toContain("High");
     expect(customPill).toContain("Codex · gpt-5.4 · high");
     expect(customPill).not.toContain("ACP");
     expect(customPill).not.toContain("CLI");
@@ -406,8 +408,12 @@ describe("ChetWorkspace", () => {
         onLeave={vi.fn()}
       />,
     );
+    // Profile 模式下为只读静态胶囊，不弹出切换 Runtime 的编辑窗口。
     const profilePill =
-      profileHtml.match(/data-chet-runtime-pill[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+      profileHtml.match(/<span[^>]*data-chet-runtime-pill[^>]*>[\s\S]*?<\/span><\/span>/)?.[0] ??
+      "";
+    expect(profilePill).toContain("opus");
+    expect(profilePill).toContain("Max");
     expect(profilePill).toContain("Claude Code · opus · max");
   });
 });

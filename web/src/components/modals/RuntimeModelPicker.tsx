@@ -9,6 +9,8 @@ import {
 import { RUNTIME_INFO } from "../../types";
 import { defaultCommandForRuntime } from "./runtimeProfileControlsModel";
 import {
+  CLAUDE_EFFORT_OPTIONS,
+  CLAUDE_PRESET_MODELS,
   hasSeparateEffort,
   modelFlag,
   readEffort,
@@ -21,19 +23,6 @@ const DEFAULT = "__runtime_default__";
 
 /** Marks the picker's menus, so a surrounding popover can tell them from an outside click. */
 export const MODEL_PICKER_MENU_ATTRIBUTE = "data-runtime-model-menu";
-
-const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"].map((value) => ({ value }));
-
-/**
- * Claude Code has no listing command. Its aliases follow the newest model of each
- * family, so this list does not go stale when a model is released.
- */
-const CLAUDE_MODELS: RuntimeModel[] = [
-  { id: "fable", label: "Fable", is_default: false, efforts: CLAUDE_EFFORTS },
-  { id: "opus", label: "Opus", is_default: false, efforts: CLAUDE_EFFORTS },
-  { id: "sonnet", label: "Sonnet", is_default: false, efforts: CLAUDE_EFFORTS },
-  { id: "haiku", label: "Haiku", is_default: false, efforts: [] },
-];
 
 type Listing =
   | { status: "idle" }
@@ -64,7 +53,7 @@ export function RuntimeModelPicker({
   const listed: ListedModelRuntime | null = runtime === "claude" ? null : runtime;
   // Listed when a menu first opens, so opening the editor never starts the CLI.
   const [listing, setListing] = useState<Listing>(
-    listed ? { status: "idle" } : { status: "ready", models: CLAUDE_MODELS },
+    listed ? { status: "idle" } : { status: "ready", models: CLAUDE_PRESET_MODELS },
   );
   const load = useCallback(
     async (refresh: boolean) => {
@@ -101,7 +90,7 @@ export function RuntimeModelPicker({
     ...(model && !models.some((item) => item.id === model) ? [{ value: model, label: model }] : []),
   ];
   // Without a known model, every effort the Runtime takes stays available.
-  const efforts = current?.efforts || (runtime === "claude" ? CLAUDE_EFFORTS : []);
+  const efforts = current?.efforts || (runtime === "claude" ? CLAUDE_EFFORT_OPTIONS : []);
   const effortOptions = [
     {
       value: DEFAULT,

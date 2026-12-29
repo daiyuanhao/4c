@@ -204,7 +204,7 @@ describe("ChatComposer desktop slim layout", () => {
     expect(button.getAttribute("aria-label")).toBe("sendMessage");
   });
 
-  it("工作组聊天输入框按唯一目标展示引擎、模型与思考强度，点击打开成员配置，多目标时隐藏", async () => {
+  it("工作组聊天输入框按唯一目标展示模型与思考强度，点击弹出快切浮层而非编辑 Runtime 弹窗，多目标时隐藏", async () => {
     const openActorEditor = vi.fn();
     const originalOpenActorEditor = useModalStore.getState().openActorEditor;
     useModalStore.setState({ openActorEditor });
@@ -212,17 +212,21 @@ describe("ChatComposer desktop slim layout", () => {
       await act(async () => root.render(<DesktopHarness key="default" />));
       const defaultPill = host.querySelector<HTMLButtonElement>("[data-composer-runtime-pill]")!;
       expect(defaultPill).not.toBeNull();
-      expect(defaultPill.textContent).toBe("Claude Code · opus · high");
+      expect(defaultPill.textContent).toBe("opusHigh");
+      expect(defaultPill.getAttribute("title")).toContain("Claude Code · opus · high");
       expect(defaultPill.textContent).not.toContain("ACP");
       expect(defaultPill.textContent).not.toContain("CLI");
+      // 点击只打开模型/思考强度快切 Popover，绝不触发切换 Runtime 的成员编辑弹窗
       await act(async () => defaultPill.click());
-      expect(openActorEditor).toHaveBeenCalledWith(expect.objectContaining({ id: "claude-1" }));
+      expect(openActorEditor).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-composer-model-popover]")).not.toBeNull();
+      expect(document.querySelector("[data-composer-effort-slider]")).not.toBeNull();
 
       await act(async () =>
         root.render(<DesktopHarness key="design" initialTokens={["design"]} />),
       );
       const designPill = host.querySelector<HTMLButtonElement>("[data-composer-runtime-pill]")!;
-      expect(designPill.textContent).toBe("Antigravity · claude-opus-4-6-thinking");
+      expect(designPill.textContent).toBe("claude-opus-4-6-thinking");
 
       await act(async () =>
         root.render(
@@ -242,9 +246,7 @@ describe("ChatComposer desktop slim layout", () => {
           />,
         ),
       );
-      expect(host.querySelector("[data-composer-runtime-pill]")?.textContent).toBe(
-        "Codex · gpt-5.4 · xhigh",
-      );
+      expect(host.querySelector("[data-composer-runtime-pill]")?.textContent).toBe("gpt-5.4XHigh");
 
       await act(async () =>
         root.render(<DesktopHarness key="multi" initialTokens={["claude-1", "design"]} />),

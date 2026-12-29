@@ -5,9 +5,25 @@
 // - Antigravity: `--model <model>`; a reasoning level is part of the model ID.
 
 import { RUNTIME_INFO, type Actor } from "../../types";
+import type { RuntimeModel } from "../../services/api/system";
 import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
 
 export type ModelRuntime = "codex" | "claude" | "antigravity";
+
+export const CLAUDE_EFFORT_OPTIONS = ["low", "medium", "high", "xhigh", "max"].map((value) => ({
+  value,
+}));
+
+/**
+ * Claude Code has no listing command. Its aliases follow the newest model of each
+ * family, so this list does not go stale when a model is released.
+ */
+export const CLAUDE_PRESET_MODELS: RuntimeModel[] = [
+  { id: "fable", label: "Fable", is_default: false, efforts: CLAUDE_EFFORT_OPTIONS },
+  { id: "opus", label: "Opus", is_default: false, efforts: CLAUDE_EFFORT_OPTIONS },
+  { id: "sonnet", label: "Sonnet", is_default: false, efforts: CLAUDE_EFFORT_OPTIONS },
+  { id: "haiku", label: "Haiku", is_default: false, efforts: [] },
+];
 
 export function isModelRuntime(runtime: string): runtime is ModelRuntime {
   return runtime === "codex" || runtime === "claude" || runtime === "antigravity";
@@ -73,18 +89,47 @@ export function canSwitchActorModel(actor: Actor): boolean {
   );
 }
 
+export type ComposerRuntimeDisplay = {
+  runtimeLabel: string;
+  model: string;
+  effort: string;
+  /** 胶囊主文字：有模型名时优先展示模型，否则展示简洁引擎名。 */
+  primaryText: string;
+  /** 胶囊次文字：存在独立思考强度时紧跟在主文字右侧。 */
+  secondaryText: string;
+  /** 完整摘要：`引擎 · 模型 · 思考强度`（用于悬停提示与无障碍标签）。 */
+  summary: string;
+};
+
+/** 格式化思考强度展示文案（如 high -> High，xhigh -> XHigh）。 */
+export function formatEffortDisplay(effort: string): string {
+  const normalized = effort.trim().toLowerCase();
+  if (!normalized) return "";
+  if (normalized === "xhigh") return "XHigh";
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+
 /**
- * 格式化输入栏右下角统一的运行时摘要：`引擎 · 模型 · 思考强度`（不含 CLI / ACP 后缀）。
+ * 解析输入栏右下角统一的运行时展示字段（不含 CLI / ACP 后缀）。
  * Chet 与 Group 共用，优先从有效启动命令提取模型与思考强度。
  */
-export function formatComposerRuntimeSummary(args: {
+export function parseComposerRuntimeDisplay(args: {
   runtime: string;
   command?: string | string[] | null;
   modelLabel?: string | null;
-}): string {
+}): ComposerRuntimeDisplay {
   const runtime = String(args.runtime || "").trim();
-  if (!runtime) return "";
-  const baseLabel = (RUNTIME_INFO[runtime]?.label || runtime).replace(/\s+CLI$/i, "");
+  if (!runtime) {
+    return {
+      runtimeLabel: "",
+      model: "",
+      effort: "",
+      primaryText: "",
+      secondaryText: "",
+      summary: "",
+    };
+  }
+  const runtimeLabel = (RUNTIME_INFO[runtime]?.label || runtime).replace(/\s+CLI$/i, "");
   const commandStr = formatRuntimeCommand(args.command);
   const model = readModel(commandStr);
   const effort = isModelRuntime(runtime) ? readEffort(runtime, commandStr) : "";
@@ -95,6 +140,28 @@ export function formatComposerRuntimeSummary(args: {
     : "";
   const effectiveModel =
     model ||
-    (fallbackModel && fallbackModel.toLowerCase() !== baseLabel.toLowerCase() ? fallbackModel : "");
-  return [baseLabel, effectiveModel, effort].filter(Boolean).join(" · ");
+    (fallbackModel && fallbackModel.toLowerCase() !== runtimeLabel.toLowerCase()
+      ? fallbackModel
+      : "");
+  const summary = [runtimeLabel, effectiveModel, effort].filter(Boolean).join(" · ");
+  return {
+    runtimeLabel,
+    model: effectiveModel,
+    effort,
+    primaryText: effectiveModel || runtimeLabel,
+    secondaryText: formatEffortDisplay(effort),
+    summary,
+  };
+}
+
+/**
+ * 格式化输入栏右下角统一的运行时摘要：`引擎 · 模型 · 思考强度`（不含 CLI / ACP 后缀）。
+ * Chet 与 Group 共用，优先从有效启动命令提取模型与思考强度。
+ */
+export function formatComposerRuntimeSummary(args: {
+  runtime: string;
+  command?: string | string[] | null;
+  modelLabel?: string | null;
+}): string {
+  return parseComposerRuntimeDisplay(args).summary;
 }
