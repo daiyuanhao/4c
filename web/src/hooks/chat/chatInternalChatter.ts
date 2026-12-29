@@ -119,8 +119,9 @@ function hasExternalSourceMetadata(sender: string, data: ChatMessageData): boole
  * - Message 总窗口：展开本机本人（`user` / `@user` / `user:<localUserHandle>`）发出或发给本机本人、
  *   `@all` 以及共享群公屏（`group_chat`）；其他真人（`user:<otherHandle>`）单点指挥 AI、
  *   外部平台/派单网关、跨群/Connect 及 Agent 互聊默认折叠；
- * - 指定 Actor 窗口（`directActorId`）：仅本机本人 ↔ 当前 Actor（及涉及该 Actor 的 `@all` / 公屏）展开，
- *   其余涉及该 Actor 的互动（其他真人 / 其他 Agent / 外部派单 / 跨群 / Connect）默认折叠；
+ * - 指定 Actor 窗口（`directActorId`，含 foreman）：当前 Actor 自己发出的消息（无论发给外部还是本机本人）
+ *   以及本机本人发给当前 Actor、公屏与 `@all` 保持展开；其余发给当前 Actor 的外部输入
+ *   （其他 AI / bridge / 外部派单 / 跨群 / Connect / 其他真人）默认折叠；
  * - `localUserHandle` 缺失或非共享群时对 `user:*` 发言保守降级不误折；待拍板问题卡片与流式输出永不折叠。
  */
 export function isInternalAgentChatter(event: LedgerEvent, viewer?: ChatterViewerContext): boolean {
@@ -135,6 +136,9 @@ export function isInternalAgentChatter(event: LedgerEvent, viewer?: ChatterViewe
 
   const localUserHandle = normalizeSharedUserHandle(viewer?.localUserHandle);
   const directActorId = String(viewer?.directActorId || "").trim();
+  // 在指定 Actor 窗口（含 foreman）中，当前 Actor 自己对外或对 user 发出的消息均不折叠，
+  // 仅折叠/聚合发给当前 Actor 的外部输入。
+  if (directActorId && sender === directActorId) return false;
   const sourcePlatform = String(data.source_platform || "").trim();
   const externalInbound = hasExternalSourceMetadata(sender, data);
 

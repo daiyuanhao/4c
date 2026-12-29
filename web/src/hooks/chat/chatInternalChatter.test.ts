@@ -788,7 +788,7 @@ describe("chatInternalChatter", () => {
     expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m2"]);
   });
 
-  it("folds non-viewer traffic in direct actor view while keeping local user <-> actor, @all, and group_chat expanded", () => {
+  it("folds external inputs in direct actor view while keeping actor outgoing messages, local user, @all, and group_chat expanded", () => {
     const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
     const events = [
       msg("a1", "user", ["ethanai-developer"], { dataExtra: { sg, text: "看下这个问题" } }),
@@ -796,18 +796,23 @@ describe("chatInternalChatter", () => {
       msg("a3", "user:waterbang", ["ethanai-developer"], {
         dataExtra: { sg, text: "顺手帮我看下" },
       }),
-      msg("a4", "ethanai-developer", ["user:waterbang"], { dataExtra: { sg, text: "收到已看" } }),
-      msg("a5", "claude-1", ["ethanai-developer"], { dataExtra: { sg, text: "同步下接口" } }),
-      msg("a6", "connect:peer1", ["ethanai-developer"], {
+      msg("a4", "claude-1", ["ethanai-developer"], { dataExtra: { sg, text: "同步下接口" } }),
+      msg("a5", "connect:peer1", ["ethanai-developer"], {
         dataExtra: {
           source_platform: "cccc_connect",
           connect_message: { sender: { id: "user" } },
           text: "远程人工转达",
         },
       }),
-      msg("a7", "user:waterbang", ["@all"], { dataExtra: { sg, text: "全员同步一下" } }),
-      msg("a8", "user:waterbang", [], { dataExtra: { sg, text: "默认给领班的旁路消息" } }),
-      msg("a9", "user:waterbang", ["ethanai-developer"], {
+      // 当前 Actor 自己发给外部（其他真人 / 其他 AI / 跨群）均保持展开
+      msg("a6", "ethanai-developer", ["user:waterbang"], { dataExtra: { sg, text: "收到已看" } }),
+      msg("a7", "ethanai-developer", ["claude-1"], { dataExtra: { sg, text: "已修复请合入" } }),
+      msg("a8", "ethanai-developer", ["user"], {
+        dataExtra: { dst_group_id: "g_other", dst_to: ["worker"], text: "跨群同步结果" },
+      }),
+      msg("a9", "user:waterbang", ["@all"], { dataExtra: { sg, text: "全员同步一下" } }),
+      msg("a10", "user:waterbang", [], { dataExtra: { sg, text: "默认给领班的外部输入" } }),
+      msg("a11", "user:waterbang", ["ethanai-developer"], {
         dataExtra: { sg, group_chat: true, text: "公屏讨论" },
       }),
     ];
@@ -817,11 +822,25 @@ describe("chatInternalChatter", () => {
       localUserHandle: "ethanai",
       directActorId: "ethanai-developer",
     });
-    expect(rows.map((r) => r.id)).toEqual(["a1", "a2", "chatter:a3", "a7", "a8", "a9"]);
-    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["a3", "a4", "a5", "a6"]);
-    // 单条旁路（a8）复用单条单层折叠
-    expect(rows[4]._chatterGroup).toBeUndefined();
-    expect(rows[4]._chatterMember).toEqual({ key: "detail:a8", open: false, solo: true });
+    expect(rows.map((r) => r.id)).toEqual([
+      "a1",
+      "a2",
+      "chatter:a3",
+      "a6",
+      "a7",
+      "a8",
+      "a9",
+      "a10",
+      "a11",
+    ]);
+    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["a3", "a4", "a5"]);
+    // 当前 Actor 自己发出的所有消息（无论对象是谁）均不折叠
+    expect(rows[3]._chatterMember).toBeUndefined();
+    expect(rows[4]._chatterMember).toBeUndefined();
+    expect(rows[5]._chatterMember).toBeUndefined();
+    // 单条外部输入（a10）复用单条单层折叠
+    expect(rows[7]._chatterGroup).toBeUndefined();
+    expect(rows[7]._chatterMember).toEqual({ key: "detail:a10", open: false, solo: true });
   });
 
   it("falls back conservatively without folding user:* senders when localUserHandle is unavailable", () => {
