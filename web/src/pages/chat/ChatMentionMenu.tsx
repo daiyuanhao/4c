@@ -10,7 +10,6 @@ type ChatMentionMenuProps = {
   items: ComposerMentionSuggestion[];
   status?: "loading" | "incomplete";
   groupTrigger?: "#" | "@";
-  onPickRecipient?: (item: ComposerMentionSuggestion) => void;
 };
 
 function taskStatusLabelKey(status: string | undefined) {
@@ -24,12 +23,7 @@ function taskStatusLabelKey(status: string | undefined) {
   }
 }
 
-export function ChatMentionMenu({
-  items,
-  status,
-  groupTrigger = "#",
-  onPickRecipient,
-}: ChatMentionMenuProps) {
+export function ChatMentionMenu({ items, status, groupTrigger = "#" }: ChatMentionMenuProps) {
   const { t } = useTranslation("chat");
   const hasTasks = items.some((item) => item.kind === "task");
 
@@ -62,20 +56,7 @@ export function ChatMentionMenu({
               </div>
             ) : null}
             <TriggerMenuItem
-              render={
-                <button
-                  type="button"
-                  onClickCapture={
-                    onPickRecipient && item.kind === "agent"
-                      ? (event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          onPickRecipient(item);
-                        }
-                      : undefined
-                  }
-                />
-              }
+              render={<button type="button" />}
               value={composerSuggestionKey(item)}
               label={item.label}
               className="relative w-full text-left px-4 py-3 text-sm outline-none data-highlighted:bg-[var(--glass-tab-bg)]"

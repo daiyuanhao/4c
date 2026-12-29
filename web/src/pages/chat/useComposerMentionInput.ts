@@ -42,7 +42,6 @@ type Options = {
   setTargetGroupId?: Dispatch<SetStateAction<string>>;
   setTriggerIndex?: Dispatch<SetStateAction<number | null>>;
   updateMenuPosition: (textToTrigger: string) => void;
-  pickSharedRecipient?: (id: string) => void;
   triggers?: readonly ("@" | "#")[];
   atKind?: ComposerMentionKind;
   formatGroupToken?: (selected: ComposerMentionSuggestion) => string;
@@ -65,7 +64,6 @@ export function useComposerMentionInput({
   setTargetGroupId,
   setTriggerIndex,
   updateMenuPosition,
-  pickSharedRecipient,
   triggers,
   atKind,
   formatGroupToken,
@@ -187,23 +185,6 @@ export function useComposerMentionInput({
       setShowMenu(false);
       clearActiveMention();
       return;
-    }
-    if (selected.kind === "agent" && pickSharedRecipient) {
-      const context = resolveControlledComposerMentionContext({
-        text: current.text,
-        atIndex: trigger.start,
-        tokens: current.groupTokens,
-      });
-      if (context.scope === "selected") {
-        const nextText = current.text.slice(0, trigger.start) + current.text.slice(trigger.end);
-        pendingCaretRef.current = { text: nextText, caret: trigger.start };
-        updateText(nextText, trigger.start, trigger.start);
-        pickSharedRecipient(selected.value);
-        setShowMenu(false);
-        clearActiveMention();
-        input?.focus();
-        return;
-      }
     }
     if (selected.kind === "group" && maxUniqueGroups !== undefined) {
       const existingIds = new Set<string>([

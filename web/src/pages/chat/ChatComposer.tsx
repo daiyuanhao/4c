@@ -457,9 +457,6 @@ export function ChatComposer({
     }),
     [composerRef, isSmallScreen, mentionMenuLeft, showSlashMenu],
   );
-  // 成员直聊 Tab 下收件人行已隐藏且投递对象锁定为当前成员，此时 @ 选人应直接插入正文而不是转入隐藏收件人栏。
-  const picksSharedRecipient =
-    sharedChat && !directRecipientId && !replyTarget?.crossGroup && !replyTarget?.connectInstanceId;
   const { clearActiveMention, rememberSelection, selectMention, updateMenu, updateText } =
     useComposerMentionInput({
       text: composerText,
@@ -482,11 +479,6 @@ export function ChatComposer({
       setTargetGroupId: setMentionTargetGroupId,
       setTriggerIndex: setMentionTriggerIndex,
       updateMenuPosition: updateMentionMenuPosition,
-      pickSharedRecipient: picksSharedRecipient
-        ? (id) => {
-            if (!toTokens.includes(id)) onToggleRecipient(id);
-          }
-        : undefined,
     });
   const taskFilter =
     showMentionMenu &&
@@ -1444,24 +1436,6 @@ export function ChatComposer({
                     // Safari can report an IME confirmation as Enter with keyCode 229.
                     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
                       event.stopPropagation();
-                      return;
-                    }
-                    // A fast filter can leave the popup with a single result
-                    // before its keyboard highlight catches up.
-                    if (
-                      picksSharedRecipient &&
-                      showMentionMenu &&
-                      visibleMentions.length === 1 &&
-                      visibleMentions[0].kind === "agent" &&
-                      (event.key === "Enter" || event.key === "Tab") &&
-                      !event.shiftKey &&
-                      !event.ctrlKey &&
-                      !event.metaKey &&
-                      !event.altKey
-                    ) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      selectMention(visibleMentions[0]);
                     }
                   }}
                   onPointerDown={exitComposerHistory}
@@ -1551,11 +1525,7 @@ export function ChatComposer({
                       loadMoreLabel={t("slashCommandLoadMore", { defaultValue: "Scroll for more" })}
                     />
                   ) : (
-                    <ChatMentionMenu
-                      items={visibleMentions}
-                      status={connectMentionStatus}
-                      onPickRecipient={picksSharedRecipient ? selectMention : undefined}
-                    />
+                    <ChatMentionMenu items={visibleMentions} status={connectMentionStatus} />
                   )}
                 </ComposerSuggestionPopup>
                 {showMentionMenu && !visibleMentions.length && connectMentionStatus && (
