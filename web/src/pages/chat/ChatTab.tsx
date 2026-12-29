@@ -2436,6 +2436,8 @@ export function ChatTab({
                 key={selectedGroupId}
                 groupId={selectedGroupId}
                 actors={actors}
+                liveWorkCards={liveWorkCards}
+                liveTurnSync={inlineLiveModel}
                 header={sidePanelControlsHost}
                 compact={isSmallScreen || showSplitSurface}
                 canSelect={

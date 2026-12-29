@@ -511,4 +511,78 @@ describe("ChatMembers invite entry", () => {
     expect(onSelect).toHaveBeenNthCalledWith(2, "design");
     expect(useComposerStore.getState().toText).toBe("");
   });
+
+  it("stays in sync with top tabs via liveTurnSync when a reply settles or activates ahead of daemon working state", async () => {
+    const sharedGroup = {
+      owner: true,
+      handle: "waterbang",
+      read_only: false,
+      people: [
+        {
+          id: "me",
+          handle: "waterbang",
+          name: "waterbang",
+          owner: true,
+          self: true,
+          removed: false,
+          agents: [
+            { id: "dev", title: "dev", enabled: true, runtime: "claude" },
+            { id: "design", title: "design", enabled: true, runtime: "antigravity" },
+          ],
+        },
+      ],
+    };
+    fetchGroupMock.mockResolvedValue({
+      ok: true,
+      result: { group: { group_id: "g-sync", shared_group: sharedGroup }, agent_states: {} },
+    });
+    useGroupStore.setState({
+      selectedGroupId: "g-sync",
+      groupDoc: { group_id: "g-sync", shared_group: sharedGroup },
+    });
+
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-sync"
+          actors={[
+            {
+              id: "dev",
+              title: "dev",
+              runtime: "claude",
+              enabled: true,
+              running: true,
+              effective_working_state: "working",
+            },
+            {
+              id: "design",
+              title: "design",
+              runtime: "antigravity",
+              enabled: true,
+              running: true,
+              effective_working_state: "idle",
+            },
+          ]}
+          liveTurnSync={{ activeActorIds: new Set(["design"]), settledActorIds: new Set(["dev"]) }}
+          header={header}
+          compact={false}
+          canSelect
+          selected={[]}
+          composer={createRef<HTMLTextAreaElement>()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const devBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("dev"),
+    );
+    const designBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("design"),
+    );
+    // dev 已在聊天流落盘 (settled)：与顶栏一致立即收起绿圈
+    expect(devBtn?.querySelector('[data-agent-presence-ring="working"]')).toBeNull();
+    // design 已进入活跃流 (active)：与顶栏一致立即亮起绿圈
+    expect(designBtn?.querySelector('[data-agent-presence-ring="working"]')).not.toBeNull();
+  });
 });
