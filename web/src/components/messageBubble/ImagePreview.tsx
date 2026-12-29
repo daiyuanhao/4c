@@ -52,6 +52,7 @@ export function ImagePreview({
   const { t } = useTranslation("chat");
   const isGridLayout = layout === "grid";
   const isThumb = layout === "thumb";
+  const isHero = layout === "hero";
   const previewHeight = MESSAGE_IMAGE_PREVIEW_HEIGHT_PX[layout];
 
   useEffect(() => {
@@ -169,8 +170,12 @@ export function ImagePreview({
     <button
       type="button"
       className={classNames(
-        "group inline-flex overflow-hidden border transition-colors",
-        isThumb ? "w-12 shrink-0 rounded-md p-0.5" : "w-full rounded-xl",
+        "group inline-flex items-center justify-center overflow-hidden border transition-colors",
+        isThumb ? "w-12 shrink-0 rounded-md p-0.5" : "rounded-xl",
+        // A single picture sets the frame's width by its own ratio; the height stays fixed,
+        // so loading never moves the list.
+        isHero ? (isResolvingSvg ? "w-64 max-w-full" : "w-fit max-w-full") : null,
+        isGridLayout ? "w-full" : null,
         isThumb ? null : isGridLayout ? "p-1.5" : "p-2",
         isUserMessage
           ? "border-[rgb(35,36,37)]/14 bg-white/10 hover:bg-white/14"
@@ -183,7 +188,11 @@ export function ImagePreview({
       aria-label={t("openImagePreview", { name: alt })}
       title={t("openImagePreview", { name: alt })}
       disabled={isResolvingSvg}
-      style={{ height: previewHeight }}
+      style={{
+        height: previewHeight,
+        // Inline, because the touch rules set their own minimum width on every button.
+        minWidth: isHero ? 96 : undefined,
+      }}
     >
       {isResolvingSvg ? (
         <div
@@ -203,8 +212,14 @@ export function ImagePreview({
           alt={alt}
           data-image-canvas
           className={classNames(
-            "block h-full w-full cursor-zoom-in transition-opacity group-hover:opacity-95",
-            isThumb ? "rounded object-cover" : "rounded-lg object-contain",
+            "block cursor-zoom-in transition-opacity group-hover:opacity-95",
+            isThumb
+              ? "h-full w-full rounded object-cover"
+              : isSvg
+                ? classNames("h-full rounded-lg object-contain", isGridLayout && "w-full")
+                : // The element is exactly the picture, so its backdrop shows only through
+                  // transparent parts and never as bars beside it.
+                  "h-auto w-auto max-w-full rounded-lg",
             isSvg
               ? null
               : isUserMessage
@@ -213,7 +228,13 @@ export function ImagePreview({
                   ? "bg-slate-950/80"
                   : "bg-white shadow-[0_10px_24px_-18px_rgba(15,23,42,0.22),0_0_0_1px_rgba(15,23,42,0.08)]",
           )}
-          style={isSvg ? undefined : IMAGE_CANVAS_STYLE}
+          style={
+            isSvg
+              ? undefined
+              : isThumb
+                ? IMAGE_CANVAS_STYLE
+                : { ...IMAGE_CANVAS_STYLE, maxHeight: previewHeight - (isGridLayout ? 14 : 18) }
+          }
           loading={isSvg || isThumb ? "lazy" : "eager"}
           decoding="async"
           onError={(event) => {

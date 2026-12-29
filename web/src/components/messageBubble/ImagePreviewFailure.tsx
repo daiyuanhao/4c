@@ -47,7 +47,8 @@ export function ImagePreviewFailure({
     <AuthenticatedDownloadLink
       href={href}
       className={classNames(
-        "group flex w-full flex-col overflow-hidden rounded-xl border p-2 text-left transition-colors",
+        "group flex max-w-full flex-col overflow-hidden rounded-xl border p-2 text-left transition-colors",
+        isGridLayout ? "w-full" : "w-64",
         isUserMessage
           ? isDark
             ? "border-[rgb(35,36,37)]/24 bg-white/10 text-white hover:bg-white/14"

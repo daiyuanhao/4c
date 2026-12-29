@@ -187,7 +187,6 @@ export function MessageAttachments({
             useImageGrid
               ? "grid w-full max-w-[20.5rem] grid-cols-2 sm:max-w-[22.5rem]"
               : "flex max-w-[min(100%,30rem,82vw)] flex-col gap-3",
-            !useImageGrid && !isUserMessage && "w-[min(30rem,82vw)]",
           )}
         >
           {imageAttachments.map((attachment, index) => {
@@ -203,7 +202,7 @@ export function MessageAttachments({
                 key={`img:${attachmentKeyPrefix}:${index}`}
                 className={classNames(
                   "flex flex-col",
-                  useImageGrid ? "min-w-0 w-full" : "w-full max-w-[min(30rem,82vw)]",
+                  useImageGrid ? "min-w-0 w-full" : "max-w-full",
                 )}
               >
                 <ImagePreview
