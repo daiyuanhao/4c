@@ -258,7 +258,7 @@ export function ComposerModelQuickSwitch({
       ? t("runtimeEffortDefaultNamed", {
           name: formatEffortDisplay(currentModelEntry.default_effort),
         })
-      : t("runtimeModelDefault", { runtime: display.runtimeLabel });
+      : t("common:default", { defaultValue: "默认" });
 
   const currentModelDisplayName = draftModel
     ? currentModelEntry?.label || draftModel
