@@ -264,4 +264,37 @@ describe("ChetWorkspace", () => {
     expect(html).toContain("我来帮你查一下。");
     expect(html).not.toContain("让审查看一下");
   });
+
+  it("shows the Chet runtime label without an ACP suffix in the Chet composer", () => {
+    const html = renderToStaticMarkup(
+      <ChetWorkspace
+        {...chetPanelSettingsProps()}
+        chet={chetConversationStub({
+          status: {
+            generation: "gen-1",
+            preparing: [],
+            queued: [],
+            working: [],
+            history_write_failed: false,
+            start_problem: null,
+            owner_busy: false,
+            runtime: "antigravity",
+            restart_required: false,
+            manually_stopped: false,
+            im_channels: [],
+          },
+        })}
+        isActive
+        isDark={false}
+        isSmallScreen={false}
+        controller={controller()}
+        onOpenSidebar={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    const pill = html.match(/data-chet-runtime-pill[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(pill).toContain("Antigravity");
+    expect(pill).not.toContain("ACP");
+    expect(pill).not.toContain("CLI");
+  });
 });

@@ -9,7 +9,6 @@
 [data-composer-compact="true"] [data-composer-recipient-row]:not([data-shared-chat]),
 [data-composer-compact="true"] [data-voice-mobile-status-slot]:empty,
 [data-composer-compact="true"] [data-composer-send-control],
-[data-composer-compact="true"] [data-composer-runtime-pill],
 [data-composer-compact="true"] [data-composer-voice] .voice-mobile-only,
 [data-composer-compact="true"] [data-composer-voice] .voice-desktop-controls {
   display: none;

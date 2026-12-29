@@ -182,29 +182,11 @@ describe("ChatComposer desktop slim layout", () => {
     expect(button.getAttribute("aria-label")).toBe("sendMessage");
   });
 
-  it("引擎模式胶囊严格对齐唯一本地投递目标，在跨群、多人广播及共享纯群聊下自动收起", async () => {
-    // 默认空 toTokens 路由至本地 Foreman
+  it("普通工作组聊天输入框不再展示引擎模式胶囊（仅 Chet 对话框展示）", async () => {
     await act(async () => root.render(<DesktopHarness key="default" />));
-    expect(
-      host.querySelector("[data-composer-runtime-pill]")?.getAttribute("aria-label"),
-    ).toContain("claude-1");
+    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
 
-    // 单选本地成员切换为对应成员引擎
     await act(async () => root.render(<DesktopHarness key="design" initialTokens={["design"]} />));
-    expect(
-      host.querySelector("[data-composer-runtime-pill]")?.getAttribute("aria-label"),
-    ).toContain("design");
-
-    // 跨群投递、多选成员广播、共享群纯群聊下均隐藏本地引擎编辑胶囊
-    await act(async () => root.render(<DesktopHarness key="remote" destGroupId="g_remote" />));
-    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
-
-    await act(async () =>
-      root.render(<DesktopHarness key="multi" initialTokens={["claude-1", "design"]} />),
-    );
-    expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
-
-    await act(async () => root.render(<DesktopHarness key="shared" sharedChat />));
     expect(host.querySelector("[data-composer-runtime-pill]")).toBeNull();
   });
 

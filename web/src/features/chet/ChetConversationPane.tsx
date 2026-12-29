@@ -49,6 +49,8 @@ export function ChetConversationPane({
   onOpenGroupMessage,
   onBringToTerminal,
   onOpenPersonalTab,
+  runtimeLabel,
+  onEditRuntime,
 }: {
   controller: CodexVoiceSessionController;
   chet: ChetConversation;
@@ -70,6 +72,9 @@ export function ChetConversationPane({
   onBringToTerminal?: (command: string, groupId: string | null) => void;
   /** Opens Chet's right-hand Goals & Memory panel on a specific file tab. */
   onOpenPersonalTab?: (tab: ChetFileId) => void;
+  /** 当前 Chet 引擎简称（不含 ACP 后缀）。 */
+  runtimeLabel?: string;
+  onEditRuntime?: () => void;
 }) {
   const { t } = useTranslation(["modals", "chat"]);
   const paneRef = useRef<HTMLElement | null>(null);
@@ -298,6 +303,8 @@ export function ChetConversationPane({
             duplicateRisk={chet.duplicateRisk}
             working={!pause && controller.analystWorking && desktopActivity !== "open"}
             onStopWork={() => void controller.cancelInvestigation()}
+            runtimeLabel={runtimeLabel}
+            onEditRuntime={readOnly ? undefined : onEditRuntime}
             onText={chet.setText}
             onGroupTokens={chet.setGroupTokens}
             onAppendFiles={chet.appendFiles}

@@ -15,7 +15,6 @@ import {
   GroupMeta,
   LedgerEvent,
   PresentationMessageRef,
-  RUNTIME_INFO,
   ReplyTarget,
   SharedGroupPerson,
   SharedGroupAgent,
@@ -1045,71 +1044,6 @@ export function ChatComposer({
     nonInternalLocalActors.length <= 1 &&
     toTokens.length === 0 &&
     visibleUnavailableRecipients.length === 0;
-  const primaryTargetActor = useMemo(() => {
-    if (fixedReply || (destGroupId && destGroupId !== selectedGroupId)) return null;
-    if (directRecipientId) {
-      return actors.find((actor) => actor.id === directRecipientId) ?? null;
-    }
-    if (toTokens.length > 0) {
-      if (toTokens.length !== 1) return null;
-      const token = toTokens[0];
-      if (!token.startsWith("@")) {
-        return actors.find((actor) => actor.id === token) ?? null;
-      }
-      if (token === "@foreman") {
-        return nonInternalLocalActors.find((actor) => actor.role === "foreman") ?? null;
-      }
-      if (token === "@all" && nonInternalLocalActors.length === 1) {
-        return nonInternalLocalActors[0];
-      }
-      return null;
-    }
-    if (sharedChat) {
-      return sharedDefaultRecipientId
-        ? (actors.find((actor) => actor.id === sharedDefaultRecipientId) ?? null)
-        : null;
-    }
-    if (nonInternalLocalActors.length === 1) return nonInternalLocalActors[0];
-    return nonInternalLocalActors.find((actor) => actor.role === "foreman") ?? null;
-  }, [
-    actors,
-    destGroupId,
-    directRecipientId,
-    fixedReply,
-    nonInternalLocalActors,
-    selectedGroupId,
-    sharedChat,
-    sharedDefaultRecipientId,
-    toTokens,
-  ]);
-  const runtimePillInfo = useMemo(() => {
-    if (!primaryTargetActor) return null;
-    const rawRt = String(
-      primaryTargetActor.effective_runtime || primaryTargetActor.runtime || "",
-    ).trim();
-    if (!rawRt) return null;
-    const rawLabel =
-      String(primaryTargetActor.model_label || "").trim() || RUNTIME_INFO[rawRt]?.label || rawRt;
-    const runtimeLabel = rawLabel.replace(/\s+CLI$/i, "");
-    const rawMode = String(
-      primaryTargetActor.effective_runtime_mode ||
-        primaryTargetActor.runtime_mode ||
-        primaryTargetActor.runner_effective ||
-        primaryTargetActor.runner ||
-        "",
-    )
-      .trim()
-      .toLowerCase();
-    const modeLabel = primaryTargetActor.external_session_id
-      ? "Native"
-      : rawMode === "acp" || rawMode === "headless"
-        ? "ACP"
-        : rawMode === "pty"
-          ? "PTY"
-          : "";
-    const actorTitle = memberNames.get(primaryTargetActor.id) || primaryTargetActor.id;
-    return { actor: primaryTargetActor, runtimeLabel, modeLabel, actorTitle };
-  }, [memberNames, primaryTargetActor]);
   const composerToolButtonClassName = classNames(
     "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
     !attachDisabled
@@ -1582,36 +1516,9 @@ export function ChatComposer({
                   <AttachmentIcon size={18} aria-hidden="true" />
                 </label>
 
-                {runtimePillInfo ? (
-                  <button
-                    type="button"
-                    data-composer-runtime-pill
-                    disabled={!selectedGroupId || busy === "send"}
-                    onClick={() => useModalStore.getState().openActorEditor(runtimePillInfo.actor)}
-                    title={`${runtimePillInfo.actorTitle} · ${runtimePillInfo.runtimeLabel}${runtimePillInfo.modeLabel ? ` (${runtimePillInfo.modeLabel})` : ""}`}
-                    aria-label={`${runtimePillInfo.actorTitle} · ${runtimePillInfo.runtimeLabel}`}
-                    className="hidden h-7 max-w-[13.5rem] min-w-0 shrink items-center gap-1 rounded-md px-2 text-xs text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-50 @min-[480px]/composer:ml-auto @min-[480px]/composer:inline-flex"
-                  >
-                    <span className="truncate font-medium text-[var(--color-text-secondary)]">
-                      {runtimePillInfo.runtimeLabel}
-                    </span>
-                    {runtimePillInfo.modeLabel ? (
-                      <>
-                        <span aria-hidden="true" className="opacity-45">
-                          ·
-                        </span>
-                        <span className="shrink-0 text-[11.5px]">{runtimePillInfo.modeLabel}</span>
-                      </>
-                    ) : null}
-                  </button>
-                ) : null}
-
                 <div
                   data-composer-voice
-                  className={classNames(
-                    "min-w-0 shrink-0 @min-[480px]/composer:shrink",
-                    !runtimePillInfo && "@min-[480px]/composer:ml-auto",
-                  )}
+                  className="min-w-0 shrink-0 @min-[480px]/composer:ml-auto @min-[480px]/composer:shrink"
                 >
                   <LazyVoiceSecretaryComposerControl
                     isDark={isDark}

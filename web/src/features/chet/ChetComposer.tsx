@@ -116,6 +116,8 @@ export function ChetComposer({
   onReviewRecovery,
   working = false,
   onStopWork,
+  runtimeLabel = "",
+  onEditRuntime,
   sendBlocked = "",
   pausedNotice,
 }: {
@@ -150,6 +152,9 @@ export function ChetComposer({
   /** Chet 当前正在处理任务：输入框为空时右下角切换为简洁停止按钮。 */
   working?: boolean;
   onStopWork?: () => void;
+  /** 当前 Chet 的简洁引擎名称（不带 ACP 后缀）；仅在 Chet 输入栏展示。 */
+  runtimeLabel?: string;
+  onEditRuntime?: () => void;
   /** Why nothing can be sent now (Chet is stopped); the draft stays editable. */
   sendBlocked?: string;
   /** What a stopped Chet says above the box, with the key that lets it take messages again. */
@@ -728,33 +733,57 @@ export function ChetComposer({
                 </div>
               ) : null}
             </div>
-            {working && onStopWork && !draft.trim() && files.length === 0 && !isUploading ? (
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                data-chet-stop-work
-                className="shrink-0 max-sm:min-h-11"
-                onClick={onStopWork}
-                aria-label={t("chat:stopActiveTurn", { defaultValue: "停止当前执行" })}
-                title={t("chat:stopActiveTurn", { defaultValue: "停止当前执行" })}
-              >
-                <StopIcon size={12} strokeWidth={1.6} aria-hidden="true" />
-                {t("chat:stopAction", { defaultValue: "停止" })}
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="sm"
-                className="shrink-0 max-sm:min-h-11"
-                onPointerDown={preserveComposerFocusOnSend}
-                disabled={!canSend}
-                title={sendBlocked || undefined}
-              >
-                <SendIcon size={15} aria-hidden="true" />
-                {t("modals:chet.composer.send")}
-              </Button>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {runtimeLabel ? (
+                onEditRuntime ? (
+                  <button
+                    type="button"
+                    data-chet-runtime-pill
+                    disabled={isUploading}
+                    onClick={onEditRuntime}
+                    title={t("modals:chet.edit.menu")}
+                    aria-label={`${t("modals:chet.edit.menu")}: ${runtimeLabel}`}
+                    className="inline-flex h-7 max-w-[10rem] items-center rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
+                  >
+                    <span className="truncate">{runtimeLabel}</span>
+                  </button>
+                ) : (
+                  <span
+                    data-chet-runtime-pill
+                    className="inline-flex h-7 max-w-[10rem] items-center px-2 text-xs font-medium text-[var(--color-text-secondary)]"
+                  >
+                    <span className="truncate">{runtimeLabel}</span>
+                  </span>
+                )
+              ) : null}
+              {working && onStopWork && !draft.trim() && files.length === 0 && !isUploading ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  data-chet-stop-work
+                  className="shrink-0 max-sm:min-h-11"
+                  onClick={onStopWork}
+                  aria-label={t("chat:stopActiveTurn", { defaultValue: "停止当前执行" })}
+                  title={t("chat:stopActiveTurn", { defaultValue: "停止当前执行" })}
+                >
+                  <StopIcon size={12} strokeWidth={1.6} aria-hidden="true" />
+                  {t("chat:stopAction", { defaultValue: "停止" })}
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="shrink-0 max-sm:min-h-11"
+                  onPointerDown={preserveComposerFocusOnSend}
+                  disabled={!canSend}
+                  title={sendBlocked || undefined}
+                >
+                  <SendIcon size={15} aria-hidden="true" />
+                  {t("modals:chet.composer.send")}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>

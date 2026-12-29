@@ -24,6 +24,7 @@ import { GroupTerminalTargetDialog } from "../groupTerminal/GroupTerminalTargetD
 import { ChetTimersPanel } from "../timers/ChetTimersPanel";
 import { openTimerSettings } from "../timers/openTimerSettings";
 import { structuredVoiceRuntimeLabel } from "../voice/voiceRuntimeOptions";
+import { RUNTIME_INFO } from "../../types";
 import type { TerminalInterrupt } from "../voice/NativeSessionTerminal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
@@ -236,6 +237,11 @@ export function ChetWorkspace({
     (analyst?.runtime && analyst.generation === chet.status?.generation ? analyst.runtime : "");
   const runningRuntimeLabel = runningRuntime
     ? structuredVoiceRuntimeLabel(runningRuntime, "chet")
+    : "";
+  const composerRuntime =
+    runningRuntime || controller.readiness?.analyst_runtime || settingsForm.settings.runtime || "";
+  const composerRuntimeLabel = composerRuntime
+    ? (RUNTIME_INFO[composerRuntime]?.label || composerRuntime).replace(/\s+CLI$/i, "")
     : "";
   const attentionCount = analyst?.permissions?.length || 0;
   // Chet 已全面走后台结构化/ACP，平时不再展示右上角终端/工作过程切换入口；
@@ -713,6 +719,8 @@ export function ChetWorkspace({
                         onOpenGroupMessage={openSource}
                         onBringToTerminal={bringToTerminal}
                         onOpenPersonalTab={openPersonalSidePanel}
+                        runtimeLabel={composerRuntimeLabel}
+                        onEditRuntime={openEditor}
                       />
                     }
                     analyst={
