@@ -87,6 +87,12 @@ public struct CompanionRootView: View {
         ZStack(alignment: .bottom) {
             if hasWebCapableHost {
                 workspaceLayout
+            } else if !store.hasLoadedHosts {
+                // 主机列表读完前先画骨架，避免闪一下「没有主机」
+                WebWorkspaceSkeleton()
+                    .padding(.bottom, workspaceBottomPadding)
+                    .background(CompanionTheme.webChrome.ignoresSafeArea())
+                    .accessibilityHidden(true)
             } else {
                 InboxSplitView(
                     store: store,
@@ -129,6 +135,14 @@ public struct CompanionRootView: View {
             if biometric.isLockEnabled && !biometric.isUnlocked {
                 BiometricLockOverlay(biometric: biometric)
             }
+        }
+        .background {
+            Color.clear
+                .ignoresSafeArea(.keyboard)
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+                    // 键盘弹出期间读到的安全区包含键盘高度
+                    if !keyboard.isVisible { restingBottomInset = $0 }
+                }
         }
         .animation(CompanionMotion.smooth, value: store.banner?.id)
         .animation(CompanionMotion.smooth, value: biometric.isUnlocked)
@@ -199,6 +213,9 @@ public struct CompanionRootView: View {
             guard isWide else { return }
             selectedRow = nil
             selectedGroupChat = nil
+        }
+        .onChange(of: store.hosts.filter(\.isRevoked).map(\.hostId)) { _, revokedIds in
+            for hostId in revokedIds { WebWorkspaceSnapshotStore().remove(hostId: hostId) }
         }
         .onOpenURL { url in
             guard let link = CompanionDeepLink.parse(url) else { return }
@@ -365,14 +382,6 @@ public struct CompanionRootView: View {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
-        .background {
-            Color.clear
-                .ignoresSafeArea(.keyboard)
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
-                    // 键盘弹出期间读到的安全区包含键盘高度
-                    if !keyboard.isVisible { restingBottomInset = $0 }
-                }
-        }
         .background(CompanionTheme.groupedCanvas.ignoresSafeArea())
         .onChange(of: page) { _, _ in dismissKeyboard() }
         .onChange(of: keyboard.isVisible || isWide) { _, hidesCapsule in
@@ -391,6 +400,10 @@ public struct CompanionRootView: View {
             switchNoticeText: hostSwitchNotice,
             isInboxPresented: isWide || page == .inbox,
             isInboxDocked: isWide,
+            isKeyboardVisible: keyboard.isVisible,
+            onOpenInbox: {
+                withAnimation(CompanionMotion.page) { page = .inbox }
+            },
             onSwitchHost: { host in
                 switchWebHost(to: host, explicitURL: nil)
             },

@@ -12,6 +12,8 @@ final class WebWorkspaceSession {
     var activeURL: URL?
     var canGoBack = false
     var loadErrorMessage: String?
+    /// 网页已画出首屏的主机；不在其中的先盖着占位。
+    var paintedHostIds: Set<String> = []
     var navigationCommand: WebNavigationCommand?
     var isShowingLoginLinkAlert = false
     var loginLinkInput = ""

@@ -58,6 +58,8 @@ public final class CompanionStore {
     // MARK: - Observable State
 
     public private(set) var hosts: [HostRecord] = []
+    /// 本机的主机列表是否已读完；读完前 `hosts` 为空不代表没有主机。
+    public private(set) var hasLoadedHosts = false
     public private(set) var hostStates: [String: HostConnectionState] = [:]
     public private(set) var summaries: [String: NeedsYouSummary] = [:]
     public private(set) var pendingOfflineActions: [OfflineAction] = []
@@ -120,6 +122,7 @@ public final class CompanionStore {
     @ObservationIgnored private let identityStore: DeviceIdentityStore
     @ObservationIgnored private let offlineQueue: OfflineActionQueue
     @ObservationIgnored private let preferencesStore: CompanionPreferencesStore
+    @ObservationIgnored private let webSnapshotStore: WebWorkspaceSnapshotStore
     @ObservationIgnored private let snapshotDirectoryURL: URL?
     @ObservationIgnored private let seedDemoIfEmpty: Bool
     @ObservationIgnored private var notifiedQuotaWindows: [String: Date] = [:]
@@ -132,6 +135,7 @@ public final class CompanionStore {
         hostStore: HostStore = HostStore(),
         identityStore: DeviceIdentityStore = DeviceIdentityStore(),
         offlineQueue: OfflineActionQueue = OfflineActionQueue(),
+        webSnapshotStore: WebWorkspaceSnapshotStore = WebWorkspaceSnapshotStore(),
         snapshotDirectoryURL: URL? = nil,
         seedDemoIfEmpty: Bool = true
     ) {
@@ -139,6 +143,7 @@ public final class CompanionStore {
         self.hostStore = hostStore
         self.identityStore = identityStore
         self.offlineQueue = offlineQueue
+        self.webSnapshotStore = webSnapshotStore
         self.preferencesStore = CompanionPreferencesStore(directoryURL: snapshotDirectoryURL)
         self.snapshotDirectoryURL = snapshotDirectoryURL
         self.seedDemoIfEmpty = seedDemoIfEmpty
@@ -191,6 +196,7 @@ public final class CompanionStore {
             try? await hostStore.saveHosts(storedHosts)
         }
         hosts = storedHosts
+        hasLoadedHosts = true
         dismissedErrors = preferencesStore.loadDismissedErrors()
         archivedGroupIdsByHost = preferencesStore.loadArchivedGroups()
         await reloadPendingOfflineActions()
@@ -1196,6 +1202,7 @@ public final class CompanionStore {
             try? await adapter.revokeDevice(host: host, deviceId: host.deviceId)
         }
         identityStore.deleteDeviceToken(for: host.hostId)
+        webSnapshotStore.remove(hostId: host.hostId)
         pendingOfflineActions = await offlineQueue.removeAll(forHostId: host.hostId)
         summaries.removeValue(forKey: host.hostId)
         hostStates.removeValue(forKey: host.hostId)

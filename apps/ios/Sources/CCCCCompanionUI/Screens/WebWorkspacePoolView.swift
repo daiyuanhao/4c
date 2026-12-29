@@ -31,15 +31,19 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 /// 多主机 `WKWebView` LRU 保活容器池（上限 4 台）：
 /// - 每台已配对 Web 主机独占一个 `WKWebView`，切换时显隐直切，0ms 秒开不重刷；
 /// - 池内全部实例同步最新外观模式（`overrideUserInterfaceStyle` + `(scheme, mode)` 脚本），杜绝切回旧主题闪烁；
-/// - 淘汰、移除主机或收到 `didReceiveMemoryWarningNotification` 时彻底清理 KVO、delegate 与 `ccccTheme` 通道。
+/// - 网页画出首屏后通过 `ccccWorkspaceReady` 通知揭开占位；进程被系统回收时重新盖上并自动重载；
+/// - 离开页面时存一张画面，供下次打开先铺上；
+/// - 淘汰、移除主机或收到 `didReceiveMemoryWarningNotification` 时彻底清理 KVO、delegate 与脚本消息通道。
 struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     static let themeMessageHandlerName = "ccccTheme"
+    static let readyMessageHandlerName = "ccccWorkspaceReady"
     static let maxCachedHosts = 4
 
     let activeHost: HostRecord
     let validHostIds: Set<String>
     let isInboxPresented: Bool
     let isInboxDocked: Bool
+    let isKeyboardVisible: Bool
     let target: WebWorkspaceTarget?
     let overrideStyle: UIUserInterfaceStyle
     let hostColorScheme: String?
@@ -50,6 +54,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     @Binding var progress: Double
     @Binding var currentURL: URL?
     @Binding var loadErrorMessage: String?
+    let onPaintedChange: (String, Bool) -> Void
     let onArchivedGroupsChange: ([String], String) -> Void
     let onWebThemeModeChange: (CompanionAppearanceMode) -> Void
     let onExternalURL: (URL) -> Void
@@ -137,6 +142,11 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             var observations: [NSKeyValueObservation] = []
             var lastLoadedNonce: UUID?
             var lastErrorMessage: String?
+            var paint = WebWorkspacePaintGate()
+            /// 进程在后台或未显示时被回收，等再次显示时重载。
+            var needsReload = false
+            /// 正在存画面，隐藏后会截到空白，存完再隐藏。
+            var isCapturing = false
 
             init(host: HostRecord, webView: WKWebView) {
                 self.hostId = host.hostId
@@ -152,20 +162,34 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         private var currentActiveHostId: String?
         private var lastHandledCommand: WebNavigationCommand?
         private var lastAppliedHostState: AppliedHostState?
-        private var memoryWarningObserver: (any NSObjectProtocol)?
+        private var observers: [any NSObjectProtocol] = []
 
         init(parent: CompanionWebWorkspacePoolView) {
             self.parent = parent
             super.init()
-            memoryWarningObserver = NotificationCenter.default.addObserver(
-                forName: UIApplication.didReceiveMemoryWarningNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.handleMemoryWarning()
-                }
+            observe(UIApplication.didReceiveMemoryWarningNotification) { $0.handleMemoryWarning() }
+            // 进入后台后网页已停止绘制，截到的是空画面，所以在离开前台时就存
+            observe(UIApplication.willResignActiveNotification) { coordinator in
+                // 待处理盖住网页时，打开它的那一刻已经存过
+                guard !coordinator.parent.isInboxPresented || coordinator.parent.isInboxDocked else { return }
+                coordinator.captureActiveSnapshot()
             }
+            observe(UIApplication.willEnterForegroundNotification) { coordinator in
+                guard let hostId = coordinator.currentActiveHostId,
+                      let instance = coordinator.instances[hostId] else { return }
+                coordinator.reloadIfNeeded(instance)
+            }
+        }
+
+        private func observe(_ name: Notification.Name, handler: @escaping @MainActor (Coordinator) -> Void) {
+            observers.append(
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        handler(self)
+                    }
+                }
+            )
         }
 
         func bindContainer(_ container: UIView) {
@@ -180,6 +204,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                openingInbox || currentActiveHostId != view.activeHost.hostId,
                let previous = instances[currentActiveHostId] {
                 syncArchivedGroups(from: previous)
+                captureSnapshot(of: previous)
             }
 
             // 1. 清理已移除或吊销的主机实例
@@ -203,7 +228,11 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
 
             // 3. 显隐直切，保证多主机 0ms 秒开不重刷
             for (hostId, instance) in instances {
-                instance.webView.isHidden = (hostId != activeHost.hostId)
+                instance.webView.isHidden = hostId != activeHost.hostId && !instance.isCapturing
+            }
+            if didSwitchHost { containerView?.bringSubviewToFront(activeInstance.webView) }
+            if didSwitchHost, UIApplication.shared.applicationState != .background {
+                reloadIfNeeded(activeInstance)
             }
 
             // 4. 全池同步外观主题与并排状态，防止切回另一台主机时闪回旧黑夜/白天
@@ -231,10 +260,10 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         }
 
         func teardownAll() {
-            if let observer = memoryWarningObserver {
+            for observer in observers {
                 NotificationCenter.default.removeObserver(observer)
-                memoryWarningObserver = nil
             }
+            observers.removeAll()
             let allIds = Array(instances.keys)
             for hostId in allIds {
                 teardownInstance(for: hostId)
@@ -279,6 +308,10 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                 WeakScriptMessageHandler(target: self),
                 name: CompanionWebWorkspacePoolView.themeMessageHandlerName
             )
+            config.userContentController.add(
+                WeakScriptMessageHandler(target: self),
+                name: CompanionWebWorkspacePoolView.readyMessageHandlerName
+            )
 
             let webView = WKWebView(frame: containerView?.bounds ?? .zero, configuration: config)
             webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -299,6 +332,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             let instance = HostedWebInstance(host: host, webView: webView)
             attachObservers(to: instance)
             instances[host.hostId] = instance
+            publishPainted(false, hostId: host.hostId)
 
             if let target = view.target, target.hostId == host.hostId {
                 instance.lastLoadedNonce = target.nonce
@@ -337,12 +371,115 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             guard let instance = instances.removeValue(forKey: hostId) else { return }
             instance.observations.removeAll()
             instance.webView.stopLoading()
-            instance.webView.configuration.userContentController.removeScriptMessageHandler(
-                forName: CompanionWebWorkspacePoolView.themeMessageHandlerName
-            )
+            for name in [
+                CompanionWebWorkspacePoolView.themeMessageHandlerName,
+                CompanionWebWorkspacePoolView.readyMessageHandlerName,
+            ] {
+                instance.webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
+            }
             instance.webView.navigationDelegate = nil
             instance.webView.uiDelegate = nil
             instance.webView.removeFromSuperview()
+            publishPainted(false, hostId: hostId)
+        }
+
+        // MARK: - 首屏占位
+
+        /// 可能在 `updateUIView` 期间调用，异步回写避免同步改状态。
+        private func publishPainted(_ isPainted: Bool, hostId: String) {
+            Task { @MainActor [weak self] in
+                guard let self, (self.instances[hostId]?.paint.isReady ?? false) == isPainted else { return }
+                self.parent.onPaintedChange(hostId, isPainted)
+            }
+        }
+
+        private func markPainted(_ instance: HostedWebInstance) {
+            guard instance.paint.markReady() else { return }
+            publishPainted(true, hostId: instance.hostId)
+        }
+
+        private func scheduleFallback(for instance: HostedWebInstance, after delay: Duration) {
+            guard !instance.paint.isReady else { return }
+            let navigation = instance.paint.navigation
+            Task { @MainActor [weak self, weak instance] in
+                try? await Task.sleep(for: delay)
+                guard let self, let instance, self.instances[instance.hostId] === instance,
+                      instance.lastErrorMessage == nil,
+                      instance.paint.fallbackElapsed(for: navigation) else { return }
+                self.publishPainted(true, hostId: instance.hostId)
+            }
+        }
+
+        private func reloadIfNeeded(_ instance: HostedWebInstance) {
+            guard instance.needsReload else { return }
+            reloadFromScratch(instance)
+        }
+
+        private func reloadFromScratch(_ instance: HostedWebInstance) {
+            instance.needsReload = false
+            guard let url = instance.webView.url ?? instance.host.webWorkspaceURL() else { return }
+            instance.webView.load(URLRequest(url: url))
+        }
+
+        private func captureActiveSnapshot() {
+            guard let currentActiveHostId, let instance = instances[currentActiveHostId] else { return }
+            captureSnapshot(of: instance)
+        }
+
+        /// 存下当前画面。登录页等带密码框的页面可能露出令牌，不存。
+        private func captureSnapshot(of instance: HostedWebInstance) {
+            let webView = instance.webView
+            guard instance.paint.isReady, instance.lastErrorMessage == nil,
+                  !instance.isCapturing, !parent.isKeyboardVisible, !webView.isHidden, !webView.bounds.isEmpty,
+                  let url = webView.url, instance.host.isSameOrigin(as: url)
+            else { return }
+            let hostId = instance.hostId
+            let scheme: SolarColorScheme = webView.traitCollection.userInterfaceStyle == .dark ? .dark : .light
+
+            instance.isCapturing = true
+            let background = UIApplication.shared.beginBackgroundTask(withName: "web-snapshot")
+            Task { @MainActor [weak self] in
+                defer { UIApplication.shared.endBackgroundTask(background) }
+                async let isSafe = Self.isSafeToCapture(webView)
+                async let image = Self.takeSnapshot(of: webView)
+                let captured = await isSafe ? await image : nil
+                instance.isCapturing = false
+                guard let self, self.instances[hostId] === instance else { return }
+                if self.currentActiveHostId != hostId { webView.isHidden = true }
+                guard let image = captured else { return }
+                let store = WebWorkspaceSnapshotStore()
+                await Task.detached(priority: .utility) {
+                    guard !image.isBlank, let data = image.jpegData(compressionQuality: 0.7) else { return }
+                    try? store.save(data, hostId: hostId, scheme: scheme)
+                }.value
+                WebWorkspaceCoverImage.release()
+                // 写入期间主机可能已被移除
+                if !self.parent.validHostIds.contains(hostId) {
+                    store.remove(hostId: hostId)
+                }
+            }
+        }
+
+        private static func isSafeToCapture(_ webView: WKWebView) async -> Bool {
+            await withCheckedContinuation { continuation in
+                webView.evaluateJavaScript(
+                    "!!document.querySelector('header') && !document.querySelector('input[type=password], input[autocomplete=current-password]')",
+                    in: nil,
+                    in: .defaultClient
+                ) { result in
+                    continuation.resume(returning: (try? result.get()) as? Bool == true)
+                }
+            }
+        }
+
+        private static func takeSnapshot(of webView: WKWebView) async -> UIImage? {
+            let config = WKSnapshotConfiguration()
+            config.afterScreenUpdates = false
+            return await withCheckedContinuation { continuation in
+                webView.takeSnapshot(with: config) { image, _ in
+                    continuation.resume(returning: image)
+                }
+            }
         }
 
         private func attachObservers(to instance: HostedWebInstance) {
@@ -450,7 +587,9 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             switch command {
             case .reload:
                 instance.lastErrorMessage = nil
-                if webView.isLoading {
+                if !instance.paint.isReady {
+                    reloadFromScratch(instance)
+                } else if webView.isLoading {
                     webView.stopLoading()
                 } else if webView.url != nil {
                     webView.reload()
@@ -493,11 +632,14 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
-            guard message.name == CompanionWebWorkspacePoolView.themeMessageHandlerName,
-                  message.frameInfo.isMainFrame
-            else {
+            guard message.frameInfo.isMainFrame else { return }
+            if message.name == CompanionWebWorkspacePoolView.readyMessageHandlerName {
+                guard let body = message.body as? [String: Any], body["ready"] as? Bool == true,
+                      let webView = message.webView, let matched = instance(for: webView) else { return }
+                markPainted(matched)
                 return
             }
+            guard message.name == CompanionWebWorkspacePoolView.themeMessageHandlerName else { return }
             let rawMode: String?
             if let dict = message.body as? [String: Any] {
                 rawMode = dict["mode"] as? String
@@ -635,9 +777,33 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             return nil
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            instance(for: webView)?.paint.navigationStarted()
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            guard let matched = instance(for: webView) else { return }
+            scheduleFallback(for: matched, after: WebWorkspacePaintGate.commitFallback)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            guard let matched = instance(for: webView) else { return }
+            let shouldReload = matched.paint.processTerminated()
+            publishPainted(false, hostId: matched.hostId)
+            guard shouldReload else {
+                reportLoadFailure(L10n.t("web.process_failed"), for: matched)
+                return
+            }
+            matched.needsReload = true
+            if matched.hostId == currentActiveHostId, UIApplication.shared.applicationState != .background {
+                reloadIfNeeded(matched)
+            }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if let matched = instance(for: webView) {
                 matched.lastErrorMessage = nil
+                scheduleFallback(for: matched, after: WebWorkspacePaintGate.finishFallback)
                 syncArchivedGroups(from: matched)
                 if matched.hostId == currentActiveHostId {
                     parent.loadErrorMessage = nil
@@ -669,13 +835,16 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
                 return
             }
-            let message = error.localizedDescription
             if let matched = instance(for: webView) {
-                matched.lastErrorMessage = message
-                if matched.hostId == currentActiveHostId {
-                    parent.loadErrorMessage = message
-                }
+                reportLoadFailure(error.localizedDescription, for: matched)
             } else {
+                parent.loadErrorMessage = error.localizedDescription
+            }
+        }
+
+        private func reportLoadFailure(_ message: String, for instance: HostedWebInstance) {
+            instance.lastErrorMessage = message
+            if instance.hostId == currentActiveHostId {
                 parent.loadErrorMessage = message
             }
         }

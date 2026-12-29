@@ -556,7 +556,7 @@ struct CoreEngineTests {
 
     @Test("Offline action semantic matcher bridges Rust action IDs and host removal clears group filter")
     @MainActor
-    func offlineActionSemanticMatchingAndHostRemovalFilterReset() async {
+    func offlineActionSemanticMatchingAndHostRemovalFilterReset() async throws {
         let item = NeedsYouItem(
             hostId: "host_1",
             groupId: "g_alpha",
@@ -604,19 +604,27 @@ struct CoreEngineTests {
             .appendingPathComponent("cccc-ios-store-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
+        let webSnapshots = WebWorkspaceSnapshotStore(directoryURL: tempDir.appendingPathComponent("WebSnapshots"))
         let store = CompanionStore(
             adapter: CompositeClientAdapter(liveAdapter: StubMultiHostAdapter(), previewAdapter: PreviewClientAdapter()),
             hostStore: HostStore(directoryURL: tempDir),
             identityStore: DeviceIdentityStore(secretStore: InMemorySecretStore()),
             offlineQueue: OfflineActionQueue(directoryURL: tempDir),
+            webSnapshotStore: webSnapshots,
             snapshotDirectoryURL: tempDir,
             seedDemoIfEmpty: true
         )
         await store.bootstrap()
         let firstHost = store.hosts.first!
+        let otherHost = store.hosts.last!
+        for hostId in [firstHost.hostId, otherHost.hostId] {
+            try webSnapshots.save(Data("page".utf8), hostId: hostId, scheme: .dark)
+        }
         store.selectedHostId = firstHost.hostId
         await store.revokeAndRemoveHost(firstHost)
         #expect(store.selectedHostId == nil)
+        #expect(webSnapshots.load(hostId: firstHost.hostId, scheme: .dark) == nil)
+        #expect(webSnapshots.load(hostId: otherHost.hostId, scheme: .dark) != nil)
     }
 
     @Test("Drafts persist across store reloads, clear on reply, and CompanionDeepLink round-trips widget items")
@@ -1206,6 +1214,60 @@ struct CoreEngineTests {
         // 内存警告时仅保留当前活跃主机 h4，释放后台非活跃 h1
         #expect(policy.evictInactive(keeping: "h4") == ["h1"])
         #expect(policy.accessOrder == ["h4"])
+    }
+
+    @Test("WebWorkspacePaintGate ignores stale fallbacks, re-covers after process loss, and stops reload loops")
+    func webWorkspacePaintGateLifecycle() {
+        var gate = WebWorkspacePaintGate()
+        #expect(!gate.isReady)
+
+        // 上一次加载留下的兜底不能揭开新页面
+        gate.navigationStarted()
+        let stale = gate.navigation
+        gate.navigationStarted()
+        #expect(gate.fallbackElapsed(for: stale) == false)
+        #expect(!gate.isReady)
+        #expect(gate.fallbackElapsed(for: gate.navigation) == true)
+        #expect(gate.isReady)
+        #expect(gate.markReady() == false)
+
+        // 进程被回收后重新盖上，此前的兜底作废
+        let beforeLoss = gate.navigation
+        let start = Date(timeIntervalSince1970: 1_000)
+        #expect(gate.processTerminated(at: start) == true)
+        #expect(!gate.isReady)
+        #expect(gate.fallbackElapsed(for: beforeLoss) == false)
+        #expect(gate.markReady() == true)
+
+        // 一分钟内反复被回收则停止自动重载，隔久了重新计数
+        #expect(gate.processTerminated(at: start.addingTimeInterval(5)) == true)
+        #expect(gate.processTerminated(at: start.addingTimeInterval(10)) == true)
+        #expect(gate.processTerminated(at: start.addingTimeInterval(15)) == false)
+        #expect(gate.processTerminated(at: start.addingTimeInterval(200)) == true)
+    }
+
+    @Test("WebWorkspaceSnapshotStore isolates hosts and color schemes and stays inside its directory")
+    func webWorkspaceSnapshotStoreIsolation() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("web-snapshots-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WebWorkspaceSnapshotStore(directoryURL: directory)
+
+        #expect(store.load(hostId: "a/b", scheme: .dark) == nil)
+        try store.save(Data("ab-dark".utf8), hostId: "a/b", scheme: .dark)
+        try store.save(Data("ab-light".utf8), hostId: "a/b", scheme: .light)
+        try store.save(Data("a_b-dark".utf8), hostId: "a_b", scheme: .dark)
+        #expect(store.load(hostId: "a/b", scheme: .dark) == Data("ab-dark".utf8))
+        #expect(store.load(hostId: "a/b", scheme: .light) == Data("ab-light".utf8))
+        #expect(store.load(hostId: "a_b", scheme: .light) == nil)
+
+        let escaping = store.fileURL(hostId: "../../etc", scheme: .light)
+        #expect(escaping.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL)
+
+        store.remove(hostId: "a/b")
+        #expect(store.load(hostId: "a/b", scheme: .dark) == nil)
+        #expect(store.load(hostId: "a/b", scheme: .light) == nil)
+        #expect(store.load(hostId: "a_b", scheme: .dark) == Data("a_b-dark".utf8))
     }
 
     @Test("ApprovalSwipeStateMachine enforces horizontal axis gating, two-stage thresholds, rubber-banding, and cancel-back")

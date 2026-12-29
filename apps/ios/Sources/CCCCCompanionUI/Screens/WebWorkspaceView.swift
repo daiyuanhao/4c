@@ -35,6 +35,8 @@ struct WebWorkspaceView: View {
     let isInboxPresented: Bool
     /// 待处理已常驻左栏，没有底部胶囊，改由贴边小按钮打开工作台菜单。
     let isInboxDocked: Bool
+    let isKeyboardVisible: Bool
+    let onOpenInbox: () -> Void
     let onSwitchHost: (HostRecord) -> Void
     let onOpenHosts: () -> Void
     let onOpenPairing: () -> Void
@@ -67,6 +69,10 @@ struct WebWorkspaceView: View {
         return webCapableHosts.first
     }
 
+    private func isCovered(_ host: HostRecord) -> Bool {
+        !session.paintedHostIds.contains(host.hostId) && session.loadErrorMessage == nil
+    }
+
     private var fallbackGroupForCurrentHosts: GroupSummary? {
         store.chatGroups.first
     }
@@ -82,6 +88,7 @@ struct WebWorkspaceView: View {
                         validHostIds: Set(webCapableHosts.map(\.hostId)),
                         isInboxPresented: isInboxPresented,
                         isInboxDocked: isInboxDocked,
+                        isKeyboardVisible: isKeyboardVisible,
                         target: target,
                         overrideStyle: appearance.uiUserInterfaceStyle,
                         hostColorScheme: appearance.webHostColorScheme,
@@ -92,6 +99,13 @@ struct WebWorkspaceView: View {
                         progress: $progress,
                         currentURL: $session.activeURL,
                         loadErrorMessage: $session.loadErrorMessage,
+                        onPaintedChange: { hostId, isPainted in
+                            if isPainted {
+                                session.paintedHostIds.insert(hostId)
+                            } else {
+                                session.paintedHostIds.remove(hostId)
+                            }
+                        },
                         onArchivedGroupsChange: store.updateArchivedGroups,
                         onWebThemeModeChange: { nextMode in
                             if appearance.mode != nextMode {
@@ -109,8 +123,22 @@ struct WebWorkspaceView: View {
                     )
                     #endif
 
+                    // 网页画出首屏前的占位：立即盖上，淡出揭开
+                    ZStack {
+                        if isCovered(host) {
+                            WebWorkspaceCover(
+                                host: host,
+                                onOpenInbox: isInboxDocked ? nil : onOpenInbox,
+                                onRetry: { session.navigationCommand = .reload(UUID()) }
+                            )
+                            .id(host.hostId)
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.18), value: isCovered(host))
+
                     // 顶部极细加载进度线（仅加载时出现，零固定占位高度）
-                    if isLoading {
+                    if isLoading || isCovered(host) {
                         Rectangle()
                             .fill(CompanionTheme.accentCharcoal)
                             .frame(
