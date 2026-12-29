@@ -80,7 +80,7 @@ function SenderTile({ name, avatar }: { name: string; avatar?: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="lcd-tile inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-tertiary)] text-[10px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-[var(--color-bg-primary)]"
+      className="lcd-tile inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-tertiary)] text-[11px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-[var(--color-bg-primary)]"
     >
       {Array.from(name.trim())[0]?.toUpperCase() || "·"}
     </span>
