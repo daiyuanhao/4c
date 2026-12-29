@@ -168,7 +168,11 @@ Joining:
    `workspace.syncing: true` after verifying admission against the invited
    owner’s signed roster and the local identity. The member can send immediately.
    The daemon fetches history from any member (§8) and checks each author’s
-   chain in order. The UI batches pre-join events without replaying live alerts.
+   chain in order. The Web stream marks pre-join chat with a top-level
+   `_shared_history: true` outside the signed data so the client can batch it
+   without replaying live alerts while the Group details load. The browser uses
+   the server page's first message ID to load older history, independently of
+   the order in which it displays the messages.
    Clients that request a checkout path still wait for the checkout result.
 5. The Web attaches the verified checkout as the replica's first active
    scope (§14). A member who selected another scope during the download
@@ -304,6 +308,11 @@ An imported event is accepted only if all of the following hold:
 3. The author was a member at that point: not removed, or `seq` at most
    `removed.final_seq`.
 4. The author has authority for the kind and target (§9).
+
+If an import stops after appending a signed event but before recording the
+new chain head, retry checks the ledger position by sharing generation,
+author and sequence. An exact match resumes the state update without a second
+append. A different signed event goes through the same conflict checks.
 
 A rejected event is not appended and is not forwarded. The rejection is logged
 locally with its author, `seq` and reason, and `shared_group_status` lists the

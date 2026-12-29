@@ -51,10 +51,11 @@ import {
   type VoiceTranscriptRevisionPayload,
 } from "./voiceTranscriptRevision";
 import { routeRead } from "../lan/lanRoute";
+import type { GroupLayout } from "./groupLayout";
 
 export async function fetchGroups() {
   return reuseRecentReadRequest(groupsRequestKey(), RECENT_BOOTSTRAP_READ_TTL_MS, () =>
-    apiJson<{ groups: GroupMeta[] }>("/api/v1/groups"),
+    apiJson<{ groups: GroupMeta[]; group_layout?: GroupLayout | null }>("/api/v1/groups"),
   );
 }
 

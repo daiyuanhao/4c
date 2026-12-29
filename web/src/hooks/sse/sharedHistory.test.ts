@@ -5,10 +5,11 @@ import type { GroupDoc, LedgerEvent } from "../../types";
 import { isSharedHistory } from "../../stores/groupHistoryMerge";
 import { createSharedHistoryBatch } from "./sharedHistory";
 
-const { show, tail, search } = vi.hoisted(() => ({
+const { show, tail, search, older } = vi.hoisted(() => ({
   show: vi.fn(),
   tail: vi.fn(),
   search: vi.fn(),
+  older: vi.fn(),
 }));
 vi.mock("../../services/api", async (importOriginal) => {
   const unavailable = async () => ({ ok: false, error: { code: "unavailable", message: "" } });
@@ -17,6 +18,7 @@ vi.mock("../../services/api", async (importOriginal) => {
     fetchGroup: show,
     fetchLedgerTail: tail,
     searchChatMessages: search,
+    fetchOlderMessages: older,
     fetchActors: unavailable,
     fetchSettings: unavailable,
     fetchPresentation: unavailable,
@@ -123,4 +125,108 @@ it("renders the tail first and restores new messages buried under later imports 
   finish();
   await vi.advanceTimersByTimeAsync(0);
   expect(rows().map((e) => e.id)).toEqual(["e100", "e200", "e1001", "e1002"]);
+});
+
+it("pages in ledger order across two authors even when the oldest timestamp arrives last", async () => {
+  const state = useGroupStore.getState();
+  state.setEvents([], group.group_id);
+  const ledger = Array.from({ length: 240 }, (_, i) =>
+    i < 180 ? event(i + 200) : event(i - 180, "bob"),
+  );
+  show.mockResolvedValueOnce({ ok: true, result: { group } });
+  tail.mockResolvedValueOnce({ ok: true, result: { events: ledger.slice(-120), has_more: true } });
+  search.mockResolvedValueOnce({ ok: true, result: { events: [], has_more: false } });
+  older.mockImplementation(async (_groupId, before, limit) => {
+    const end = ledger.findIndex((e) => e.id === before);
+    return {
+      ok: true,
+      result: { events: ledger.slice(Math.max(0, end - limit), end), has_more: end > limit },
+    };
+  });
+  void state.loadGroup(group.group_id);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rows()[0].id).toBe(ledger[180].id);
+  for (let i = 0; i < 3; i++) await state.loadMoreHistory(group.group_id);
+  expect(older.mock.calls[0][1]).toBe(ledger[120].id);
+  expect(rows()).toHaveLength(240);
+  expect(new Set(rows().map((x) => x.id)).size).toBe(240);
+  expect(useGroupStore.getState().chatByGroup[group.group_id].hasMoreHistory).toBe(false);
+});
+
+it("advances past an entirely overlapping history page without marking the end", async () => {
+  const state = useGroupStore.getState();
+  const current = [event(12), event(13)];
+  state.setEvents(current, group.group_id);
+  state.setHasMoreHistory(true, group.group_id);
+  older
+    .mockReset()
+    .mockResolvedValueOnce({ ok: true, result: { events: [current[1]], has_more: true } })
+    .mockResolvedValueOnce({ ok: true, result: { events: [event(11)], has_more: false } });
+  await state.loadMoreHistory(group.group_id);
+  expect(older.mock.calls.map((call) => call[1])).toEqual(["e12", "e13"]);
+  expect(rows().map((e) => e.id)).toEqual(["e11", "e12", "e13"]);
+});
+
+it("uses the host admission marker even before the Group document arrives", () => {
+  useGroupStore.setState({ groupDoc: { group_id: group.group_id } });
+  const history = createSharedHistoryBatch(group.group_id);
+  const old = { ...event(777), _shared_history: true };
+  expect(history.consume(old, false)).toBe(true);
+  expect(history.consume(event(1100), false)).toBe(false);
+  expect(rows().map((row) => row.id)).toEqual(["e777", "e1001"]);
+  expect(history.consume({ ...old, group_id: "other" }, false)).toBe(false);
+  expect(history.consume({ ...old, kind: "actor.add" }, false)).toBe(false);
+});
+
+it("keeps existing statuses, a live answer and manual reads when batches overlap", () => {
+  const item = { ...event(101), _read_status: { reader: true } };
+  const state = useGroupStore.getState();
+  state.setEvents([item, event(1001, "me")], group.group_id);
+  const history = createSharedHistoryBatch(group.group_id);
+  for (let i = 101; i <= 900; i++) history.consume(event(i), false);
+  history.flush();
+  expect(rows()).toHaveLength(801);
+  expect(rows()[0]).toBe(item);
+  expect(rows().at(-1)?.id).toBe("e1001");
+  expect(new Set(rows().map((row) => row.id)).size).toBe(801);
+});
+
+it("recovers the ledger boundary after trimming a mixed shared view", async () => {
+  const ledger = Array.from({ length: 850 }, (_, i) => event(i + 1));
+  const state = useGroupStore.getState();
+  state.setEvents(ledger, group.group_id);
+  useGroupStore.setState((s) => ({
+    chatByGroup: {
+      [group.group_id]: {
+        ...s.chatByGroup[group.group_id],
+        hasLoadedTail: true,
+        historyBefore: ledger[0].id,
+      },
+    },
+  }));
+  state.trimLiveHistory(group.group_id);
+  expect(rows()).toHaveLength(800);
+  older.mockReset().mockImplementation(async (_gid, before, limit) => {
+    const end = before ? ledger.findIndex((e) => e.id === before) : ledger.length;
+    return {
+      ok: true,
+      result: { events: ledger.slice(Math.max(0, end - limit), end), has_more: end > limit },
+    };
+  });
+  await state.loadMoreHistory(group.group_id);
+  expect(older).toHaveBeenCalledTimes(5);
+  expect(rows().map((e) => e.id)).toEqual(ledger.map((e) => e.id));
+  expect(useGroupStore.getState().chatByGroup[group.group_id].hasMoreHistory).toBe(false);
+});
+
+it("stops a repeated cursor without losing retry or resetting the visible page", async () => {
+  const state = useGroupStore.getState();
+  state.setHasMoreHistory(true, group.group_id);
+  older.mockReset().mockResolvedValue({ ok: true, result: { events: rows(), has_more: true } });
+  await state.loadMoreHistory(group.group_id);
+  expect(older).toHaveBeenCalledTimes(1);
+  const bucket = useGroupStore.getState().chatByGroup[group.group_id];
+  expect(bucket.isLoadingHistory).toBe(false);
+  expect(bucket.hasMoreHistory).toBe(true);
+  expect(rows().map((e) => e.id)).toEqual(["e1001"]);
 });

@@ -26,6 +26,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         }),
         "unattended_get" => Operation::new(Read, unattended_get),
         "unattended_update" => Operation::new(GlobalWrite, unattended_update),
+        "group_layout_update" => Operation::new(Write, group_layout_update),
         _ => return None,
     })
 }
@@ -197,6 +198,38 @@ fn unattended_update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({"unattended": unattended}))
 }
 
+/// The user's own sidebar arrangement; an Actor never changes it.
+fn group_layout_update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    if request.args.get("by").and_then(Value::as_str) != Some("user")
+        || request.args.contains_key("_cccc_native_binding")
+        || request.args.contains_key("_cccc_native_source_binding")
+        || request.args.contains_key("_cccc_web_binding")
+    {
+        return Err(OpError::new(
+            "permission_denied",
+            "only the user arranges the Group sidebar",
+        ));
+    }
+    let order = group_ids(request, "order")?;
+    let archived = group_ids(request, "archived")?;
+    if order.is_none() && archived.is_none() {
+        return Err(OpError::invalid("order or archived is required"));
+    }
+    let only_if_unset = request.args.get("only_if_unset") == Some(&Value::Bool(true));
+    let layout =
+        cccc_core::group_layout::save(home, order, archived, only_if_unset).map_err(OpError::io)?;
+    object(json!({"group_layout": layout}))
+}
+
+fn group_ids(request: &DaemonRequest, key: &str) -> Result<Option<Vec<String>>, OpError> {
+    match request.args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|_| OpError::invalid(format!("{key} must be a list of Group ids"))),
+    }
+}
+
 fn patch(request: &DaemonRequest) -> Result<Map<String, Value>, OpError> {
     request
         .args
@@ -257,6 +290,42 @@ mod tests {
                 args: args.as_object().cloned().expect("request object"),
             },
         )
+    }
+
+    #[test]
+    fn only_the_user_arranges_the_group_sidebar() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let group = GroupStore::new(home.clone())
+            .and_then(|store| store.create("one", ""))
+            .expect("group")
+            .group_id;
+        let save = |args: Value| {
+            group_layout_update(
+                &home,
+                &DaemonRequest {
+                    v: 1,
+                    op: "group_layout_update".into(),
+                    args: args.as_object().cloned().expect("request object"),
+                },
+            )
+        };
+        for args in [
+            json!({"order":[group]}),
+            json!({"by":"worker","order":[group]}),
+            json!({"by":"user","order":[group],"_cccc_native_binding":{}}),
+        ] {
+            assert_eq!(save(args).expect_err("refused").code, "permission_denied");
+        }
+        for args in [json!({"by":"user"}), json!({"by":"user","order":"g"})] {
+            assert_eq!(save(args).expect_err("invalid").code, "invalid_args");
+        }
+        let saved = save(json!({"by":"user","order":[group],"archived":null})).expect("saved");
+        assert_eq!(
+            saved["group_layout"],
+            json!({"order":[group],"archived":[]})
+        );
     }
 
     #[test]

@@ -91,6 +91,7 @@
   "groupActions": "グループ操作",
   "groupAutomation": "自動化",
   "reorderWithKeyboard": "Alt+↑ または Alt+↓ でこのグループを移動します。",
+  "groupLayoutSaveFailed": "グループの並びを保存できませんでした。もう一度お試しください。",
   "archiveGroup": "アーカイブ",
   "restoreGroup": "戻す",
   "deleteGroup": "削除",

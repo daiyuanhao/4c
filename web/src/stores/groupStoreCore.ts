@@ -84,6 +84,9 @@ export type GroupChatBucket = {
   chatWindow: ChatWindowState | null;
   chatWindowPending: ChatWindowPending | null;
   hasMoreHistory: boolean;
+  /** First chat in the server page, independent of the timestamps shown.
+   * An empty cursor asks for a fresh boundary after a shared tail was trimmed. */
+  historyBefore?: string;
   hasLoadedTail: boolean;
   isLoadingHistory: boolean;
   isChatWindowLoading: boolean;
@@ -385,6 +388,7 @@ export function getCachedGroupView(groupId: string): GroupViewSnapshot | null {
     groupContext: cloneGroupContext(cached.groupContext),
     groupSettings: cloneGroupSettings(cached.groupSettings),
     groupPresentation: cloneGroupPresentation(cached.groupPresentation),
+    historyBefore: cached.historyBefore,
     hasMoreHistory: !!cached.hasMoreHistory,
     cachedAt: cached.cachedAt,
   };
@@ -415,6 +419,7 @@ export function saveGroupView(
       patch.groupPresentation !== undefined
         ? cloneGroupPresentation(patch.groupPresentation)
         : cloneGroupPresentation(prev?.groupPresentation),
+    historyBefore: patch.historyBefore ?? prev?.historyBefore,
     hasMoreHistory:
       patch.hasMoreHistory !== undefined ? !!patch.hasMoreHistory : !!prev?.hasMoreHistory,
     cachedAt: Date.now(),
@@ -569,6 +574,7 @@ export function saveCurrentViewSnapshot(groupId: string, state: GroupStateSnapsh
     groupContext: state.groupContext,
     groupSettings: state.groupSettings,
     groupPresentation: state.groupPresentation,
+    historyBefore: bucket.historyBefore,
     hasMoreHistory: bucket.hasMoreHistory,
   });
 }
@@ -617,6 +623,7 @@ export function getGroupChatBucket(
     latestActorActivitiesByActorId: {},
     chatWindow: null,
     chatWindowPending: null,
+    historyBefore: cached?.historyBefore,
     hasMoreHistory: cached?.hasMoreHistory ?? true,
     hasLoadedTail: false,
     isLoadingHistory: false,
@@ -1019,7 +1026,11 @@ export function buildChatBucketPatch(
   const nextHasMoreHistory =
     patch.hasMoreHistory !== undefined ? patch.hasMoreHistory : prev.hasMoreHistory;
   if (patch.events !== undefined || patch.hasMoreHistory !== undefined) {
-    saveGroupView(gid, { events: nextEvents, hasMoreHistory: nextHasMoreHistory });
+    saveGroupView(gid, {
+      events: nextEvents,
+      hasMoreHistory: nextHasMoreHistory,
+      historyBefore: patch.historyBefore ?? prev.historyBefore,
+    });
   }
   return {
     chatByGroup: retainRecentChatBuckets(
@@ -1048,6 +1059,7 @@ export function buildChatBucketPatch(
             patch.chatWindowPending !== undefined
               ? patch.chatWindowPending
               : prev.chatWindowPending,
+          historyBefore: patch.historyBefore ?? prev.historyBefore,
           hasMoreHistory: nextHasMoreHistory,
           hasLoadedTail:
             patch.hasLoadedTail !== undefined ? patch.hasLoadedTail : prev.hasLoadedTail,

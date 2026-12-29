@@ -76,7 +76,7 @@ describe("reconcileLedgerTail", () => {
     const cursor = await reconcileLedgerTail("g-test", () => true, "expired", reconciled);
 
     expect(cursor).toBe("latest-fact");
-    expect(testState.setHasMoreHistory).toHaveBeenCalledWith(true, "g-test");
+    expect(testState.setHasMoreHistory).toHaveBeenCalledWith(true, "g-test", "tail-1");
     expect(testState.chatByGroup["g-test"].events.map((item) => item.id)).toContain("tail-2");
     expect(reconciled.mock.calls[0][1]).toEqual([]);
   });

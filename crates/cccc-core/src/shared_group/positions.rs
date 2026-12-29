@@ -66,11 +66,13 @@ fn entry(path: &Path) -> Entry {
     cache.entry(path.to_owned()).or_default().clone()
 }
 
-/// The first `limit` events of `author` in ledger order whose seq `wanted` accepts.
+/// Committed author sequences are ordered, even when interleaved with other
+/// authors. Seek directly to the requested prefix, including on import retries.
 pub(super) fn events(
     path: &Path,
     wire: &str,
     author: &str,
+    from_seq: u64,
     limit: usize,
     wanted: impl Fn(u64) -> bool,
 ) -> io::Result<Vec<Event>> {
@@ -78,12 +80,13 @@ pub(super) fn events(
     let mut positions = lock(&entry);
     let snapshot = Snapshot::open(path)?;
     let result = positions.read(&snapshot).and_then(|()| {
-        let locations: Vec<_> = positions
-            .events
-            .get(&(wire.to_owned(), author.to_owned()))
-            .into_iter()
-            .flatten()
-            .filter(|(seq, _)| wanted(*seq))
+        let Some(entries) = positions.events.get(&(wire.to_owned(), author.to_owned())) else {
+            return Ok(Vec::new());
+        };
+        let start = entries.partition_point(|(seq, _)| *seq < from_seq);
+        let locations: Vec<_> = entries[start..]
+            .iter()
+            .take_while(|(seq, _)| wanted(*seq))
             .take(limit)
             .map(|(_, location)| *location)
             .collect();

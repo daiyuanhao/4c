@@ -1,6 +1,7 @@
 export * from "./base";
 export * from "./groups";
 export * from "./groupCreation";
+export * from "./groupLayout";
 export * from "./voiceSecretary";
 export * from "./actors";
 export * from "./context";

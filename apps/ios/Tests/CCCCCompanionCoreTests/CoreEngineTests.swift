@@ -203,6 +203,23 @@ struct CoreEngineTests {
         #expect(sorted.map(\.kind) == [.waitingApproval, .waitingReply, .memberError])
     }
 
+    @Test("Legacy quota clocks must identify a unique reset, while an explicit instant is authoritative")
+    func validateQuotaClocks() {
+        func item(_ since: String, _ clock: String, reset: String? = nil) -> NeedsYouItem {
+            NeedsYouItem(hostId: "h", groupId: "g", actorId: "a", kind: .memberError,
+                         since: since, summary: "You've hit your 5-hour limit · resets \(clock) (America/New_York)",
+                         actionPayload: .object(reset.map { ["quota_reset_at": .string($0)] } ?? [:]))
+        }
+        let ambiguous = item("2026-11-01T04:00:00Z", "1:30am")
+        let missing = item("2026-03-08T05:30:00Z", "2:30am")
+        let explicit = item(ambiguous.since, "1:30am", reset: "2026-11-01T06:30:00Z")
+        let midnight = item("2026-12-28T04:30:00Z", "12:30am")
+        #expect(ambiguous.displaySummary == ambiguous.summary)
+        #expect(missing.displaySummary == missing.summary)
+        #expect(explicit.displaySummary != explicit.summary)
+        #expect(midnight.displaySummary != midnight.summary)
+    }
+
     @Test("Dismiss one member alert locally, retaining others, across refresh and restart")
     @MainActor
     func dismissMemberErrorAcrossRefresh() async throws {

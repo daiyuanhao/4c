@@ -1,5 +1,5 @@
 use axum::extract::{Extension, Path, Query, State};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -11,6 +11,7 @@ use crate::auth::Principal;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/groups", get(list).post(create))
+        .route("/api/v1/group-layout", put(update_layout))
         .route(
             "/api/v1/groups/{group_id}",
             get(show).put(update).delete(remove),
@@ -46,6 +47,20 @@ async fn list(
         })),
     )
     .await?;
+    // The sidebar arrangement is the instance user's own. Its absence tells a
+    // Group token or an exhibit to keep the order of its own browser; null means
+    // nothing is saved yet.
+    if principal.is_admin
+        && !state.web_mode.is_read_only()
+        && let Some(result) = response.0.get_mut("result").and_then(Value::as_object_mut)
+    {
+        match cccc_core::group_layout::load(&state.home) {
+            Ok(layout) => {
+                result.insert("group_layout".into(), json!(layout));
+            }
+            Err(error) => tracing::warn!(%error, "cannot read the Group sidebar arrangement"),
+        }
+    }
     if !principal.is_admin
         && let Some(groups) = response
             .0
@@ -60,6 +75,33 @@ async fn list(
                 .is_some_and(|group_id| principal.allows(group_id))
         });
     }
+    Ok(response)
+}
+
+#[derive(serde::Deserialize)]
+struct LayoutUpdate {
+    order: Option<Vec<String>>,
+    archived: Option<Vec<String>>,
+    #[serde(default)]
+    only_if_unset: bool,
+}
+
+async fn update_layout(
+    State(state): State<AppState>,
+    Json(update): Json<LayoutUpdate>,
+) -> ApiResult {
+    let response = call(
+        &state,
+        "group_layout_update",
+        object(json!({
+            "by": "user",
+            "order": update.order,
+            "archived": update.archived,
+            "only_if_unset": update.only_if_unset,
+        })),
+    )
+    .await?;
+    state.ledger_events.publish_layout_change();
     Ok(response)
 }
 

@@ -28,6 +28,8 @@ pub struct GlobalSettings {
         skip_serializing_if = "cccc_contracts::chet::UnattendedSettings::is_default"
     )]
     pub unattended: cccc_contracts::chet::UnattendedSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_layout: Option<crate::group_layout::GroupLayout>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }

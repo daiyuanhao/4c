@@ -13,6 +13,7 @@ import type {
   RuntimeInfo,
   StreamingActivity,
 } from "../types";
+import type { GroupLayout } from "../services/api/groupLayout";
 import type {
   ChatWindowOptions,
   ChatWindowState,
@@ -39,8 +40,7 @@ export interface GroupState {
   selectedGroupActorsHydrating: boolean;
   selectedGroupActorStatusProvisional: boolean;
 
-  setGroups: (groups: GroupMeta[]) => void;
-  setGroupOrder: (order: string[]) => void;
+  setGroups: (groups: GroupMeta[], layout?: GroupLayout) => void;
   reorderGroupsInSection: (
     section: "working" | "archived",
     fromIndex: number,
@@ -148,7 +148,7 @@ export interface GroupState {
   refreshRuntimes: () => Promise<void>;
   updateReadStatus: (eventId: string, actorId: string, groupId?: string) => void;
   updateObligationStatus: (eventId: string, patch: ObligationStatusPatch, groupId?: string) => void;
-  setHasMoreHistory: (v: boolean, groupId?: string) => void;
+  setHasMoreHistory: (v: boolean, groupId?: string, historyBefore?: string) => void;
   setIsLoadingHistory: (v: boolean, groupId?: string) => void;
   setIsChatWindowLoading: (v: boolean, groupId?: string) => void;
 

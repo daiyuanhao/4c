@@ -229,11 +229,15 @@ public struct NeedsYouItem: Codable, Sendable, Hashable, Identifiable {
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.timeZone = zone
         clock.dateFormat = parts[0].contains(":") ? (parts[0].last?.isNumber == true ? "HH:mm" : "h:mma") : "ha"
-        guard let parsed = clock.date(from: parts[0]),
-              let reset = calendar.nextDate(
-                after: start, matching: calendar.dateComponents([.hour, .minute, .second], from: parsed),
-                matchingPolicy: .strict
-              ), reset.timeIntervalSince(start) <= 5 * 3600 else { return nil }
+        guard let parsed = clock.date(from: parts[0]) else { return nil }
+        let components = calendar.dateComponents([.hour, .minute, .second], from: parsed)
+        // Match the host's single-instant rule when daylight saving time ends.
+        // A date-less wall clock must not merge two distinct quota windows.
+        func next(_ policy: Calendar.RepeatedTimePolicy) -> Date? {
+            calendar.nextDate(after: start, matching: components, matchingPolicy: .strict, repeatedTimePolicy: policy)
+        }
+        guard let reset = next(.first), reset == next(.last),
+              reset.timeIntervalSince(start) <= 5 * 3600 else { return nil }
         return reset
     }
 

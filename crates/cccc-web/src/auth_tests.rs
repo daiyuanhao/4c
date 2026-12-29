@@ -135,6 +135,11 @@ fn chet_history_and_inputs_require_administrator_authority() {
 }
 
 #[test]
+fn arranging_the_shared_group_sidebar_requires_admin() {
+    assert!(requires_admin(&Method::PUT, "/api/v1/group-layout"));
+}
+
+#[test]
 fn emptying_a_group_requires_admin() {
     for action in ["clear", "reset"] {
         assert!(requires_admin(

@@ -112,6 +112,15 @@ impl LedgerEventHub {
         receiver
     }
 
+    /// Tells the other open clients to read the Group list again. The arrangement
+    /// belongs to no Group, so no ledger records it.
+    pub(crate) fn publish_layout_change(&self) {
+        self.inner
+            .global_sender
+            .send(Event::new("group.layout", ""))
+            .ok();
+    }
+
     pub(crate) fn replay_after(
         &self,
         group_id: &str,

@@ -651,6 +651,71 @@ mod replication {
     }
 
     #[test]
+    fn interrupted_import_recovers_once_even_if_the_ledger_has_moved_on() -> std::io::Result<()> {
+        let (alice, bob) = (instance(), instance());
+        share(&alice, &[&bob]);
+        send(&alice, "user", &["user:bob"], "first");
+        send(&alice, "user", &["user:bob"], "second");
+        let wire = export(&alice.home, "g_shared", "alice", 1, 2)?;
+        let store = SharedGroupStore::new(&bob.home, "g_shared")?;
+        let lock = store.path("lock");
+        std::fs::create_dir(&lock)?;
+        assert!(import(&bob.home, "g_shared", &wire[0]).is_err());
+        assert_eq!(store.state()?.head("alice").seq, 0);
+        assert_eq!(crate::ledger::read_all(&group_ledger(&bob))?.len(), 1);
+        std::fs::remove_dir(lock)?;
+        send(&bob, "user", &["user:alice"], "meanwhile");
+        assert_eq!(
+            import(&bob.home, "g_shared", &wire[1])?,
+            ImportOutcome::Waiting
+        );
+        let mut delivered = Vec::new();
+        let result =
+            super::super::import::import_with(&bob.home, "g_shared", &wire[0], &mut |event| {
+                delivered.push(event.id.clone())
+            })?;
+        assert_eq!(result, ImportOutcome::Appended { released: 1 });
+        assert_eq!(delivered, [wire[0].id.clone(), wire[1].id.clone()]);
+        assert_eq!(
+            import(&bob.home, "g_shared", &wire[0])?,
+            ImportOutcome::AlreadyHeld
+        );
+        assert_eq!(store.state()?.head("alice").seq, 2);
+        assert_eq!(store.state()?.head("bob").seq, 1);
+        assert_eq!(crate::ledger::read_all(&group_ledger(&bob))?.len(), 3);
+        assert_eq!(export(&bob.home, "g_shared", "alice", 1, 10)?, wire);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_import_rejects_different_signed_content_at_the_same_position()
+    -> std::io::Result<()> {
+        let (alice, bob) = (instance(), instance());
+        share(&alice, &[&bob]);
+        send(&alice, "user", &["@all"], "first");
+        let mut wire = export(&alice.home, "g_shared", "alice", 1, 1)?.remove(0);
+        let store = SharedGroupStore::new(&bob.home, "g_shared")?;
+        let before = store.state()?;
+        import(&bob.home, "g_shared", &wire)?;
+        store.save_state(&before)?;
+        wire.data.insert("text".into(), json!("different"));
+        seal_event(
+            &alice.identity,
+            &mut wire,
+            "alice",
+            &ChainHead::default(),
+            Hlc { ms: 1, counter: 0 },
+        )?;
+        assert!(matches!(
+            import(&bob.home, "g_shared", &wire)?,
+            ImportOutcome::Rejected(EventChainError::Conflict { seq: 1, .. })
+        ));
+        assert_eq!(crate::ledger::read_all(&group_ledger(&bob))?.len(), 1);
+        assert_eq!(store.state()?.conflicts.get("alice"), Some(&1));
+        Ok(())
+    }
+
+    #[test]
     fn out_of_order_events_wait_and_are_released_in_order() {
         let (alice, bob) = (instance(), instance());
         share(&alice, &[&bob]);

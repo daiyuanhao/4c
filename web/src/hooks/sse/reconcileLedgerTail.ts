@@ -1,4 +1,5 @@
 import * as api from "../../services/api";
+import { firstChatId } from "../../stores/groupHistoryMerge";
 import { useGroupStore } from "../../stores";
 import type { LedgerEvent } from "../../types";
 import {
@@ -148,9 +149,9 @@ export async function reconcileLedgerTail(
   // Invalidate the filtered forward read before raw-cache trimming can hide a matching row.
   store.setEvents(nextEvents, groupId, reconciledEvents);
   if (catchup.hasMoreHistory !== null) {
-    store.setHasMoreHistory(catchup.hasMoreHistory, groupId);
+    store.setHasMoreHistory(catchup.hasMoreHistory, groupId, firstChatId(catchup.events));
   } else if (currentEvents.length + catchup.events.length > MAX_RECONCILED_EVENTS) {
-    store.setHasMoreHistory(true, groupId);
+    store.setHasMoreHistory(true, groupId, "");
   }
   for (const reconciliation of reconciliations) {
     const canonicalEventId = String(reconciliation.event.id || "").trim();

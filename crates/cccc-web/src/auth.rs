@@ -422,6 +422,7 @@ fn requires_admin(method: &Method, path: &str) -> bool {
         || path == "/api/v1/capabilities/block"
         || path == "/api/v1/capabilities/update"
         || (path == "/api/v1/groups" && *method == Method::POST)
+        || path == "/api/v1/group-layout"
         // Resetting an avatar is the same member edit a Group token may already make by
         // setting one, not a removal.
         || (*method == Method::DELETE

@@ -17,6 +17,7 @@ export type GroupViewSnapshot = {
   groupSettings: GroupSettings | null;
   groupPresentation: GroupPresentation | null;
   hasMoreHistory: boolean;
+  historyBefore?: string;
   cachedAt: number;
 };
 

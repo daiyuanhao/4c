@@ -19,6 +19,7 @@ export function mergeOlderLedgerEvents(
 // Mirror shared_group::import::authored_after. Backfill arrives on the live
 // ledger stream, but must not count as new Mail, a prompt, or a live reply.
 export function isSharedHistory(group: GroupDoc | null, event: LedgerEvent): boolean {
+  if (event._shared_history === true && event.kind === "chat.message" && event.id) return true;
   const shared = group?.shared_group;
   if (
     !group ||
@@ -37,4 +38,9 @@ export function isSharedHistory(group: GroupDoc | null, event: LedgerEvent): boo
     return false;
   const clock = /^(\d+)-\d+$/.exec(sg.hlc ?? "");
   return !!clock && Number(clock[1]) < shared.joined_ms;
+}
+
+/** Only server-ordered pages can provide a pagination cursor. */
+export function firstChatId(events: readonly LedgerEvent[]): string | undefined {
+  return events.find((event) => event.kind === "chat.message" && event.id)?.id;
 }

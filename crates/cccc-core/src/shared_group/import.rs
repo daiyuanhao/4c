@@ -325,7 +325,34 @@ fn import_one(
     }
     let mut local = wire.clone();
     localize(&mut local, own, &local_id);
-    crate::ledger::append_imported(&ledger(home, &local_id), &local)?;
+    // The ledger may already be durable even though the head write failed.
+    // Under import.lock recover that exact position, not just the last line:
+    // other authors (including us) may have appended in the meantime.
+    let path = ledger(home, &local_id);
+    let committed =
+        super::positions::events(&path, group_id, &author, meta.seq, 1, |seq| seq == meta.seq)?;
+    if let Some(first) = committed.first() {
+        if first != &local {
+            let proof = ConflictProof {
+                first: wire_form(first, own).0,
+                second: wire.clone(),
+            };
+            if record_conflict(store, &proof)? {
+                return Ok(ImportOutcome::Rejected(EventChainError::Conflict {
+                    author,
+                    seq: meta.seq,
+                }));
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "stored shared event does not match its signed position",
+            ));
+        }
+    } else {
+        crate::ledger::append_imported(&path, &local)?;
+    }
+    // Fold the idempotent card before advancing the head so failure retries it.
+    super::agents::apply(store, &author, wire)?;
     store.locked(|| {
         let mut state = store.state()?;
         state.heads.insert(author.clone(), head);
@@ -333,7 +360,6 @@ fn import_one(
         state.observe(clock);
         store.save_state(&state)
     })?;
-    super::agents::apply(store, &author, wire)?;
     appended(&local);
     Ok(ImportOutcome::Appended { released: 0 })
 }
@@ -416,8 +442,9 @@ pub fn export(
         &ledger(home, &store.local_id()?),
         group_id,
         author,
+        from_seq,
         limit,
-        |seq| seq >= from_seq && !super::store::revoked(&roster, author, seq),
+        |seq| !super::store::revoked(&roster, author, seq),
     )?;
     Ok(batch
         .into_iter()

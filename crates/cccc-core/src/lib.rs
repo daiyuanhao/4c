@@ -52,6 +52,7 @@ pub mod group_clear;
 pub mod group_copy;
 mod group_delete;
 pub mod group_disk;
+pub mod group_layout;
 pub mod group_prompts;
 pub mod group_scope;
 pub mod home;

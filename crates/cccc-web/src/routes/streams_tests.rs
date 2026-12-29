@@ -95,3 +95,26 @@ async fn reconnect_skips_stale_actor_activity_but_keeps_durable_and_live_events(
         live.push_str(std::str::from_utf8(&chunk).expect("SSE is UTF-8"));
     }
 }
+
+#[test]
+fn shared_history_is_marked_outside_the_signed_event_before_metadata_arrives() {
+    let boundary = JoinBoundary {
+        wire: "g_test".into(),
+        handle: "bob".into(),
+        joined_ms: 500,
+    };
+    let mut event = cccc_contracts::Event::new("chat.message", "g_test");
+    for (author, clock, wire, history) in [
+        ("alice", "499-1", "g_test", true),
+        ("alice", "500-0", "g_test", false),
+        ("bob", "499-1", "g_test", false),
+        ("alice", "499-1", "other", false),
+        ("alice", "bad", "g_test", false),
+    ] {
+        let sg = serde_json::json!({"author":author, "hlc":clock,"wire_group":wire});
+        event.data.insert("sg".into(), sg.clone());
+        let frame = group_ledger_event(event.clone(), true, Some(&boundary));
+        assert_eq!(frame.data["_shared_history"] == true, history);
+        assert_eq!(frame.data["data"]["sg"], sg);
+    }
+}

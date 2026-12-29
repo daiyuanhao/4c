@@ -1528,6 +1528,25 @@ Result:
 { groups: Array<Record<string, unknown>> } // includes at least group_id/title/created_at/updated_at + running/state
 ```
 
+#### `group_layout_update`
+
+Args:
+```ts
+{ by: "user"; order?: string[]; archived?: string[]; only_if_unset?: boolean }
+```
+
+Result:
+```ts
+{ group_layout: { order: string[]; archived: string[] } }
+```
+
+Saves how this instance's user arranges the Group sidebar, for every client of
+the instance. A list that is left out is kept; unknown and repeated Group IDs are
+dropped. With `only_if_unset` an arrangement that is already saved is returned
+unchanged. Only the user may call it. It is not recorded in any Group ledger. The
+Web `GET /api/v1/groups` returns it to administrators as `group_layout`, `null`
+until the first save, and a save sends a `group.layout` global event.
+
 #### `registry_reconcile`
 
 Scan registry entries for missing/corrupt groups, and optionally remove missing entries.

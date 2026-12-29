@@ -8,6 +8,7 @@ const GLOBAL_REFRESH_EVENT_KINDS = new Set([
   "group.start",
   "group.stop",
   "group.set_state",
+  "group.layout",
   "actor.remove",
   "actor.start",
   "actor.stop",

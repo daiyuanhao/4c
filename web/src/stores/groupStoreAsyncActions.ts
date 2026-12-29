@@ -55,7 +55,8 @@ import type {
   GroupState,
 } from "./groupStoreTypes";
 import { useComposerStore } from "./useComposerStore";
-import { isSharedHistory, mergeOlderLedgerEvents } from "./groupHistoryMerge";
+import { beginGroupLayoutRead } from "./groupLayoutSync";
+import { firstChatId, isSharedHistory, mergeOlderLedgerEvents } from "./groupHistoryMerge";
 import { getGroupWarmupRead, startGroupWarmupRead } from "./groupWarmupRead";
 import { recordMessageJumpFailure } from "../features/pushNotifications/messageJumpTrace";
 import {
@@ -210,6 +211,7 @@ export function createGroupStoreAsyncActions(
       }
       const selectedAtRequestStart = String(get().selectedGroupId || "").trim();
       try {
+        const applyGroupList = beginGroupLayoutRead(get);
         const request = api.fetchGroups();
         setRefreshGroupsInFlight(request);
         const resp = await request;
@@ -224,7 +226,7 @@ export function createGroupStoreAsyncActions(
             return;
           }
 
-          get().setGroups(next);
+          applyGroupList(next, resp.result.group_layout);
 
           const cur = String(get().selectedGroupId || "").trim();
           const curExists = !!cur && next.some((g) => String(g.group_id || "") === cur);
@@ -478,6 +480,7 @@ export function createGroupStoreAsyncActions(
         const cachePatch: Partial<Omit<GroupViewSnapshot, "cachedAt">> = {};
         if (patch.events !== undefined) cachePatch.events = patch.events;
         if (patch.hasMoreHistory !== undefined) cachePatch.hasMoreHistory = patch.hasMoreHistory;
+        if (patch.historyBefore !== undefined) cachePatch.historyBefore = patch.historyBefore;
         if (Object.keys(cachePatch).length > 0) {
           saveGroupView(gid, cachePatch);
         }
@@ -499,6 +502,7 @@ export function createGroupStoreAsyncActions(
           groupSettings: primedState.groupSettings,
           groupPresentation: primedState.groupPresentation,
           hasMoreHistory: chatBucket.hasMoreHistory,
+          historyBefore: chatBucket.historyBefore,
         });
         if (isLatestSelection()) {
           set({
@@ -560,6 +564,7 @@ export function createGroupStoreAsyncActions(
                 chatWindow: null,
                 chatWindowPending: null,
                 hasMoreHistory: false,
+                historyBefore: "",
                 hasLoadedTail: true,
                 isLoadingHistory: false,
                 isChatWindowLoading: false,
@@ -594,6 +599,7 @@ export function createGroupStoreAsyncActions(
           commitChatPatch({
             events: mergedEvents,
             hasMoreHistory: !!tail.result.has_more,
+            historyBefore: firstChatId(tail.result.events),
             hasLoadedTail: true,
           });
           void hydrateTailStatuses(mergedEvents).catch((error) => {
@@ -759,6 +765,7 @@ export function createGroupStoreAsyncActions(
         if (tail.ok) {
           patch.events = projectCrossGroupReceipts(filterUiEvents(tail.result.events || []));
           patch.hasMoreHistory = !!tail.result.has_more;
+          patch.historyBefore = firstChatId(tail.result.events);
         }
         if (actorsResp.ok) {
           patch.actors = mergeShownActors(
@@ -781,33 +788,43 @@ export function createGroupStoreAsyncActions(
       const bucket = getGroupChatBucket(get().chatByGroup, gid);
       if (bucket.isLoadingHistory || !bucket.hasMoreHistory) return false;
 
-      const chatMessages = bucket.events.filter((event) => event.kind === "chat.message");
-      const firstEvent = chatMessages[0];
-      if (!firstEvent?.id) return false;
+      let before = bucket.historyBefore ?? firstChatId(bucket.events);
+      if (before === undefined) return false;
 
       set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: true }) ?? state);
       try {
-        const resp = await api.fetchOlderMessages(gid, String(firstEvent.id), 50);
-        if (resp.ok) {
-          const olderChatEvents = projectFetchedChatEvents(resp.result.events || []);
-          const currentBucket = getGroupChatBucket(get().chatByGroup, gid);
-          const merged = mergeOlderLedgerEvents(currentBucket.events, olderChatEvents);
-          const exhaustedHistory = olderChatEvents.length === 0 || merged.added === 0;
-          // Atomic update: merge events + clear isLoadingHistory in a single set()
-          // to avoid an intermediate rerender where events changed but isLoadingHistory
-          // is still true, which would cause useLayoutEffect to skip scroll compensation
-          // while the virtualizer already re-measured with the new (prepended) messages.
+        // Overlapping pages are normal after a backfill or a reconnect. Follow
+        // the server cursor until we actually add a row or reach the end.
+        const visited = new Set<string>();
+        while (!visited.has(before)) {
+          visited.add(before);
+          const resp = await api.fetchOlderMessages(
+            gid,
+            before,
+            before && visited.size === 1 ? 50 : 200,
+          );
+          if (!resp.ok) break;
+          const page = projectFetchedChatEvents(resp.result.events || []);
+          const cursor = firstChatId(page);
+          const current = getGroupChatBucket(get().chatByGroup, gid);
+          const merged = mergeOlderLedgerEvents(current.events, page);
+          if (merged.added === 0 && resp.result.has_more && cursor) {
+            before = cursor;
+            continue;
+          }
+          // Clear loading with the prepend so virtualization can preserve its anchor.
           set(
             (state) =>
               buildChatBucketPatch(state, gid, {
                 events: merged.events,
-                hasMoreHistory: exhaustedHistory ? false : !!resp.result.has_more,
+                historyBefore: cursor,
+                hasMoreHistory: !!cursor && !!resp.result.has_more,
                 isLoadingHistory: false,
               }) ?? state,
           );
-        } else {
-          set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: false }) ?? state);
+          return;
         }
+        set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: false }) ?? state);
       } catch {
         set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: false }) ?? state);
       }

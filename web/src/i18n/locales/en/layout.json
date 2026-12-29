@@ -91,6 +91,7 @@
   "groupActions": "Group actions",
   "groupAutomation": "Automation",
   "reorderWithKeyboard": "Press Alt+Up or Alt+Down to move this group.",
+  "groupLayoutSaveFailed": "Couldn't save the group order. Try again.",
   "archiveGroup": "Archive",
   "restoreGroup": "Restore",
   "deleteGroup": "Delete",

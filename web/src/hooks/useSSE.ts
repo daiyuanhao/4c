@@ -207,7 +207,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     }
   }
 
-  async function reconcileGroupLedger(groupId: string) {
+  async function reconcileGroupLedger(groupId: string, scopeReady: Promise<void>) {
     const syncs = ledgerSyncsByGroupRef.current;
     const visit = groupVisitRef.current;
     const isCurrentVisit = () =>
@@ -217,6 +217,18 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     syncs.set(groupId, (syncs.get(groupId) || 0) + 1);
     try {
       const startCursor = String(ledgerCursorByGroupRef.current.get(groupId) || "").trim();
+      // HTTP forward catch-up has no subscription marker. Hold the saved
+      // cursor across the metadata read so a concurrent live event cannot
+      // move it past messages missed while offline.
+      const store = useGroupStore.getState();
+      if (
+        startCursor &&
+        !store.groupDoc?.shared_group &&
+        store.groups.some((g) => g.group_id === groupId && g.shared)
+      ) {
+        await scopeReady;
+        if (!isCurrentVisit()) return;
+      }
       const nextCursor = await reconcileLedgerTail(
         groupId,
         isCurrentVisit,
@@ -270,13 +282,13 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     }
   }
 
-  async function resyncAfterReconnect(groupId: string) {
+  async function resyncAfterReconnect(groupId: string, scopeReady: Promise<void>) {
     const visit = groupVisitRef.current;
     // A backlog change made while the stream was down left no event here.
     signalBacklogChanged(groupId);
     await runReconnectCatchup(groupId, {
       invalidateContextRead: api.invalidateContextRead,
-      reconcileLedgerTail: reconcileGroupLedger,
+      reconcileLedgerTail: (id) => reconcileGroupLedger(id, scopeReady),
       refreshActors: (id, opts) =>
         groupVisitRef.current === visit &&
         selectedGroupIdRef.current === id &&
@@ -1182,15 +1194,15 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       hasConnectedOnceRef.current = true;
       needsVisibilityCatchupRef.current = false;
       // Group scope changes may have happened before this subscription opened.
-      void refreshGroupScope(groupId);
+      const scopeReady = refreshGroupScope(groupId).catch(() => {});
 
       // New ledger subscriptions start at EOF, so every reconnect needs a
       // cursor-based catch-up to cover the disconnect window. The first
       // connection also establishes the durable boundary used by later tabs.
       if (isReconnect) {
-        void resyncAfterReconnect(groupId);
+        void resyncAfterReconnect(groupId, scopeReady);
       } else {
-        void reconcileGroupLedger(groupId).then(() => {
+        void reconcileGroupLedger(groupId, scopeReady).then(() => {
           // A snapshot can win the race with a live Mail or queue event.
           // Its duplicate will not increment badges, so refresh their source
           // of truth after the snapshot has settled.

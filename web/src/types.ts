@@ -375,6 +375,7 @@ export type ConnectDeliveryStatus = {
 };
 
 export type LedgerEvent = {
+  _shared_history?: boolean;
   id?: string;
   ts?: string;
   kind?: string;

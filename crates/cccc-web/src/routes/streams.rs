@@ -26,14 +26,64 @@ fn should_replay_group_event(event: &cccc_contracts::Event) -> bool {
     event.kind != ACTOR_ACTIVITY_EVENT_KIND
 }
 
-fn group_ledger_event(mut event: cccc_contracts::Event, restrict: bool) -> StreamEvent {
+// Capture the replica boundary once per subscription. A newly opened client
+// can receive history before its group_show request finishes.
+struct JoinBoundary {
+    wire: String,
+    handle: String,
+    joined_ms: u64,
+}
+
+impl JoinBoundary {
+    fn load(home: &cccc_core::HomeLayout, group_id: &str) -> Option<Self> {
+        let group = cccc_core::GroupStore::new(home.clone())
+            .ok()?
+            .load(group_id)
+            .ok()?;
+        let shared = group
+            .extra
+            .get(cccc_core::shared_group::store::SHARED_GROUP_KEY)?;
+        Some(Self {
+            wire: shared["wire_group"].as_str().unwrap_or(group_id).to_owned(),
+            handle: shared["handle"].as_str()?.to_owned(),
+            joined_ms: shared["joined_ms"].as_u64().filter(|ms| *ms > 0)?,
+        })
+    }
+
+    fn contains(&self, event: &cccc_contracts::Event) -> bool {
+        if event.kind != "chat.message" {
+            return false;
+        }
+        let Some(meta) = event.data.get("sg") else {
+            return false;
+        };
+        meta["wire_group"].as_str().unwrap_or(&event.group_id) == self.wire
+            && meta["author"]
+                .as_str()
+                .is_some_and(|author| author != self.handle)
+            && meta["hlc"]
+                .as_str()
+                .and_then(cccc_core::shared_group::Hlc::parse)
+                .is_some_and(|clock| clock.ms < self.joined_ms)
+    }
+}
+
+fn group_ledger_event(
+    mut event: cccc_contracts::Event,
+    restrict: bool,
+    boundary: Option<&JoinBoundary>,
+) -> StreamEvent {
     if restrict {
         cccc_core::ledger::restrict_browser_delivery_event(&mut event);
     }
     let contains_browser_diagnostics =
         !restrict && cccc_core::ledger::has_browser_delivery_diagnostics(&event);
     let id = event.id.clone();
+    let historical = boundary.is_some_and(|boundary| boundary.contains(&event));
     let mut message = StreamEvent::new(GROUP_LEDGER_EVENT_NAME, event).with_id(id);
+    if historical {
+        message.data["_shared_history"] = serde_json::Value::Bool(true);
+    }
     message.contains_browser_diagnostics = contains_browser_diagnostics;
     message
 }
@@ -201,6 +251,11 @@ pub(super) fn group_source(
     let shutdown_guard = state.shutdown.clone();
     let mut shutdown = state.shutdown.subscribe();
     let stream = async_stream::stream! {
+        let boundary = {
+            let home = state.home.clone();
+            let id = group_id.clone();
+            tokio::task::spawn_blocking(move || JoinBoundary::load(&home, &id)).await.ok().flatten()
+        };
         let _shutdown_guard = shutdown_guard;
         let mut access_poll = tokio::time::interval(LIVE_ACCESS_INTERVAL);
         access_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -242,7 +297,7 @@ pub(super) fn group_source(
                     cursor.clone_from(&event.id);
                     remember_replayed(&mut replayed, &mut replayed_order, &event.id);
                     if should_replay_group_event(&event) {
-                        yield Ok(group_ledger_event(event, restrict));
+                        yield Ok(group_ledger_event(event, restrict, boundary.as_ref()));
                     }
                 }
                 if count < 2048 { break; }
@@ -267,7 +322,7 @@ pub(super) fn group_source(
                         continue;
                     }
                     cursor.clone_from(&event.id);
-                    yield Ok(group_ledger_event(event, restrict));
+                    yield Ok(group_ledger_event(event, restrict, boundary.as_ref()));
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     if cursor.is_empty() {
@@ -296,7 +351,7 @@ pub(super) fn group_source(
                             cursor.clone_from(&event.id);
                             remember_replayed(&mut replayed, &mut replayed_order, &event.id);
                             if should_replay_group_event(&event) {
-                                yield Ok(group_ledger_event(event, restrict));
+                                yield Ok(group_ledger_event(event, restrict, boundary.as_ref()));
                             }
                         }
                         if count < 2048 { break; }

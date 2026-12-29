@@ -48,6 +48,7 @@ import {
   updateReadThroughIndex,
 } from "./groupStoreCore";
 import { createGroupStoreAsyncActions } from "./groupStoreAsyncActions";
+import { saveGroupLayoutChange } from "./groupLayoutSync";
 import type { GroupState } from "./groupStoreTypes";
 import { useComposerStore } from "./useComposerStore";
 import { retireGroupEditors } from "./useModalStore";
@@ -192,18 +193,14 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   selectedGroupActorStatusProvisional: false,
 
   // Sync actions
-  setGroups: (groups) => {
-    const storedOrder = get().groupOrder;
-    const storedArchived = get().archivedGroupIds;
+  setGroups: (groups, layout) => {
+    const storedOrder = layout?.order ?? get().groupOrder;
+    const storedArchived = layout?.archived ?? get().archivedGroupIds;
     const mergedOrder = mergeGroupOrder(storedOrder, groups);
     const mergedArchived = mergeArchivedGroupIds(storedArchived, groups);
     saveGroupOrder(mergedOrder);
     saveArchivedGroupIds(mergedArchived);
     set({ groups, groupsLoaded: true, groupOrder: mergedOrder, archivedGroupIds: mergedArchived });
-  },
-  setGroupOrder: (order) => {
-    saveGroupOrder(order);
-    set({ groupOrder: order });
   },
   reorderGroupsInSection: (section, fromIndex, toIndex) => {
     const { groupOrder, archivedGroupIds } = get();
@@ -215,20 +212,29 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     if (nextOrder === groupOrder) return;
     saveGroupOrder(nextOrder);
     set({ groupOrder: nextOrder });
+    saveGroupLayoutChange(
+      get,
+      { order: groupOrder, archived: archivedGroupIds },
+      { order: nextOrder },
+    );
   },
   archiveGroup: (groupId) => {
     const gid = String(groupId || "").trim();
     if (!gid) return;
-    const next = normalizeGroupIdList([...get().archivedGroupIds, gid]);
+    const { groupOrder: order, archivedGroupIds: archived } = get();
+    const next = normalizeGroupIdList([...archived, gid]);
     saveArchivedGroupIds(next);
     set({ archivedGroupIds: next });
+    saveGroupLayoutChange(get, { order, archived }, { archived: next });
   },
   restoreGroup: (groupId) => {
     const gid = String(groupId || "").trim();
     if (!gid) return;
-    const next = get().archivedGroupIds.filter((id) => id !== gid);
+    const { groupOrder: order, archivedGroupIds: archived } = get();
+    const next = archived.filter((id) => id !== gid);
     saveArchivedGroupIds(next);
     set({ archivedGroupIds: next });
+    saveGroupLayoutChange(get, { order, archived }, { archived: next });
   },
   getOrderedGroups: () => {
     const { groups, groupOrder, selectedGroupId, groupDoc, actors } = get();
@@ -421,7 +427,13 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       // fetchOlderMessages needs a real chat ID, even in a long burst of receipts.
       const first = events.find((event) => event.kind === "chat.message");
       if (!first || !durable(first)) return state;
-      return buildChatBucketPatch(state, groupId, { events, hasMoreHistory: true }) ?? state;
+      // The display order of a shared Group need not be ledger order. Rebase
+      // only on the next older-page request, never during live delivery.
+      const historyBefore = state.groupDoc?.shared_group ? "" : first.id;
+      return (
+        buildChatBucketPatch(state, groupId, { events, hasMoreHistory: true, historyBefore }) ??
+        state
+      );
     }),
   appendEvent: (event, groupId) =>
     set((state) => {
@@ -1011,11 +1023,12 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       );
       return patch ? (buildChatBucketPatch(state, gid, patch) ?? state) : state;
     }),
-  setHasMoreHistory: (value, groupId) =>
+  setHasMoreHistory: (value, groupId, historyBefore) =>
     set(
       (state) =>
         buildChatBucketPatch(state, resolveChatGroupId(state, groupId), {
           hasMoreHistory: value,
+          historyBefore,
         }) ?? state,
     ),
   setIsLoadingHistory: (value, groupId) =>
