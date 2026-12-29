@@ -792,4 +792,33 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
     expect(host.querySelector('[data-chet-group-chip-qualifier="g_old_1"]')).toBeNull();
     expect(host.querySelector('[data-chet-group-chip-qualifier="g_old_2"]')).toBeNull();
   });
+
+  it("keeps linked group strip buttons compact under pointer:coarse touch rules", async () => {
+    const { ChetLinkedGroupsStrip } = await import("./ChetLinkedGroupsBar");
+    await act(async () =>
+      root.render(
+        <ChetLinkedGroupsStrip
+          linkedGroups={[{ group_id: "g_1", group_title: "ts-im", scope_key: "s1" }]}
+          error={null}
+          pickerOpen={false}
+          onPickerOpenChange={vi.fn()}
+          onToggleGroup={vi.fn()}
+          onOpenGroup={vi.fn()}
+          onRemove={vi.fn()}
+          onDismissError={vi.fn()}
+        />,
+      ),
+    );
+    const chip = host.querySelector<HTMLElement>('[data-chet-linked-chip="g_1"]')!;
+    const openBtn = host.querySelector<HTMLButtonElement>('[data-chet-linked-open="g_1"]')!;
+    const removeBtn = host.querySelector<HTMLButtonElement>('[data-chet-linked-remove="g_1"]')!;
+    const addBtn = host.querySelector<HTMLButtonElement>("[data-chet-linked-groups-add]")!;
+
+    expect(chip.className).toContain("h-6");
+    for (const button of [openBtn, removeBtn, addBtn]) {
+      expect(button.className).toContain("!min-h-0");
+      expect(button.className).toContain("!min-w-0");
+      expect(button.className).toContain("items-center");
+    }
+  });
 });

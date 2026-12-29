@@ -905,7 +905,7 @@ export function ChatComposer({
   const composerTextLayout = classNames(
     "whitespace-pre-wrap break-words",
     compactViewport ? "py-1.5" : "py-3",
-    showSuggestedUserMessage ? "pl-11 pr-4" : compactViewport ? "px-3" : "px-4",
+    showSuggestedUserMessage ? "pl-11 pr-4" : compactViewport ? "px-2.5" : "px-4",
   );
   const compact = Boolean(
     compactMode &&
@@ -1040,8 +1040,8 @@ export function ChatComposer({
   useComposerTextareaAutoResize({
     composerRef,
     value: composerText,
-    minHeight: compact ? 44 : minComposerHeight,
-    maxHeight: compact ? 44 : maxComposerHeight,
+    minHeight: compact ? 36 : minComposerHeight,
+    maxHeight: compact ? 36 : maxComposerHeight,
   });
 
   const focusSelectedRecipient = () => {
@@ -1151,7 +1151,7 @@ export function ChatComposer({
     [composerRuntimeTarget, selectedGroupId, t],
   );
   const composerToolButtonClassName = classNames(
-    "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
+    "relative flex h-8 w-8 !min-h-8 !min-w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 after:absolute after:-inset-1.5 after:content-[''] disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60 @min-[480px]/composer:h-9 @min-[480px]/composer:w-9 @min-[480px]/composer:!min-h-9 @min-[480px]/composer:!min-w-9 @min-[480px]/composer:after:inset-0",
     !attachDisabled
       ? isDark
         ? "hover:bg-white/10 hover:text-[var(--color-text-primary)]"
@@ -1183,13 +1183,14 @@ export function ChatComposer({
         }
       }}
       onClickCapture={(event) => {
-        // 紧凑态下点击原生 <label data-composer-attach> 不在此刻触发展开重排，
-        // 避免 iOS Safari/WKWebView 吞掉系统文件选择器手势；选完文件后由 composerFiles>0 自然展开。
+        // 紧凑态下点击原生 <label data-composer-attach> 或模型快切胶囊不在此刻触发展开重排，
+        // 避免 iOS Safari/WKWebView 吞掉系统文件选择器手势或导致模型快切浮层锚点跳动。
         if (
           compact &&
           event.target instanceof Element &&
           event.target.closest("button") &&
-          !event.target.closest("[data-composer-attach]")
+          !event.target.closest("[data-composer-attach]") &&
+          !event.target.closest("[data-composer-runtime-pill]")
         ) {
           // Let the first tap reach the compact control before the layout moves.
           setExpandedGroup(selectedGroupId);
@@ -1255,7 +1256,8 @@ export function ChatComposer({
               {quotedPresentationRefLabel}
             </span>
             <button
-              className="rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
+              type="button"
+              className="shrink-0 !h-7 !w-7 !min-h-7 !min-w-7 inline-flex items-center justify-center rounded-full text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
               onClick={onClearQuotedPresentationRef}
               title={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
               aria-label={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
@@ -1277,7 +1279,8 @@ export function ChatComposer({
               {quotedVoiceDocumentRefLabel}
             </span>
             <button
-              className="rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
+              type="button"
+              className="shrink-0 !h-7 !w-7 !min-h-7 !min-w-7 inline-flex items-center justify-center rounded-full text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
               onClick={onClearQuotedVoiceDocumentRef}
               title={t("voiceSecretaryRemoveQuotedDocument", {
                 defaultValue: "Remove quoted document",
@@ -1354,7 +1357,7 @@ export function ChatComposer({
                 </span>
                 <button
                   type="button"
-                  className="font-medium text-[var(--color-text-primary)] underline underline-offset-2"
+                  className="!min-h-0 !min-w-0 font-medium text-[var(--color-text-primary)] underline underline-offset-2"
                   onClick={() => useModalStore.getState().openActorEditor(retiredRecipients[0])}
                 >
                   {t("retiredRecipientsAction")}
@@ -1423,20 +1426,19 @@ export function ChatComposer({
                   )}
                   style={{
                     minHeight: compact
-                      ? "44px"
+                      ? "36px"
                       : showTypingPlaceholder
                         ? `max(${hintMinHeight}px, ${expandedMinHeight})`
                         : expandedMinHeight,
-                    maxHeight: compact ? "44px" : expandedMaxHeight,
+                    maxHeight: compact ? "36px" : expandedMaxHeight,
                     fontSize: `${composerFontSize}px`,
                     lineHeight: `${composerLineHeight}px`,
                     border: "none",
                     outline: "none",
                     boxShadow: "none",
-                    // A textarea draws its text from the top: the compact row centres its one
-                    // line in the 44px beside the keys, whatever the text size.
+                    // 紧凑态保持完整宽度单行输入，纵向居中贴合下方统一工具栏。
                     ...(compact
-                      ? { padding: `${Math.max(0, (44 - composerLineHeight) / 2)}px 6px` }
+                      ? { padding: `${Math.max(0, (36 - composerLineHeight) / 2)}px 10px` }
                       : {}),
                   }}
                   placeholder={composerPlaceholder}
@@ -1491,7 +1493,7 @@ export function ChatComposer({
                   <button
                     type="button"
                     className={classNames(
-                      "touch-target-sm absolute left-3 top-3 z-10 flex h-6 w-6 items-center justify-center rounded-md transition-colors",
+                      "absolute left-3 top-3 z-10 flex h-6 w-6 !min-h-0 !min-w-0 items-center justify-center rounded-md transition-colors after:absolute after:-inset-1.5 after:content-['']",
                       isDark
                         ? "text-white/45 hover:bg-white/10 hover:text-white/75"
                         : "text-gray-400 hover:bg-black/[0.06] hover:text-gray-600",
@@ -1567,13 +1569,13 @@ export function ChatComposer({
             <div
               data-composer-action-bar
               className={classNames(
-                "flex flex-wrap items-center gap-1.5 px-1.5 @max-[320px]/composer:gap-x-1 @max-[320px]/composer:px-1 @min-[480px]/composer:flex-nowrap @min-[480px]/composer:justify-between @min-[480px]/composer:gap-2 @min-[480px]/composer:px-2",
-                compactViewport ? "pb-1.5 pt-0" : "pb-2 pt-1",
+                "flex flex-nowrap items-center justify-between gap-1.5 px-1.5 @max-[320px]/composer:gap-1 @max-[320px]/composer:px-1 @min-[480px]/composer:gap-2 @min-[480px]/composer:px-2",
+                compactViewport ? "pb-1.5 pt-0.5" : "pb-2 pt-1",
               )}
             >
               <div
                 data-composer-action-group
-                className="contents @min-[480px]/composer:flex @min-[480px]/composer:min-w-0 @min-[480px]/composer:flex-1 @min-[480px]/composer:items-center @min-[480px]/composer:gap-1.5"
+                className="flex min-w-0 shrink-0 items-center gap-1 @min-[480px]/composer:flex-1 @min-[480px]/composer:gap-1.5"
               >
                 <label
                   htmlFor={attachDisabled ? undefined : fileInputId}
@@ -1625,7 +1627,10 @@ export function ChatComposer({
                   {t("workView.memberWaking", { name: directMemberDisplayName })}
                 </span>
               ) : null}
-              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 @min-[480px]/composer:ml-0">
+              <div
+                data-composer-trailing
+                className="ml-auto flex min-w-0 flex-initial items-center gap-1.5 @min-[480px]/composer:ml-0 @min-[480px]/composer:shrink-0"
+              >
                 {composerRuntimeTarget ? (
                   <ComposerModelQuickSwitch
                     key={JSON.stringify([

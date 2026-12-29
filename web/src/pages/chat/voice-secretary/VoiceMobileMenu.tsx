@@ -104,7 +104,7 @@ export function VoiceMobileMenu(props: Props) {
             ref={triggerRef}
             variant="ghost"
             size="iconTouch"
-            className="h-[44px] w-9 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] @min-[600px]/composer:h-8 @min-[600px]/composer:w-5"
+            className="relative !h-8 !w-6 !min-h-8 !min-w-6 rounded-full text-[var(--color-text-muted)] after:absolute after:-inset-y-1.5 after:-inset-x-1 after:content-[''] hover:text-[var(--color-text-primary)] @min-[600px]/composer:!h-8 @min-[600px]/composer:!w-5 @min-[600px]/composer:!min-w-5 @min-[600px]/composer:after:inset-0"
             disabled={props.disabled}
             aria-label={label}
             title={label}

@@ -1,15 +1,11 @@
-/* The same controls stay mounted when the empty touch composer is compact.
-   Its one row holds attach, the input and voice; Send returns with
-   the full layout, since an empty compact draft has nothing to send. */
-[data-composer-compact="true"] [data-composer-inner] {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center;
-}
+/* 触屏空闲紧凑态与 Chet 手机输入栏保持一致的清晰垂直结构：
+   上方完整宽度输入区，下方统一单行工具栏（左附件、右模型胶囊 + 语音键）；
+   隐藏次要语音选项与空草稿时的发送键，点击展开后平滑恢复完整工具栏且不折行。 */
 [data-composer-compact="true"] [data-composer-recipient-row]:not([data-shared-chat]),
 [data-composer-compact="true"] [data-voice-mobile-status-slot]:empty,
 [data-composer-compact="true"] [data-composer-send-control],
 [data-composer-compact="true"] [data-composer-voice] .voice-mobile-only,
+[data-composer-compact="true"] [data-composer-voice] [data-voice-row-more],
 [data-composer-compact="true"] [data-composer-voice] .voice-desktop-controls {
   display: none;
 }
@@ -18,21 +14,7 @@
 [data-composer-send-icon="preview"] {
   display: none;
 }
-[data-composer-compact="true"] [data-voice-mobile-status-slot]:not(:empty) {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-[data-composer-compact="true"] [data-composer-action-bar],
-[data-composer-compact="true"] [data-composer-action-group] {
-  display: contents;
-}
-[data-composer-compact="true"] [data-composer-attach] {
-  grid-column: 1;
-  grid-row: 1;
-}
 [data-composer-compact="true"] [data-composer-input] {
-  grid-column: 2;
-  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -41,31 +23,48 @@
   min-width: 0;
   flex: 1;
 }
+[data-composer-compact="true"] [data-composer-action-group] {
+  display: contents;
+}
+[data-composer-compact="true"] [data-composer-attach] {
+  order: 1;
+}
+[data-composer-compact="true"] [data-composer-trailing] {
+  order: 2;
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+}
 [data-composer-compact="true"] [data-composer-voice] {
-  grid-column: 3;
-  grid-row: 1;
+  order: 3;
+  flex-shrink: 0;
 }
 [data-composer-compact="true"] [data-voice-assistant-row-control] {
-  width: 44px;
-  height: 44px;
+  width: 2rem;
+  height: 2rem;
   padding: 0;
   border: 0;
 }
 [data-composer-compact="true"] [data-composer-voice] > button {
-  width: 44px;
-  height: 44px;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  min-height: 2rem;
   overflow: hidden;
   font-size: 0;
 }
-/* 保留 44px 触摸热区的同时，把视觉收口为 26px 居中胶囊，避免方框上下顶死输入框。 */
+/* 保留舒适触摸热区的同时，把视觉收口为 24px 居中胶囊，避免方框上下顶死输入框。 */
 .compact-composer-recipients {
+  position: relative;
   display: inline-flex;
-  height: 44px;
+  height: 1.75rem;
   max-width: 48%;
-  min-width: 44px;
+  min-width: 0;
+  min-height: 0;
   flex: 0 1 auto;
   align-items: center;
   justify-content: center;
+  margin-left: 0.5rem;
   border: 0;
   background: transparent;
   padding: 0;
@@ -73,10 +72,15 @@
   font-size: 0.75rem;
   line-height: 1;
 }
+.compact-composer-recipients::after {
+  content: "";
+  position: absolute;
+  inset: -0.5rem -0.25rem;
+}
 .compact-composer-recipients span {
   display: inline-flex;
   align-items: center;
-  height: 26px;
+  height: 1.5rem;
   max-width: 100%;
   padding: 0 0.625rem;
   border-radius: 9999px;

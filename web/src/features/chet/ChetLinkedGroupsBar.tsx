@@ -163,7 +163,7 @@ function ChetLinkedGroupsPopover({
                   setQuery("");
                   searchInputRef.current?.focus();
                 }}
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                className="relative inline-flex h-5 w-5 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full text-[var(--color-text-muted)] after:absolute after:-inset-2 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
               >
                 <X size={12} aria-hidden="true" />
               </button>
@@ -401,7 +401,7 @@ export function ChetLinkedGroupsStrip({
               role="list"
               aria-label={t("modals:chet.linkedGroups.title")}
               data-chet-linked-groups-scroll
-              className="-my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1 pr-1 whitespace-nowrap scrollbar-none"
+              className="-my-1.5 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1.5 pr-1 whitespace-nowrap scrollbar-hide"
             >
               {linkedGroups.map((group) => {
                 const label = group.group_title?.trim() || group.group_id;
@@ -425,7 +425,7 @@ export function ChetLinkedGroupsStrip({
                     key={group.group_id}
                     role="listitem"
                     data-chet-linked-chip={group.group_id}
-                    className="inline-flex shrink-0 items-center rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-xs leading-5 text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-focus)]/60"
+                    className="inline-flex h-6 shrink-0 items-center rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-xs leading-none text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-focus)]/60"
                   >
                     {onOpenGroup ? (
                       <button
@@ -434,7 +434,8 @@ export function ChetLinkedGroupsStrip({
                         onClick={() => onOpenGroup(group.group_id)}
                         title={t("modals:chet.linkedGroups.open", { name: accessibleName })}
                         className={classNames(
-                          "inline-flex max-w-[15rem] items-baseline py-0.5 pl-2.5 text-left font-medium text-[var(--color-text-primary)] transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--color-text-secondary)]",
+                          // 压制全局 pointer:coarse 44px 最小宽高，改用透明伪元素保留舒适纵向触控热区。
+                          "relative inline-flex h-full !min-h-0 !min-w-0 max-w-[15rem] items-center pl-2.5 text-left font-medium leading-none text-[var(--color-text-primary)] transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--color-text-secondary)]",
                           webReadOnly ? "pr-2.5 rounded-full" : "pr-1 rounded-l-full",
                         )}
                       >
@@ -444,7 +445,7 @@ export function ChetLinkedGroupsStrip({
                       <span
                         title={accessibleName}
                         className={classNames(
-                          "inline-flex max-w-[15rem] items-baseline py-0.5 pl-2.5 font-medium text-[var(--color-text-primary)]",
+                          "inline-flex h-full max-w-[15rem] items-center pl-2.5 font-medium leading-none text-[var(--color-text-primary)]",
                           webReadOnly ? "pr-2.5" : "pr-1",
                         )}
                       >
@@ -458,7 +459,7 @@ export function ChetLinkedGroupsStrip({
                         aria-label={t("modals:chet.linkedGroups.remove", { name: accessibleName })}
                         title={t("modals:chet.linkedGroups.remove", { name: accessibleName })}
                         onClick={() => onRemove(group.group_id)}
-                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-r-full pr-0.5 text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--color-text-secondary)]"
+                        className="relative inline-flex h-full w-6 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-r-full pr-0.5 text-[var(--color-text-muted)] transition-colors after:absolute after:-inset-y-2 after:-right-1.5 after:left-0 after:content-[''] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--color-text-secondary)]"
                       >
                         <X size={12} aria-hidden="true" />
                       </button>
@@ -485,7 +486,7 @@ export function ChetLinkedGroupsStrip({
                       aria-label={t("modals:chet.linkedGroups.addMore")}
                       title={t("modals:chet.linkedGroups.addMore")}
                       className={classNames(
-                        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[var(--color-text-muted)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
+                        "relative inline-flex h-6 w-6 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full border text-[var(--color-text-muted)] transition-colors after:absolute after:-inset-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
                         pickerOpen
                           ? "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
                           : "border-transparent hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
@@ -514,7 +515,7 @@ export function ChetLinkedGroupsStrip({
                 type="button"
                 data-chet-linked-groups-retry
                 onClick={onRetryLoad}
-                className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-amber-500/10"
+                className="shrink-0 !min-h-0 !min-w-0 rounded px-2 py-1 text-[11px] font-medium hover:bg-amber-500/10"
               >
                 {t("common:retry")}
               </button>
@@ -534,7 +535,7 @@ export function ChetLinkedGroupsStrip({
             <button
               type="button"
               onClick={onDismissError}
-              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-rose-500/10"
+              className="shrink-0 !min-h-0 !min-w-0 rounded px-2 py-1 text-[11px] font-medium hover:bg-rose-500/10"
             >
               {t("modals:codexVoiceDismissError")}
             </button>

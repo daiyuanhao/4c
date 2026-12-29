@@ -507,7 +507,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
           disabled={disabled}
           title={tooltip}
           aria-label={t("runtimeModelSwitch", { model: display.summary })}
-          className="inline-flex h-7 max-w-[20rem] max-sm:max-w-[11rem] items-center rounded-full px-2.5 text-xs transition-colors hover:bg-[var(--glass-tab-bg)] disabled:opacity-50"
+          className="relative inline-flex h-7 !min-h-0 !min-w-0 max-w-[20rem] max-sm:max-w-[10.5rem] items-center rounded-full px-2.5 text-xs transition-colors after:absolute after:-inset-y-1.5 after:-inset-x-0.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] disabled:opacity-50"
         >
           {pillContent}
         </button>
@@ -576,7 +576,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
                     applySelection({ model: "", effort: "" });
                   }
                 }}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
+                className="relative flex h-8 w-8 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
               >
                 <RotateCw
                   className={classNames("h-4 w-4", listing.status === "loading" && "animate-spin")}
@@ -700,7 +700,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
                     data-composer-model-back
                     onClick={() => setView("effort")}
                     aria-label={t("common:back", { defaultValue: "返回" })}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                    className="relative flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
                   >
                     <ChevronLeft className="h-4 w-4" strokeWidth={1.8} />
                   </button>
@@ -717,7 +717,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
                   title={t("runtimeModelsRefresh")}
                   aria-label={t("runtimeModelsRefresh")}
                   onClick={() => void loadModels(true)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
+                  className="relative flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
                 >
                   <RotateCw
                     className={classNames(
@@ -757,7 +757,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
                   disabled={saving}
                   onClick={() => handleSelectModel(item)}
                   className={classNames(
-                    "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                    "flex w-full !min-h-9 !min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
                     item.selected
                       ? "bg-sky-500/12 font-medium text-sky-600 dark:bg-sky-400/15 dark:text-sky-300"
                       : "text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg)]",
@@ -797,6 +797,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
               type="button"
               variant="ghost"
               size="sm"
+              className="!h-8 !min-h-8"
               disabled={saving}
               onClick={() => {
                 setDraft(savedCommand);
@@ -809,6 +810,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
             <Button
               type="button"
               size="sm"
+              className="!h-8 !min-h-8"
               data-composer-model-apply
               disabled={!changed || saving}
               onClick={() => void handleSave(false)}
