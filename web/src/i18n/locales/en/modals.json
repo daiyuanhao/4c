@@ -83,7 +83,7 @@
     "creating": "Creating...",
     "createGroup": "Create Group",
     "blankStart": "Start from scratch",
-    "fromExistingSessions": "Create from existing sessions",
+    "fromExistingSessions": "From existing sessions",
     "sessionGroupNamePlaceholder": "Generated from selected session names",
     "noLocalProjectDirectory": "The sessions run on other computers; this Group has no local directory",
     "usingSelectedSessions_one": "Using {{count}} selected session",

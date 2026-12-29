@@ -172,13 +172,14 @@ export function UnderlineTabs({
               aria-selected={selected}
               aria-disabled={disabled || undefined}
               aria-controls={panelId(tab)}
-              title={tab.disabledReason}
+              title={tab.disabledReason || (typeof tab.label === "string" ? tab.label : undefined)}
               tabIndex={selected ? 0 : -1}
               onClick={disabled ? undefined : () => onChange(tab.id)}
               onKeyDown={disabled ? undefined : handleKeyDown}
               className={classNames(
                 "min-h-9 shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-border-focus)] pointer-coarse:min-h-11",
-                fill ? "min-w-0 flex-1" : "",
+                // fill 模式下按文本自然宽度分配弹性空间并兜底裁切，彻底杜绝长文案溢出撞邻项。
+                fill ? "min-w-0 flex-auto overflow-hidden" : "",
                 selected
                   ? "border-[var(--color-text-primary)] text-[var(--color-text-primary)]"
                   : "border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]",
@@ -187,7 +188,7 @@ export function UnderlineTabs({
               )}
             >
               {typeof tab.label === "string" ? (
-                <span className="inline-block">{tab.label}</span>
+                <span className={fill ? "block truncate" : "inline-block"}>{tab.label}</span>
               ) : (
                 tab.label
               )}
