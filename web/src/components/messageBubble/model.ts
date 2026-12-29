@@ -1,4 +1,6 @@
-import type { Actor, LedgerEvent } from "../../types";
+import type { Actor, ActorAvatarBadge, ChatMessageData, LedgerEvent } from "../../types";
+import { getGroupBlobUrl } from "../../services/api/groups";
+import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 import { memberLabel } from "../../utils/memberDisplayNames";
 import { getRecipientDisplayName } from "../../hooks/useActorDisplayName";
@@ -147,6 +149,45 @@ export function buildToLabel({
       recipient === "user" || recipient === "@user" ? userLabel : formatRecipient(recipient),
     )
     .join(", ");
+}
+
+/**
+ * 统一解析消息发件人的头像属性（MessageBubble 展开态与 InternalChatterRow 折叠态共用）：
+ * 1) 优先使用消息记录的头像快照（sender_avatar_path / sender_avatar_badge，图片路径按消息所属组 blobGroupId 解析）；
+ * 2) 无快照时回退到本群成员当前的 avatar_url / avatar_badge；
+ * 3) runtime 优先取消息快照 sender_runtime，再回退成员 runtime。
+ */
+export function resolveSenderAvatarProps({
+  event,
+  groupId,
+  senderActor,
+}: {
+  event: LedgerEvent;
+  groupId: string;
+  senderActor: Actor | null;
+}): { avatarUrl: string; avatarBadge: ActorAvatarBadge | null; runtime: string } {
+  const data = event.data as ChatMessageData | undefined;
+  const blobGroupId = String(event.group_id || "").trim() || groupId;
+  const snapshotAvatarPath =
+    typeof data?.sender_avatar_path === "string"
+      ? String(data.sender_avatar_path || "").trim()
+      : "";
+  const snapshotAvatarUrl = getGroupBlobUrl(blobGroupId, snapshotAvatarPath);
+  const snapshotAvatarBadge = normalizeAvatarBadge(data?.sender_avatar_badge);
+  const hasEventAvatarSnapshot = Boolean(snapshotAvatarUrl || snapshotAvatarBadge);
+  const avatarUrl = snapshotAvatarUrl
+    ? snapshotAvatarUrl
+    : hasEventAvatarSnapshot
+      ? ""
+      : String(senderActor?.avatar_url || "").trim();
+  const avatarBadge = snapshotAvatarUrl
+    ? null
+    : snapshotAvatarBadge ||
+      (hasEventAvatarSnapshot ? null : normalizeAvatarBadge(senderActor?.avatar_badge));
+  const snapshotRuntime =
+    typeof data?.sender_runtime === "string" ? String(data.sender_runtime || "").trim() : "";
+  const runtime = snapshotRuntime || String(senderActor?.runtime || "").trim();
+  return { avatarUrl, avatarBadge, runtime };
 }
 
 export function getSenderDisplayName({

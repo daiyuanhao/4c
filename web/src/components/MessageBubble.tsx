@@ -36,7 +36,6 @@ import { resolveBubbleTurnTrace } from "./messageBubble/workRhythmActivities";
 import { buildTurnDisclosureKey } from "../stores/turnDisclosureStore";
 import { MessageFooter } from "./messageBubble/MessageBubbleChrome";
 import { SharedDeliveryStatus } from "./messageBubble/SharedDeliveryStatus";
-import { getGroupBlobUrl } from "../services/api/groups";
 import {
   browserGroupRecipientIds,
   type WebModelDeliveryStatus,
@@ -47,9 +46,9 @@ import {
   computeObligationSummary,
   getSenderDisplayName,
   resolveExternalSender,
+  resolveSenderAvatarProps,
 } from "./messageBubble/model";
 import { ActorAvatar } from "./ActorAvatar";
-import { normalizeAvatarBadge } from "../utils/actorAvatarBadge";
 import { formatEventLine, mayContainMarkdown } from "./messageBubble/helpers";
 import { AgentStateTooltip } from "./messageBubble/AgentStateTooltip";
 import { MessageContent } from "./messageBubble/MessageContent";
@@ -81,10 +80,6 @@ import {
 } from "../features/pendingReplies/model";
 import { LivePendingStatusContext } from "../features/pendingReplies/liveStatusContext";
 import { useBringToGroupTerminal } from "../features/groupTerminal/groupTerminalAccess";
-
-function buildSenderAvatarUrl(groupId: string, senderAvatarPath?: string): string {
-  return getGroupBlobUrl(groupId, senderAvatarPath || "");
-}
 
 export interface MessageBubbleProps {
   event: LedgerEvent;
@@ -265,18 +260,6 @@ export const MessageBubble = memo(
         ? String(msgData.source_user_name || "").trim()
         : "";
     const remoteSourceId = String(msgData?.source_user_id || "").trim();
-    const senderSnapshotRuntime =
-      typeof msgData?.sender_runtime === "string"
-        ? String(msgData.sender_runtime || "").trim()
-        : "";
-    const senderSnapshotAvatarPath =
-      typeof msgData?.sender_avatar_path === "string"
-        ? String(msgData.sender_avatar_path || "").trim()
-        : "";
-    const senderSnapshotAvatarBadge = useMemo(
-      () => normalizeAvatarBadge(msgData?.sender_avatar_badge),
-      [msgData?.sender_avatar_badge],
-    );
     const displayedMessageMode = projectMessageMode(msgData);
     const replyRequested = displayedMessageMode === "request_reply";
     // With 'Waiting for you' indicators off, a request to the user reads as an
@@ -646,28 +629,14 @@ export const MessageBubble = memo(
       senderSnapshotTitle,
       t,
     ]);
-    const { senderAvatarUrl, senderAvatarBadge } = useMemo(() => {
-      const snapshotAvatarUrl = buildSenderAvatarUrl(blobGroupId, senderSnapshotAvatarPath);
-      const hasEventAvatarSnapshot = Boolean(snapshotAvatarUrl || senderSnapshotAvatarBadge);
-      return {
-        senderAvatarUrl: snapshotAvatarUrl
-          ? snapshotAvatarUrl
-          : hasEventAvatarSnapshot
-            ? ""
-            : String(senderActor?.avatar_url || "").trim(),
-        senderAvatarBadge: snapshotAvatarUrl
-          ? null
-          : senderSnapshotAvatarBadge ||
-            (hasEventAvatarSnapshot ? null : normalizeAvatarBadge(senderActor?.avatar_badge)),
-      };
-    }, [
-      blobGroupId,
-      senderActor?.avatar_badge,
-      senderActor?.avatar_url,
-      senderSnapshotAvatarBadge,
-      senderSnapshotAvatarPath,
-    ]);
-    const senderRuntime = senderSnapshotRuntime || String(senderActor?.runtime || "").trim();
+    const {
+      avatarUrl: senderAvatarUrl,
+      avatarBadge: senderAvatarBadge,
+      runtime: senderRuntime,
+    } = useMemo(
+      () => resolveSenderAvatarProps({ event: ev, groupId, senderActor }),
+      [ev, groupId, senderActor],
+    );
     const sourceLabel = useMemo(() => {
       if (msgData?.src_instance_id)
         return connectGroupLabel(srcGroupId, msgData.src_group_title, msgData.src_instance_name);

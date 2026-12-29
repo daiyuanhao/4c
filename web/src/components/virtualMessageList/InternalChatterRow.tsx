@@ -1,9 +1,8 @@
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { Actor, ChatMessageData, LedgerEvent, Task } from "../../types";
-import { getGroupBlobUrl } from "../../services/api/groups";
-import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
 import { ActorAvatar } from "../ActorAvatar";
+import { resolveSenderAvatarProps } from "../messageBubble/model";
 import {
   UpdateFoldHeader,
   UpdateMember,
@@ -20,6 +19,21 @@ import {
   type ChatDisplayEvent,
 } from "../../hooks/chat/chatInternalChatter";
 
+/** 按发送者真实身份生成去重键，避免同显示名成员（如都叫 dev）被合并成一个头像。 */
+function chatterSenderIdentityKey(event: LedgerEvent): string {
+  const by = String(event.by || "").trim();
+  const data = event.data as ChatMessageData | undefined;
+  const source = [
+    data?.src_instance_id,
+    data?.src_group_id,
+    data?.source_platform,
+    data?.source_user_id,
+    data?.source_user_name,
+    data?.connect_message?.sender?.id,
+  ].map((part) => String(part || "").trim());
+  return source.some(Boolean) ? [by, ...source].join("\u0000") : by;
+}
+
 function renderChatterAvatar(
   event: LedgerEvent,
   senderName: string,
@@ -34,25 +48,19 @@ function renderChatterAvatar(
   const senderId = String(event.by || "").trim();
   const senderActor =
     senderId && senderId !== "user" ? (options.actorById.get(senderId) ?? null) : null;
-  const blobGroupId = String(event.group_id || "").trim() || options.groupId;
-  const snapshotAvatarPath =
-    typeof data?.sender_avatar_path === "string"
-      ? String(data.sender_avatar_path || "").trim()
-      : "";
-  const snapshotAvatarUrl = getGroupBlobUrl(blobGroupId, snapshotAvatarPath);
-  const snapshotBadge = normalizeAvatarBadge(data?.sender_avatar_badge);
-  const hasSnapshot = Boolean(snapshotAvatarUrl || snapshotBadge);
-  const avatarUrl = snapshotAvatarUrl
-    ? snapshotAvatarUrl
-    : hasSnapshot
-      ? ""
-      : String(senderActor?.avatar_url || "").trim();
-  const avatarBadge = snapshotAvatarUrl
-    ? null
-    : snapshotBadge || (hasSnapshot ? null : normalizeAvatarBadge(senderActor?.avatar_badge));
-  const snapshotRuntime =
-    typeof data?.sender_runtime === "string" ? String(data.sender_runtime || "").trim() : "";
-  const runtime = snapshotRuntime || String(senderActor?.runtime || "").trim();
+  const { avatarUrl, avatarBadge, runtime } = resolveSenderAvatarProps({
+    event,
+    groupId: options.groupId,
+    senderActor,
+  });
+
+  const isExternalUser =
+    senderId === "user" &&
+    Boolean(
+      String(data?.source_platform || "").trim() ||
+      String(data?.source_user_name || "").trim() ||
+      String(data?.source_user_id || "").trim(),
+    );
 
   return (
     <ActorAvatar
@@ -60,7 +68,7 @@ function renderChatterAvatar(
       avatarBadge={avatarBadge}
       runtime={runtime || null}
       title={senderName}
-      isUser={senderId === "user"}
+      isUser={senderId === "user" && !isExternalUser}
       isDark={options.isDark}
       sizeClassName="size-[18px]"
       textClassName="text-[10px]"
@@ -69,7 +77,7 @@ function renderChatterAvatar(
   );
 }
 
-/** 取聚合段中最近最多 3 位不重复发件人，并保留各自最新一条事件的真实头像/Runtime 图标。 */
+/** 取聚合段中最近最多 3 位不重复身份的发件人，并保留各自最新一条事件的真实头像/Runtime 图标。 */
 function recentSenderItems(
   events: readonly LedgerEvent[],
   resolveName: (event: LedgerEvent) => string,
@@ -80,9 +88,10 @@ function recentSenderItems(
   for (let i = events.length - 1; i >= 0 && picked.length < 3; i -= 1) {
     const event = events[i];
     const name = resolveName(event);
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
-    picked.push({ key: name, name, avatar: renderAvatar(event, name) });
+    const identityKey = chatterSenderIdentityKey(event) || name;
+    if (!name || seen.has(identityKey)) continue;
+    seen.add(identityKey);
+    picked.push({ key: identityKey, name, avatar: renderAvatar(event, name) });
   }
   return picked.reverse();
 }

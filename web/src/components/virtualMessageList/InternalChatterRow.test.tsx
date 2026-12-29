@@ -122,4 +122,68 @@ describe("InternalChatterRow", () => {
     expect(member1.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
     expect(member2.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
   });
+
+  it("keeps distinct avatars for same-display-name actors and supports custom image/badge avatars", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "a1",
+        kind: "chat.message",
+        ts: "2026-12-29T12:00:00Z",
+        by: "claude-1",
+        group_id: "g_origin",
+        data: {
+          to: ["dev"],
+          sender_avatar_path: "state/blobs/custom.png",
+          text: "自定义图片头像消息",
+        },
+      },
+      {
+        id: "a2",
+        kind: "chat.message",
+        ts: "2026-12-29T12:01:00Z",
+        by: "dev",
+        group_id: "g_origin",
+        data: {
+          to: ["claude-1"],
+          sender_avatar_badge: { text: "核", color: "amber" },
+          text: "自定义文字徽章消息",
+        },
+      },
+    ];
+    const choices = new Map<string, boolean>([["chatter:a1", true]]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+    const displayNameMap = new Map([
+      ["claude-1", "dev"],
+      ["dev", "dev"],
+    ]);
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={new Map()}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    const header = host.querySelector('[data-update-fold="chatter:a1"]')!;
+    // 同名（都叫 dev）但不同身份的两个成员分别保留各自头像：1 张自定义图片 + 1 个文字徽章
+    const imgs = header.querySelectorAll("img");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute("src")).toContain("/api/v1/groups/g_origin/blobs/");
+    const badges = header.querySelectorAll('div[data-avatar-badge-color="amber"]');
+    expect(badges).toHaveLength(1);
+    expect(badges[0].textContent).toBe("核");
+  });
 });
