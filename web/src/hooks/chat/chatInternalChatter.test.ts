@@ -175,9 +175,46 @@ describe("chatInternalChatter", () => {
         }),
       ),
     ).toBe(true);
+    // 外部平台/派单网关（如 dispatch / dingtalk bridge）发给 Agent 的输入默认纳入折叠；
+    // 若明确发给 user/@all 或为共享群公屏群聊仍保持展开。
     expect(
       isInternalAgentChatter(
         msg("16", "remote-user", ["claude-1"], { dataExtra: { source_platform: "dingtalk" } }),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("16b", "user", ["@foreman"], {
+          dataExtra: { source_platform: "dispatch", source_user_name: "Orca · Dispatch" },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("16c", "dingtalk-bridge-1febc5", ["@foreman"], {
+          dataExtra: { source_platform: "dingtalk" },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("16d", "user", [], {
+          dataExtra: { source_platform: "dispatch", source_user_name: "Orca · Dispatch" },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("16e", "user", ["user"], {
+          dataExtra: { source_platform: "dispatch", source_user_name: "Orca · Dispatch" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("16f", "user", ["@all"], {
+          dataExtra: { source_platform: "dingtalk", source_user_name: "Ethan" },
+        }),
       ),
     ).toBe(false);
   });
@@ -292,7 +329,7 @@ describe("chatInternalChatter", () => {
     expect(rows.map((row) => row.id)).toEqual(["chatter:1"]);
   });
 
-  it("leaves incomplete Connect sources separate even when they share a display name", () => {
+  it("folds incomplete Connect sources separately without merging unverified origins", () => {
     const foreign = { source_platform: "cccc_connect", source_user_id: "dev" };
     const messages = [
       msg("a", "dev", ["lead"]),
@@ -301,9 +338,31 @@ describe("chatInternalChatter", () => {
     ];
     expect(collapseInternalAgentChatter(messages, { enabled: true }).map((row) => row.id)).toEqual([
       "chatter:a",
-      "b",
-      "c",
+      "chatter:b",
+      "chatter:c",
     ]);
+  });
+
+  it("folds external dispatch and bridge inputs by default with readable sender names", () => {
+    const events = [
+      msg("x1", "dingtalk-bridge-1febc5", ["@foreman"], {
+        dataExtra: { text: "[DingTalk | 数字员工] 发布机已恢复" },
+      }),
+      msg("x2", "user", ["@foreman"], {
+        dataExtra: {
+          source_platform: "dispatch",
+          source_user_name: "Orca · Dispatch",
+          text: "The main bot assigned platform item hub-intervene-3365 (T-5545) to you",
+        },
+      }),
+      msg("x3", "user", ["@foreman"], { dataExtra: { text: "普通人工输入不应折叠" } }),
+    ];
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "chatter:x2", "x3"]);
+    expect(rows[1]._chatterGroup?.senders).toEqual(["Orca · Dispatch"]);
+    expect(formatInternalChatterParticipants(rows[1]._chatterGroup!, new Map())).toBe(
+      "Orca · Dispatch → @foreman",
+    );
   });
 
   it("matches the exact task set across senders without absorbing unrelated or untagged updates", () => {

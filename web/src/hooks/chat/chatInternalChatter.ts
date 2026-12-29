@@ -73,25 +73,39 @@ function isCrossGroupAgentEvent(event: LedgerEvent, data: ChatMessageData): bool
   );
 }
 
+function hasExternalSourceMetadata(sender: string, data: ChatMessageData): boolean {
+  const sourcePlatform = String(data.source_platform || "").trim();
+  if (sourcePlatform && !INTERNAL_SOURCE_PLATFORMS.has(sourcePlatform)) return true;
+  if (isHumanSenderId(sender)) {
+    const sourceUserName = String(data.source_user_name || "").trim();
+    const sourceUserId = String(data.source_user_id || "").trim();
+    if (sourceUserName || sourceUserId) return true;
+  }
+  return false;
+}
+
 /**
- * 判断消息是否属于可折叠的 Agent 协作（本群纯 Agent 互发、跨群纯 Agent 协同、
- * 以及共享工作组内由 Agent 发给其他 Agent 或其他真人的非本人旁路消息）：
- * - 人类发言（user / user:*）、发给本人或全员（user / @user / @all）、共享群公屏群聊（group_chat）、
- *   待拍板问题卡片以及外部 IM 平台（如钉钉/飞书/企微）消息一律保持展开，宁漏勿误。
+ * 判断消息是否属于可默认折叠收起的非直面人类消息（本群纯 Agent 互发、跨群/Connect 协同、
+ * 外部平台/派单网关发给 Agent 的输入，以及共享工作组内非本人旁路消息）：
+ * - 本机/共享组人类直接发言（无外部来源标记的 user / user:*）、发给本人或全员（user / @user / @all）、
+ *   共享群公屏群聊（group_chat）、待拍板问题卡片一律保持展开，宁漏勿误。
  */
 export function isInternalAgentChatter(event: LedgerEvent): boolean {
   if (!event || event.kind !== "chat.message") return false;
   if (event._streaming) return false;
   const sender = String(event.by || "").trim();
-  if (isHumanSenderId(sender)) return false;
   const data = event.data as (ChatMessageData & { _optimistic?: unknown }) | undefined;
   if (!data || data._optimistic) return false;
   if (data.question) return false;
-  // 共享群公屏群聊面向全体成员，保留展开；外部 IM 平台（如钉钉/飞书/企微）消息保留展开，
-  // 但 CCCC 内部跨群/Connect 平台标记（group_bridge_session / cccc_connect）按收发角色判定。
+  // 共享群公屏群聊面向全体成员，保留展开。
   if (data.group_chat === true) return false;
+
   const sourcePlatform = String(data.source_platform || "").trim();
-  if (sourcePlatform && !INTERNAL_SOURCE_PLATFORMS.has(sourcePlatform)) return false;
+  const externalInbound = hasExternalSourceMetadata(sender, data);
+
+  // 普通人类发言（无外部平台/派单来源）始终保持展开；
+  // 带外部来源标记（如 dispatch / dingtalk / webhook）的代理输入按目标收件人判定。
+  if (isHumanSenderId(sender) && !externalInbound) return false;
 
   const connectSenderId =
     data.connect_message?.sender?.id ??
@@ -111,6 +125,9 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
   }
 
   if (hasUserVisibleTarget(to)) return false;
+
+  // 外部接入消息省略 to 时默认投递给 @foreman，同样属于发给 Agent 的输入，默认收起。
+  if (externalInbound) return true;
 
   return to.length > 0;
 }
@@ -140,6 +157,16 @@ function formatEventSenderToken(event: LedgerEvent): string {
     const [groupPart, actorPart] = rawBy.split("::", 2);
     const label = shortGroupLabel(data?.src_group_title, groupPart);
     if (label && actorPart) return `${label} · ${actorPart}`;
+  }
+  if (data && hasExternalSourceMetadata(rawBy, data)) {
+    const externalLabel = String(
+      data.source_user_name ||
+        data.source_user_id ||
+        data.sender_title ||
+        data.source_platform ||
+        "",
+    ).trim();
+    if (externalLabel && (isHumanSenderId(rawBy) || !rawBy)) return externalLabel;
   }
   return rawBy;
 }
@@ -210,7 +237,17 @@ function chatterKey(event: LedgerEvent): string | undefined {
   const data = event.data as ChatMessageData;
   const kind = chatterKind(event);
   const tasks = getTaskMessageRefs(data.refs).map((ref) => String(ref.task_id));
+  const sender = String(event.by || "").trim();
   if (!isCrossGroupAgentEvent(event, data)) {
+    if (hasExternalSourceMetadata(sender, data)) {
+      const platform = String(data.source_platform || "external").trim();
+      return updateGroupKey(
+        kind,
+        [event.group_id, "external", platform, formatEventSenderToken(event)],
+        tasks,
+        data.text ?? "",
+      );
+    }
     return updateGroupKey(
       kind,
       [event.group_id, data.sg ? "shared" : "local", data.sg?.wire_group],
@@ -237,8 +274,11 @@ function chatterKey(event: LedgerEvent): string | undefined {
     route ||
     data.source_platform === "cccc_connect" ||
     event.by?.startsWith("connect:");
-  // Incomplete legacy routes cannot establish that two updates came from the same place.
-  if (!remote || (connect && !instance)) return;
+  // Incomplete legacy routes still fold individually so remote messages do not stay expanded,
+  // while never merging two messages whose remote origin cannot be confirmed identical.
+  if (!remote || (connect && !instance)) {
+    return updateGroupKey(kind, [event.group_id, "remote_solo", event.id], tasks, data.text ?? "");
+  }
   return updateGroupKey(
     kind,
     [
