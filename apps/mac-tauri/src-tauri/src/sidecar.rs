@@ -2,8 +2,10 @@
 //! 共用后台由 CLI 管理目录、端口、单实例锁和退出，桌面只负责启动及连接。
 
 mod local;
+mod login_path;
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
@@ -381,6 +383,7 @@ impl SidecarManager {
             return guard.status.clone();
         };
 
+        let path = login_path::backend_path().await;
         let port = match pick_available_port(preferred_port) {
             Ok(port) => port,
             Err(err) => {
@@ -392,7 +395,8 @@ impl SidecarManager {
         };
 
         let base_url = format_http_origin(DEFAULT_WEB_HOST, port);
-        let child = match spawn_sidecar(&binary_path, port, &managed_home, &sidecar_log_path) {
+        let child = match spawn_sidecar(&binary_path, port, &managed_home, &sidecar_log_path, &path)
+        {
             Ok(child) => child,
             Err(err) => {
                 let mut guard = self.lock();
@@ -565,6 +569,7 @@ fn spawn_sidecar(
     port: u16,
     managed_home: &Path,
     log_path: &Path,
+    path: &OsStr,
 ) -> Result<Child, String> {
     fs::create_dir_all(managed_home).map_err(|err| format!("创建隔离数据目录失败: {err}"))?;
     if let Some(parent) = log_path.parent() {
@@ -582,6 +587,7 @@ fn spawn_sidecar(
     Command::new(binary)
         .arg("--headless")
         .env("CCCC_HOME", managed_home)
+        .env("PATH", path)
         .env("CCCC_WEB_HOST", DEFAULT_WEB_HOST)
         .env("CCCC_WEB_PORT", port.to_string())
         .stdin(Stdio::null())
@@ -723,16 +729,20 @@ mod tests {
         fs::write(
             &probe,
             r#"#!/bin/sh
-printf '%s\n' "$CCCC_HOME" "$@"
+printf '%s\n' "$CCCC_HOME" "$PATH" "$@"
 "#,
         )
         .expect("launcher");
         fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).expect("mode");
         let log = dir.join("logs/local.log");
-        let mut child = local::start(&probe, &home, &log).expect("start");
+        let mut child =
+            local::start(&probe, &home, &log, OsStr::new("/profile/bin")).expect("start");
         assert!(child.wait().expect("wait").success());
         let output = fs::read_to_string(log).expect("log");
-        assert_eq!(output, format!("{}\n--headless\n", home.display()));
+        assert_eq!(
+            output,
+            format!("{}\n/profile/bin\n--headless\n", home.display())
+        );
         assert!(!home.exists());
         assert!(!manager.lock_config().managed_home.exists());
         fs::remove_dir_all(dir).expect("cleanup");

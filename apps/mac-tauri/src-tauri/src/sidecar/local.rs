@@ -1,6 +1,7 @@
 //! The default desktop connection uses the same Web host and Home as the CLI.
 //! Only the CLI initializes the directory, resolves saved bindings and owns the lock.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::os::unix::{fs::OpenOptionsExt, process::CommandExt};
 use std::path::Path;
@@ -11,6 +12,7 @@ use cccc_contracts::web_runtime_proof;
 
 use super::{
     ConnectionState, DaemonStatus, STARTUP_POLL_INTERVAL, STARTUP_TIMEOUT, SidecarManager,
+    login_path,
 };
 use crate::config::read_web_runtime;
 
@@ -88,6 +90,7 @@ impl SidecarManager {
         }
 
         self.lock().status.connection = ConnectionState::Starting;
+        let path = login_path::backend_path().await;
         let deadline = Instant::now() + STARTUP_TIMEOUT;
         let mut attempted = false;
         loop {
@@ -101,7 +104,7 @@ impl SidecarManager {
                     return self
                         .local_unavailable(ConnectionState::Error, "找不到本机 4C 后台程序。");
                 };
-                match start(Path::new(&binary), &home, &log) {
+                match start(Path::new(&binary), &home, &log, &path) {
                     Ok(child) => self.lock().local = Some(child),
                     Err(_) => {
                         return self.local_unavailable(
@@ -134,7 +137,12 @@ fn web_lock_held(home: &Path) -> bool {
     matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
 }
 
-pub(super) fn start(binary: &Path, home: &Path, log: &Path) -> std::io::Result<Child> {
+pub(super) fn start(
+    binary: &Path,
+    home: &Path,
+    log: &Path,
+    path: &OsStr,
+) -> std::io::Result<Child> {
     if let Some(dir) = log.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -146,6 +154,7 @@ pub(super) fn start(binary: &Path, home: &Path, log: &Path) -> std::io::Result<C
     Command::new(binary)
         .arg("--headless")
         .env("CCCC_HOME", home)
+        .env("PATH", path)
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
