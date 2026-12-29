@@ -36,7 +36,7 @@ def cache_keys(job, job_id, target):
     )
     keys = set()
     for step in job["steps"]:
-        if step.get("uses") != "Swatinem/rust-cache@v2":
+        if not step.get("uses", "").startswith("Swatinem/rust-cache@"):
             continue
         args = step.get("with", {})
         # rust-cache v2 selects shared-key INSTEAD OF its key/job-id pair.

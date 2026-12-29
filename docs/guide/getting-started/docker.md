@@ -108,9 +108,11 @@ docker build -f docker/Dockerfile -t cccc .
 ```
 
 ::: tip Build Context
-The build uses a multi-stage approach: first it compiles the Web UI with Node.js,
-then it embeds that bundle in the native Rust executable. The final image does
-not contain the CCCC Python product.
+Build from the repository root. The root `.dockerignore` admits the Cargo
+manifests, crates, resources and Web build inputs. It excludes local credentials,
+signing files and generated bundles. Keep secrets outside these source trees.
+Docker builds the Web UI with Node.js and embeds it in the Rust executable.
+The three base images are pinned by digest and the bundled CLIs by npm version.
 :::
 
 ### 2. Run the Container
@@ -239,9 +241,11 @@ The `.env` file controls ports, volumes, API keys, and build-time proxy. See `do
 The bundled Compose file already enables `init: true`, which helps reap short-lived browser helper processes cleanly.
 
 ::: tip Build Behind a Proxy
-Set `HTTP_PROXY` and `HTTPS_PROXY` in `.env` to pass proxy settings during
-`docker compose build`. Build-time downloads include npm packages, Rust crates,
-OS packages, and the bundled agent CLIs.
+Set `HTTP_PROXY` and `HTTPS_PROXY` privately in your shell or `docker/.env`.
+Compose passes them through Docker's predefined build arguments. Keep these
+names out of Dockerfile `ARG` and `ENV` instructions so proxy settings stay
+out of the build cache and image history. Avoid printing expanded Compose
+configuration or posting it in a support request.
 :::
 
 #### Daily Operations

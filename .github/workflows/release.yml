@@ -30,8 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
       - name: Verify shared release identity
@@ -67,7 +67,7 @@ jobs:
         run: |
           python scripts/find_release_candidate.py "$GITHUB_REPOSITORY" "$DEFAULT_BRANCH" \
             "$(git rev-parse HEAD)" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.reuse.outputs.artifact_id == ''
         with:
           node-version: "24.19.0"
@@ -76,7 +76,7 @@ jobs:
       - name: Build shared Web UI once
         if: steps.reuse.outputs.artifact_id == ''
         run: node scripts/prepare_rust_web_assets.mjs --install-deps
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.reuse.outputs.artifact_id == ''
         with:
           name: release-web-bundle
@@ -88,10 +88,10 @@ jobs:
     if: needs.web.outputs.reuse_artifact == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: quay.io/pypa/manylinux_2_28_x86_64:latest
+    container: quay.io/pypa/manylinux_2_28_x86_64@sha256:277f0f39fe27975b3e40beaab66f459089f574bd0429b84baa319052a9fada8a
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-web-bundle
           path: web/dist
@@ -99,8 +99,8 @@ jobs:
         run: dnf install -y cmake perl-core
       - name: Select Python 3.14
         run: echo "/opt/python/cp314-cp314/bin" >> "$GITHUB_PATH"
-      - uses: dtolnay/rust-toolchain@1.91.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@62b06d8e4ae0728df1020d4e7e75e9a881fca394 # 1.91.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: standalone-x86_64-unknown-linux-gnu-manylinux2.28
           save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
@@ -119,7 +119,7 @@ jobs:
             target/release/cccc \
             --target x86_64-unknown-linux-gnu \
             --output-dir dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-target-x86_64-unknown-linux-gnu
           compression-level: 0
@@ -147,18 +147,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-web-bundle
           path: web/dist
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
-      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: dtolnay/rust-toolchain@62b06d8e4ae0728df1020d4e7e75e9a881fca394 # 1.91.0
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ${{ matrix.cache_key }}
           save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
@@ -189,7 +189,7 @@ jobs:
             "${{ matrix.binary }}" \
             --target "${{ matrix.target }}" \
             --output-dir dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-target-${{ matrix.target }}
           compression-level: 0
@@ -207,11 +207,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-target-*
           path: artifacts
@@ -222,7 +222,7 @@ jobs:
           version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
           scripts/package_release_assets.sh artifacts "$version"
           python scripts/verify_release_set.py artifacts
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: payload
         with:
           name: cccc-release-candidate
@@ -253,8 +253,8 @@ jobs:
             verifier: windows
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
           merge-multiple: true
@@ -280,7 +280,7 @@ jobs:
           TAG: ${{ inputs.candidate_tag }}
           ARTIFACT_ID: ${{ needs.prepare.outputs.artifact_id }}
         run: printf '%s %s %s\n' "$TAG" "$GITHUB_SHA" "$ARTIFACT_ID" > verified.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cccc-verified-${{ inputs.candidate_tag }}-${{ needs.prepare.outputs.artifact_id }}
           path: verified.txt
@@ -298,11 +298,11 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           github-token: ${{ github.token }}
           run-id: ${{ needs.web.outputs.reuse_run || github.run_id }}
