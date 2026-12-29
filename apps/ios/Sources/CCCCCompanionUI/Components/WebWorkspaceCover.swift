@@ -164,7 +164,7 @@ struct WebWorkspaceSkeleton: View {
             .padding(.horizontal, 18)
             .frame(height: 48)
             .overlay(alignment: .bottom) {
-                CompanionTheme.hairline.frame(height: 0.5)
+                CompanionTheme.webPlaceholder.frame(height: 0.5)
             }
 
             GeometryReader { proxy in
@@ -187,7 +187,7 @@ struct WebWorkspaceSkeleton: View {
             .clipped()
 
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(CompanionTheme.hairline, lineWidth: 1)
+                .strokeBorder(CompanionTheme.webPlaceholder, lineWidth: 1)
                 .overlay(alignment: .topLeading) {
                     bar(width: 84, height: 12).padding(16)
                 }
@@ -199,7 +199,7 @@ struct WebWorkspaceSkeleton: View {
 
     private func bar(width: CGFloat, height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: min(height / 2, 6))
-            .fill(CompanionTheme.subtleFill)
+            .fill(CompanionTheme.webPlaceholder)
             .frame(width: width, height: height)
     }
 }
