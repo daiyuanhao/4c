@@ -167,6 +167,18 @@
   border-radius: 50%;
 }
 
+/* 折叠行内展开的消息与收起态摘要共享 18px 头像与 32px 顶栏中心线，展开/收起零缩放与零位移跳动。 */
+[data-update-member] .lcd-row-who > .lcd-tile,
+:root[data-ui-style="preview"] [data-update-member] .lcd-row-who > .lcd-tile {
+  width: 1.125rem;
+  height: 1.125rem;
+  font-size: 0.625rem;
+}
+
+:root[data-ui-style="preview"] [data-update-member] .lcd-row-head {
+  min-height: 1.625rem;
+}
+
 :root[data-ui-style="preview"] .lcd-row-name {
   min-width: 0;
   overflow-wrap: anywhere;
