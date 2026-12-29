@@ -324,10 +324,12 @@ describe("InternalChatterRow", () => {
     const collapsedRow = host.querySelector('[data-update-member="detail:solo1"]')!;
     expect(collapsedRow.className).not.toContain("border-l");
     expect(collapsedRow.className).not.toContain("ml-3");
-    expect(collapsedRow.textContent).toContain("developer → waterbang");
+    expect(collapsedRow.textContent).toContain("developer");
+    expect(collapsedRow.textContent).toContain("→ waterbang");
     expect(collapsedRow.textContent).toContain("你好，在线的！");
     expect(collapsedRow.textContent).not.toContain("timelineUpdates.send");
     expect(collapsedRow.querySelector("button")?.className).toContain("text-[13px]");
+    expect(collapsedRow.querySelector("button")?.className).toContain("-mx-1");
     expect(collapsedRow.querySelector(".size-5")).not.toBeNull();
 
     // 2. 展开态：原地替换成消息正文，不重复显示发件人/预览行，仅保留收起按钮
@@ -363,9 +365,8 @@ describe("InternalChatterRow", () => {
     expect(expandedRow.querySelector("[data-solo-bubble]")?.textContent).toBe("完整消息体");
     const toggleBtn = expandedRow.querySelector("button")!;
     expect(toggleBtn.textContent?.trim()).toBe("");
-    // 展开态整行头部都可悬停高亮与点击收起，不再缩成右侧 32px 小按钮
-    expect(toggleBtn.className).toContain("inset-x-0");
-    expect(toggleBtn.className).toContain("w-full");
+    // 展开态整行头部都可悬停高亮与点击收起，且与收起态共享相同的左基准线（-inset-x-1）
+    expect(toggleBtn.className).toContain("-inset-x-1");
     expect(toggleBtn.className).toContain("hover:bg-[var(--glass-tab-bg-hover)]");
     expect(toggleBtn.className).not.toContain("max-w-8");
   });

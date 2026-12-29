@@ -164,20 +164,25 @@ export function InternalChatterRow({
   }
   const member = message._chatterMember!;
   const senderName = sender(message);
-  const memberLabel = member.solo
+  const soloParticipants = member.solo
     ? formatInternalChatterParticipants(
         { senders: [], recipients: [], events: [message] },
         displayNameMap,
         separator,
         groupLabelById,
-      ) || senderName
-    : senderName;
+      )
+    : "";
+  const soloRoute =
+    member.solo && soloParticipants.startsWith(`${senderName} `)
+      ? soloParticipants.slice(senderName.length).trim()
+      : undefined;
   return (
     <UpdateMember
       detailKey={member.key}
       detailIncludesSender
       standalone={member.solo}
-      sender={memberLabel}
+      sender={soloRoute ? senderName : soloParticipants || senderName}
+      route={soloRoute}
       avatar={renderChatterAvatar(message, senderName, { actorById, groupId, isDark })}
       preview={line(message)}
       open={member.open}
