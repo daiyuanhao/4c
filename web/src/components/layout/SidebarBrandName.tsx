@@ -5,13 +5,13 @@ import { CopyIcon } from "../Icons";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { copyTextToClipboard } from "../../utils/copy";
 
+// Older Mac shells offset the menu 6px to the left for its hit area, but
+// still cap it at 100%. Reclaim those pixels for the label and arrow.
 const NAME_CLASS =
-  "truncate text-[15px] font-semibold tracking-[-0.035em] text-[var(--color-text-primary)]";
-// Narrow headers fold the "New" label first (at 13rem) so the brand name still fits
-// at the 200 px minimum width. Only below 10.5rem (for example at 125% text size on a
-// 200 px sidebar) does a plain name give way to the logo; a name that opens the
-// instance card is its only entry, so it stays and is cut short instead.
-const PLAIN_WRAP_CLASS = "min-w-0 flex-1 @max-[10.5rem]/brand:hidden";
+  "truncate text-[15px] font-semibold tracking-[-0.035em] text-[var(--color-text-primary)] [&[data-host-menu]]:!max-w-[calc(100%+6px)]";
+// The Mac shell hides the logo to make room for window controls and turns
+// even a plain name into the host menu. Keep that trigger at any width.
+const PLAIN_WRAP_CLASS = "min-w-0 flex-1 @max-[10.5rem]/brand:hidden has-[[data-host-menu]]:block";
 const CARD_WRAP_CLASS = "min-w-0 flex-1";
 
 /** Long enough to cross the gap from the name to the card. */
@@ -63,11 +63,13 @@ export function SidebarBrandName({
     [],
   );
 
+  // Keep the shell's disclosure arrow outside the text that gets clipped.
+  const label = <span className="block min-w-0 truncate">{productName}</span>;
   if (!instanceLabel) {
     return (
       <div className={PLAIN_WRAP_CLASS}>
-        <div className={NAME_CLASS} data-brand-name>
-          {productName}
+        <div className={NAME_CLASS} data-brand-name title={productName}>
+          {label}
         </div>
       </div>
     );
@@ -93,7 +95,7 @@ export function SidebarBrandName({
             onPointerEnter={hoverOpen}
             onPointerLeave={hoverClose}
           >
-            {productName}
+            {label}
           </button>
         </PopoverTrigger>
         <PopoverContent

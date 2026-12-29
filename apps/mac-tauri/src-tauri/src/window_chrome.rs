@@ -61,15 +61,19 @@ pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
         letter-spacing: -0.02em;
       }
 
-      /* 名称即主机菜单入口 */
+      /* 兼容旧版页面：未设置 Connect 时，窄侧栏会隐藏名称的父容器。 */
+      :root[data-desktop-shell="macos"] aside.glass-sidebar [data-sidebar-header] :has(> [data-host-menu]) {
+        display: block;
+      }
+
+      /* 箭头留在文字截断区域外，旧版页面的纯文本名称也不会把它挤走。 */
       :root[data-desktop-shell="macos"] aside.glass-sidebar [data-host-menu] {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
+        position: relative;
+        display: block;
         width: fit-content;
-        max-width: 100%;
+        max-width: calc(100% + 6px);
         margin-left: -6px;
-        padding: 3px 6px;
+        padding: 3px 20px 3px 6px;
         border-radius: 6px;
         cursor: default;
         transition: background-color 120ms ease-out;
@@ -77,10 +81,12 @@ pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
 
       :root[data-desktop-shell="macos"] aside.glass-sidebar [data-host-menu]::after {
         content: "";
-        flex: none;
+        position: absolute;
+        right: 8px;
+        top: 50%;
         width: 5px;
         height: 5px;
-        margin: -3px 2px 0 3px;
+        margin-top: -4px;
         border: solid currentColor;
         border-width: 0 1.25px 1.25px 0;
         transform: rotate(45deg);
