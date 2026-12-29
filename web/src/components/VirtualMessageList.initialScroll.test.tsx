@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-virtual", () => ({
     virtualizerCalls.push(options.enabled);
     return {
       getVirtualItems: () => [],
-      getTotalSize: () => 0,
+      getTotalSize: () => virtualSize,
       measureElement: () => {},
       scrollToIndex: () => {},
       scrollToOffset: () => {},
@@ -97,6 +97,7 @@ function resizeViewport(scroller: Element) {
     if (observer.targets.includes(scroller)) observer.callback([], {} as ResizeObserver);
   }
 }
+let virtualSize = 0;
 let viewportHeight = 400;
 let host: HTMLDivElement;
 let root: Root;
@@ -122,6 +123,7 @@ beforeEach(() => {
   });
   // A list taller than its view, read at the top: away from the bottom.
   const scroll = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(1000);
+  virtualSize = 0;
   viewportHeight = 400;
   const client = vi
     .spyOn(HTMLElement.prototype, "clientHeight", "get")
@@ -452,6 +454,38 @@ it("cancels a pending live handoff on upward input and delivers a fresh handoff 
     root.render(<VirtualMessageList {...values} onReachedContextEnd={atTail} />),
   );
   expect(atTail).toHaveBeenCalledWith(false, true);
+});
+
+it("follows the measured virtual row in the same commit as its height replaces the estimate", async () => {
+  const values = { ...props(), initialScrollAnchorId: undefined };
+  const messages = Array.from({ length: VIRTUALIZATION_THRESHOLD }, (_, i) => ({
+    ...values.messages[0],
+    id: `m${i}`,
+  }));
+  const render = async (size: number) => {
+    virtualSize = size;
+    await act(async () => root.render(<VirtualMessageList {...values} messages={[...messages]} />));
+  };
+  await render(1000);
+  const log = host.querySelector<HTMLElement>('[role="log"]')!;
+  Object.defineProperty(log, "scrollHeight", { get: () => virtualSize });
+  log.scrollTop = 600;
+  await act(async () => {
+    flushFrames();
+    flushFrames();
+  });
+
+  // During a composer resize the virtualizer first estimates the sent row, then
+  // measures it. No new message, observer notification or animation frame intervenes.
+  messages.push({ ...messages[0], id: "sent", by: "user" });
+  await render(1104);
+  expect(log.scrollTop).toBe(704);
+  await render(1138);
+  expect(log.scrollTop).toBe(738);
+
+  log.scrollTop = 420;
+  await render(1170);
+  expect(log.scrollTop).toBe(420);
 });
 
 it("keeps a detached reader's place when the live list becomes virtualized", async () => {

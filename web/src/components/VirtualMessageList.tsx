@@ -325,7 +325,23 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   // Let tanstack own row measurement via its built-in observer. Layering an
   // extra per-row ResizeObserver on top of measureElement creates duplicate
   // measure -> notify cycles that can recurse during rapid scrolling.
-  const measureElement = virtualizer.measureElement;
+  const measureElement = useCallback(
+    (node: Element | null) => {
+      virtualizer.measureElement(node);
+      // Resizing the composer can leave the list scrolling when a new row mounts.
+      // In that case the virtualizer defers measurement until after the first paint.
+      if (!node?.isConnected || !virtualizer.isScrolling || followModeRef.current !== "follow")
+        return;
+      const index = virtualizer.indexFromElement(node);
+      if (index === virtualizer.options.count - 1) {
+        virtualizer.resizeItem(
+          index,
+          virtualizer.options.measureElement(node, undefined, virtualizer),
+        );
+      }
+    },
+    [followModeRef, virtualizer],
+  );
 
   const getMessageRowById = useCallback((eventId: string): HTMLDivElement | null => {
     const container = parentRef.current;
@@ -678,6 +694,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   });
 
   // The viewport and the content both affect how far the reader can scroll.
+  const hasRows = displayMessages.length > 0;
+  const totalVirtualSize = virtualizer.getTotalSize();
   const [shortForHistory, setShortForHistory] = useState(false);
   const previousScrollLayout = useRef<{
     height: number;
@@ -711,31 +729,39 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     if (reply?.state === "pending" || reply?.state === "unknown") return;
     if (end - el.scrollTop >= 1) el.scrollTop = end;
   });
+  const measureScrollLayout = useEffectEvent(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    const height = el.clientHeight;
+    if (height > 0) {
+      keepEndInView(el);
+      // Viewport height and the dock's measured tail room can change the end
+      // of the list without any change to the messages. So can a list shown
+      // again after another view or a zoom hid it: messages that arrived
+      // meanwhile could not be followed while it had no height.
+      const previous = previousScrollLayout.current;
+      if (
+        previous &&
+        (previous.hidden || previous.height !== height || previous.bottomInset !== bottomInset)
+      ) {
+        followResizedLayout();
+      }
+      previousScrollLayout.current = { height, contentHeight: el.scrollHeight, bottomInset };
+    } else if (previousScrollLayout.current) {
+      previousScrollLayout.current = { ...previousScrollLayout.current, hidden: true };
+    }
+    setShortForHistory(height > 0 && el.scrollHeight - height <= HISTORY_TOP_REARM_PX);
+  });
+  // During a scroll the virtualizer may replace an estimated height after the
+  // viewport observer has fired. Follow that commit before the next paint.
+  useLayoutEffect(() => {
+    measureScrollLayout();
+  }, [bottomInset, displayMessages.length, shouldVirtualize, topInset, totalVirtualSize]);
+
   useLayoutEffect(() => {
     const el = parentRef.current;
     if (!el) return;
-    const measure = () => {
-      const height = el.clientHeight;
-      if (height > 0) {
-        keepEndInView(el);
-        // Viewport height and the dock's measured tail room can change the end
-        // of the list without any change to the messages. So can a list shown
-        // again after another view or a zoom hid it: messages that arrived
-        // meanwhile could not be followed while it had no height.
-        const previous = previousScrollLayout.current;
-        if (
-          previous &&
-          (previous.hidden || previous.height !== height || previous.bottomInset !== bottomInset)
-        ) {
-          followResizedLayout();
-        }
-        previousScrollLayout.current = { height, contentHeight: el.scrollHeight, bottomInset };
-      } else if (previousScrollLayout.current) {
-        previousScrollLayout.current = { ...previousScrollLayout.current, hidden: true };
-      }
-      setShortForHistory(height > 0 && el.scrollHeight - height <= HISTORY_TOP_REARM_PX);
-    };
-    measure();
+    const measure = () => measureScrollLayout();
     if (typeof ResizeObserver === "undefined") {
       window.addEventListener("resize", measure);
       return () => window.removeEventListener("resize", measure);
@@ -744,7 +770,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     observer.observe(el);
     if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
-  }, [bottomInset, displayMessages.length, shouldVirtualize, topInset]);
+  }, [hasRows, shouldVirtualize]);
 
   const applyRestoredAnchor = useCallback(
     ({ anchorId, offsetPx }: { anchorId: string; offsetPx: number }) => {
@@ -1946,7 +1972,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
               messages={displayMessages}
               shouldVirtualize={shouldVirtualize}
               virtualItems={virtualizer.getVirtualItems()}
-              totalVirtualSize={virtualizer.getTotalSize()}
+              totalVirtualSize={totalVirtualSize}
               nonVirtualTopMargin={nonVirtualTopMargin}
               nonVirtualBottomInset={liveTurnFooter ? 0 : bottomInset}
               contentRef={contentRef}
