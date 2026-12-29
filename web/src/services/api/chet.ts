@@ -1,5 +1,5 @@
 import { apiForm, apiJson, withAuthToken, type ApiResponse } from "./base";
-import { chetRoute } from "./chets";
+import { chetRoute, chetSessionRoute } from "./chets";
 import type { CodexVoiceAnalystInfo } from "./codexVoice";
 import {
   type AcpAuthenticationCode,
@@ -563,12 +563,15 @@ function invalid<T>(message: string): ApiResponse<T> {
 export async function fetchChetHistory(
   options: { before?: string; limit?: number } = {},
   chet?: string,
+  sessionId?: string,
 ): Promise<ApiResponse<ChetPage>> {
   const query = new URLSearchParams();
   if (options.before) query.set("before", options.before);
   if (options.limit) query.set("limit", String(options.limit));
   const suffix = query.size ? `?${query}` : "";
-  const response = await apiJson<unknown>(chetRoute(`/chet/history${suffix}`, chet));
+  const response = await apiJson<unknown>(
+    chetSessionRoute(`/chet/history${suffix}`, chet, sessionId),
+  );
   if (!response.ok) return response;
   const parsed = page(response.result);
   return parsed ? { ok: true, result: parsed } : invalid("Chet history response is malformed");
@@ -578,9 +581,10 @@ export async function fetchChetHistory(
 export async function fetchChetHistoryAfter(
   after: string,
   chet?: string,
+  sessionId?: string,
 ): Promise<ApiResponse<ChetPage>> {
   const response = await apiJson<unknown>(
-    chetRoute(`/chet/history?after=${encodeURIComponent(after)}`, chet),
+    chetSessionRoute(`/chet/history?after=${encodeURIComponent(after)}`, chet, sessionId),
   );
   if (!response.ok) return response;
   const parsed = page(response.result);
@@ -594,9 +598,10 @@ export async function fetchChetHistoryAfter(
 export async function fetchChetInput(
   id: string,
   chet?: string,
+  sessionId?: string,
 ): Promise<ApiResponse<{ records: ChetRecord[]; sources: ChetSources }>> {
   const response = await apiJson<unknown>(
-    chetRoute(`/chet/inputs/${encodeURIComponent(id)}`, chet),
+    chetSessionRoute(`/chet/inputs/${encodeURIComponent(id)}`, chet, sessionId),
   );
   if (!response.ok) return response;
   const result = isObject(response.result) ? response.result : undefined;
@@ -694,9 +699,8 @@ function parseLiveTurn(value: unknown): ChetLiveTurn | null {
   };
 }
 
-function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
-  if (!response.ok) return response;
-  const value = response.result;
+/** 供单会话状态接口与多会话列表接口共用的状态对象解析器。 */
+export function parseChetStatusValue(value: unknown): ChetStatus | null {
   if (
     !isObject(value) ||
     !(value.generation === null || isString(value.generation)) ||
@@ -707,38 +711,44 @@ function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
     typeof value.manually_stopped !== "boolean" ||
     startProblem(value.start_problem) === undefined
   ) {
-    return invalid("Chet status response is malformed");
+    return null;
   }
   const live = parseLiveTurn(value.live);
   return {
-    ok: true,
-    result: {
-      generation: value.generation,
-      preparing: value.preparing,
-      queued: value.queued,
-      working: value.working,
-      history_write_failed: value.history_write_failed,
-      start_problem: startProblem(value.start_problem) ?? null,
-      owner_busy: value.owner_busy === true,
-      im_channels: parseImChannels(value.im_channels),
-      confirmation_terminal: value.confirmation_terminal === true,
-      confirmation_generation:
-        isString(value.confirmation_generation) && value.confirmation_generation.trim()
-          ? value.confirmation_generation
-          : null,
-      manually_stopped: value.manually_stopped,
-      ...(isString(value.runtime) && value.runtime ? { runtime: value.runtime } : {}),
-      restart_required: value.restart_required === true,
-      ...(isString(value.fresh_start_token) && value.fresh_start_token
-        ? { fresh_start_token: value.fresh_start_token }
-        : {}),
-      ...(live ? { live } : {}),
-    },
+    generation: value.generation,
+    preparing: value.preparing,
+    queued: value.queued,
+    working: value.working,
+    history_write_failed: value.history_write_failed,
+    start_problem: startProblem(value.start_problem) ?? null,
+    owner_busy: value.owner_busy === true,
+    im_channels: parseImChannels(value.im_channels),
+    confirmation_terminal: value.confirmation_terminal === true,
+    confirmation_generation:
+      isString(value.confirmation_generation) && value.confirmation_generation.trim()
+        ? value.confirmation_generation
+        : null,
+    manually_stopped: value.manually_stopped,
+    ...(isString(value.runtime) && value.runtime ? { runtime: value.runtime } : {}),
+    restart_required: value.restart_required === true,
+    ...(isString(value.fresh_start_token) && value.fresh_start_token
+      ? { fresh_start_token: value.fresh_start_token }
+      : {}),
+    ...(live ? { live } : {}),
   };
 }
 
-export async function fetchChetStatus(chet?: string): Promise<ApiResponse<ChetStatus>> {
-  return chetStatus(await apiJson<unknown>(chetRoute("/chet/status", chet)));
+function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
+  if (!response.ok) return response;
+  const parsed = parseChetStatusValue(response.result);
+  return parsed ? { ok: true, result: parsed } : invalid("Chet status response is malformed");
+}
+
+export async function fetchChetStatus(
+  chet?: string,
+  sessionId?: string,
+): Promise<ApiResponse<ChetStatus>> {
+  return chetStatus(await apiJson<unknown>(chetSessionRoute("/chet/status", chet, sessionId)));
 }
 
 /**
@@ -750,9 +760,10 @@ export async function fetchChetStatus(chet?: string): Promise<ApiResponse<ChetSt
 export async function startChet(
   newSessionFor?: string,
   chet?: string,
+  sessionId?: string,
 ): Promise<ApiResponse<ChetStatus>> {
   return chetStatus(
-    await apiJson<unknown>(chetRoute("/chet/start", chet), {
+    await apiJson<unknown>(chetSessionRoute("/chet/start", chet, sessionId), {
       method: "POST",
       ...(newSessionFor ? { body: JSON.stringify({ new_session_for: newSessionFor }) } : {}),
     }),
@@ -789,8 +800,13 @@ export async function restartChet(
  * Stops Chet and keeps it stopped until it is started again; its history stays. A stop that
  * could not confirm the session ended answers `chet_stop_failed` and may be tried again.
  */
-export async function stopChet(chet?: string): Promise<ApiResponse<ChetStatus>> {
-  return chetStatus(await apiJson<unknown>(chetRoute("/chet/stop", chet), { method: "POST" }));
+export async function stopChet(
+  chet?: string,
+  sessionId?: string,
+): Promise<ApiResponse<ChetStatus>> {
+  return chetStatus(
+    await apiJson<unknown>(chetSessionRoute("/chet/stop", chet, sessionId), { method: "POST" }),
+  );
 }
 
 /** Builds the authenticated URL for reading or downloading one Chet attachment by sha256. */
@@ -832,8 +848,9 @@ export async function submitChetInput(
   id: string,
   request: ChetTextRequest,
   chet?: string,
+  sessionId?: string,
 ): Promise<ApiResponse<ChetRegistration>> {
-  const response = await apiJson<unknown>(chetRoute("/chet/inputs", chet), {
+  const response = await apiJson<unknown>(chetSessionRoute("/chet/inputs", chet, sessionId), {
     method: "POST",
     // Quotes in history or a pending draft are for display only, even on retries.
     body: JSON.stringify({ id, request: { ...request, quote: undefined } }),
@@ -863,6 +880,9 @@ const REFUSED_BEFORE_REGISTRATION = new Set([
   "codex_voice_restarting",
   "chet_stopped",
   "chet_restart_required",
+  "chet_session_not_found",
+  "chet_session_archived",
+  "chet_session_limit",
 ]);
 
 export function chetSubmissionRefused(code: string): boolean {

@@ -158,13 +158,29 @@ pub(crate) async fn scoped(state: AppState, id: &str) -> Result<AppState, VoiceG
 async fn forward(
     State(state): State<AppState>,
     Path((id, rest)): Path<(String, String)>,
-    mut request: Request,
+    request: Request,
 ) -> Result<Response, ApiError> {
     require_interactive_web(&state)?;
     chets::get(&state.home, &id).map_err(api_error)?;
+    if rest == "chet/sessions" || rest.starts_with("chet/sessions/") {
+        let home = state.home.for_chet(&id);
+        let state = AppState { home, ..state };
+        let routes = super::chet_sessions::routes().with_state(state);
+        return redispatch(request, &rest, routes).await;
+    }
     let scoped = scoped(state, &id)
         .await
         .map_err(VoiceGateError::into_api_error)?;
+    let routes = super::chet::further_routes().merge(super::codex_voice::further_routes());
+    redispatch(request, &rest, routes.with_state(scoped)).await
+}
+
+/// Answer `request` with `routes` as if it had asked for `/api/v1/{rest}`.
+pub(super) async fn redispatch(
+    mut request: Request,
+    rest: &str,
+    routes: Router,
+) -> Result<Response, ApiError> {
     let query = request
         .uri()
         .query()
@@ -183,9 +199,6 @@ async fn forward(
     if let Some(principal) = outer.remove::<crate::auth::Principal>() {
         extensions.insert(principal);
     }
-    let routes: Router = super::chet::further_routes()
-        .merge(super::codex_voice::further_routes())
-        .with_state(scoped);
     Ok(routes.oneshot(request).await.into_response())
 }
 

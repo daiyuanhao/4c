@@ -67,6 +67,7 @@ impl AnalystRuntime {
                 manual_task_id: None,
             }),
             monitor: StdMutex::new(None),
+            seed_pending: AtomicBool::new(false),
         }
     }
 
@@ -80,7 +81,8 @@ impl AnalystRuntime {
             .reusable_for_call()
     }
 
-    /// Shared Profiles can change outside Chet's own settings transaction.
+    /// Shared Profiles can change outside Chet's own settings transaction, and a session
+    /// other than the main one is not part of it.
     /// Check resolved launch inputs, including private values (a secret-only
     /// change need not advance the Profile revision). Never start a provider.
     pub(crate) fn restart_required(&self) -> bool {
@@ -88,7 +90,8 @@ impl AnalystRuntime {
             return false;
         };
         let current = cccc_core::codex_voice_settings::load(home).and_then(|settings| {
-            cccc_core::codex_voice_settings::resolve_existing(home, &settings, &Default::default())
+            let environment = cccc_core::codex_voice_settings::private_environment(home)?;
+            cccc_core::codex_voice_settings::resolve_existing(home, &settings, &environment)
         });
         !current.is_ok_and(|runtime| self.matches_launch(&runtime))
     }

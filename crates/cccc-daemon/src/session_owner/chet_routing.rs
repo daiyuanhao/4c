@@ -241,7 +241,7 @@ pub(crate) fn route_chet(home: &HomeLayout, command: Value) -> io::Result<Value>
             .transpose()?;
         let holders = local_holders().lock().map_err(|_| unavailable())?;
         let resources = holders.get(home.root()).ok_or_else(unavailable)?.clone();
-        resources.reserve(home.chet(), &command)?
+        resources.reserve(home.chet_key().as_deref(), &command)?
     };
     resource.execute(home, command)
 }

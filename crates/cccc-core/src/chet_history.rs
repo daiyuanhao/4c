@@ -590,6 +590,8 @@ pub enum Error {
     ReceiptConflict,
     #[error("a result refers to an unknown input")]
     UnknownInput,
+    #[error("the turn of this message has not ended yet")]
+    BranchNotReady,
     #[error("history is malformed or incomplete; no record was skipped")]
     Corrupt,
     #[error("history storage failed before writing: {0}")]
@@ -612,6 +614,12 @@ impl Store {
 
     /// The conversation of the Chet that `home` is scoped to.
     pub fn for_home(home: &crate::HomeLayout) -> Self {
+        if let Some(id) = home.session() {
+            return Self {
+                home: home.root().to_path_buf(),
+                root: crate::chet_sessions::state_dir(home, id),
+            };
+        }
         match home.chet() {
             Some(id) => Self {
                 home: home.root().to_path_buf(),
@@ -721,6 +729,152 @@ impl Store {
                 .map_err(Error::Unknown)?;
         }
         Ok(())
+    }
+
+    /// Start `target`, which must be unused, with this conversation up to and including
+    /// the turn of `record_id`, a user message or a reply. Inputs whose turn had not ended
+    /// by then are left out, so nothing in the copy is still waiting for work.
+    pub fn branch_into(&self, target: &Self, record_id: Uuid) -> Result<(), Error> {
+        let mut records = Vec::new();
+        if let Some(_reader) = self.reader()? {
+            self.scan(|record| {
+                records.push(record);
+                Ok(())
+            })?;
+        }
+        let ends = |record: &Record, input: &Uuid| match record {
+            Record::Result { input_ids, .. } => input_ids.contains(input),
+            Record::NotStarted { input_id, .. } => input_id == input,
+            _ => false,
+        };
+        let at = records
+            .iter()
+            .position(|record| record.id() == record_id)
+            .ok_or(Error::UnknownInput)?;
+        let last = match &records[at] {
+            Record::Result { .. } | Record::Transcript { .. } => at,
+            Record::Input { id, .. }
+            | Record::VoiceDelegation { id, .. }
+            | Record::GroupInput { id, .. }
+            | Record::ImInput { id, .. } => records
+                .iter()
+                .position(|record| ends(record, id))
+                .ok_or(Error::BranchNotReady)?,
+            _ => return Err(Error::UnknownInput),
+        };
+        records.truncate(last + 1);
+        let ended: HashSet<Uuid> = records
+            .iter()
+            .flat_map(|record| match record {
+                Record::Result { input_ids, .. } => input_ids.clone(),
+                Record::NotStarted { input_id, .. } => vec![*input_id],
+                _ => Vec::new(),
+            })
+            .collect();
+        records.retain(|record| match record {
+            Record::Input { id, .. }
+            | Record::VoiceDelegation { id, .. }
+            | Record::GroupInput { id, .. }
+            | Record::ImInput { id, .. } => ended.contains(id),
+            Record::GroupDispatch { input_id, .. }
+            | Record::ImDispatch { input_id, .. }
+            | Record::ImDelivery { input_id, .. }
+            | Record::Receipt { input_id, .. } => ended.contains(input_id),
+            Record::Result { .. } | Record::NotStarted { .. } | Record::Transcript { .. } => true,
+        });
+        let mut data = Vec::new();
+        for record in &records {
+            serde_json::to_writer(&mut data, record)
+                .map_err(|_| Error::Invalid("cannot encode"))?;
+            data.push(b'\n');
+        }
+        let mut lock = target.writer()?;
+        target.initialize(&mut lock)?;
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(target.journal())
+            .map_err(Error::Rejected)?;
+        if file.metadata().map_err(Error::Rejected)?.len() != HEADER.len() as u64 {
+            return Err(Error::IdConflict);
+        }
+        file.write_all(&data)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| sync_dir(&target.root))
+            .map_err(Error::Unknown)
+    }
+
+    /// The newest answer, not counting memory upkeep, if it is among the last records.
+    pub fn latest_result(&self) -> Result<Option<Uuid>, Error> {
+        let mut before = None;
+        for _ in 0..10 {
+            let page = self.page(before, 10)?;
+            let found = page.records.iter().rev().find_map(|record| match record {
+                Record::Result { id, input_ids, .. }
+                    if !input_ids
+                        .iter()
+                        .all(|id| OwnInput::of(*id) == Some(OwnInput::MemoryUpkeep)) =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            });
+            before = page.before;
+            if found.is_some() || before.is_none() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    /// What was said before the input `except`, oldest first, for a Runtime that starts
+    /// without its own copy of the conversation. At most `max_bytes`, the newest kept.
+    pub fn earlier_text(&self, except: Uuid, max_bytes: usize) -> Result<Vec<TextQuote>, Error> {
+        let mut said = Vec::new();
+        let mut left = max_bytes;
+        let mut before = None;
+        loop {
+            let page = self.page(before, 100)?;
+            for record in page.records.into_iter().rev() {
+                let quote = match record {
+                    Record::Input { id, .. } if id == except => None,
+                    // Upkeep and the like: nobody asked for these.
+                    Record::Result { input_ids, .. }
+                        if input_ids.iter().all(|id| OwnInput::of(*id).is_some()) =>
+                    {
+                        None
+                    }
+                    Record::VoiceDelegation { delegation, .. } => Some(TextQuote {
+                        role: TranscriptRole::User,
+                        text: delegation.text,
+                    }),
+                    Record::ImInput { input, .. } => Some(TextQuote {
+                        role: TranscriptRole::User,
+                        text: input.text,
+                    }),
+                    record => record.into_text_quote(),
+                };
+                let Some(mut quote) = quote.filter(|quote| !quote.text.trim().is_empty()) else {
+                    continue;
+                };
+                if quote.text.len() > left {
+                    // The end of a message says most about what came next.
+                    if left > 0 {
+                        let start = quote.text.ceil_char_boundary(quote.text.len() - left);
+                        quote.text = format!("…{}", &quote.text[start..]);
+                        said.push(quote);
+                    }
+                    said.reverse();
+                    return Ok(said);
+                }
+                left -= quote.text.len();
+                said.push(quote);
+            }
+            before = page.before;
+            if before.is_none() {
+                said.reverse();
+                return Ok(said);
+            }
+        }
     }
 
     pub fn register_input(&self, id: Uuid, request: TextRequest) -> Result<Registration, Error> {

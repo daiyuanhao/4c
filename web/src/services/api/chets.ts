@@ -11,9 +11,25 @@ export type FurtherChet = {
   created_at: string;
 };
 
+/** Default primary session ID shared by legacy single-session routes. */
+export const MAIN_CHET_SESSION_ID = "main";
+
 /** The route `path` of one Chet; without an ID, the first Chet's own route. */
 export function chetRoute(path: string, chet?: string): string {
   return chet ? `/api/v1/chets/${encodeURIComponent(chet)}${path}` : `/api/v1${path}`;
+}
+
+/**
+ * The route `path` scoped to one session under a Chet:
+ * - `main` (or omitted) stays on the legacy route for 100% backwards compatibility;
+ * - any other session routes through `/chet/sessions/{sid}{path}`.
+ */
+export function chetSessionRoute(path: string, chet?: string, sessionId?: string): string {
+  const normalized = String(sessionId || "").trim();
+  if (!normalized || normalized === MAIN_CHET_SESSION_ID) {
+    return chetRoute(path, chet);
+  }
+  return chetRoute(`/chet/sessions/${encodeURIComponent(normalized)}${path}`, chet);
 }
 
 export const fetchChets = () => apiJson<{ chets: FurtherChet[] }>("/api/v1/chets");

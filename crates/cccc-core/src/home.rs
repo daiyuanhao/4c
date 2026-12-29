@@ -23,6 +23,7 @@ pub enum HomeError {
 pub struct HomeLayout {
     root: PathBuf,
     chet: Option<String>,
+    session: Option<uuid::Uuid>,
 }
 
 /// A CCCC context variable (CCCC_HOME, CCCC_GROUP_ID or CCCC_ACTOR_ID) as this
@@ -68,7 +69,11 @@ impl HomeLayout {
 
     fn from_path_with_user_home(path: PathBuf, user_home: &Path) -> Result<Self, HomeError> {
         let root = absolute(expand_tilde(path, user_home))?;
-        Ok(Self { root, chet: None })
+        Ok(Self {
+            root,
+            chet: None,
+            session: None,
+        })
     }
 
     pub fn initialize(&self) -> Result<(), HomeError> {
@@ -104,7 +109,70 @@ impl HomeLayout {
         Self {
             root: self.root.clone(),
             chet: Some(id.to_owned()),
+            session: None,
         }
+    }
+
+    /// The same Chet, in one of its other sessions. See `chet_sessions`.
+    #[must_use]
+    pub fn for_session(&self, id: uuid::Uuid) -> Self {
+        Self {
+            session: Some(id),
+            ..self.clone()
+        }
+    }
+
+    /// The same Chet, in its main session.
+    #[must_use]
+    pub fn main_session(&self) -> Self {
+        Self {
+            session: None,
+            ..self.clone()
+        }
+    }
+
+    /// Which of the Chet's other sessions this home is scoped to; None is its main one.
+    #[must_use]
+    pub fn session(&self) -> Option<uuid::Uuid> {
+        self.session
+    }
+
+    /// Whether this is the first Chet's main session, the only one that Groups,
+    /// private IM chats and voice reach.
+    #[must_use]
+    pub fn is_first_chet(&self) -> bool {
+        self.chet.is_none() && self.session.is_none()
+    }
+
+    /// Names a running Chet session on this instance: `ops`, `ops/<session>` or
+    /// `/<session>`. None is the first Chet's main session.
+    #[must_use]
+    pub fn chet_key(&self) -> Option<String> {
+        let chet = self.chet.as_deref();
+        match self.session {
+            None => chet.map(str::to_owned),
+            Some(session) => Some(format!("{}/{session}", chet.unwrap_or_default())),
+        }
+    }
+
+    /// The scope a [`chet_key`](Self::chet_key) names, whether or not it still exists.
+    #[must_use]
+    pub fn for_chet_key(&self, key: &str) -> Option<Self> {
+        let (chet, session) = match key.split_once('/') {
+            None => (key, None),
+            Some((chet, session)) => {
+                let id = uuid::Uuid::parse_str(session).ok()?;
+                (chet, (id.to_string() == session).then_some(id).map(Some)?)
+            }
+        };
+        if !(crate::chets::valid_id(chet) || (chet.is_empty() && session.is_some())) {
+            return None;
+        }
+        Some(Self {
+            root: self.root.clone(),
+            chet: (!chet.is_empty()).then(|| chet.to_owned()),
+            session,
+        })
     }
 
     /// Which further Chet this home is scoped to; None is the first Chet.

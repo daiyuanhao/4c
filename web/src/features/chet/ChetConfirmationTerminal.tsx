@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { TerminalIcon } from "../../components/Icons";
 import { getCodexVoiceTerminalWebSocketUrl } from "../../services/api";
 import { NativeSessionTerminal } from "../voice/NativeSessionTerminal";
-import { useChetScope } from "./chetScope";
+import { scopedChetSessionId, useChetScope, useChetSessionId } from "./chetScope";
 
 type Props = { generation: string; isVisible: boolean; workspace?: string };
 
@@ -14,9 +14,13 @@ type Props = { generation: string; isVisible: boolean; workspace?: string };
 export function ChetConfirmationTerminal({ generation, isVisible, workspace }: Props) {
   const { t } = useTranslation("modals");
   const chet = useChetScope()?.id;
+  const sessionId = scopedChetSessionId(useChetSessionId());
   const buildWebSocketUrl = useCallback(
-    (query: string) => getCodexVoiceTerminalWebSocketUrl(generation, query, chet),
-    [chet, generation],
+    (query: string) =>
+      sessionId
+        ? getCodexVoiceTerminalWebSocketUrl(generation, query, chet, sessionId)
+        : getCodexVoiceTerminalWebSocketUrl(generation, query, chet),
+    [chet, generation, sessionId],
   );
 
   return (

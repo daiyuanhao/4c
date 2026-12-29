@@ -744,12 +744,14 @@ fn admit_chet(
     let service = Arc::clone(service);
     tokio::task::spawn_blocking(move || {
         let chets = &service.backend.chet;
-        let home = chet
-            .as_deref()
-            .map_or_else(|| service.home.clone(), |id| service.home.for_chet(id));
-        let result = match resource {
-            Some(resource) => resource.execute(&home, command),
-            None => chets.stop().map(|()| serde_json::Value::Null),
+        let home = match chet.as_deref() {
+            None => Some(service.home.clone()),
+            Some(key) => service.home.for_chet_key(key),
+        };
+        let result = match (resource, home) {
+            (Some(resource), Some(home)) => resource.execute(&home, command),
+            (Some(_), None) => Err(io::Error::other("unknown Chet scope")),
+            (None, _) => chets.stop().map(|()| serde_json::Value::Null),
         };
         let result = match result {
             Ok(value) => Response::ChetReply {

@@ -30,6 +30,8 @@ export type ChetRowControls = {
   stop: () => void;
   restart: () => void;
   newSession?: () => void;
+  /** 后端支持多会话 Tab 时由 ChetWorkspace 注册：直接新建并切到新会话 Tab（无需确认弹窗）。 */
+  createSessionTab?: () => void;
   edit: () => void;
 };
 

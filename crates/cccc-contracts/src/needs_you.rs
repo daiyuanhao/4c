@@ -66,6 +66,9 @@ pub struct NeedsYouWaitingTask {
 pub struct NeedsYouChetApproval {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chet_id: Option<String>,
+    /// Absent for the Chet's main session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub generation: String,
     pub request_id: String,
     pub title: String,

@@ -278,6 +278,9 @@ pub fn set_manually_stopped(home: &HomeLayout, stopped: bool) -> io::Result<()> 
 /// Where Web keeps the receipt that resumes this Chet's session.
 #[must_use]
 pub fn thread_receipt_path(home: &HomeLayout) -> PathBuf {
+    if let Some(id) = home.session() {
+        return crate::chet_sessions::state_dir(home, id).join("session.json");
+    }
     match home.chet() {
         Some(id) => state_dir(home, id).join("session.json"),
         None => home.daemon_dir().join("codex_voice_analyst.json"),

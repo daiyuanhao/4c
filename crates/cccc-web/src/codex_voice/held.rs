@@ -57,7 +57,7 @@ impl CodexVoiceSessions {
             .try_in_flight()
             .is_none_or(|(q, w)| !q.is_empty() || !w.is_empty());
         let owner = Arc::new(AnalystRuntime::new(
-            (held.linked || stale).then(|| home.clone()),
+            (held.linked || stale || home.session().is_some()).then(|| home.clone()),
             cccc_core::codex_voice_settings::workdir(home)?,
             analyst,
             launch,
@@ -65,6 +65,9 @@ impl CodexVoiceSessions {
             if working { "working" } else { "ready" },
             String::new(),
         ));
+        if home.session().is_some() && !owner.analyst.materialized() {
+            owner.seed_pending.store(true, Ordering::Release);
+        }
         if let Some(snapshot) = owner.analyst.held_tasks() {
             owner.restore_manual_tasks(snapshot);
         }

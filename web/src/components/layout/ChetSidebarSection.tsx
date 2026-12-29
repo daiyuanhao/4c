@@ -265,7 +265,20 @@ function ChetSidebarItem({
         onClick: controls.stop,
       });
     } else if (lifecycle === "running") {
-      if (controls.hasAnalyst && controls.newSession) {
+      if (controls.createSessionTab) {
+        const createTab = controls.createSessionTab;
+        actions.push({
+          label: t("actors:newSession"),
+          itemKey: "new-session",
+          icon: <PlusIcon size={15} />,
+          disabled: controls.busy,
+          section: "run",
+          onClick: () => {
+            onSelect();
+            createTab();
+          },
+        });
+      } else if (controls.hasAnalyst && controls.newSession) {
         const runNewSession = controls.newSession;
         const newSessionHint = controls.restartRequired
           ? t("modals:chet.edit.restartRequired")

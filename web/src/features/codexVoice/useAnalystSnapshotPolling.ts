@@ -3,7 +3,7 @@ import {
   fetchActiveCodexVoiceCall,
   type CodexVoiceAnalystInfo,
 } from "../../services/api/codexVoice";
-import { useChetScope } from "../chet/chetScope";
+import { scopedChetSessionId, useChetScope, useChetSessionId } from "../chet/chetScope";
 
 const POLL_INTERVAL_MS = 1200;
 
@@ -27,6 +27,7 @@ export function useAnalystSnapshotPolling({
   revision?: RefObject<number>;
 }): { staleGeneration: string | null; markFresh: () => void } {
   const chet = useChetScope()?.id;
+  const sessionId = scopedChetSessionId(useChetSessionId());
   const [staleGeneration, setStaleGeneration] = useState<string | null>(null);
   const ownRevision = useRef(0);
   const controlRevision = revision ?? ownRevision;
@@ -49,7 +50,9 @@ export function useAnalystSnapshotPolling({
     const poll = async () => {
       const readRevision = controlRevision.current;
       try {
-        const response = await fetchActiveCodexVoiceCall(chet);
+        const response = await (sessionId
+          ? fetchActiveCodexVoiceCall(chet, sessionId)
+          : fetchActiveCodexVoiceCall(chet));
         if (
           alive &&
           readRevision === controlRevision.current &&
@@ -73,7 +76,7 @@ export function useAnalystSnapshotPolling({
       alive = false;
       clearTimeout(timer);
     };
-  }, [active, chet, generation, onSnapshot, controlRevision]);
+  }, [active, chet, sessionId, generation, onSnapshot, controlRevision]);
   const markFresh = useCallback(() => setStaleGeneration(null), []);
   return { staleGeneration, markFresh };
 }

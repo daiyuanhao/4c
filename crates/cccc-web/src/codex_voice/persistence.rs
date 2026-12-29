@@ -220,6 +220,7 @@ pub(super) async fn launch_exact(
     } else {
         None
     };
+    let seed = home.session().is_some() && resume.is_none();
     let resume_identity = resume.as_ref().and_then(|target| target.identity.clone());
     if let Some(resume) = resume {
         config.resume_thread_id = Some(resume.thread_id);
@@ -259,15 +260,17 @@ pub(super) async fn launch_exact(
         });
         anyhow::Error::new(cause.unwrap_or(HermesLaunchFailure::Start))
     })?;
-    Ok(AnalystRuntime::new(
-        linked.then(|| home.clone()),
+    let owner = AnalystRuntime::new(
+        (linked || home.session().is_some()).then(|| home.clone()),
         workdir,
         analyst,
         runtime,
         provider_workspace_path,
         phase,
         warning,
-    ))
+    );
+    owner.seed_pending.store(seed, Ordering::Release);
+    Ok(owner)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,10 +324,10 @@ fn load_persisted_analyst(home: &HomeLayout) -> Result<Option<PersistedAnalyst>>
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             // Receipts kept by a Group are older than any further Chet.
-            Ok(match home.chet() {
-                Some(_) => None,
-                None => latest_legacy_persisted_analyst(home),
-            })
+            Ok(home
+                .is_first_chet()
+                .then(|| latest_legacy_persisted_analyst(home))
+                .flatten())
         }
         Err(error) => Err(error)
             .with_context(|| format!("read Voice Analyst resume state at {}", path.display())),

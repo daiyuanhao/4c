@@ -172,6 +172,9 @@ pub(in crate::routes::codex_voice) async fn update_analyst_settings(
             body.discard_current_work,
         )
         .await;
+    if outcome.is_ok() {
+        state.codex_voice.refresh_side_sessions(&state.home, false);
+    }
     replacement_response(outcome)
 }
 
@@ -188,12 +191,14 @@ pub(in crate::routes::codex_voice) async fn restart_chet(
     Json(body): Json<RestartChet>,
 ) -> ApiResult {
     require_interactive_web(&state)?;
-    replacement_response(
-        state
-            .codex_voice
-            .restart_analyst(&state.home, body.generation, body.discard_current_work)
-            .await,
-    )
+    let outcome = state
+        .codex_voice
+        .restart_analyst(&state.home, body.generation, body.discard_current_work)
+        .await;
+    if outcome.is_ok() {
+        state.codex_voice.refresh_side_sessions(&state.home, true);
+    }
+    replacement_response(outcome)
 }
 
 fn replacement_response(

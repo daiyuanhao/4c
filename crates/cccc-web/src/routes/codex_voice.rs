@@ -55,8 +55,17 @@ pub fn routes() -> Router<AppState> {
 
 /// What every Chet has. Calls and voice notifications belong to the first one.
 pub(super) fn further_routes() -> Router<AppState> {
-    Router::new()
+    session_routes()
         .route("/api/v1/chet/restart", post(handlers::restart_chet))
+        .route(
+            "/api/v1/codex_voice/analyst-settings",
+            get(handlers::analyst_settings).put(handlers::update_analyst_settings),
+        )
+}
+
+/// What every session of a Chet has. Its settings belong to the Chet.
+pub(super) fn session_routes() -> Router<AppState> {
+    Router::new()
         .route("/api/v1/codex_voice/calls/active", get(handlers::active))
         .route(
             "/api/v1/codex_voice/analysts/{generation}/terminal",
@@ -73,10 +82,6 @@ pub(super) fn further_routes() -> Router<AppState> {
         .route(
             "/api/v1/codex_voice/analysts/{generation}/control",
             post(handlers::structured_control),
-        )
-        .route(
-            "/api/v1/codex_voice/analyst-settings",
-            get(handlers::analyst_settings).put(handlers::update_analyst_settings),
         )
 }
 

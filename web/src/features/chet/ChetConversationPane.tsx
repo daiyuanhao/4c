@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useUIStore } from "../../stores";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
@@ -51,6 +51,9 @@ export function ChetConversationPane({
   onOpenPersonalTab,
   runtimeLabel,
   onEditRuntime,
+  scrollKey,
+  branchHeader,
+  onBranch,
 }: {
   controller: CodexVoiceSessionController;
   chet: ChetConversation;
@@ -75,6 +78,12 @@ export function ChetConversationPane({
   /** 当前 Chet 引擎简称（不含 ACP 后缀）。 */
   runtimeLabel?: string;
   onEditRuntime?: () => void;
+  /** 按 (chet, session) 记忆滚动位置的键。 */
+  scrollKey?: string;
+  /** 分叉会话顶部轻来源提示行。 */
+  branchHeader?: ReactNode;
+  /** 从某条已结束记录分叉出新会话。 */
+  onBranch?: (recordId: string) => void;
 }) {
   const { t } = useTranslation(["modals", "chat"]);
   const paneRef = useRef<HTMLElement | null>(null);
@@ -263,6 +272,8 @@ export function ChetConversationPane({
           onOpenGroup={onOpenGroup}
           onOpenGroupMessage={onOpenGroupMessage}
           onBringToTerminal={onBringToTerminal}
+          scrollKey={scrollKey}
+          branchHeader={branchHeader}
           notices={
             chet.skipped ? (
               <p className="text-xs text-[var(--color-text-muted)]">
@@ -273,6 +284,7 @@ export function ChetConversationPane({
           actions={{
             onReply: canCompose ? chooseReply : undefined,
             onRelay: masked || readOnly ? undefined : setForward,
+            onBranch: masked || readOnly ? undefined : onBranch,
             problems: chet.problems,
             storageAvailable: chet.storageAvailable,
             sendAgainDisabled: hasUnknownSend,

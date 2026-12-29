@@ -248,9 +248,9 @@ pub(in crate::ops::codex_voice_analyst) fn settings_path(
         .join(format!("{}.json", &digest[..24]))
 }
 
-/// Each Chet keeps its own launch settings file.
+/// Each Chet session keeps its own launch settings file.
 pub(in crate::ops::codex_voice_analyst) fn analyst_settings_owner(home: &HomeLayout) -> String {
-    home.chet().map_or_else(
+    home.chet_key().map_or_else(
         || "voice-analyst".to_owned(),
         |id| format!("voice-analyst:{id}"),
     )

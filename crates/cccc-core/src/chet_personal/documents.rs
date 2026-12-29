@@ -12,7 +12,7 @@
 //! before does not come back through it, and it cannot change SOUL.md.
 use super::{load, load_lines, locked, parse_time, push_line, secrets, write_lines};
 use crate::chet_history::{OwnInput, Record, Store};
-use crate::{HomeLayout, chet_home, codex_voice_settings, fs as files};
+use crate::{HomeLayout, chet_home, chet_sessions, codex_voice_settings, fs as files};
 use cccc_contracts::chet::GroupInputSender;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,8 @@ const KEPT_CHANGES: usize = 200;
 const EXCERPT_CHARS: usize = 80;
 /// A Group message this old no longer explains a change to a file.
 const GROUP_TURN_MINUTES: i64 = 60;
+/// An input without a result no longer explains a change after this long.
+const OPEN_TURN_HOURS: i64 = 6;
 /// An upkeep that ended without a result is over after this long.
 const UPKEEP_TURN_MINUTES: i64 = 60;
 const HISTORY: &str = "evolution_history.jsonl";
@@ -374,6 +376,50 @@ fn changed_at(folder: &Path, file: File) -> io::Result<DateTime<Utc>> {
     Ok(changed_at.into())
 }
 
+/// When this Chet's sessions other than `home`'s worked. Sessions run at the same time and
+/// share the files, so a change during such a turn may come from either.
+fn turns_elsewhere(home: &HomeLayout) -> io::Result<Vec<(DateTime<Utc>, DateTime<Utc>)>> {
+    let (_, sessions) = chet_sessions::list(home)?;
+    let mut turns = Vec::new();
+    for other in std::iter::once(home.main_session())
+        .chain(sessions.iter().map(|session| home.for_session(session.id)))
+        .filter(|other| other.session() != home.session())
+    {
+        let mut open = BTreeMap::new();
+        for record in recent(&other)? {
+            match record {
+                Record::Input { id, created_at, .. }
+                | Record::VoiceDelegation { id, created_at, .. }
+                // A message from elsewhere can wait long before Chet gets it.
+                | Record::GroupDispatch { input_id: id, created_at, .. }
+                | Record::ImDispatch { input_id: id, created_at, .. } => {
+                    if let Some(start) = parse_time(&created_at) {
+                        open.insert(id, start);
+                    }
+                }
+                Record::Result { input_ids, created_at, .. } => {
+                    if let Some(end) = parse_time(&created_at) {
+                        turns.extend(
+                            input_ids
+                                .iter()
+                                .filter_map(|id| Some((open.remove(id)?, end))),
+                        );
+                    }
+                }
+                Record::NotStarted { input_id, .. } => {
+                    open.remove(&input_id);
+                }
+                _ => {}
+            }
+        }
+        turns.extend(
+            open.into_values()
+                .map(|start| (start, start + Duration::hours(OPEN_TURN_HOURS))),
+        );
+    }
+    Ok(turns)
+}
+
 fn recent(home: &HomeLayout) -> io::Result<Vec<Record>> {
     Ok(Store::for_home(home)
         .page(None, 100)
@@ -398,16 +444,23 @@ fn reconcile_locked(
             continue;
         }
         let withheld = Withheld::of(&text);
-        let records = match recent(home) {
+        // Members' messages and upkeeps reach only the main session.
+        let main = home.main_session();
+        let known_turns = recent(&main).and_then(|records| Ok((records, turns_elsewhere(&main)?)));
+        let (records, elsewhere) = match known_turns {
             // Only SOUL.md may not be accepted without knowing who asked.
             Err(error) if file != File::Soul => {
                 tracing::warn!(%error, "Chet's conversation could not be read");
-                Vec::new()
+                Default::default()
             }
-            records => records?,
+            known_turns => known_turns?,
         };
         let at = changed_at(folder, file)?;
-        let upkeep = upkeep_at(&records, at);
+        // The user may have asked for it in another session: keep it.
+        let asked_elsewhere = elsewhere
+            .iter()
+            .any(|(start, end)| *start <= at && at <= *end);
+        let upkeep = upkeep_at(&records, at).filter(|_| !asked_elsewhere);
         if upkeep == Some(true) && !over {
             continue;
         }
@@ -415,7 +468,10 @@ fn reconcile_locked(
             file == File::Soul || withheld.is_some()
         } else {
             // Members' messages reach only the first Chet.
-            file == File::Soul && home.chet().is_none() && only_a_member_asked(&records, at)
+            file == File::Soul
+                && home.chet().is_none()
+                && !asked_elsewhere
+                && only_a_member_asked(&records, at)
         };
         if let Some(before) = known.get(&file)
             && refused
@@ -475,7 +531,8 @@ pub fn reconcile(home: &HomeLayout) -> io::Result<()> {
 }
 
 /// Tie what changed during a turn to its reply. Called before that result is recorded, so
-/// whoever sees the reply also finds its changes.
+/// whoever sees the reply also finds its changes. A change is tied to none while another
+/// session worked at the same time.
 pub fn settle_turn(home: &HomeLayout, result_id: Uuid, input_ids: &[Uuid]) -> io::Result<()> {
     let folder = codex_voice_settings::workdir_path(home)?;
     if !folder.is_dir() {
@@ -505,15 +562,24 @@ pub fn settle_turn(home: &HomeLayout, result_id: Uuid, input_ids: &[Uuid]) -> io
         return Ok(());
     };
     locked(home, "documents", |root| {
-        reconcile_locked(home, root, &folder, true)?;
+        // An upkeep is over only with its own reply, in the main session.
+        reconcile_locked(home, root, &folder, home.session().is_none())?;
         let mut changes = load_lines::<Change>(&root.join(HISTORY))?;
         let mut found = false;
-        // Turns run one after another, so an earlier one has already taken its own.
-        for change in changes.iter_mut().filter(|change| {
+        let own = |change: &Change| {
             change.result_id.is_none()
                 && matches!(change.origin, Origin::Folder | Origin::Upkeep)
                 && parse_time(&change.at).is_some_and(|at| at >= started)
-        }) {
+        };
+        // A session's turns run one after another, so an earlier one has already taken its own.
+        if changes.iter().any(own)
+            && turns_elsewhere(home)?
+                .iter()
+                .any(|(_, end)| *end >= started)
+        {
+            return Ok(());
+        }
+        for change in changes.iter_mut().filter(|change| own(change)) {
             change.result_id = Some(result_id);
             found = true;
         }

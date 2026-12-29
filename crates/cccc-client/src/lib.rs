@@ -149,7 +149,7 @@ impl DaemonClient {
     /// A home scoped to one of the user's further Chets names it on Chet's own
     /// operations, so a caller cannot forget and reach the first Chet instead.
     fn apply_chet(&self, request: &mut DaemonRequest) {
-        if let Some(id) = self.home.chet()
+        if let Some(id) = self.home.chet_key()
             && (request.op == "chet_runtime" || request.op.starts_with("chet_history_"))
         {
             request.args.insert("chet".into(), id.into());

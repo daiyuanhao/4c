@@ -36,6 +36,11 @@ import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetEditDialog } from "./ChetEditDialog";
 import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./ChetPersonalDialog";
 import { ChetHead } from "./ChetHead";
+import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
+import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
+import { ChetSubSessionPane } from "./ChetSubSessionPane";
+import { MAIN_CHET_SESSION_ID } from "../../services/api/chetSessions";
+import { useChetSessions, type ChetSessionsActionResult } from "./useChetSessions";
 import { ChetUnattendedSwitch } from "./ChetHeadActions";
 import { ChetImChannelsBadge } from "./ChetImChannelsBadge";
 import { ChetLinkedGroupsPicker, ChetLinkedGroupsStrip } from "./ChetLinkedGroupsBar";
@@ -104,6 +109,7 @@ export function ChetWorkspace({
   const [personalTab, setPersonalTab] = useState<ChetPersonalTab>("goals");
   const [personalDrafts, setPersonalDrafts] = useState<ChetDrafts>({});
   const [linkedPickerOrigin, setLinkedPickerOrigin] = useState<"header" | "strip" | null>(null);
+  const [sessionActionError, setSessionActionError] = useState("");
 
   const further = useChetScope();
   const controlKey = further?.id ?? DEFAULT_CHET_CONTROL_KEY;
@@ -128,6 +134,74 @@ export function ChetWorkspace({
 
   const restart = useChetRestart(controller, chet);
   const openEditor = useCallback(() => setEditing(true), []);
+  const chetSessions = useChetSessions({ chet: further?.id, enabled: isActive, open: isActive });
+  const {
+    createSession: createChetSessionTab,
+    renameSession: renameChetSessionTab,
+    archiveSession: archiveChetSessionTab,
+    restoreSession: restoreChetSessionTab,
+  } = chetSessions;
+
+  const surfaceSessionError = useCallback(
+    (result: ChetSessionsActionResult) => {
+      if (result.ok) {
+        setSessionActionError("");
+        return;
+      }
+      if (result.code === "chet_session_limit") {
+        setSessionActionError(t("chat:chetSessions.limitReached"));
+      } else if (result.code === "chet_sessions_full") {
+        setSessionActionError(t("chat:chetSessions.sessionsFull"));
+      } else if (result.code === "chet_session_archived") {
+        setSessionActionError(t("chat:chetSessions.sessionArchived"));
+      } else if (result.code === "chet_session_not_found") {
+        setSessionActionError(t("chat:chetSessions.sessionNotFound"));
+      } else if (result.code === "chet_session_invalid") {
+        setSessionActionError(t("chat:chetSessions.sessionInvalid"));
+      } else if (result.code === "chet_branch_not_ready") {
+        setSessionActionError(t("chat:chetSessions.branchNotReady"));
+      } else if (result.code === "chet_branch_invalid") {
+        setSessionActionError(t("chat:chetSessions.branchInvalid"));
+      } else {
+        setSessionActionError(result.message || t("chat:chetSessions.actionFailed"));
+      }
+    },
+    [t],
+  );
+
+  const handleCreateSessionTab = useCallback(() => {
+    void createChetSessionTab().then(surfaceSessionError);
+  }, [createChetSessionTab, surfaceSessionError]);
+
+  const handleBranchFromRecord = useCallback(
+    (sourceSessionId: string, recordId: string) => {
+      void createChetSessionTab({
+        branchFrom: { session_id: sourceSessionId, record_id: recordId },
+      }).then(surfaceSessionError);
+    },
+    [createChetSessionTab, surfaceSessionError],
+  );
+
+  const handleRenameSession = useCallback(
+    (sessionId: string, title: string) => {
+      void renameChetSessionTab(sessionId, title).then(surfaceSessionError);
+    },
+    [renameChetSessionTab, surfaceSessionError],
+  );
+
+  const handleArchiveSession = useCallback(
+    (sessionId: string) => {
+      void archiveChetSessionTab(sessionId).then(surfaceSessionError);
+    },
+    [archiveChetSessionTab, surfaceSessionError],
+  );
+
+  const handleRestoreSession = useCallback(
+    (sessionId: string) => {
+      void restoreChetSessionTab(sessionId).then(surfaceSessionError);
+    },
+    [restoreChetSessionTab, surfaceSessionError],
+  );
 
   const handleStart = useCallback(() => {
     void chet.startChet();
@@ -164,14 +238,17 @@ export function ChetWorkspace({
       stop: handleStop,
       restart,
       newSession: handleNewSession,
+      createSessionTab: chetSessions.supported ? handleCreateSessionTab : undefined,
       edit: openEditor,
     });
   }, [
     chet.lifecycle,
     chet.lifecycleAction,
+    chetSessions.supported,
     controlKey,
     controller.analystWorking,
     controller.isEngaged,
+    handleCreateSessionTab,
     handleNewSession,
     handleStart,
     handleStop,
@@ -341,56 +418,6 @@ export function ChetWorkspace({
       }
     : undefined;
 
-  // 与工作组 AppHeader 对齐：正常运行态顶部保持零噪音，仅在非运行态或切换中展示克制微胶囊。
-  const headerStatePill = useMemo(() => {
-    if (chet.lifecycleAction === "start") {
-      return { key: "transition" as const, text: t("actors:launching"), tone: "muted" as const };
-    }
-    if (chet.lifecycleAction === "stop") {
-      return {
-        key: "transition" as const,
-        text: t("modals:codexVoicePhase.stopping"),
-        tone: "muted" as const,
-      };
-    }
-    if (chet.lifecycleAction === "restart") {
-      return {
-        key: "transition" as const,
-        text: t("modals:chet.restarting"),
-        tone: "muted" as const,
-      };
-    }
-    if (startingNewSession) {
-      return {
-        key: "transition" as const,
-        text: t("modals:chet.startingNewSession"),
-        tone: "muted" as const,
-      };
-    }
-    if (chet.lifecycle === "stopped" || chet.lifecycle === "not_started") {
-      return {
-        key: "stop" as const,
-        text: t("layout:statusStopped"),
-        tone: "muted" as const,
-        actionLabel: t("actors:launch"),
-        onClick: handleStart,
-      };
-    }
-    if (chet.lifecycle === "stop_pending") {
-      return {
-        key: "paused" as const,
-        text: t("layout:statusPaused"),
-        tone: "amber" as const,
-        actionLabel: t("modals:chet.lifecycle.retryStop"),
-        onClick: handleStop,
-      };
-    }
-    if (chet.lifecycle === "paused_busy") {
-      return { key: "paused" as const, text: t("layout:statusPaused"), tone: "amber" as const };
-    }
-    return null;
-  }, [chet.lifecycle, chet.lifecycleAction, handleStart, handleStop, startingNewSession, t]);
-
   return (
     <>
       {isActive ? (
@@ -419,68 +446,53 @@ export function ChetWorkspace({
             data-tauri-drag-region="deep"
             className="@container/chet-header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--glass-border-subtle)] px-3 md:h-11 sm:px-4"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-2 @container/chetTitle">
+            <div className="flex h-full min-w-0 flex-1 items-center gap-1.5 md:gap-2 @container/chetTitle">
               <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
               {voiceMenuKey}
-              <ChetHead
-                size={isSmallScreen ? 16 : 32}
-                working={chet.working || controller.analystWorking}
-                className="shrink-0 max-[350px]:hidden md:h-7 md:w-7"
-              />
-              <h1
-                id={domId("codex-voice-analyst-title")}
-                className="min-w-0 truncate text-sm font-semibold leading-tight text-[var(--color-text-primary)]"
-              >
-                {name}
-              </h1>
-              {headerStatePill ? (
-                !webReadOnly && headerStatePill.onClick ? (
-                  <button
-                    type="button"
-                    data-chet-state-pill={headerStatePill.key}
-                    disabled={lifecycleBusy}
-                    title={headerStatePill.actionLabel}
-                    aria-label={`${headerStatePill.text} · ${headerStatePill.actionLabel}`}
-                    onClick={headerStatePill.onClick}
-                    className={
-                      headerStatePill.tone === "amber"
-                        ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/20 disabled:opacity-50 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300 dark:hover:bg-amber-400/20"
-                        : "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/70 px-2 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
-                    }
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={
-                        headerStatePill.tone === "amber"
-                          ? "h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
-                          : "h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)]"
-                      }
-                    />
-                    <span>{headerStatePill.text}</span>
-                  </button>
-                ) : (
-                  <span
-                    role="status"
-                    data-chet-state-pill={headerStatePill.key}
-                    title={headerStatePill.text}
-                    className={
-                      headerStatePill.tone === "amber"
-                        ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
-                        : "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/70 px-2 text-[11px] font-medium text-[var(--color-text-secondary)]"
-                    }
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={
-                        headerStatePill.tone === "amber"
-                          ? "h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
-                          : "h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)]"
-                      }
-                    />
-                    <span>{headerStatePill.text}</span>
-                  </span>
-                )
+              {!(
+                isSmallScreen &&
+                chetSessions.supported &&
+                chetSessions.openSessions.length > 0
+              ) ? (
+                <ChetHead
+                  size={isSmallScreen ? 16 : 32}
+                  working={chet.working || controller.analystWorking}
+                  className="shrink-0 max-[350px]:hidden md:h-7 md:w-7"
+                />
               ) : null}
+              {chetSessions.supported && chetSessions.openSessions.length > 0 ? (
+                <ChetSessionTabsBar
+                  chetName={name}
+                  openSessions={chetSessions.openSessions}
+                  archivedSessions={chetSessions.archivedSessions}
+                  activeSessionId={chetSessions.activeSessionId}
+                  unreadSessionIds={chetSessions.unreadSessionIds}
+                  mainWorking={chet.working || controller.analystWorking}
+                  readOnly={webReadOnly}
+                  busy={chetSessions.busyAction}
+                  onSelectSession={chetSessions.selectSession}
+                  onCreateSession={handleCreateSessionTab}
+                  onRenameSession={handleRenameSession}
+                  onArchiveSession={handleArchiveSession}
+                  onRestoreSession={handleRestoreSession}
+                />
+              ) : (
+                <h1
+                  id={domId("codex-voice-analyst-title")}
+                  className="min-w-0 truncate text-sm font-semibold leading-tight text-[var(--color-text-primary)]"
+                >
+                  {name}
+                </h1>
+              )}
+              <ChetHeaderStatePill
+                lifecycle={chet.lifecycle}
+                lifecycleAction={chet.lifecycleAction}
+                startingNewSession={startingNewSession}
+                lifecycleBusy={lifecycleBusy}
+                webReadOnly={webReadOnly}
+                onStart={handleStart}
+                onStop={handleStop}
+              />
               <ChetImChannelsBadge
                 channels={chet.status?.im_channels || []}
                 onOpenSettings={openImChannelSettings}
@@ -595,6 +607,22 @@ export function ChetWorkspace({
           />
 
           <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+            {sessionActionError ? (
+              <div className={NOTICE_ROW_CLASS} role="alert" data-chet-session-error>
+                <SettingsNotice tone="error" role={null} className="flex-1 basis-60 break-words">
+                  {sessionActionError}
+                </SettingsNotice>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-lcd-key
+                  onClick={() => setSessionActionError("")}
+                >
+                  {t("codexVoiceDismissError")}
+                </Button>
+              </div>
+            ) : null}
             {hasNetworkReadError ? (
               <div data-codex-voice-status-read className={NOTICE_ROW_CLASS} role="status">
                 <SettingsNotice tone="warning" className="flex-1 basis-60 break-words">
@@ -778,49 +806,89 @@ export function ChetWorkspace({
                       : "flex min-h-0 min-w-0 flex-1"
                   }
                 >
-                  <CodexVoiceSplitLayout
-                    enabled={splitLayout && effectiveAnalystExpanded}
-                    active={isActive}
-                    conversation={
-                      <ChetConversationPane
-                        controller={controller}
-                        chet={chet}
-                        isDark={isDark}
-                        visible={splitLayout || effectiveMobilePane === "conversation"}
-                        desktopActivity={
-                          splitLayout ? (effectiveAnalystExpanded ? "open" : "closed") : undefined
-                        }
-                        activityError={
-                          !analystVisible && analystErrorText !== controller.analystError
-                            ? analystErrorText
-                            : undefined
-                        }
-                        suppressNetworkReadErrors={hasNetworkReadError}
-                        linkedGroupIds={linkedGroups.map((group) => group.group_id)}
-                        onReviewRecovery={setRecoveryOwners}
-                        onOpenGroup={onOpenGroup}
-                        onOpenGroupMessage={openSource}
-                        onBringToTerminal={bringToTerminal}
-                        onOpenPersonalTab={openPersonalSidePanel}
-                        runtimeLabel={composerRuntimeLabel}
-                        onEditRuntime={openEditor}
-                      />
-                    }
-                    analyst={
-                      <CodexVoiceAnalystPane
-                        controller={controller}
-                        analystPhase={analystPhase}
-                        visible={analystVisible}
-                        terminalVisible={terminalVisible}
-                        onInterruptChange={setInterrupt}
-                        interrupt={activeInterrupt}
-                        isDark={isDark}
-                        notReady={Boolean(analystProblem)}
-                        chet={chet}
-                        onEdit={openEditor}
-                      />
-                    }
-                  />
+                  {chetSessions.activeSessionId !== MAIN_CHET_SESSION_ID ? (
+                    <ChetSubSessionPane
+                      key={chetSessions.activeSessionId}
+                      sessionId={chetSessions.activeSessionId}
+                      isActive={isActive}
+                      isDark={isDark}
+                      splitLayout={splitLayout}
+                      mobilePane={effectiveMobilePane}
+                      linkedGroupIds={linkedGroups.map((group) => group.group_id)}
+                      runtimeLabel={composerRuntimeLabel}
+                      onEditRuntime={openEditor}
+                      onReviewRecovery={setRecoveryOwners}
+                      onOpenGroup={onOpenGroup}
+                      onOpenGroupMessage={openSource}
+                      onBringToTerminal={bringToTerminal}
+                      onOpenPersonalTab={openPersonalSidePanel}
+                      onStatusSync={() => void chetSessions.refresh()}
+                      onBranch={
+                        chetSessions.supported && !webReadOnly
+                          ? (recordId) =>
+                              handleBranchFromRecord(chetSessions.activeSessionId, recordId)
+                          : undefined
+                      }
+                      branchHeader={
+                        <ChetBranchOriginBanner
+                          chetName={name}
+                          session={chetSessions.activeSession}
+                          sessions={chetSessions.sessions}
+                          onSelectSession={chetSessions.selectSession}
+                        />
+                      }
+                    />
+                  ) : (
+                    <CodexVoiceSplitLayout
+                      enabled={splitLayout && effectiveAnalystExpanded}
+                      active={isActive}
+                      conversation={
+                        <ChetConversationPane
+                          controller={controller}
+                          chet={chet}
+                          isDark={isDark}
+                          visible={splitLayout || effectiveMobilePane === "conversation"}
+                          desktopActivity={
+                            splitLayout ? (effectiveAnalystExpanded ? "open" : "closed") : undefined
+                          }
+                          activityError={
+                            !analystVisible && analystErrorText !== controller.analystError
+                              ? analystErrorText
+                              : undefined
+                          }
+                          suppressNetworkReadErrors={hasNetworkReadError}
+                          linkedGroupIds={linkedGroups.map((group) => group.group_id)}
+                          onReviewRecovery={setRecoveryOwners}
+                          onOpenGroup={onOpenGroup}
+                          onOpenGroupMessage={openSource}
+                          onBringToTerminal={bringToTerminal}
+                          onOpenPersonalTab={openPersonalSidePanel}
+                          runtimeLabel={composerRuntimeLabel}
+                          onEditRuntime={openEditor}
+                          scrollKey={`${further?.id ?? "default"}:${MAIN_CHET_SESSION_ID}`}
+                          onBranch={
+                            chetSessions.supported && !webReadOnly
+                              ? (recordId) => handleBranchFromRecord(MAIN_CHET_SESSION_ID, recordId)
+                              : undefined
+                          }
+                        />
+                      }
+                      analyst={
+                        <CodexVoiceAnalystPane
+                          controller={controller}
+                          analystPhase={analystPhase}
+                          visible={analystVisible}
+                          terminalVisible={terminalVisible}
+                          onInterruptChange={setInterrupt}
+                          interrupt={activeInterrupt}
+                          isDark={isDark}
+                          notReady={Boolean(analystProblem)}
+                          chet={chet}
+                          onEdit={openEditor}
+                        />
+                      }
+                    />
+                  )}
                 </div>
                 {timersShown ? (
                   <div

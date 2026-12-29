@@ -1598,5 +1598,25 @@
     "multiWorkingMore": "{{names}} ほか計 {{count}} 名が処理中",
     "delegationDone": "{{name}} が完了しました",
     "delegationSent": "{{name}} に送信しました"
+  },
+  "branchInNewChat": "新しい会話に分岐",
+  "chetSessions": {
+    "tabListLabel": "{{name}} のセッション一覧",
+    "newTab": "新しいセッション",
+    "untitled": "新しいセッション",
+    "closeTab": "{{title}} をアーカイブ",
+    "rename": "セッション名を変更",
+    "archived": "アーカイブ済みセッション",
+    "restore": "復元",
+    "branchedFrom": "{{source}} から分岐",
+    "viewSource": "元の会話を開く",
+    "limitReached": "同時実行セッションの上限に達しており、すべて処理中です。完了を待つか1つ停止してください。",
+    "sessionsFull": "セッション数の上限に達しました。既存のセッションをご利用ください。",
+    "sessionArchived": "このセッションはアーカイブ済みです。復元してから送信してください。",
+    "sessionNotFound": "このセッションが見つかりませんでした。",
+    "sessionInvalid": "セッション名または操作が無効です。",
+    "branchNotReady": "このターンの完了後に分岐できます。",
+    "branchInvalid": "このメッセージからは分岐できません。",
+    "actionFailed": "セッション操作に失敗しました。"
   }
 }

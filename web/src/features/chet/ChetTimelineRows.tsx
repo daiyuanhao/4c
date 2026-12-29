@@ -36,6 +36,8 @@ import type { ChetSaveError } from "./useChetPersonal";
 export type ChetRequestActions = {
   onReply?: (target: ChetReply) => void;
   onRelay?: (source: RelayTextSource) => void;
+  /** 从该条已结束轮次的记录分叉出新的独立并发会话。 */
+  onBranch?: (recordId: string) => void;
   problems: ReadonlyMap<string, ChetSendProblem>;
   storageAvailable: boolean;
   /** Another unknown send exists, so a new one must wait. */
@@ -118,6 +120,7 @@ function ChetMessageFooter({
   attachmentTitles,
   actions,
   ready,
+  branchable = false,
 }: {
   id: string;
   role: ChetReply["role"];
@@ -125,6 +128,7 @@ function ChetMessageFooter({
   attachmentTitles?: string;
   actions: ChetRequestActions;
   ready: boolean;
+  branchable?: boolean;
 }) {
   const { t } = useTranslation("chat");
   const chet = useChetName();
@@ -132,7 +136,7 @@ function ChetMessageFooter({
   const body = text.trim() ? text : "";
   const reference = body.trim() || attachmentTitles;
   if (!reference) return null;
-  const { onRelay, onReply } = actions;
+  const { onBranch, onRelay, onReply } = actions;
   return (
     <MessageRowFooter
       status={null}
@@ -156,6 +160,7 @@ function ChetMessageFooter({
             text: chars.length > max ? chars.slice(0, max - 1).join("") + "…" : reference,
           });
         },
+        onBranch: branchable && onBranch ? () => onBranch(id) : undefined,
         onRelay:
           ready && onRelay && body
             ? () => onRelay({ id, by: role === "user" ? t("modals:chet.you") : chet, text: body })
@@ -326,7 +331,7 @@ function MetaLink({ children, ...props }: ComponentProps<"button">) {
 }
 
 function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: OpenGroupMessage }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   if (!item.group) return null;
   const { input, message } = item.group;
   const shown = message?.status === "available" ? message : null;
@@ -408,7 +413,7 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
 }
 
 function GroupReplyLine({ item, onOpen }: { item: ChetRequestItem; onOpen?: OpenGroupMessage }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   const message = item.group?.message;
   if (!item.group || message?.status !== "available") return null;
   const replyId = message.reply_event_id;
@@ -431,7 +436,7 @@ function GroupReplyLine({ item, onOpen }: { item: ChetRequestItem; onOpen?: Open
 }
 
 function ImMessageBlock({ item }: { item: ChetRequestItem }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   if (!item.im) return null;
   const { input } = item.im;
   const sender = input.sender_name.trim() || t("chet.you");
@@ -557,7 +562,7 @@ function ImMessageBlock({ item }: { item: ChetRequestItem }) {
 }
 
 function ImReplyLine({ item }: { item: ChetRequestItem }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   if (!item.im?.delivery) return null;
   const { delivery, input } = item.im;
   const platformLabel = formatImPlatformLabel(input.platform, t);
@@ -614,7 +619,7 @@ function ImReplyLine({ item }: { item: ChetRequestItem }) {
 }
 
 function VoiceDelegationNote({ item }: { item: ChetRequestItem }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   return (
     <div
       className="ml-8 min-w-0 border-l border-dashed border-[var(--color-text-tertiary)] pl-3"
@@ -649,7 +654,7 @@ function StateLine({
   liveTurn?: ChetLiveTurn | null;
   isDark?: boolean;
 }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   const state = item.state;
   const liveRhythm = isLiveRhythmState(state);
 
@@ -809,7 +814,7 @@ export function RequestEntry({
   onOpenGroupMessage?: OpenGroupMessage;
   onBringToTerminal?: (command: string) => void;
 }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   const chetName = useChetName();
   const [delegationShown, setDelegationShown] = useState(false);
   const outcome = item.outcome && !item.outcomeShownLater ? item.outcome : null;
@@ -876,6 +881,9 @@ export function RequestEntry({
                 item.state !== "send_unknown" &&
                 item.state !== "send_conflict"
               }
+              branchable={
+                item.state === "completed" || item.state === "failed" || item.state === "cancelled"
+              }
             />
           }
           meta={
@@ -927,6 +935,7 @@ export function RequestEntry({
                 actions={actions}
                 text={outcome.text}
                 ready={item.state === "completed" && outcome.status === "completed"}
+                branchable={item.state === "completed" && outcome.status === "completed"}
               />
             )
           }
@@ -1038,7 +1047,7 @@ export function VoiceRun({
   expanded: boolean;
   onToggle(): void;
 }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   const chetName = useChetName();
   const last = turns[turns.length - 1];
   const gap = turns.some((turn) => !turn.final)

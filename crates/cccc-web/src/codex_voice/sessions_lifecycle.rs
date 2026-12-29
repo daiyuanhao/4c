@@ -169,8 +169,10 @@ impl CodexVoiceSessions {
         self.chet_admission_epoch.fetch_add(1, Ordering::AcqRel);
         let sessions = Arc::clone(self);
         let home = home.clone();
+        let slot = self.keep_chet_slot();
         drop(state);
         tokio::spawn(async move {
+            let _slot = slot;
             sessions
                 .cleanup_reserved(restart::PREPARED, true)
                 .await
@@ -216,6 +218,8 @@ impl CodexVoiceSessions {
                     restart::VoiceGateError::ResetRecoveryPending.into()
                 })?,
             );
+            // The user asked for a Runtime that knows nothing of the conversation so far.
+            replacement.seed_pending.store(false, Ordering::Release);
             // Retain the new owner before any further fallible operation, so a
             // failed persistence step can be cleaned on the next user retry.
             sessions.set_chet_owner(&mut state, Some(Arc::clone(&replacement)));
@@ -338,6 +342,9 @@ impl Default for CodexVoiceSessions {
             chet_confirmation: Arc::default(),
             process_recovery: None,
             further: Default::default(),
+            kept_in: None,
+            waking: Arc::default(),
+            last_used: Arc::default(),
         }
     }
 }

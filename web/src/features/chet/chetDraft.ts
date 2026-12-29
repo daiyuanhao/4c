@@ -55,16 +55,57 @@ export const FIRST_CHET_KEYS: ChetStorageKeys = {
   pending: CHET_PENDING_PREFIX,
   seen: CHET_SEEN_KEY,
 };
-export function chetStorageKeys(chet?: string): ChetStorageKeys {
-  if (!chet) return FIRST_CHET_KEYS;
+export function chetStorageKeys(chet?: string, sessionId?: string): ChetStorageKeys {
+  const sid = String(sessionId || "").trim();
+  const isNonMain = Boolean(sid && sid !== "main");
+  if (!chet && !isNonMain) return FIRST_CHET_KEYS;
   // Outside the first Chet's prefixes, so neither reads the other's sends.
-  const prefix = `cccc.chets.${chet}.`;
+  const base = chet ? `cccc.chets.${chet}.` : "cccc.chet.";
+  const prefix = isNonMain ? `${base}sessions.${sid}.` : base;
   return {
     draft: `${prefix}draft`,
     groups: `${prefix}groups`,
     pending: `${prefix}pending.`,
     seen: `${prefix}seen`,
   };
+}
+
+function sessionSeenStorageKey(chet?: string): string {
+  return chet ? `cccc.chets.${chet}.session_seen.v1` : "cccc.chet.session_seen.v1";
+}
+
+/** 读取某个 Chet 下各个 Session Tab 已读到的最新 result_id（用于 Tab 未读点对比）。 */
+export function loadChetSessionSeenResults(chet?: string): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(sessionSeenStorageKey(chet));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" && v.trim()) out[k] = v.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 记录某个 Session Tab 已读到指定的 result_id。 */
+export function saveChetSessionSeenResult(
+  sessionId: string,
+  resultId: string,
+  chet?: string,
+): Record<string, string> {
+  const current = loadChetSessionSeenResults(chet);
+  if (!sessionId || !resultId || current[sessionId] === resultId) return current;
+  const next = { ...current, [sessionId]: resultId };
+  try {
+    window.localStorage.setItem(sessionSeenStorageKey(chet), JSON.stringify(next));
+  } catch {
+    // 浏览器禁用 storage 时降级为仅内存态。
+  }
+  return next;
 }
 
 /** Null when nothing was seen here, or this browser gives no storage access. */

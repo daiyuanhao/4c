@@ -53,7 +53,8 @@ fn require_user(request: &DaemonRequest) -> Result<(), OpError> {
     Ok(())
 }
 
-/// The Chet a request names, or the first one. An unknown or deleted Chet is refused.
+/// The Chet and session a request names (`HomeLayout::chet_key`), or the first Chet's main
+/// one. An unknown or deleted one is refused.
 pub(crate) fn scope(home: &HomeLayout, request: &DaemonRequest) -> Result<HomeLayout, OpError> {
     let Some(id) = request.args.get("chet") else {
         return Ok(home.clone());
@@ -61,20 +62,32 @@ pub(crate) fn scope(home: &HomeLayout, request: &DaemonRequest) -> Result<HomeLa
     let id = id
         .as_str()
         .ok_or_else(|| OpError::invalid("chet must be a string"))?;
-    cccc_core::chets::get(home, id).map_err(|error| {
+    let missing = |message: String| OpError::new("chet_not_found", message);
+    let scoped = home
+        .for_chet_key(id)
+        .ok_or_else(|| missing("This Chet does not exist".into()))?;
+    cccc_core::chets::scoped(&scoped).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
-            OpError::new("chet_not_found", error.to_string())
+            missing(error.to_string())
         } else {
             OpError::io(error)
         }
     })?;
-    Ok(home.for_chet(id))
+    if let Some(session) = scoped.session() {
+        cccc_core::chet_sessions::get(&scoped, session).map_err(|error| match error {
+            cccc_core::chet_sessions::Error::NotFound => {
+                OpError::new("chet_session_not_found", error.to_string())
+            }
+            error => OpError::new("chet_history_unavailable", error.to_string()),
+        })?;
+    }
+    Ok(scoped)
 }
 
 fn store(home: &HomeLayout, request: &DaemonRequest) -> Result<Store, OpError> {
     let home = scope(home, request)?;
-    // Groups, private IM chats and voice reach only the first Chet.
-    if home.chet().is_some()
+    // Groups, private IM chats and voice reach only the first Chet's main session.
+    if !home.is_first_chet()
         && !matches!(
             request.op.as_str(),
             "chet_history_list"
@@ -107,6 +120,7 @@ pub(super) fn map_error(error: chet_history::Error) -> OpError {
         chet_history::Error::OutcomeConflict => "chet_history_outcome_conflict",
         chet_history::Error::ReceiptConflict => "chet_history_receipt_conflict",
         chet_history::Error::UnknownInput => "chet_history_unknown_input",
+        chet_history::Error::BranchNotReady => "chet_branch_not_ready",
         chet_history::Error::Corrupt => "chet_history_corrupt",
         chet_history::Error::Rejected(_) => "chet_history_unavailable",
         chet_history::Error::Unknown(_) => "chet_history_unknown",
@@ -432,9 +446,17 @@ fn register(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     require_user(request)?;
     let id: Uuid = value(request, "id")?;
     let input: TextRequest = value(request, "request")?;
+    let text = input.text.clone();
     let saved = store(home, request)?
         .register_input_for_dispatch(id, input)
         .map_err(map_error)?;
+    // The input is already recorded: a missing title must not make it look unsent.
+    if saved.status == Registration::Inserted
+        && let Err(error) =
+            cccc_core::chet_sessions::title_from_input(&scope(home, request)?, &text)
+    {
+        tracing::warn!(%error, "a Chet session could not be named");
+    }
     let mut result = json!({"registration":registration(saved.status)});
     if let Some(quote) = saved.quote {
         result["quote"] = json!(quote);

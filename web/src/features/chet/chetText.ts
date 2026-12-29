@@ -19,6 +19,9 @@ export function chetRefusalText(
   if (code === "codex_voice_recovery_pending") return t("chet.errors.recoveryPending");
   if (code === "codex_voice_restarting") return t("chet.errors.restarting");
   if (code === "chet_stopped") return t("chet.errors.stopped");
+  if (code === "chet_session_limit") return t("chat:chetSessions.limitReached");
+  if (code === "chet_session_archived") return t("chat:chetSessions.sessionArchived");
+  if (code === "chet_session_not_found") return t("chat:chetSessions.sessionNotFound");
   if (code === "chet_restart_required") return t("chet.restartRequired.composer");
   if (code === "read_only") return t("chet.errors.readOnly");
   if (["unauthorized", "auth_required", "admin_required", "permission_denied"].includes(code)) {

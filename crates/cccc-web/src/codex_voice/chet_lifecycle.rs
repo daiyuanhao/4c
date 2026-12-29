@@ -9,6 +9,9 @@ pub(crate) enum ChetAdmissionGate {
     Stopped,
     RestartRequired,
     SettingsUnavailable,
+    SessionLimit,
+    SessionArchived,
+    SessionGone,
 }
 
 impl ChetAdmissionGate {
@@ -17,14 +20,18 @@ impl ChetAdmissionGate {
             Self::Stopped => "chet_stopped",
             Self::RestartRequired => "chet_restart_required",
             Self::SettingsUnavailable => "chet_settings_unavailable",
+            Self::SessionLimit => "chet_session_limit",
+            Self::SessionArchived => "chet_session_archived",
+            Self::SessionGone => "chet_session_not_found",
         }
     }
 
     pub(crate) fn api_error(self) -> ApiError {
         match self {
-            Self::Stopped | Self::RestartRequired => {
+            Self::Stopped | Self::RestartRequired | Self::SessionLimit | Self::SessionArchived => {
                 ApiError::conflict(self.code(), self.to_string(), json!({}))
             }
+            Self::SessionGone => ApiError::not_found_code(self.code(), self.to_string()),
             Self::SettingsUnavailable => ApiError::unavailable(self.code(), self.to_string()),
         }
     }
@@ -38,6 +45,11 @@ impl std::fmt::Display for ChetAdmissionGate {
             }
             Self::Stopped => "Chet is stopped. Start Chet before sending a request.",
             Self::SettingsUnavailable => "CCCC could not confirm Chet's settings.",
+            Self::SessionLimit => {
+                "Too many sessions are working at once. Wait for one to finish or stop it."
+            }
+            Self::SessionArchived => "This session is closed. Restore it before sending.",
+            Self::SessionGone => "This Chet session does not exist",
         })
     }
 }
@@ -53,6 +65,21 @@ pub(crate) fn require_chet_enabled(home: &HomeLayout) -> Result<(), ChetAdmissio
         return Err(ChetAdmissionGate::Stopped);
     }
     Ok(())
+}
+
+/// A session other than the main one runs only while its Chet is not stopped and it is
+/// not archived. Only the main session starts a stopped Chet.
+pub(super) fn require_session_open(home: &HomeLayout) -> Result<(), ChetAdmissionGate> {
+    let Some(id) = home.session() else {
+        return Ok(());
+    };
+    require_chet_enabled(home)?;
+    match cccc_core::chet_sessions::get(home, id) {
+        Ok(session) if session.archived => Err(ChetAdmissionGate::SessionArchived),
+        Ok(_) => Ok(()),
+        Err(cccc_core::chet_sessions::Error::NotFound) => Err(ChetAdmissionGate::SessionGone),
+        Err(_) => Err(ChetAdmissionGate::SettingsUnavailable),
+    }
 }
 
 pub(crate) fn api_error(error: &anyhow::Error) -> Option<ApiError> {
@@ -195,9 +222,15 @@ impl CodexVoiceSessions {
     ) -> Result<Value, ApiError> {
         let sessions = self.clone();
         let home = home.clone();
-        tokio::spawn(async move { sessions.start_chet_locked(&home, new_session_for).await })
-            .await
-            .map_err(|_| start_failed(None))?
+        tokio::spawn(async move {
+            let _slot = sessions
+                .claim_chet_slot(&home)
+                .await
+                .map_err(ChetAdmissionGate::api_error)?;
+            sessions.start_chet_locked(&home, new_session_for).await
+        })
+        .await
+        .map_err(|_| start_failed(None))?
     }
 
     async fn start_chet_locked(
@@ -210,6 +243,7 @@ impl CodexVoiceSessions {
         let mut state = Arc::clone(&self.state).lock_owned().await;
         self.ensure_open()
             .map_err(|error| restart::api_error(&error).unwrap_or_else(|| start_failed(None)))?;
+        require_session_open(home).map_err(ChetAdmissionGate::api_error)?;
         let paused = manually_stopped(home).map_err(ChetAdmissionGate::api_error)?;
         let start = if let Some(token) = new_session_for {
             let offer = self
@@ -292,7 +326,23 @@ impl CodexVoiceSessions {
     }
 
     pub(crate) async fn stop_chet(&self, home: &HomeLayout) -> Result<Value, ApiError> {
-        self.stop_chet_then(home, |_| Ok(())).await
+        if home.session().is_some() {
+            self.stop_chet_session(home).await?;
+            return self
+                .chet_user_status(home)
+                .map_err(ChetAdmissionGate::api_error);
+        }
+        // Its other sessions stop with it, whatever happens to the main one. They come
+        // second: by then none of them can start again.
+        let main = self.stop_chet_then(home, |_| Ok(())).await;
+        let sessions = self.clone();
+        let home = home.clone();
+        let sides = tokio::spawn(async move { sessions.stop_side_sessions(&home).await }).await;
+        let status = main?;
+        if !matches!(sides, Ok(Ok(()))) {
+            return Err(stop_failed());
+        }
+        Ok(status)
     }
 
     /// Stop Chet and run `then` before anything can start it again.

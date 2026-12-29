@@ -24,6 +24,13 @@ pub fn routes() -> Router<AppState> {
 
 /// What every Chet has. Unattended mode belongs to the first one.
 pub(super) fn further_routes() -> Router<AppState> {
+    session_routes()
+        .merge(super::chet_linked_groups::routes())
+        .merge(super::chet_personal::routes())
+}
+
+/// What every session of a Chet has. The rest belongs to the Chet.
+pub(super) fn session_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/chet/history", get(history))
         .route("/api/v1/chet/status", get(status))
@@ -32,8 +39,6 @@ pub(super) fn further_routes() -> Router<AppState> {
         .route("/api/v1/chet/inputs", post(submit))
         .route("/api/v1/chet/inputs/{id}", get(find))
         .merge(super::chet_attachments::routes())
-        .merge(super::chet_linked_groups::routes())
-        .merge(super::chet_personal::routes())
 }
 
 #[derive(Deserialize)]
@@ -111,8 +116,8 @@ async fn status(State(state): State<AppState>) -> ApiResult {
         .codex_voice
         .chet_user_status(&state.home)
         .map_err(ChetAdmissionGate::api_error)?;
-    // Private IM chats reach only the first Chet.
-    let channels = if state.home.chet().is_some() {
+    // Private IM chats reach only the first Chet's main session.
+    let channels = if !state.home.is_first_chet() {
         Vec::new()
     } else {
         let worker = state.clone();
@@ -275,6 +280,14 @@ pub(crate) async fn admit(state: AppState, mut input: SubmitInput) -> ApiResult 
     }
     let (send, receive) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
+        // Kept until the Runtime has the input, so that no other session takes the place.
+        let _slot = match state.codex_voice.claim_chet_slot(&state.home).await {
+            Ok(slot) => slot,
+            Err(gate) => {
+                let _ = send.send(reconcile_refused(&state, &mut input, gate).await);
+                return;
+            }
+        };
         let registration_gate = state.codex_voice.lock_chet_registration().await;
         match chet_lifecycle::manually_stopped(&state.home) {
             Ok(true) => {

@@ -14,6 +14,7 @@ import {
   submitChetInput,
   type ChetApplyOutcome,
   type ChetAttachment,
+  type ChetPage,
   type ChetRecord,
   type ChetSources,
   type ChetStatus,
@@ -55,6 +56,7 @@ import {
   type ChetSendProblem,
 } from "./chetDraftAttachments";
 export type { ChetComposerProblem, ChetLifecycleAction, ChetLifecycleFailure, ChetSendProblem };
+import { scopedChetSessionId } from "./chetScope";
 import { useChetDraftState } from "./useChetDraftState";
 import { useChetLinkedGroups } from "./useChetLinkedGroups";
 import { useChetPersonal, useChetPersonalSync } from "./useChetPersonal";
@@ -97,16 +99,20 @@ export function useChetConversation({
   followClosed = false,
   onRegistered,
   chet,
+  sessionId,
 }: {
   /** One of the Chets the user added; without it, the first. Must not change while mounted. */
   chet?: string;
+  /** Optional session ID within this Chet; `"main"` or omitted uses the legacy primary session. */
+  sessionId?: string;
   enabled: boolean;
   open: boolean;
   /** Read new history while the conversation is closed, so its entry can mark it. */
   followClosed?: boolean;
   onRegistered?: () => void;
 }) {
-  const keys = useMemo(() => chetStorageKeys(chet), [chet]);
+  const scopedSessionId = scopedChetSessionId(sessionId);
+  const keys = useMemo(() => chetStorageKeys(chet, scopedSessionId), [chet, scopedSessionId]);
   const [records, setRecords] = useState<ChetRecord[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [before, setBefore] = useState<string | null>(null);
@@ -155,8 +161,16 @@ export function useChetConversation({
   const [storageAvailable, setStorageAvailable] = useState(storageWorks);
   const markStorageUnavailable = useCallback(() => setStorageAvailable(false), []);
   const draftState = useChetDraftState(keys, markStorageUnavailable);
-  const linkedGroups = useChetLinkedGroups({ chet, enabled, open });
-  const personal = useChetPersonal({ chet, enabled, open });
+  const linkedGroups = useChetLinkedGroups({
+    chet,
+    enabled: enabled && !scopedSessionId,
+    open: open && !scopedSessionId,
+  });
+  const personal = useChetPersonal({
+    chet,
+    enabled: enabled && !scopedSessionId,
+    open: open && !scopedSessionId,
+  });
   const linkedGroupsRef = useRef(linkedGroups);
   linkedGroupsRef.current = linkedGroups;
   const sendingDraftRef = useRef(false);
@@ -341,11 +355,17 @@ export function useChetConversation({
       const after = afterRef.current;
       // Status first: a finished request whose record is saved leaves live status only after the
       // save, so a history read that follows the status read already includes that record.
-      const statusResponse = await fetchChetStatus(chet);
+      const statusResponse = await (scopedSessionId
+        ? fetchChetStatus(chet, scopedSessionId)
+        : fetchChetStatus(chet));
       const read = ++sourceReadRef.current;
       const historyResponse = await (after === null
-        ? fetchChetHistory({ limit: PAGE_SIZE }, chet)
-        : fetchChetHistoryAfter(after, chet));
+        ? scopedSessionId
+          ? fetchChetHistory({ limit: PAGE_SIZE }, chet, scopedSessionId)
+          : fetchChetHistory({ limit: PAGE_SIZE }, chet)
+        : scopedSessionId
+          ? fetchChetHistoryAfter(after, chet, scopedSessionId)
+          : fetchChetHistoryAfter(after, chet));
       if (!mountedRef.current) return;
       applyStatus(seq, statusResponse.ok ? statusResponse.result : null, !historyResponse.ok);
       setStatusError(
@@ -380,7 +400,7 @@ export function useChetConversation({
     } finally {
       tickingRef.current = false;
     }
-  }, [applySources, applyStatus, dropPending, chet, keys]);
+  }, [applySources, applyStatus, dropPending, chet, scopedSessionId, keys]);
 
   // Sends stored by an earlier page may be older than the newest history page: ask by ID.
   useEffect(() => {
@@ -388,7 +408,11 @@ export function useChetConversation({
     for (const entry of pendingRef.current.values()) {
       if (lookedUpRef.current.has(entry.id)) continue;
       lookedUpRef.current.add(entry.id);
-      void fetchChetInput(entry.id, chet).then((response) => {
+      void (
+        scopedSessionId
+          ? fetchChetInput(entry.id, chet, scopedSessionId)
+          : fetchChetInput(entry.id, chet)
+      ).then((response) => {
         if (!mountedRef.current) return;
         if (!response.ok) {
           // A failed read is no answer; the next status read asks again.
@@ -407,7 +431,7 @@ export function useChetConversation({
       });
     }
     // A failed lookup is asked again with each status read.
-  }, [appliedStatusSeq, dropPending, enabled, pending, putPending, chet]);
+  }, [appliedStatusSeq, dropPending, enabled, pending, putPending, chet, scopedSessionId]);
 
   const local = useMemo<ChetLocalRequest[]>(
     () =>
@@ -469,7 +493,9 @@ export function useChetConversation({
     for (const id of missing.slice(0, 10)) {
       lookedUpRef.current.add(id);
       const read = ++sourceReadRef.current;
-      void fetchChetInput(id, chet).then((response) => {
+      void (
+        scopedSessionId ? fetchChetInput(id, chet, scopedSessionId) : fetchChetInput(id, chet)
+      ).then((response) => {
         if (!mountedRef.current) return;
         if (!response.ok) {
           lookedUpRef.current.delete(id);
@@ -482,7 +508,7 @@ export function useChetConversation({
         applySources(read, response.result.sources);
       });
     }
-  }, [appliedStatusSeq, applySources, enabled, shownRecords, status, chet]);
+  }, [appliedStatusSeq, applySources, enabled, shownRecords, status, chet, scopedSessionId]);
 
   // Polling follows anything status may still change; `working` claims only confirmed work.
   const open_requests = hasOpenRequests(items);
@@ -542,7 +568,9 @@ export function useChetConversation({
         for (let pages = 0; pages < SCAN_PAGES && !unread; pages += 1) {
           const position = scanRef.current;
           if (position?.from !== from) return;
-          const response = await fetchChetHistoryAfter(position.cursor, chet);
+          const response = await (scopedSessionId
+            ? fetchChetHistoryAfter(position.cursor, chet, scopedSessionId)
+            : fetchChetHistoryAfter(position.cursor, chet));
           if (!mountedRef.current) return;
           if (!response.ok) {
             // A refused cursor names no place in this history, which was made again; any
@@ -564,7 +592,17 @@ export function useChetConversation({
         scanningRef.current = false;
       }
     })();
-  }, [appliedStatusSeq, enabled, followClosed, open, scan, seenCursor, chet, keys]);
+  }, [
+    appliedStatusSeq,
+    enabled,
+    followClosed,
+    open,
+    scan,
+    seenCursor,
+    chet,
+    scopedSessionId,
+    keys,
+  ]);
 
   // Never open here: anything of note in history is new. The loaded pages answer first; past
   // them, read back a page at a time to the first thing of note.
@@ -580,7 +618,9 @@ export function useChetConversation({
     void (async () => {
       let cursor: string | null = start;
       while (cursor) {
-        const response = await fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet);
+        const response: Awaited<ReturnType<typeof fetchChetHistory>> = await (scopedSessionId
+          ? fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet, scopedSessionId)
+          : fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet));
         if (!mountedRef.current) return;
         if (!response.ok) {
           // A failed read is no answer; the next status read asks again.
@@ -605,6 +645,7 @@ export function useChetConversation({
     open,
     seenCursor,
     chet,
+    scopedSessionId,
   ]);
 
   const unread =
@@ -626,13 +667,15 @@ export function useChetConversation({
         while (cursor && !visited.has(cursor)) {
           visited.add(cursor);
           const read = ++sourceReadRef.current;
-          const response = await fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet);
+          const response: Awaited<ReturnType<typeof fetchChetHistory>> = await (scopedSessionId
+            ? fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet, scopedSessionId)
+            : fetchChetHistory({ before: cursor, limit: PAGE_SIZE }, chet));
           if (!mountedRef.current) return;
           if (!response.ok) {
             setHistoryError(response.error.message || response.error.code);
             return;
           }
-          const page = response.result;
+          const page: ChetPage = response.result;
           applySources(read, page.sources);
           setRecords((current) => {
             const known = new Set(current.map((record) => record.id));
@@ -652,7 +695,7 @@ export function useChetConversation({
         if (mountedRef.current) setLoadingOlder(false);
       }
     },
-    [applySources, before, loadingOlder, chet],
+    [applySources, before, loadingOlder, chet, scopedSessionId],
   );
 
   const setText = useCallback(
@@ -683,7 +726,9 @@ export function useChetConversation({
         setComposerProblem(null);
         setDuplicateRisk(false);
       }
-      const response = await submitChetInput(entry.id, entry.request, chet);
+      const response = await (scopedSessionId
+        ? submitChetInput(entry.id, entry.request, chet, scopedSessionId)
+        : submitChetInput(entry.id, entry.request, chet));
       if (!mountedRef.current) return;
       setSendingIds((previous) => {
         const next = new Set(previous);
@@ -749,6 +794,7 @@ export function useChetConversation({
       updateDraft,
       updateGroupTokens,
       chet,
+      scopedSessionId,
     ],
   );
 
@@ -911,8 +957,12 @@ export function useChetConversation({
       setRestartOutcome(null);
       try {
         const response = await (action === "start"
-          ? startChet(newSessionFor, chet)
-          : stopChet(chet));
+          ? scopedSessionId
+            ? startChet(newSessionFor, chet, scopedSessionId)
+            : startChet(newSessionFor, chet)
+          : scopedSessionId
+            ? stopChet(chet, scopedSessionId)
+            : stopChet(chet));
         if (!mountedRef.current) return;
         // Numbered after the answer: a read already under way when it came is older.
         const seq = ++statusSeqRef.current;
@@ -931,7 +981,7 @@ export function useChetConversation({
         if (mountedRef.current) setLifecycleAction(null);
       }
     },
-    [tick, chet],
+    [tick, chet, scopedSessionId],
   );
   const startChetSession = useCallback(() => changeLifecycle("start"), [changeLifecycle]);
   /** Starts a new session in place of one the host found refusing to resume. */

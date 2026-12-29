@@ -17,6 +17,13 @@ vi.mock("../../services/api/chetPersonal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/api/chetPersonal")>()),
   fetchChetPersonal: vi.fn(() => new Promise(() => {})),
 }));
+vi.mock("../../services/api/chetSessions", async (original) => ({
+  ...(await original<typeof import("../../services/api/chetSessions")>()),
+  fetchChetSessions: vi.fn(async () => ({
+    ok: false,
+    error: { code: "not_found", message: "not found", httpStatus: 404 },
+  })),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({

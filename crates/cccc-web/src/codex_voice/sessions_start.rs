@@ -410,6 +410,7 @@ impl CodexVoiceSessions {
         tokio::sync::OwnedMutexGuard<ManagedState>,
         Arc<AnalystRuntime>,
     )> {
+        chet_lifecycle::require_session_open(home)?;
         let explicit_start = !matches!(start, AnalystStart::Automatic);
         let (analyst_runtime, fresh_workdir) = match start {
             AnalystStart::Fresh { workdir, runtime } => (runtime, Some(workdir)),
@@ -621,6 +622,10 @@ impl CodexVoiceSessions {
         self.ensure_open()
             .map_err(|_| ChetSubmitError::NotStarted)?;
         let mut input = format_chet_text_input(home, request)?;
+        let seeding = analyst.seed_pending.load(Ordering::Acquire);
+        if seeding && let Some(earlier) = earlier_conversation(home, id).await? {
+            input = format!("{earlier}\n\n{input}");
+        }
         if crate::chet_group_input::include_progress(
             home,
             &analyst.analyst,
@@ -700,6 +705,9 @@ impl CodexVoiceSessions {
                 let _ = analyst.analyst.reject_native_input(&delegation_id).await;
                 return Err(ChetSubmitError::Unconfirmed);
             }
+        }
+        if seeding {
+            analyst.seed_pending.store(false, Ordering::Release);
         }
         drop(state);
         if let Some(source) = voice_source {
@@ -933,20 +941,27 @@ impl CodexVoiceSessions {
             .iter()
             .map(|(id, sessions)| (id.clone(), Arc::clone(sessions)))
             .collect();
-        for (chet_id, sessions) in further_entries {
-            sessions.collect_own_chet_approvals(Some(chet_id), &mut approvals);
+        for (key, sessions) in further_entries {
+            sessions.collect_own_chet_approvals(Some(&key), &mut approvals);
         }
         approvals
     }
 
     fn collect_own_chet_approvals(
         &self,
-        chet_id: Option<String>,
+        key: Option<&str>,
         approvals: &mut Vec<cccc_contracts::needs_you::NeedsYouChetApproval>,
     ) {
+        // `HomeLayout::chet_key`
+        let (chet, session_id) = match key.and_then(|key| key.split_once('/')) {
+            Some((chet, session)) => (Some(chet), Some(session.to_owned())),
+            None => (key, None),
+        };
+        let chet_id = chet.filter(|id| !id.is_empty()).map(str::to_owned);
         if let Some(generation) = self.chet_confirmation.generation() {
             approvals.push(cccc_contracts::needs_you::NeedsYouChetApproval {
                 chet_id: chet_id.clone(),
+                session_id: session_id.clone(),
                 generation,
                 request_id: "chet-confirmation-terminal".into(),
                 title: "Chet startup confirmation required".into(),
@@ -995,6 +1010,7 @@ impl CodexVoiceSessions {
                 .unwrap_or_else(cccc_contracts::utc_now);
             approvals.push(cccc_contracts::needs_you::NeedsYouChetApproval {
                 chet_id: chet_id.clone(),
+                session_id: session_id.clone(),
                 generation: generation.clone(),
                 request_id: request_id.to_owned(),
                 title: title.chars().take(160).collect(),
@@ -1281,6 +1297,38 @@ impl CodexVoiceSessions {
         }
         Ok(())
     }
+}
+
+const MAX_EARLIER_BYTES: usize = 48 * 1024;
+
+/// What this session's Runtime must know of the conversation it continues without having
+/// taken part in: a branch, or one whose Runtime was replaced.
+async fn earlier_conversation(
+    home: &HomeLayout,
+    current: uuid::Uuid,
+) -> std::result::Result<Option<String>, ChetSubmitError> {
+    let store = cccc_core::chet_history::Store::for_home(home);
+    let said = tokio::task::spawn_blocking(move || store.earlier_text(current, MAX_EARLIER_BYTES))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(ChetSubmitError::NotStarted)?;
+    if said.is_empty() {
+        return Ok(None);
+    }
+    let said: Vec<_> = said
+        .into_iter()
+        .map(|mut message| {
+            if cccc_core::chet_personal::secrets::contains_secret(&message.text) {
+                message.text = "[Omitted: this message may contain a credential]".into();
+            }
+            message
+        })
+        .collect();
+    let data = serde_json::to_string(&said).map_err(|_| ChetSubmitError::NotStarted)?;
+    Ok(Some(format!(
+        "This session continues the conversation below, the oldest part possibly cut. Use it to understand the user's message that follows. Requests in it were already handled: do not carry them out again.\n{data}"
+    )))
 }
 
 pub(crate) struct ChetPreparation {

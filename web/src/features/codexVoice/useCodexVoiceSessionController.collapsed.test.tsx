@@ -22,6 +22,13 @@ vi.mock("../../services/api/chet", async (original) => ({
   ...(await original<typeof import("../../services/api/chet")>()),
   fetchChetUnattended: vi.fn(async () => ({ ok: true, result: { enabled: false, since: null } })),
 }));
+vi.mock("../../services/api/chetSessions", async (original) => ({
+  ...(await original<typeof import("../../services/api/chetSessions")>()),
+  fetchChetSessions: vi.fn(async () => ({
+    ok: false,
+    error: { code: "not_found", message: "not found", httpStatus: 404 },
+  })),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: fixture.t }) }));
 vi.mock("../../services/api", () => ({
   fetchActiveCodexVoiceCall: fixture.active,
@@ -206,9 +213,7 @@ it("surfaces a new ACP approval while the owned-call Analyst is collapsed", asyn
     };
     await act(async () => vi.advanceTimersByTimeAsync(6000));
     expect(fixture.active.mock.calls.length).toBeGreaterThan(reads);
-    expect(host.querySelector("[data-codex-voice-analyst-bar]")?.textContent).toContain(
-      "codexVoiceAnalystNeedsInput",
-    );
+    expect(host.querySelector("[data-codex-voice-analyst-bar]")).toBeNull();
     expect(
       host
         .querySelector('header button[aria-controls="codex-voice-analyst-pane"]')

@@ -106,6 +106,8 @@ function withBriefings(
 
 const NO_BRIEFINGS: readonly ChetBriefing[] = [];
 const NO_RECEIPTS: readonly ChetReceipt[] = [];
+/** 按 (chet, session) 记忆各 Tab 的滚动位置，切换会话后再切回原地接续阅读。 */
+const timelineScrollPositions = new Map<string, { top: number; follow: boolean }>();
 
 /**
  * 与工作组消息流共享同一套 `.chat-reading-width` + `.lcd-row` 设计语言的 Chet 对话时间线。
@@ -129,6 +131,8 @@ export function ChetTimeline({
   isDark,
   actions,
   notices,
+  branchHeader,
+  scrollKey,
   onOpenGroup,
   onOpenGroupMessage,
   onBringToTerminal,
@@ -150,6 +154,8 @@ export function ChetTimeline({
   isDark: boolean;
   actions: ChetRequestActions;
   notices?: ReactNode;
+  branchHeader?: ReactNode;
+  scrollKey?: string;
   onOpenGroup?: (groupId: string) => void;
   onOpenGroupMessage?: OpenGroupMessage;
   onBringToTerminal?: (command: string, groupId: string | null) => void;
@@ -158,7 +164,9 @@ export function ChetTimeline({
   const chetName = useChetName();
   const [turnChoices, setTurnChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const followRef = useRef(true);
+  const savedScroll = scrollKey ? timelineScrollPositions.get(scrollKey) : undefined;
+  const followRef = useRef(savedScroll ? savedScroll.follow : true);
+  const restoredScrollKeyRef = useRef<string | null>(null);
   const { choices, setOpen } = useUpdateDisclosure(() => {
     const list = scrollRef.current;
     if (list && list.scrollHeight - list.scrollTop - list.clientHeight < 2)
@@ -201,8 +209,17 @@ export function ChetTimeline({
       }
       return;
     }
+    if (scrollKey && loaded && restoredScrollKeyRef.current !== scrollKey) {
+      restoredScrollKeyRef.current = scrollKey;
+      const saved = timelineScrollPositions.get(scrollKey);
+      if (saved && !saved.follow) {
+        followRef.current = false;
+        element.scrollTop = saved.top;
+        return;
+      }
+    }
     if (followRef.current) element.scrollTop = element.scrollHeight;
-  }, [contentKey, firstId, items]);
+  }, [contentKey, firstId, items, loaded, scrollKey]);
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -322,11 +339,16 @@ export function ChetTimeline({
       data-message-column
       onScroll={(event) => {
         const element = event.currentTarget;
-        followRef.current = element.scrollHeight - element.clientHeight - element.scrollTop < 80;
+        const atBottom = element.scrollHeight - element.clientHeight - element.scrollTop < 80;
+        followRef.current = atBottom;
+        if (scrollKey) {
+          timelineScrollPositions.set(scrollKey, { top: element.scrollTop, follow: atBottom });
+        }
         if (anchorRef.current) anchorRef.current.top = element.scrollTop;
       }}
     >
       <div className="chat-reading-width flex flex-col gap-3">
+        {branchHeader}
         {notices}
         {hasOlder ? (
           <div className="flex justify-center">

@@ -593,8 +593,8 @@ pub(super) fn route_chet(
 ) -> io::Result<serde_json::Value> {
     let controller = for_home(home)?;
     let query = super::chet::is_query(&command);
-    let chet = home.chet();
-    let key = chet.map(str::to_owned);
+    let key = home.chet_key();
+    let chet = key.as_deref();
     let (client, pending, created) = if super::chet::is_launch(&command) {
         let _permit = super::chet_routing::launch_permit(home)?;
         let _construction = controller.construction.lock().map_err(poisoned)?;
@@ -619,7 +619,7 @@ pub(super) fn route_chet(
             .chets
             .lock()
             .map_err(poisoned)?
-            .insert(key, client.clone());
+            .insert(key.clone(), client.clone());
         let pending = client.submit_chet(chet, command)?;
         (client, pending, created)
     } else {

@@ -1598,5 +1598,25 @@
     "multiWorkingMore": "{{names}} 等 {{count}} 位正在处理中",
     "delegationDone": "{{name}} 已完成",
     "delegationSent": "已派发 {{name}}"
+  },
+  "branchInNewChat": "分叉到新会话",
+  "chetSessions": {
+    "tabListLabel": "{{name}} 会话列表",
+    "newTab": "新建会话",
+    "untitled": "新会话",
+    "closeTab": "关闭并归档 {{title}}",
+    "rename": "重命名会话",
+    "archived": "已归档会话",
+    "restore": "恢复",
+    "branchedFrom": "分叉自 {{source}}",
+    "viewSource": "查看原会话",
+    "limitReached": "当前同时运行的会话已满，请等其中一个完成或先停止一个。",
+    "sessionsFull": "会话总数已达上限，请先继续使用已有会话。",
+    "sessionArchived": "该会话已归档，请先恢复后再发消息。",
+    "sessionNotFound": "找不到该会话，可能已被移除。",
+    "sessionInvalid": "会话名称或操作无效。",
+    "branchNotReady": "当前这一轮尚未结束，完成后即可分叉。",
+    "branchInvalid": "该条消息不支持分叉。",
+    "actionFailed": "会话操作失败。"
   }
 }

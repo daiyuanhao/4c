@@ -845,6 +845,47 @@ naming one; without it they mean the first Chet. An unknown ID MUST return
 only `chet_history_list`, `find`, `register`, `receipt`, `result` and
 `not_started` are allowed: Groups, IM chats and voice reach the first Chet only.
 
+A Chet has a main session and may have others that work at the same time.
+Settings, home, memory, linked Groups and attachments belong to the Chet;
+history, resume receipt, holder and status belong to the session, under
+`sessions/<uuid>/` in the Chet's state directory. `chet` then names both:
+`<id>/<uuid>`, or `/<uuid>` for the first Chet. A plain `<id>` and an absent
+`chet` mean the main session. An unknown session MUST return
+`chet_session_not_found` and MUST NOT fall back to the main one. The operation
+list above also applies to every session but the first Chet's main one: Groups,
+IM chats, voice and turns CCCC starts by itself reach main sessions only.
+
+Interactive administrators use `/api/v1/chet/sessions` (`/api/v1/chets/{id}/chet/sessions`
+for further Chets):
+
+- `GET` returns `{"sessions":[{id,title,created_at,archived,branched_from,latest_result_id,status}]}`,
+  the main one first as `"id":"main"`. `status` has the shape of
+  `/api/v1/chet/status` without `im_channels`.
+- `POST {id,title?,branch_from?:{session_id,record_id}}` records a session and
+  starts nothing. Repeating it with the same UUID returns the first one. A
+  branch copies the history up to and including the turn of that message;
+  `chet_branch_not_ready` (409) while the turn runs, `chet_branch_invalid`
+  (400) for any other record. At most 200 sessions: `chet_sessions_full` (409).
+- `PATCH …/{sid} {title?,archived?}`. An empty title is replaced by the first
+  line of the user's next message. Archiving stops the session and keeps its
+  history; until restored it refuses input with `chet_session_archived` (409).
+  The main session cannot be archived.
+- `…/{sid}/` followed by `chet/history`, `chet/status`, `chet/start`,
+  `chet/stop`, `chet/inputs`, `chet/attachments`, `codex_voice/calls/active` or
+  `codex_voice/analysts/{generation}/…` answers like the same path without the
+  prefix, for that session. Settings, restart, linked Groups and personal files
+  exist only on the Chet.
+
+Besides its main session a Chet runs at most three. Another one first puts the
+idle session used longest ago to sleep; it never interrupts work or a pending
+permission, and returns `chet_session_limit` (409) when all are busy. A sleeping
+session starts again with its next message. Stopping the Chet stops all of its
+sessions and none can start until the Chet does. Changed settings apply to an
+idle session when it next starts; a busy one reports `restart_required` and
+finishes first. A session whose Runtime starts without its own earlier
+transcript gets up to 48 KiB of the newest conversation text with its first
+input; messages that look like they hold a credential are left out.
+
 The storage identity used to match a saved session MUST come from the
 daemon's launch environment. It is checked again on resume. A stale
 configuration, unconfirmed holder or lost reply MUST NOT cause an automatic

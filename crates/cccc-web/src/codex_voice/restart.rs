@@ -26,6 +26,7 @@ pub(crate) enum VoiceGateError {
     ReplacementRecoveryPending,
     /// The user's further Chet was deleted, or the list of them cannot be read.
     ChetGone,
+    ChetSessionGone,
 }
 
 impl fmt::Display for VoiceGateError {
@@ -41,6 +42,7 @@ impl fmt::Display for VoiceGateError {
                 f.write_str("Voice replacement cleanup is not yet confirmed")
             }
             Self::ChetGone => f.write_str("This Chet does not exist"),
+            Self::ChetSessionGone => f.write_str("This Chet session does not exist"),
         }
     }
 }
@@ -79,6 +81,10 @@ impl VoiceGateError {
             Self::ChetGone => {
                 ApiError::not_found_code("chet_not_found", "This Chet does not exist")
             }
+            Self::ChetSessionGone => ApiError::not_found_code(
+                "chet_session_not_found",
+                "This Chet session does not exist",
+            ),
         }
     }
 }

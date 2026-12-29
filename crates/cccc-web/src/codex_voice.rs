@@ -7,7 +7,7 @@ use cccc_daemon::experimental_codex_voice::{
     create_realtime_answer_with_instructions,
 };
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -29,6 +29,7 @@ pub(crate) use chet_confirmation::{
 };
 mod chet_events;
 pub(crate) mod chet_lifecycle;
+mod chet_slots;
 mod further;
 #[cfg(all(test, unix))]
 mod grok_tests;
@@ -131,6 +132,8 @@ pub(crate) struct AnalystRuntime {
     chet_history_task: StdMutex<Option<JoinHandle<()>>>,
     snapshot: StdMutex<AnalystSnapshot>,
     monitor: StdMutex<Option<JoinHandle<()>>>,
+    /// This Runtime has not been told yet what was said in its session before.
+    seed_pending: AtomicBool,
 }
 
 pub(crate) struct ActiveSession {
@@ -234,8 +237,14 @@ pub(crate) struct CodexVoiceSessions {
     /// Claude's own prompt for a refused Chet start, shown in the Chet panel.
     chet_confirmation: Arc<chet_confirmation::ChetConfirmationSlot>,
     process_recovery: Option<crate::VoiceProcessRecovery>,
-    /// The user's further Chets, kept by the first one. See `further`.
+    /// The user's further Chets and the other sessions of every Chet, kept by the first
+    /// one. See `further`.
     further: further::Further,
+    /// On those, where the first one keeps them.
+    kept_in: Option<Weak<StdMutex<further::Managers>>>,
+    /// See `chet_slots`.
+    waking: Arc<AtomicUsize>,
+    last_used: Arc<AtomicU64>,
 }
 
 #[derive(Debug)]

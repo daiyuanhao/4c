@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { GitBranch } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LedgerEvent } from "../../types";
 import { CopyIcon, MoreHorizontalIcon, MoreIcon, ReplyIcon } from "../Icons";
@@ -14,6 +15,8 @@ export interface MessageActionsProps {
   /** A filtered view's way into the whole conversation; first on the bar. */
   onShowInConversation?: (id: string) => void;
   onRelay?: (event: LedgerEvent) => void;
+  /** 仅 Chet 历史消息传入：从当前消息分叉出新的独立并发会话。 */
+  onBranch?: () => void;
   /** Absent where Reply is not offered, as in a view without this Group's composer. */
   onReply?: () => void;
   canReply: boolean;
@@ -28,7 +31,7 @@ export interface MessageActionsProps {
   part: "bar" | "menu";
 }
 
-type MessageAction = { key: string; label: string; run: () => void };
+type MessageAction = { key: string; label: string; icon?: ReactNode; run: () => void };
 type MenuSection = { key: string; actions: MessageAction[] };
 
 // The narrow-column fallback puts the inline actions first in the menu.
@@ -49,6 +52,13 @@ export function MessageActions(props: MessageActionsProps) {
   if (props.copyableMessageText)
     primary.push({ key: "copy", label: t("copyText"), run: props.onCopyMessageText });
   const overflow: MessageAction[] = [];
+  if (props.eventId && props.onBranch)
+    overflow.push({
+      key: "branch",
+      label: t("branchInNewChat"),
+      icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden="true" />,
+      run: props.onBranch,
+    });
   if (props.eventId && props.onRelay)
     overflow.push({ key: "relay", label: t("relay"), run: () => props.onRelay?.(props.event) });
   if (props.onShowRecipients)
@@ -188,13 +198,15 @@ function MessageActionMenu({
                 key={action.key}
                 variant="ghost"
                 size="sm"
-                className="justify-start rounded-lg px-3"
+                data-message-menu-action={action.key}
+                className="justify-start gap-2 rounded-lg px-3"
                 onClick={() => {
                   replySelected.current = action.key === "reply";
                   setOpen(false);
                   action.run();
                 }}
               >
+                {action.icon ? <span className="shrink-0 opacity-75">{action.icon}</span> : null}
                 <span className="min-w-0 truncate">{action.label}</span>
               </Button>
             ))}

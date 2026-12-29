@@ -14,6 +14,7 @@ import {
 } from "../../services/api";
 import { CHET_TARGET, useVoiceTargetStore } from "../../stores/useVoiceTargetStore";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
+import { scopedChetSessionId } from "../chet/chetScope";
 import { CodexVoiceBrowserSession, type CodexVoicePhase } from "./codexVoiceSession";
 import {
   codexVoiceCallReadinessProblem,
@@ -33,7 +34,8 @@ const ENGAGED_PHASES: CodexVoicePhase[] = ["preparing", "connecting", "stopping"
 
 const NO_RECOVERY_OWNERS: ProcessRecoveryOwner[] = [];
 
-export function useCodexVoiceSessionController(enabled = true, chet?: string) {
+export function useCodexVoiceSessionController(enabled = true, chet?: string, sessionId?: string) {
+  const scopedSessionId = scopedChetSessionId(sessionId);
   const { t } = useTranslation("modals");
   const audioRef = useRef<HTMLAudioElement>(null);
   const sessionRef = useRef<CodexVoiceBrowserSession | null>(null);
@@ -168,7 +170,9 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
             }
           };
           try {
-            const response = await fetchActiveCodexVoiceCall(chet);
+            const response = await (scopedSessionId
+              ? fetchActiveCodexVoiceCall(chet, scopedSessionId)
+              : fetchActiveCodexVoiceCall(chet));
             if (current()) {
               if (response.ok) {
                 hasSnapshotRef.current = true;
@@ -178,8 +182,8 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
                 setPhase((value) => (value === "failed" ? value : "idle"));
                 setReadiness(response.result.readiness);
                 setProviders(response.result.providers || []);
-                // Calls belong to the first Chet's controller, so only it settles the voice.
-                if (!chet) {
+                // Calls belong to the first Chet's main controller, so only it settles the voice.
+                if (!chet && !scopedSessionId) {
                   acceptSupportedVoices(response.result.voices, response.result.default_voice);
                   for (const entry of response.result.providers || [])
                     acceptSupportedVoices(entry.voices, entry.default_voice, entry.id);
@@ -203,7 +207,7 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
       });
       return flight.promise;
     },
-    [acceptSupportedVoices, chet, enabled, t],
+    [acceptSupportedVoices, chet, enabled, scopedSessionId, t],
   );
 
   useCodexVoiceWindowLifecycle({ refresh, mountedRef, refreshGenerationRef, sessionRef });
@@ -357,7 +361,9 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
     if (!session || !owned || !call || call.mode !== "assistant" || !call.target) return;
     if (call.analyst_generation) return;
     const generation = refreshGenerationRef.current;
-    const response = await fetchActiveCodexVoiceCall(chet);
+    const response = await (scopedSessionId
+      ? fetchActiveCodexVoiceCall(chet, scopedSessionId)
+      : fetchActiveCodexVoiceCall(chet));
     // A control accepted meanwhile (an approval, a cancel) is newer than this read.
     if (
       !response.ok ||
@@ -368,7 +374,7 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
     )
       return;
     session.adoptUnboundAnalyst(response.result.analyst);
-  }, [call, owned, chet]);
+  }, [call, owned, chet, scopedSessionId]);
   // The agent the entry shows: a call's own confirmed one, otherwise the next call's.
   const target: VoiceTargetView = call ? (call.target ?? CHET_TARGET) : idleTarget;
   // Who the voice talks to can change before any call, or during this page's settled call: a
@@ -432,7 +438,9 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
       sessionRef.current?.cancelInvestigation()
     )
       return true;
-    const response = await cancelCodexVoiceAnalyst(analyst.generation, chet);
+    const response = await (scopedSessionId
+      ? cancelCodexVoiceAnalyst(analyst.generation, chet, scopedSessionId)
+      : cancelCodexVoiceAnalyst(analyst.generation, chet));
     if (!mountedRef.current) return false;
     if (!response.ok) {
       setAnalystError(codexVoiceErrorText(t, response.error.code));
@@ -443,7 +451,7 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
       return false;
     }
     return true;
-  }, [analyst, analystWorking, call, refresh, t, chet]);
+  }, [analyst, analystWorking, call, refresh, t, chet, scopedSessionId]);
 
   const toggleMicrophone = useCallback(() => {
     const next = !microphoneMuted;
@@ -463,7 +471,9 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
     setChecking(false);
     setAnalystError("");
     try {
-      const response = await resetCodexVoiceAnalyst(analyst.generation, chet);
+      const response = await (scopedSessionId
+        ? resetCodexVoiceAnalyst(analyst.generation, chet, scopedSessionId)
+        : resetCodexVoiceAnalyst(analyst.generation, chet));
       if (!mountedRef.current) return false;
       if (!response.ok) {
         // A failed reset may still have stopped the old session, so read the state again.
@@ -490,7 +500,7 @@ export function useCodexVoiceSessionController(enabled = true, chet?: string) {
       startingNewAnalystRef.current = false;
       if (mountedRef.current) setStartingNewAnalyst(false);
     }
-  }, [analyst, analystWorking, call, refresh, t, chet]);
+  }, [analyst, analystWorking, call, refresh, t, chet, scopedSessionId]);
 
   const clearError = useCallback(() => {
     setError("");

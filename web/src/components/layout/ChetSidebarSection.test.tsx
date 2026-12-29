@@ -422,4 +422,51 @@ describe("ChetSidebarSection", () => {
       Object.defineProperty(window, "confirm", { configurable: true, value: originalConfirm });
     }
   });
+
+  it("opens a new Chet session tab directly without confirmation when multi-session is supported", async () => {
+    const createSessionTab = vi.fn();
+    const onSelectChet = vi.fn();
+    useChetsStore.setState({
+      controls: {
+        __default__: {
+          lifecycle: "running",
+          busy: false,
+          starting: false,
+          stopping: false,
+          restarting: false,
+          callEngaged: false,
+          hasSession: true,
+          hasAnalyst: true,
+          start: vi.fn(),
+          stop: vi.fn(),
+          restart: vi.fn(),
+          newSession: vi.fn(),
+          createSessionTab,
+          edit: vi.fn(),
+        },
+      },
+    });
+    await act(async () =>
+      root.render(
+        <ChetSidebarSection
+          voice={makeVoice()}
+          isCollapsed={false}
+          isDark
+          onSelectChet={onSelectChet}
+        />,
+      ),
+    );
+    const row = host.querySelector('[data-sidebar-chet-id="default"]')!;
+    await act(async () =>
+      row.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click(),
+    );
+    const menuItem = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("actors:newSession"))!;
+    await act(async () => menuItem.click());
+
+    expect(onSelectChet).toHaveBeenCalledWith(null);
+    expect(createSessionTab).toHaveBeenCalledTimes(1);
+    expect(document.body.querySelector("[data-chet-new-session-confirm]")).toBeNull();
+  });
 });

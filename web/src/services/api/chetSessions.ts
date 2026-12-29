@@ -1,0 +1,132 @@
+import { apiJson, type ApiResponse } from "./base";
+import { parseChetStatusValue, type ChetStatus } from "./chet";
+import { chetRoute, MAIN_CHET_SESSION_ID } from "./chets";
+
+export { MAIN_CHET_SESSION_ID };
+
+/** 分叉来源：记录从哪个会话的哪条记录分叉而来。 */
+export type ChetSessionBranchRef = { session_id: string; record_id: string };
+
+/** 单个 Chet 会话 Tab 的元数据与实时运行摘要（与 GET /api/v1/chet/sessions 对齐）。 */
+export type ChetSessionSummary = {
+  id: string;
+  title: string;
+  created_at: string | null;
+  archived: boolean;
+  branched_from: ChetSessionBranchRef | null;
+  latest_result_id: string | null;
+  status: ChetStatus;
+};
+
+export type CreateChetSessionParams = {
+  /** 客户端生成的 UUID，用于网络重试幂等去重。 */
+  id: string;
+  title?: string;
+  branch_from?: ChetSessionBranchRef;
+};
+
+export type UpdateChetSessionParams = { title?: string; archived?: boolean };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseBranchRef(value: unknown): ChetSessionBranchRef | null {
+  if (!isObject(value)) return null;
+  const sessionId = typeof value.session_id === "string" ? value.session_id.trim() : "";
+  const recordId = typeof value.record_id === "string" ? value.record_id.trim() : "";
+  if (!sessionId || !recordId) return null;
+  return { session_id: sessionId, record_id: recordId };
+}
+
+function parseSessionSummary(value: unknown): ChetSessionSummary | null {
+  if (!isObject(value)) return null;
+  const id = typeof value.id === "string" ? value.id.trim() : "";
+  if (!id) return null;
+  const status = parseChetStatusValue(value.status);
+  if (!status) return null;
+  return {
+    id,
+    title: typeof value.title === "string" ? value.title : "",
+    created_at: typeof value.created_at === "string" ? value.created_at : null,
+    archived: value.archived === true,
+    branched_from: parseBranchRef(value.branched_from),
+    latest_result_id:
+      typeof value.latest_result_id === "string" && value.latest_result_id.trim()
+        ? value.latest_result_id.trim()
+        : null,
+    status,
+  };
+}
+
+function invalid<T>(message: string): ApiResponse<T> {
+  return { ok: false, error: { code: "invalid_response", message } };
+}
+
+/** 读取某个 Chet 下的全部会话摘要（main 永远排第一位）。 */
+export async function fetchChetSessions(
+  chet?: string,
+  signal?: AbortSignal,
+): Promise<ApiResponse<ChetSessionSummary[]>> {
+  const response = await apiJson<unknown>(chetRoute("/chet/sessions", chet), { signal });
+  if (!response.ok) return response;
+  const raw = isObject(response.result) ? response.result.sessions : undefined;
+  if (!Array.isArray(raw)) return invalid("Chet sessions response is malformed");
+  const parsed: ChetSessionSummary[] = [];
+  for (const item of raw) {
+    const entry = parseSessionSummary(item);
+    if (!entry) return invalid("Chet session item is malformed");
+    parsed.push(entry);
+  }
+  return { ok: true, result: parsed };
+}
+
+/** 新建空白会话或从指定历史记录分叉新会话（仅建记录，首次发言才拉起进程）。 */
+export async function createChetSession(
+  params: CreateChetSessionParams,
+  chet?: string,
+): Promise<ApiResponse<ChetSessionSummary>> {
+  const response = await apiJson<unknown>(chetRoute("/chet/sessions", chet), {
+    method: "POST",
+    body: JSON.stringify({
+      id: params.id,
+      ...(params.title !== undefined ? { title: params.title } : {}),
+      ...(params.branch_from ? { branch_from: params.branch_from } : {}),
+    }),
+  });
+  if (!response.ok) return response;
+  const raw = isObject(response.result) ? response.result.session : undefined;
+  const parsed = parseSessionSummary(raw);
+  return parsed ? { ok: true, result: parsed } : invalid("Chet session response is malformed");
+}
+
+/** 重命名或归档/恢复会话（归档会停掉该会话进程并保留历史，main 不可归档）。 */
+export async function updateChetSession(
+  sessionId: string,
+  params: UpdateChetSessionParams,
+  chet?: string,
+): Promise<ApiResponse<ChetSessionSummary>> {
+  const response = await apiJson<unknown>(
+    chetRoute(`/chet/sessions/${encodeURIComponent(sessionId)}`, chet),
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        ...(params.title !== undefined ? { title: params.title } : {}),
+        ...(params.archived !== undefined ? { archived: params.archived } : {}),
+      }),
+    },
+  );
+  if (!response.ok) return response;
+  const raw = isObject(response.result) ? response.result.session : undefined;
+  const parsed = parseSessionSummary(raw);
+  return parsed ? { ok: true, result: parsed } : invalid("Chet session response is malformed");
+}
+
+/** 判断某个会话当前是否正在干活（准备中 / 排队中 / 执行中）。 */
+export function isChetSessionWorking(session: Pick<ChetSessionSummary, "status">): boolean {
+  return (
+    session.status.working.length > 0 ||
+    session.status.preparing.length > 0 ||
+    session.status.queued.length > 0
+  );
+}

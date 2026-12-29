@@ -13,6 +13,13 @@ vi.mock("../../services/api/chet", async (original) => ({
   ...(await original<typeof import("../../services/api/chet")>()),
   fetchChetUnattended: vi.fn(async () => ({ ok: true, result: { enabled: false, since: null } })),
 }));
+vi.mock("../../services/api/chetSessions", async (original) => ({
+  ...(await original<typeof import("../../services/api/chetSessions")>()),
+  fetchChetSessions: vi.fn(async () => ({
+    ok: false,
+    error: { code: "not_found", message: "not found", httpStatus: 404 },
+  })),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../codexVoice/CodexVoiceMessageSources", () => ({ CodexVoiceMessageSources: () => null }));
 vi.mock("../codexVoice/VoiceAnalystTerminal", () => ({

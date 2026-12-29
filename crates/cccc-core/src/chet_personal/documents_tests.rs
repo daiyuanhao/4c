@@ -289,3 +289,33 @@ fn an_upkeep_that_writes_a_credential_is_put_back() {
     assert_eq!(refused.withheld, Some(Withheld::Secret));
     assert!(refused.snapshot.is_empty() && refused.excerpt.is_empty());
 }
+
+#[test]
+fn a_change_while_two_sessions_worked_is_kept_but_tied_to_neither_reply() {
+    let (_temp, home) = home();
+    user_saves(&home, File::Memory, "old\n").expect("save");
+    let id = Uuid::new_v4();
+    chet_sessions::create(&home, id, "", None).expect("session");
+    let side = home.for_session(id);
+
+    let first = begins(&home, Uuid::new_v4());
+    let second = begins(&side, Uuid::new_v4());
+    chet_writes(&home, File::Memory, "old\none\n");
+    replies(&side, second);
+    replies(&home, first);
+    let changes = history(&home).expect("history");
+    assert_eq!(changes[0].origin, Origin::Folder);
+    assert!(receipts(&changes).is_empty());
+
+    let alone = begins(&side, Uuid::new_v4());
+    chet_writes(&home, File::Memory, "old\none\ntwo\n");
+    let alone = replies(&side, alone);
+    let found = receipts(&history(&home).expect("history"));
+    assert_eq!((found[0].result_id, found[0].added), (alone, 1));
+
+    // An upkeep may not touch SOUL.md, but here the user may have asked for it.
+    begins(&home, OwnInput::MemoryUpkeep.new_id());
+    begins(&side, Uuid::new_v4());
+    chet_writes(&home, File::Soul, "Be brief.\n");
+    assert_eq!(text(&home, File::Soul), "Be brief.\n");
+}
