@@ -396,7 +396,10 @@ pub(super) fn normalize_remote_chat_data(data: &mut Map<String, Value>) -> Resul
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .any(|recipient| !matches!(recipient.trim(), "" | "user" | "@user"));
+        .any(|recipient| {
+            let trimmed = recipient.trim();
+            !matches!(trimmed, "" | "user" | "@user") && !trimmed.starts_with("user:")
+        });
     require_peer_insight(required, peer_facing, data)
 }
 

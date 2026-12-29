@@ -95,20 +95,23 @@ fn is_direct_reply_user_batch(group: &GroupDoc, actor_id: &str, events: &[Event]
     {
         return false;
     }
-    let mut has_chat = false;
+    let mut batch_sender: Option<String> = None;
     let mut request_reply_count = 0usize;
     for event in events {
         if event.kind != "chat.message" {
             continue;
         }
-        has_chat = true;
-        if event.by.trim() != "user" {
+        let Some(sender) = super::local_headless::direct_reply_human_sender(group, event) else {
             return false;
+        };
+        if let Some(expected) = batch_sender.as_deref() {
+            if expected != sender {
+                return false;
+            }
+        } else {
+            batch_sender = Some(sender);
         }
         let mode = event.data.get("message_mode").and_then(Value::as_str);
-        if mode == Some("mail") {
-            return false;
-        }
         if mode == Some("request_reply")
             || event.data.get("reply_required") == Some(&Value::Bool(true))
         {
@@ -119,12 +122,8 @@ fn is_direct_reply_user_batch(group: &GroupDoc, actor_id: &str, events: &[Event]
                 return false;
             }
         }
-        if cccc_core::actors::has_current_chet_provenance(group, event) || is_connect_message(event)
-        {
-            return false;
-        }
     }
-    has_chat
+    batch_sender.is_some()
 }
 
 pub(super) fn render_with_context(
@@ -645,5 +644,45 @@ mod tests {
         );
         assert!(legacy.contains("legacy request text"), "{legacy}");
         assert!(!legacy.contains("Request:\nevent fallback"), "{legacy}");
+    }
+
+    #[test]
+    fn direct_reply_batch_allows_single_shared_remote_human_and_rejects_mixed_senders() {
+        let mut group = test_group();
+        group.extra.insert(
+            "shared_group".into(),
+            json!({
+                "handle": "ethanai",
+                "people": [
+                    {"handle": "ethanai", "owner": false},
+                    {"handle": "waterbang", "owner": true}
+                ]
+            }),
+        );
+        let mut actor = cccc_contracts::Actor::new("ethanai-dev");
+        actor.runtime = cccc_contracts::ActorRuntime::Antigravity;
+        actor.runtime_mode = cccc_contracts::RuntimeMode::Acp;
+        cccc_core::actors::add(&mut group, actor).expect("add actor");
+
+        let mut remote = Event::new("chat.message", "g_test");
+        remote.by = "user:waterbang".into();
+        remote.data.insert("text".into(), json!("在吗"));
+        remote.data.insert("to".into(), json!(["ethanai-dev"]));
+
+        let mut local = Event::new("chat.message", "g_test");
+        local.by = "user".into();
+        local.data.insert("text".into(), json!("本地消息"));
+        local.data.insert("to".into(), json!(["ethanai-dev"]));
+
+        assert!(is_direct_reply_user_batch(
+            &group,
+            "ethanai-dev",
+            std::slice::from_ref(&remote)
+        ));
+        assert!(!is_direct_reply_user_batch(
+            &group,
+            "ethanai-dev",
+            &[remote, local]
+        ));
     }
 }

@@ -1248,8 +1248,10 @@ fn select_primary_source_event_id(source_events: &[Event]) -> Option<String> {
                 .data
                 .get("message_mode")
                 .and_then(serde_json::Value::as_str);
+            let by = ev.by.trim();
             let user = chat
-                && ev.by == "user"
+                && (by == "user" || by.starts_with("user:"))
+                && ev.data.get("group_chat") != Some(&serde_json::Value::Bool(true))
                 && mode != Some("mail")
                 && ev
                     .data

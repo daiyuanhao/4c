@@ -21,6 +21,7 @@ mod workspace_trust_recovery;
 #[cfg(test)]
 pub(crate) use managed_reader::verify_claude_reader_release;
 
+pub(super) use direct_reply::direct_reply_human_sender;
 #[cfg(test)]
 pub(crate) use events::append as append_event;
 pub(crate) use events::contains_dedupe as contains_event_dedupe;

@@ -400,3 +400,78 @@ fn native_acp_voice_profiles_resolve_mode_and_preserve_private_configuration() {
         }
     }
 }
+
+fn create_fake_executable(dir: &Path, name: &str) {
+    let path = dir.join(name);
+    std::fs::write(&path, "#!/bin/sh\nexit 0\n").expect("write executable");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod executable");
+    }
+}
+
+#[test]
+fn pristine_primary_chet_auto_picks_available_runtime_without_breaking_existing_configs() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let bin = temp.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin dir");
+    create_fake_executable(&bin, "agy");
+    let path_str = bin.to_string_lossy().into_owned();
+
+    // 1. 纯只读检测：仅有 agy 时选中 Antigravity (ACP)，且不写 settings.yaml。
+    let preview = load_with_auto_default_in_path(&home, Some(&path_str)).expect("preview");
+    assert_eq!(preview.runtime, ActorRuntime::Antigravity);
+    assert_eq!(preview.runtime_mode, cccc_contracts::RuntimeMode::Acp);
+    assert!(!home.root().join("settings.yaml").exists());
+
+    // 2. 首次启动前固化落盘，且能通过 resolve 校验。
+    let persisted = ensure_initial_runtime_in_path(&home, Some(&path_str)).expect("persist");
+    assert_eq!(persisted, preview);
+    assert_eq!(load(&home).expect("saved"), persisted);
+    let resolved = resolve_existing(&home, &persisted, &BTreeMap::new()).expect("resolve agy");
+    assert_eq!(resolved.runtime, ActorRuntime::Antigravity);
+    assert_eq!(resolved.runtime_mode, cccc_contracts::RuntimeMode::Acp);
+
+    // 3. 落盘后即使后续装了 codex，也不会把已固化的 Antigravity 漂移回 Codex。
+    create_fake_executable(&bin, "codex");
+    assert_eq!(
+        load_with_auto_default_in_path(&home, Some(&path_str))
+            .expect("stable after persist")
+            .runtime,
+        ActorRuntime::Antigravity
+    );
+}
+
+#[test]
+fn pristine_primary_chet_prefers_codex_and_respects_existing_history() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let bin = temp.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin dir");
+    create_fake_executable(&bin, "agy");
+    create_fake_executable(&bin, "codex");
+    let path_str = bin.to_string_lossy().into_owned();
+
+    // Codex 可用时沿用默认且零写盘。
+    let home_with_codex = HomeLayout::from_path(temp.path().join("home-codex")).expect("home");
+    let chosen = ensure_initial_runtime_in_path(&home_with_codex, Some(&path_str)).expect("choose");
+    assert_eq!(chosen.runtime, ActorRuntime::Codex);
+    assert!(!home_with_codex.root().join("settings.yaml").exists());
+
+    // 已有对话历史时，即使 Codex 缺失也绝不擅自改切运行时。
+    let bin_agy_only = temp.path().join("bin-agy");
+    std::fs::create_dir_all(&bin_agy_only).expect("bin-agy dir");
+    create_fake_executable(&bin_agy_only, "agy");
+    let agy_only_path = bin_agy_only.to_string_lossy().into_owned();
+
+    let home_with_history = HomeLayout::from_path(temp.path().join("home-history")).expect("home");
+    let history = home_with_history.root().join("state/chet/history.jsonl");
+    std::fs::create_dir_all(history.parent().expect("parent")).expect("history dir");
+    std::fs::write(&history, "{}\n").expect("history");
+    let kept =
+        ensure_initial_runtime_in_path(&home_with_history, Some(&agy_only_path)).expect("kept");
+    assert_eq!(kept.runtime, ActorRuntime::Codex);
+    assert!(!home_with_history.root().join("settings.yaml").exists());
+}

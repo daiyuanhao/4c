@@ -350,7 +350,33 @@ fn is_special_non_direct_user_event(group: &GroupDoc, ev: &Event) -> bool {
     false
 }
 
-fn event_addresses_user_or_replies_to(ev: &Event, source_id: &str) -> bool {
+pub(crate) fn direct_reply_human_sender(group: &GroupDoc, ev: &Event) -> Option<String> {
+    if ev.kind != "chat.message" {
+        return None;
+    }
+    if ev.data.get("group_chat") == Some(&Value::Bool(true))
+        || cccc_core::shared_group::store::revoked_in(group, ev)
+        || is_special_non_direct_user_event(group, ev)
+    {
+        return None;
+    }
+    let sender = ev.by.trim();
+    if sender == "user" {
+        return Some("user".into());
+    }
+    if sender.starts_with("user:") {
+        return cccc_core::actors::resolve_recipients(group, &[sender.to_owned()])
+            .ok()
+            .and_then(|mut recipients| (recipients.len() == 1).then(|| recipients.remove(0)));
+    }
+    None
+}
+
+fn event_addresses_user_or_replies_to(
+    ev: &Event,
+    source_id: &str,
+    reply_recipient: Option<&str>,
+) -> bool {
     if let Some(parent) = ev.data.get("reply_to").and_then(Value::as_str) {
         if !source_id.is_empty() && parent == source_id {
             return true;
@@ -374,10 +400,11 @@ fn event_addresses_user_or_replies_to(ev: &Event, source_id: &str) -> bool {
         return true;
     }
     to.iter().any(|item| {
-        matches!(
-            item.as_str().map(str::trim),
-            Some("user" | "@user" | "@all")
-        )
+        let Some(token) = item.as_str().map(str::trim) else {
+            return false;
+        };
+        matches!(token, "user" | "@user" | "@all")
+            || reply_recipient.is_some_and(|target| token == target)
     })
 }
 
@@ -391,7 +418,7 @@ fn resolve_target(
     source_event_id: &str,
 ) -> Option<(Vec<String>, Option<String>)> {
     let mut found_source: Option<Event> = None;
-    let mut already_replied_to_user = false;
+    let mut actor_replies_after = Vec::new();
     let mut scanned = 0usize;
     let _ = cccc_core::ledger::visit_newest_first(ledger_path, |ev| {
         scanned += 1;
@@ -399,11 +426,8 @@ fn resolve_target(
             found_source = Some(ev);
             return ControlFlow::Break(());
         }
-        if ev.kind == "chat.message"
-            && ev.by == actor_id
-            && event_addresses_user_or_replies_to(&ev, source_event_id)
-        {
-            already_replied_to_user = true;
+        if ev.kind == "chat.message" && ev.by == actor_id {
+            actor_replies_after.push(ev);
         }
         if scanned >= MAX_REVERSE_SCAN_EVENTS {
             return ControlFlow::Break(());
@@ -411,13 +435,14 @@ fn resolve_target(
         ControlFlow::Continue(())
     });
     let source_ev = found_source?;
-    if source_ev.kind != "chat.message" || source_ev.by.trim() != "user" {
+    let recipient = direct_reply_human_sender(group, &source_ev)?;
+    if actor_replies_after
+        .iter()
+        .any(|ev| event_addresses_user_or_replies_to(ev, source_event_id, Some(&recipient)))
+    {
         return None;
     }
-    if is_special_non_direct_user_event(group, &source_ev) || already_replied_to_user {
-        return None;
-    }
-    Some((vec!["user".into()], Some(source_ev.id)))
+    Some((vec![recipient], Some(source_ev.id)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -955,5 +980,66 @@ mod tests {
             .filter(|ev| ev.kind == "chat.message" && ev.by == "antigravity-1")
             .collect();
         assert_eq!(replies_after.len(), 1);
+    }
+
+    #[test]
+    fn bridges_shared_group_remote_human_and_rejects_group_chat_or_removed_member() {
+        let mut group = empty_group();
+        group.extra.insert(
+            "shared_group".into(),
+            json!({
+                "handle": "ethanai",
+                "people": [
+                    {"handle": "ethanai", "owner": false},
+                    {"handle": "waterbang", "owner": true},
+                    {"handle": "oldmate", "removed": true}
+                ]
+            }),
+        );
+
+        let remote_msg = chat_to(
+            "ev-remote",
+            "user:waterbang",
+            &["ethanai-dev"],
+            "2026-12-29T08:40:00Z",
+            "在吗",
+        );
+        assert_eq!(
+            target(&group, std::slice::from_ref(&remote_msg), "ev-remote"),
+            Some((vec!["user:waterbang".into()], Some("ev-remote".into())))
+        );
+
+        // 若已通过 MCP 显式发给 user:waterbang，则跳过直出桥接防双发。
+        let explicit_mcp_reply = chat_to(
+            "ev-mcp",
+            "antigravity-1",
+            &["user:waterbang"],
+            "2026-12-29T08:40:05Z",
+            "在线的",
+        );
+        assert_eq!(
+            target(
+                &group,
+                &[remote_msg.clone(), explicit_mcp_reply],
+                "ev-remote"
+            ),
+            None
+        );
+
+        // 共享群公开闲聊 (group_chat=true) 不自动桥接。
+        let mut group_chat = remote_msg.clone();
+        group_chat.id = "ev-chat".into();
+        group_chat.data.insert("group_chat".into(), json!(true));
+        assert_eq!(target(&group, &[group_chat], "ev-chat"), None);
+
+        // 已移除成员或非共享群成员不得自动桥接。
+        let removed_msg = chat_to(
+            "ev-removed",
+            "user:oldmate",
+            &["ethanai-dev"],
+            "2026-12-29T08:40:02Z",
+            "hi",
+        );
+        assert_eq!(target(&group, &[removed_msg], "ev-removed"), None);
     }
 }

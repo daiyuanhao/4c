@@ -773,9 +773,34 @@ fn antigravity_switches_a_running_member_and_keeps_the_model_after_a_restart() {
     assert_eq!(state()["generation"], generation);
     assert!(
         supervisor::cancel_turn(&id, "alpha", generation.as_str().expect("generation"), None)
-            .expect("finish turn")
+            .expect("request cancellation")
     );
-    assert!(change(&["--model=gemini-x-low"], Some(false)).ok);
+    // cancel_turn acknowledges the request. The ACP reply and the supervisor's
+    // turn cleanup can both arrive later. Wait for that same session to be idle.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let current = state();
+        assert_eq!(current["generation"], generation, "session was replaced");
+        assert_eq!(
+            current["running"], true,
+            "session stopped during cancellation"
+        );
+        if current["working"] == false {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "cancelled turn stayed busy"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let restored = change(&["--model=gemini-x-low"], Some(false));
+    assert!(
+        restored.ok,
+        "model restore failed: {:?}",
+        restored.error.as_ref().map(|error| &error.code)
+    );
+    assert_eq!(restored.result["applied_live"], true);
 
     // agy refuses a model: the member keeps its saved command and its session.
     let before = saved();

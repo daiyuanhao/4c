@@ -35,7 +35,8 @@ pub(super) async fn voice_provider_metadata() -> Vec<Value> {
 }
 
 pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value {
-    let settings = cccc_core::codex_voice_settings::load(home).unwrap_or_default();
+    let settings =
+        cccc_core::codex_voice_settings::load_with_auto_default(home).unwrap_or_default();
     let custom_environment =
         cccc_core::codex_voice_settings::private_environment(home).unwrap_or_default();
     let resolved = cccc_core::codex_voice_settings::resolve(home, &settings, &custom_environment);
@@ -126,13 +127,14 @@ pub(in crate::routes::codex_voice) async fn analyst_settings(
     State(state): State<AppState>,
 ) -> ApiResult {
     require_interactive_web(&state)?;
-    let settings = cccc_core::codex_voice_settings::load(&state.home).map_err(|error| {
-        tracing::warn!(%error, "Voice Analyst settings read failed");
-        ApiError::unavailable(
-            "codex_voice_settings_unavailable",
-            "Chet settings could not be read.",
-        )
-    })?;
+    let settings =
+        cccc_core::codex_voice_settings::load_with_auto_default(&state.home).map_err(|error| {
+            tracing::warn!(%error, "Voice Analyst settings read failed");
+            ApiError::unavailable(
+                "codex_voice_settings_unavailable",
+                "Chet settings could not be read.",
+            )
+        })?;
     let environment =
         cccc_core::codex_voice_settings::private_environment(&state.home).map_err(|error| {
             tracing::warn!(%error, "Voice Analyst private environment read failed");

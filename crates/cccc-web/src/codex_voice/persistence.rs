@@ -90,7 +90,7 @@ impl ControlledResume {
 }
 
 pub(super) fn analyst_runtime(home: &HomeLayout) -> Result<ResolvedAgentRuntime> {
-    let settings = cccc_core::codex_voice_settings::load(home)
+    let settings = cccc_core::codex_voice_settings::ensure_initial_runtime(home)
         .context("load Voice Analyst launch settings")?;
     let custom_environment = cccc_core::codex_voice_settings::private_environment(home)
         .context("load Voice Analyst private environment")?;

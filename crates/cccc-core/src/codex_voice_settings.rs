@@ -210,11 +210,138 @@ pub fn requires_explicit_acp(runtime: ActorRuntime, mode: RuntimeMode) -> bool {
         && !runtime.is_headless_acp(mode)
 }
 
+/// 主 Chet 首次未显式配置时的自动检测优先级：与 Chet 支持的结构化运行时保持一致，优先保留默认 Codex。
+const DEFAULT_CHET_RUNTIME_PRIORITY: &[ActorRuntime] = &[
+    ActorRuntime::Codex,
+    ActorRuntime::Claude,
+    ActorRuntime::Antigravity,
+    ActorRuntime::Grok,
+    ActorRuntime::Opencode,
+    ActorRuntime::Kilo,
+    ActorRuntime::Pi,
+    ActorRuntime::Copilot,
+    ActorRuntime::Devin,
+    ActorRuntime::Kimi,
+    ActorRuntime::Auggie,
+    ActorRuntime::Kiro,
+    ActorRuntime::Hermes,
+    ActorRuntime::Droid,
+    ActorRuntime::Qoder,
+    ActorRuntime::Vibe,
+];
+
+/// 返回指定 Runtime 在 Chet 中对应的默认模式（需要显式 ACP 的引擎自动使用 Acp）。
+#[must_use]
+pub fn default_runtime_mode(runtime: ActorRuntime) -> RuntimeMode {
+    if requires_explicit_acp(runtime, RuntimeMode::Default) {
+        RuntimeMode::Acp
+    } else {
+        RuntimeMode::Default
+    }
+}
+
+fn default_runtime_available(runtime: ActorRuntime, path_override: Option<&str>) -> bool {
+    let mode = default_runtime_mode(runtime);
+    if !supports_structured_runtime(runtime, mode) {
+        return false;
+    }
+    if runtime == ActorRuntime::Qoder {
+        return cccc_runtime::qoder_executable(path_override).is_some();
+    }
+    cccc_runtime::default_command_for(runtime, mode)
+        .first()
+        .is_some_and(|executable| {
+            cccc_runtime::resolve_executable_in_path(executable, path_override).is_some()
+        })
+}
+
+/// 当默认 Codex 不可用时，按优先级挑选本机首个可用的 Chet 运行时配置；
+/// 若 Codex 已可用或本机未安装任何受支持的运行时，返回 None 以沿用默认配置。
+fn detect_available_default_settings(path_override: Option<&str>) -> Option<AgentRuntimeSettings> {
+    let picked = DEFAULT_CHET_RUNTIME_PRIORITY
+        .iter()
+        .copied()
+        .find(|&runtime| default_runtime_available(runtime, path_override))?;
+    if picked == ActorRuntime::Codex {
+        return None;
+    }
+    Some(AgentRuntimeSettings {
+        runtime: picked,
+        runtime_mode: default_runtime_mode(picked),
+        ..Default::default()
+    })
+}
+
+/// 仅当主 Chet 处于全新未配置、从未启动且无任何历史/私密环境时，才允许自动选型。
+fn is_pristine_default_primary_chet(
+    home: &HomeLayout,
+    global: &crate::settings::GlobalSettings,
+) -> bool {
+    home.chet().is_none()
+        && home.session().is_none()
+        && global.codex_voice.is_default()
+        && !secret_path(home).exists()
+        && !crate::chets::thread_receipt_path(home).exists()
+        && !home.root().join("state/chet/history.jsonl").exists()
+        && !crate::chet_sessions::sessions_root(home)
+            .join("registry.json")
+            .exists()
+}
+
+fn load_with_auto_default_in_path(
+    home: &HomeLayout,
+    path_override: Option<&str>,
+) -> io::Result<AgentRuntimeSettings> {
+    if let Some(chet) = crate::chets::scoped(home)? {
+        return Ok(chet.settings);
+    }
+    let global = crate::settings::load(home)?;
+    if is_pristine_default_primary_chet(home, &global)
+        && let Some(picked) = detect_available_default_settings(path_override)
+    {
+        return Ok(picked);
+    }
+    Ok(global.codex_voice.analyst)
+}
+
+fn ensure_initial_runtime_in_path(
+    home: &HomeLayout,
+    path_override: Option<&str>,
+) -> io::Result<AgentRuntimeSettings> {
+    if let Some(chet) = crate::chets::scoped(home)? {
+        return Ok(chet.settings);
+    }
+    let global = crate::settings::load(home)?;
+    if !is_pristine_default_primary_chet(home, &global) {
+        return Ok(global.codex_voice.analyst);
+    }
+    let Some(picked) = detect_available_default_settings(path_override) else {
+        return Ok(global.codex_voice.analyst);
+    };
+    // 在排他锁内二次校验，确保首次选定后持久化落盘，避免后续新装其他 CLI 导致会话运行时漂移。
+    crate::settings::update(home, |settings| {
+        if is_pristine_default_primary_chet(home, settings) {
+            settings.codex_voice.analyst = picked.clone();
+        }
+        Ok(settings.codex_voice.analyst.clone())
+    })
+}
+
 pub fn load(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
     match crate::chets::scoped(home)? {
         Some(chet) => Ok(chet.settings),
         None => Ok(crate::settings::load(home)?.codex_voice.analyst),
     }
+}
+
+/// 只读加载 Chet 配置：若主 Chet 处于全新未配置态且默认 Codex 不可用，则返回本机首个可用运行时（不写磁盘）。
+pub fn load_with_auto_default(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
+    load_with_auto_default_in_path(home, None)
+}
+
+/// 在首次启动主 Chet 前确保其初始运行时已落盘：全新未配置且默认 Codex 不可用时自动选型并保存。
+pub fn ensure_initial_runtime(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
+    ensure_initial_runtime_in_path(home, None)
 }
 
 pub fn save(home: &HomeLayout, value: &AgentRuntimeSettings) -> io::Result<()> {
