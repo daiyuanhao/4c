@@ -330,7 +330,7 @@ describe("InternalChatterRow", () => {
     expect(collapsedRow.textContent).not.toContain("timelineUpdates.send");
     expect(collapsedRow.querySelector("button")?.className).toContain("text-[13px]");
     expect(collapsedRow.querySelector("button")?.className).toContain("-mx-1");
-    expect(collapsedRow.querySelector(".size-5")).not.toBeNull();
+    expect(collapsedRow.querySelector(".size-\\[18px\\]")).not.toBeNull();
 
     // 2. 展开态：原地替换成消息正文，不重复显示发件人/预览行，仅保留收起按钮
     const expandedRows = collapseInternalAgentChatter(events, {

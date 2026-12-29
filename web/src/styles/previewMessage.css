@@ -57,7 +57,7 @@
   display: none;
 }
 
-/* 单成员群无节奏条的首条消息：20px 圆头像位于正文左上方（左边缘与正文对齐），右侧配安静浅灰标签。 */
+/* 单成员群无节奏条的首条消息：24px 圆头像位于正文左上方（左边缘与正文对齐），右侧配安静浅灰标签。 */
 :root[data-ui-style="preview"] .lcd-row[data-single-actor-chat="true"] .lcd-row-name {
   color: var(--color-text-tertiary);
   font-size: 0.8125rem;
@@ -133,7 +133,7 @@
   > .lcd-tile {
   position: absolute;
   inset-inline-start: 0;
-  top: 0.375rem;
+  top: 0.265rem;
 }
 
 :root[data-ui-style="preview"]
@@ -143,13 +143,13 @@
   )
   .lcd-row-who
   > .lcd-tile {
-  top: 0.25rem;
+  top: 0.14rem;
 }
 
 :root[data-ui-style="preview"]
   .lcd-row[data-plain-ai-head="true"]:not([data-lcd-continued])
   :is([data-work-rhythm-bar] > button:first-child, [data-inline-live-rhythm] > div:first-child) {
-  margin-inline-start: 1.75rem;
+  margin-inline-start: 2rem;
 }
 
 :root[data-ui-style="preview"] .lcd-row-who {
@@ -160,12 +160,20 @@
   font-weight: 500;
 }
 
-/* 全时间线（主线消息、实时流、折叠头与折叠展开行）统一 20px 头像与 13px 标题，零大小跳变。 */
+/* 主线一级对话与实时流采用 24px 头像突出对话主角；折叠体系全套锁定 18px 头像拉开清晰主次。 */
 :root[data-ui-style="preview"] .lcd-row-who > .lcd-tile {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   flex: none;
   border-radius: 50%;
+}
+
+/* 折叠体系（聚合头、单条折叠、二级收起与展开态）统一 18px 头像，与 32px 顶栏中心线对齐，展开/收起零缩放与零位移跳动。 */
+[data-update-member] .lcd-row-who > .lcd-tile,
+:root[data-ui-style="preview"] [data-update-member] .lcd-row-who > .lcd-tile {
+  width: 1.125rem;
+  height: 1.125rem;
+  font-size: 0.625rem;
 }
 
 :root[data-ui-style="preview"] .lcd-row-name {
@@ -496,6 +504,11 @@
 
   :root[data-ui-style="preview"] .lcd-row:not([data-lcd-user]) .lcd-row-body {
     max-width: 100%;
+  }
+
+  :root[data-ui-style="preview"] .lcd-row-who > .lcd-tile {
+    width: 1.375rem;
+    height: 1.375rem;
   }
 }
 
