@@ -51,12 +51,14 @@ export function StructuredRuntimeSettingsFields({
   form,
   role,
   runtimeHint,
+  hideHeader = false,
   allowUnconfigured = false,
   availableRuntimes = structuredVoiceRuntimes,
 }: {
   form: StructuredRuntimeForm;
   role: StructuredVoiceRole;
-  runtimeHint: string;
+  runtimeHint?: string;
+  hideHeader?: boolean;
   allowUnconfigured?: boolean;
   availableRuntimes?: readonly string[];
 }) {
@@ -102,7 +104,10 @@ export function StructuredRuntimeSettingsFields({
     />
   );
   return (
-    <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
+    <SettingsCard
+      title={hideHeader ? undefined : tActors("sectionRuntime")}
+      description={hideHeader ? undefined : runtimeHint}
+    >
       <SettingsRow label={tActors("creationMode")}>
         <RuntimeConfigurationModePicker
           value={form.mode}

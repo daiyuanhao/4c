@@ -4,7 +4,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { useCodexVoiceAnalystSettings } from "./useCodexVoiceAnalystSettings";
-import { CodexVoiceAnalystSettings } from "./CodexVoiceAnalystSettings";
+import {
+  CodexVoiceAnalystSettings,
+  CodexVoiceAnalystSettingsFields,
+} from "./CodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 
 const api = vi.hoisted(() => ({
@@ -686,5 +689,69 @@ it("recovers environment metadata without discarding a draft", async () => {
       await act(async () => root.unmount());
       host.remove();
     }
+  }
+});
+
+it("invokes onSaved only after a successful save/restart so the edit dialog closes automatically", async () => {
+  api.fetchSettings.mockResolvedValue({
+    ok: true,
+    result: { settings: customSettings, environment_keys: [] },
+  });
+  api.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+  api.updateSettings.mockResolvedValueOnce({
+    ok: true,
+    result: { restarted: true, started_new_session: true, discarded_work: false },
+  });
+
+  const sessionController = controller({
+    analyst: {
+      generation: "gen-1",
+      runtime: "codex",
+      structured: true,
+      tui_ready: false,
+      phase: "ready",
+      last_result: "",
+      warning: "",
+    },
+  });
+  const onSaved = vi.fn();
+  let form!: ReturnType<typeof useCodexVoiceAnalystSettings>;
+  function Harness() {
+    form = useCodexVoiceAnalystSettings(true, sessionController);
+    return (
+      <CodexVoiceAnalystSettingsFields
+        form={form}
+        controller={sessionController}
+        onSaved={onSaved}
+      />
+    );
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Harness />));
+    await act(async () => form.setCommand("codex --model gpt-5.4"));
+    const saveBtn = host.querySelector<HTMLButtonElement>("button[type='button']:not([disabled])");
+    // 直接触发底部保存栏主按钮
+    const primarySaveBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent?.includes("codexVoiceAnalystSettingsApplyRestart"),
+    );
+    expect(saveBtn).not.toBeNull();
+    expect(primarySaveBtn).not.toBeNull();
+    await act(async () => primarySaveBtn!.click());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+
+    // 保存失败时不应关闭弹窗
+    api.updateSettings.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "save_failed", message: "boom" },
+    });
+    await act(async () => form.setCommand("codex --model gpt-5.4-mini"));
+    await act(async () => primarySaveBtn!.click());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });

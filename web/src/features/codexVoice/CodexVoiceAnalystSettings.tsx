@@ -30,11 +30,14 @@ export function CodexVoiceAnalystSettingsFields({
   controller,
   form,
   onProfileEditingChange,
+  onSaved,
   children,
 }: {
   form: ReturnType<typeof useCodexVoiceAnalystSettings>;
   controller: CodexVoiceSessionController;
   onProfileEditingChange?: (editing: boolean) => void;
+  /** 保存（含保存并重启）成功后回调，供外层弹窗自动收起。 */
+  onSaved?: () => void;
   /** Shown last in the form, above its save bar. */
   children?: ReactNode;
 }) {
@@ -46,45 +49,47 @@ export function CodexVoiceAnalystSettingsFields({
     if (form.error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [form.error]);
 
+  const hasStatusNotice = Boolean(
+    form.hasChanges || form.error || form.callActive || form.analystBusy || form.saved,
+  );
+
   return (
     <section
       className="min-w-0 space-y-5"
       aria-busy={form.loading || form.saving || form.profileSaving}
     >
-      <StructuredRuntimeSettingsFields
-        form={form}
-        role="chet"
-        runtimeHint={t("codexVoiceAnalystRuntimeHint")}
-      />
+      <StructuredRuntimeSettingsFields form={form} role="chet" hideHeader />
 
-      <div className="min-w-0 border-t border-[var(--glass-border-subtle)] pt-4 text-xs leading-5 break-words">
-        {form.hasChanges ? (
-          <p className="mb-1 font-medium text-[var(--color-text-primary)]">
-            {t("codexVoiceUnsavedChanges")}
-          </p>
-        ) : null}
-        {form.error ? (
-          <p ref={errorRef} className="scroll-mb-20 whitespace-pre-line text-rose-500" role="alert">
-            {form.error}
-          </p>
-        ) : form.callActive ? (
-          <p className="text-amber-700 dark:text-amber-300">
-            {t("codexVoiceAnalystSettingsCallActive")}
-          </p>
-        ) : form.analystBusy ? (
-          <p className="text-amber-700 dark:text-amber-300">
-            {t("codexVoiceAnalystSettingsWorkActive")}
-          </p>
-        ) : form.saved ? (
-          <p className="text-emerald-600 dark:text-emerald-400" role="status">
-            {form.saved}
-          </p>
-        ) : (
-          <p className="text-[var(--color-text-muted)]">
-            {t("codexVoiceAnalystSettingsApplyHint")}
-          </p>
-        )}
-      </div>
+      {hasStatusNotice ? (
+        <div className="min-w-0 border-t border-[var(--glass-border-subtle)] pt-4 text-xs leading-5 break-words">
+          {form.hasChanges ? (
+            <p className="mb-1 font-medium text-[var(--color-text-primary)]">
+              {t("codexVoiceUnsavedChanges")}
+            </p>
+          ) : null}
+          {form.error ? (
+            <p
+              ref={errorRef}
+              className="scroll-mb-20 whitespace-pre-line text-rose-500"
+              role="alert"
+            >
+              {form.error}
+            </p>
+          ) : form.callActive ? (
+            <p className="text-amber-700 dark:text-amber-300">
+              {t("codexVoiceAnalystSettingsCallActive")}
+            </p>
+          ) : form.analystBusy ? (
+            <p className="text-amber-700 dark:text-amber-300">
+              {t("codexVoiceAnalystSettingsWorkActive")}
+            </p>
+          ) : form.saved ? (
+            <p className="text-emerald-600 dark:text-emerald-400" role="status">
+              {form.saved}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {children}
       {/* A direct child of the whole form, so it stays in view however long the form is. */}
       <SettingsSaveBar
@@ -95,7 +100,11 @@ export function CodexVoiceAnalystSettingsFields({
         }
         busy={form.saving}
         disabled={form.saveDisabled}
-        onSave={() => void form.save()}
+        onSave={() => {
+          void form.save().then((ok) => {
+            if (ok) onSaved?.();
+          });
+        }}
         actions={
           <>
             {form.hasChanges ? (

@@ -6,7 +6,6 @@ import { useModalA11y } from "../../hooks/useModalA11y";
 import { CodexVoiceAnalystSettingsFields } from "../codexVoice/CodexVoiceAnalystSettings";
 import type { useCodexVoiceAnalystSettings } from "../codexVoice/useCodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
-import { structuredVoiceRuntimeLabel } from "../voice/voiceRuntimeOptions";
 import { ChetDeleteSettings, ChetIdentitySettings } from "./ChetIdentitySettings";
 import { useChetName, useChetScope } from "./chetScope";
 import type { ChetStatus } from "../../services/api/chet";
@@ -89,10 +88,6 @@ function ChetEditPanel({
     onClose();
   };
   const { modalRef } = useModalA11y(true, close);
-  // The status names the running Chet; the session read stands in only for the same session.
-  const running =
-    status?.runtime ||
-    (controller.analyst?.generation === status?.generation ? controller.analyst?.runtime : "");
   return (
     <BodyPortal>
       <ModalFrame
@@ -116,15 +111,9 @@ function ChetEditPanel({
           className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4 sm:px-6 sm:pt-6"
           data-chet-edit
         >
-          {running ? (
-            <p className="text-sm text-[var(--color-text-secondary)]" data-chet-edit-running>
-              {t("chet.edit.running", { runtime: structuredVoiceRuntimeLabel(running, "chet") })}
-              {status?.restart_required ? (
-                <span className="text-amber-700 dark:text-amber-300" data-status-tone="warning">
-                  {" "}
-                  {t("chet.edit.restartRequired")}
-                </span>
-              ) : null}
+          {status?.restart_required ? (
+            <p className="text-sm text-amber-700 dark:text-amber-300" data-status-tone="warning">
+              {t("chet.edit.restartRequired")}
             </p>
           ) : null}
           {further ? <ChetIdentitySettings chet={further} onBusyChange={setManaging} /> : null}
@@ -132,6 +121,7 @@ function ChetEditPanel({
             form={form}
             controller={controller}
             onProfileEditingChange={setProfileEditing}
+            onSaved={onClose}
           >
             {further ? (
               <ChetDeleteSettings chet={further} onBusyChange={setManaging} onDeleted={onDeleted} />

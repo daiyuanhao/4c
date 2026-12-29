@@ -252,8 +252,8 @@ export function useCodexVoiceAnalystSettings(
     setEnvironmentRefreshing(false);
   };
 
-  const save = async () => {
-    if (saveDisabled) return;
+  const save = async (): Promise<boolean> => {
+    if (saveDisabled) return false;
     const nextSettings = {
       ...settings,
       command: voiceCommandOverride(settings.runtime, settings.command),
@@ -290,7 +290,7 @@ export function useCodexVoiceAnalystSettings(
     });
     if (outcome.cancelled) {
       setSaving(false);
-      return;
+      return false;
     }
     const response = outcome.response;
     if (response.ok) {
@@ -307,10 +307,12 @@ export function useCodexVoiceAnalystSettings(
       );
       await load(true);
       await controller.refresh(false);
-    } else {
-      setError(settingsError(response.error));
+      setSaving(false);
+      return true;
     }
+    setError(settingsError(response.error));
     setSaving(false);
+    return false;
   };
 
   const setRuntime = (runtime: string) => {
