@@ -6,6 +6,7 @@ import { webIdentityKey } from "../stores/composerDraftKeep";
 import { useUIStore } from "../stores/useUIStore";
 import type { WebAccessSession } from "../types";
 import { isTransientApiFailure } from "../utils/transientApiFailure";
+import { notifyHostWorkspaceReady } from "../utils/hostReady";
 import { AuthTokenLoginForm } from "./auth/AuthTokenLoginForm";
 import { useLanRoute } from "../services/lan/useLanRoute";
 
@@ -133,6 +134,13 @@ export function AuthGate({
 
   useLanRoute(status === "authenticated");
 
+  // 仅在鉴权离开 checking、真实工作台或登录页已挂载后通知 iOS 宿主撤去启动快照，消除冷启动过渡空屏。
+  useEffect(() => {
+    if (status !== "checking") {
+      notifyHostWorkspaceReady();
+    }
+  }, [status]);
+
   const handleSubmit = useCallback(
     async (token: string) => {
       const trimmed = token.trim();
@@ -185,8 +193,53 @@ export function AuthGate({
 
   if (status === "checking") {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-[var(--color-bg-primary)]">
-        <div className="text-sm text-[var(--color-text-tertiary)]">{t("connecting")}</div>
+      <div
+        id="b"
+        data-cccc-boot=""
+        role="status"
+        aria-live="polite"
+        className="fixed inset-0 bg-[var(--color-bg-primary)]"
+      >
+        <span className="sr-only">{t("connecting")}</span>
+        <div className="s" aria-hidden="true">
+          <i style={{ width: "68px" }} />
+          <i />
+          <i style={{ width: "86%" }} />
+          <i style={{ width: "92%" }} />
+        </div>
+        <div className="m" aria-hidden="true">
+          <div className="t">
+            <i style={{ width: "108px" }} />
+            <i />
+          </div>
+          <div className="f">
+            <div className="r">
+              <b />
+              <p>
+                <i />
+                <i style={{ width: "78%" }} />
+                <i />
+              </p>
+            </div>
+            <div className="r u">
+              <i />
+            </div>
+            <div className="r">
+              <b />
+              <p>
+                <i />
+                <i style={{ width: "86%" }} />
+                <i />
+              </p>
+            </div>
+          </div>
+          <div className="w">
+            <div className="i">
+              <i style={{ width: "120px" }} />
+              <i />
+            </div>
+          </div>
+        </div>
       </div>
     );
   }

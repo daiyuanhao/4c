@@ -45,6 +45,7 @@ import {
 import { composerDraftEntryKey } from "../stores/composerDraftKeep";
 import { useComposerStore } from "../stores/useComposerStore";
 import { useUIStore } from "../stores/useUIStore";
+import { resetHostWorkspaceReadyForTest } from "../utils/hostReady";
 import { AuthGate } from "./AuthGate";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -160,3 +161,89 @@ it("does not re-store the plaintext token when post-login cookie verification fa
   expect(state.setToken).toHaveBeenCalledTimes(1);
   expect(state.clearToken).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  { label: "authenticated workbench", ok: true, selector: "[data-composer]" },
+  { label: "token login form", ok: false, selector: "[data-login]" },
+])(
+  "renders the boot skeleton while checking and notifies iOS only after entering $label",
+  async ({ ok, selector }) => {
+    resetHostWorkspaceReadyForTest();
+    const originalWebkit = Reflect.get(window, "webkit");
+    const originalRaf = window.requestAnimationFrame;
+    const postMessage = vi.fn();
+    Reflect.set(window, "webkit", { messageHandlers: { ccccWorkspaceReady: { postMessage } } });
+    const frames: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+
+    let resolveSession!: (value: unknown) => void;
+    state.session.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSession = resolve;
+        }),
+    );
+
+    const localHost = document.createElement("div");
+    document.body.append(localHost);
+    const localRoot = createRoot(localHost);
+    try {
+      await act(async () =>
+        localRoot.render(
+          <AuthGate>
+            <Workbench />
+          </AuthGate>,
+        ),
+      );
+
+      // 鉴权期间继续渲染首屏骨架，绝不提前通知宿主撤去快照。
+      expect(localHost.querySelector("[data-cccc-boot]")).not.toBeNull();
+      while (frames.length > 0) {
+        frames.shift()?.(16);
+      }
+      expect(postMessage).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveSession(
+          ok
+            ? {
+                ok: true,
+                result: {
+                  web_access_session: {
+                    login_active: true,
+                    current_browser_signed_in: true,
+                    is_admin: true,
+                    principal_kind: "token",
+                    user_id: "shared-label",
+                    token_id: "aaaa",
+                  },
+                },
+              }
+            : { ok: false, error: { code: "unauthorized", message: "auth required" } },
+        );
+        await Promise.resolve();
+      });
+
+      expect(localHost.querySelector("[data-cccc-boot]")).toBeNull();
+      expect(localHost.querySelector(selector)).not.toBeNull();
+      while (frames.length > 0) {
+        frames.shift()?.(16);
+      }
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledWith({ ready: true });
+    } finally {
+      await act(async () => localRoot.unmount());
+      localHost.remove();
+      if (originalWebkit === undefined) {
+        Reflect.deleteProperty(window, "webkit");
+      } else {
+        Reflect.set(window, "webkit", originalWebkit);
+      }
+      window.requestAnimationFrame = originalRaf;
+      resetHostWorkspaceReadyForTest();
+    }
+  },
+);

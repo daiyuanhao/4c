@@ -114,7 +114,7 @@ export function ComposerRecipientsRow({
   }, [fadeWidth, sharedChat, toTokens]);
   const actorChipDisabled = !selectedGroupId || busy === "send" || !!selectedGroupActorsHydrating;
   const chipBaseClass =
-    "flex h-6 !min-h-6 !min-w-0 flex-shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-2 text-xs font-medium leading-none transition-colors sm:px-2.5 sm:text-xs";
+    "flex h-6 !min-h-6 !min-w-0 flex-shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-2 text-xs font-medium leading-normal transition-colors sm:px-2.5 sm:text-xs";
   const chipActiveClass =
     "border-transparent bg-[var(--preview-selected-bg)] text-[var(--color-text-primary)] shadow-none ring-1 ring-inset ring-[var(--preview-selected-border)]/70";
   const chipInactiveClass =

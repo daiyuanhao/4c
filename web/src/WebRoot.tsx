@@ -13,19 +13,22 @@ export function WebRoot({
   pathname: string;
   onWorkbenchEntry?: () => void;
 }) {
+  const isConnectFrame = isConnectFramePath(pathname);
   const initialized = useRef(false);
   useEffect(() => {
     if (!initialized.current) {
       initialized.current = true;
       onWorkbenchEntry?.();
     }
-    // 无论是工作台、登录/鉴权页还是 Connect 嵌入页，首次绘制后均通知 iOS 宿主撤去启动快照。
-    notifyHostWorkspaceReady();
-  }, [onWorkbenchEntry]);
+    // 普通工作台/登录页交由 AuthGate 离开 checking 后再通知 iOS 宿主，避免鉴权期间提前揭开快照露出空屏。
+    if (isConnectFrame) {
+      notifyHostWorkspaceReady();
+    }
+  }, [isConnectFrame, onWorkbenchEntry]);
   return (
     <>
       <PendingPageWorkUnloadGuard />
-      {isConnectFramePath(pathname) ? (
+      {isConnectFrame ? (
         <ConnectEmbeddedApp />
       ) : (
         <AuthGate>

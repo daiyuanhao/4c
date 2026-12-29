@@ -92,48 +92,48 @@ it("protects independent in-flight work synchronously, without guarding an ordin
   host.remove();
 });
 
-it.each([
-  { label: "工作台主界面", pathname: "/ui/", open: true, selector: "[data-app]" },
-  { label: "登录/鉴权页", pathname: "/ui/", open: false, selector: "[data-login]" },
-  { label: "Connect 嵌入页", pathname: "/ui/connect", open: true, selector: "[data-app]" },
-])(
-  "在 $label 首次绘制完成后向 iOS 发送一次 ccccWorkspaceReady",
-  async ({ pathname, open, selector }) => {
-    resetHostWorkspaceReadyForTest();
-    const originalWebkit = Reflect.get(window, "webkit");
-    const originalRaf = window.requestAnimationFrame;
-    const postMessage = vi.fn();
-    Reflect.set(window, "webkit", { messageHandlers: { ccccWorkspaceReady: { postMessage } } });
-    const frames: FrameRequestCallback[] = [];
-    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
-      frames.push(cb);
-      return frames.length;
-    });
+it("在 Connect 嵌入页首次绘制完成后向 iOS 发送一次 ccccWorkspaceReady，普通路径交由 AuthGate 控制", async () => {
+  resetHostWorkspaceReadyForTest();
+  const originalWebkit = Reflect.get(window, "webkit");
+  const originalRaf = window.requestAnimationFrame;
+  const postMessage = vi.fn();
+  Reflect.set(window, "webkit", { messageHandlers: { ccccWorkspaceReady: { postMessage } } });
+  const frames: FrameRequestCallback[] = [];
+  window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
 
-    shell.open = open;
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    try {
-      await act(async () => root.render(<WebRoot pathname={pathname} />));
-      expect(host.querySelector(selector)).not.toBeNull();
-      expect(postMessage).not.toHaveBeenCalled();
-
-      while (frames.length > 0) {
-        frames.shift()?.(16);
-      }
-      expect(postMessage).toHaveBeenCalledTimes(1);
-      expect(postMessage).toHaveBeenCalledWith({ ready: true });
-    } finally {
-      await act(async () => root.unmount());
-      host.remove();
-      if (originalWebkit === undefined) {
-        Reflect.deleteProperty(window, "webkit");
-      } else {
-        Reflect.set(window, "webkit", originalWebkit);
-      }
-      window.requestAnimationFrame = originalRaf;
-      resetHostWorkspaceReadyForTest();
+  shell.open = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    // 普通路径下 AuthGate 被 mock 且不主动发信号时，WebRoot 自身不会在 checking 阶段抢发。
+    await act(async () => root.render(<WebRoot pathname="/ui/" />));
+    while (frames.length > 0) {
+      frames.shift()?.(16);
     }
-  },
-);
+    expect(postMessage).not.toHaveBeenCalled();
+
+    // Connect 嵌入页首次绘制后通知宿主。
+    await act(async () => root.render(<WebRoot pathname="/ui/connect" />));
+    expect(host.querySelector("[data-app]")).not.toBeNull();
+    expect(postMessage).not.toHaveBeenCalled();
+    while (frames.length > 0) {
+      frames.shift()?.(16);
+    }
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ ready: true });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    if (originalWebkit === undefined) {
+      Reflect.deleteProperty(window, "webkit");
+    } else {
+      Reflect.set(window, "webkit", originalWebkit);
+    }
+    window.requestAnimationFrame = originalRaf;
+    resetHostWorkspaceReadyForTest();
+  }
+});

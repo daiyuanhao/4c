@@ -2,13 +2,13 @@
 <html lang="en" data-ui-style="preview">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#ebebea" />
     <script>
       (() => {
         const apply = (mode) => {
           document.documentElement.classList.add(mode);
           const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", mode === "dark" ? "#1c1f26" : "#ffffff");
+          if (meta) meta.setAttribute("content", mode === "dark" ? "#141415" : "#ebebea");
         };
         const host = window.__ccccHostColorScheme;
         if (host === "light" || host === "dark") {
@@ -70,14 +70,14 @@
     </script>
     <style data-cccc-boot-style>
       :root {
-        --b0: #fff;
-        --b1: #f5f5f4;
-        --b2: #0f172a14;
-        --b3: #0f172a0f;
+        --b0: #f3f3ef;
+        --b1: #ebebea;
+        --b2: #1c1c1914;
+        --b3: #1c1c1910;
       }
       html.dark {
-        --b0: #1c1f26;
-        --b1: #191c22;
+        --b0: #141415;
+        --b1: #19191b;
         --b2: #ffffff12;
         --b3: #ffffff12;
       }
