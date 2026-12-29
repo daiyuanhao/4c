@@ -659,6 +659,8 @@ fn build_main_window(app: &AppHandle, state: &AppState) -> tauri::Result<Webview
         .inner_size(1280.0, 840.0)
         .min_inner_size(900.0, 620.0)
         .resizable(true)
+        // 交由网页 HTML5 drag/drop 处理聊天、Chet 与工作区的文件拖入
+        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             if url.as_str() == window_chrome::HOST_MENU_URL {
                 hosts_menu::toggle(&opener_app, MAIN_WINDOW_LABEL);

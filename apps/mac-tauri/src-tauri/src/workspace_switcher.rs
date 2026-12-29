@@ -689,6 +689,8 @@ fn build_remote_host_window(
         .min_inner_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         .resizable(true)
         .visible(false)
+        // 交由网页 HTML5 drag/drop 处理聊天、Chet 与工作区的文件拖入
+        .disable_drag_drop_handler()
         .on_navigation(move |nav_url| {
             if nav_url.as_str() == window_chrome::HOST_MENU_URL {
                 crate::hosts_menu::toggle(&opener_app, &menu_label);
