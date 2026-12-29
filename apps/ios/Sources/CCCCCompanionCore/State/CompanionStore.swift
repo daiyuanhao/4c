@@ -606,14 +606,18 @@ public final class CompanionStore {
         }
     }
 
-    /// 供点击系统通知横幅直达对应条目：优先按 `itemId` 精确匹配，其次按 `hostId + groupId` 匹配最紧急待办。
+    /// 仅未指定条目的群链接可打开群内待办。精确链接失效时不能改指另一条审批。
     public func resolveRow(hostId: String, groupId: String, itemId: String?) -> InboxRowModel? {
         let candidates = allRows(for: .needsYou) + allRows(for: .settled)
-        if let itemId, !itemId.isEmpty,
-           let exact = candidates.first(where: { $0.id == itemId })
-        {
-            return exact
+        if let itemId {
+            guard !itemId.isEmpty else { return nil }
+            return candidates.first {
+                $0.id == itemId &&
+                    (hostId.isEmpty || $0.item.hostId == hostId) &&
+                    (groupId.isEmpty || $0.item.groupId == groupId)
+            }
         }
+        guard !hostId.isEmpty, !groupId.isEmpty else { return nil }
         return candidates.first(where: { $0.item.hostId == hostId && $0.item.groupId == groupId })
     }
 

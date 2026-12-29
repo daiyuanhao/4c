@@ -273,15 +273,26 @@ public struct PushDeviceView: Codable, Sendable, Equatable {
 public struct PushWakePayload: Codable, Sendable, Equatable {
     public let hostId: String
     public let eventKind: NeedsYouKind
+    public let wakeId: String?
 
     public enum CodingKeys: String, CodingKey {
         case hostId = "host_id"
         case eventKind = "event_kind"
+        case wakeId = "wake_id"
     }
 
-    public init(hostId: String, eventKind: NeedsYouKind) {
+    public init(hostId: String, eventKind: NeedsYouKind, wakeId: String? = nil) {
         self.hostId = hostId
         self.eventKind = eventKind
+        self.wakeId = wakeId
+    }
+
+    public static func parse(_ userInfo: [AnyHashable: Any]) -> Self? {
+        let fields = userInfo["cccc"] as? [AnyHashable: Any] ?? userInfo
+        guard let host = fields["host_id"] as? String,
+              let raw = fields["event_kind"] as? String,
+              let kind = NeedsYouKind(rawValue: raw) else { return nil }
+        return Self(hostId: host, eventKind: kind, wakeId: fields["wake_id"] as? String)
     }
 }
 

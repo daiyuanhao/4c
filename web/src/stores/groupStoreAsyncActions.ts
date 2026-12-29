@@ -602,7 +602,7 @@ export function createGroupStoreAsyncActions(
             historyBefore: firstChatId(tail.result.events),
             hasLoadedTail: true,
           });
-          void hydrateTailStatuses(mergedEvents).catch((error) => {
+          void hydrateTailStatuses(tail.result.events || []).catch((error) => {
             console.error(`Failed to hydrate ledger statuses for group=${gid}:`, error);
           });
         })
@@ -811,7 +811,12 @@ export function createGroupStoreAsyncActions(
           const page = projectFetchedChatEvents(resp.result.events || []);
           const cursor = firstChatId(page);
           const current = getGroupChatBucket(get().chatByGroup, gid);
-          const merged = mergeOlderLedgerEvents(current.events, page);
+          if (current.historyBefore !== bucket.historyBefore || get().selectedGroupId !== gid) {
+            // The cursor was replaced by a newer read. Never rewind it with a stale response.
+            failed = true;
+            break;
+          }
+          const merged = mergeOlderLedgerEvents(current.events, page, bucket.historyBefore);
           if (merged.added === 0 && resp.result.has_more && cursor) {
             before = cursor;
             continue;

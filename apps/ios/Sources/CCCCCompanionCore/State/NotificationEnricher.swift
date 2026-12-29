@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// 交互式通知类别与动作标识（主 App 与 NotificationServiceExtension 共用）。
@@ -27,7 +28,8 @@ public struct EnrichedNotificationPayload: Sendable, Equatable {
     public let subtitle: String
     public let body: String
     public let categoryIdentifier: String
-    public let badgeCount: Int
+    /// nil keeps the device’s current badge when a wake no longer has a target.
+    public let badgeCount: Int?
     public let threadIdentifier: String
     public let userInfo: [String: String]
 
@@ -36,7 +38,7 @@ public struct EnrichedNotificationPayload: Sendable, Equatable {
         subtitle: String,
         body: String,
         categoryIdentifier: String,
-        badgeCount: Int,
+        badgeCount: Int?,
         threadIdentifier: String,
         userInfo: [String: String]
     ) {
@@ -50,9 +52,27 @@ public struct EnrichedNotificationPayload: Sendable, Equatable {
     }
 }
 
+extension NeedsYouItem {
+    /// Same length-prefixed UTF-8 fields as ItemWake::from_item. Exclude
+    /// display text and timestamps that can change while an approval is open.
+    public var wakeId: String? {
+        let anchor: String?
+        switch kind {
+        case .waitingApproval: anchor = approvalId
+        case .waitingReply: anchor = sourceEventId
+        case .memberError, .doneUnread: anchor = since
+        }
+        guard let anchor, !anchor.isEmpty else { return nil }
+        let scope = kind == .waitingApproval ? generation ?? "" : ""
+        let fields = [hostId, groupId, actorId, kind.rawValue, scope, anchor]
+        let bytes = fields.map { "\($0.utf8.count):\($0)" }.joined().utf8
+        return SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// 将 wake-only APNs 载荷安全地扩充为本地可读通知。
 ///
-/// APNs 只携带 `{ host_id, event_kind }`，本组件在设备端直接向已配对的 Host 拉取轻量摘要，
+/// APNs 只携带主机、类型与可选的不透明标识，本组件在设备端直接向已配对的 Host 拉取轻量摘要，
 /// 保证第三方推送通道永远看不到任何对话内容、组标题或成员名。
 public struct WakeNotificationEnricher: Sendable {
     /// 严守 iOS `UNNotificationServiceExtension` ~25s 硬时间上限，留足安全裕量。
@@ -82,21 +102,42 @@ public struct WakeNotificationEnricher: Sendable {
             return fallbackPayload(for: wakePayload, hostName: nil)
         }
 
+        guard let wakeId = wakePayload.wakeId, wakeId.utf8.count == 64 else {
+            return fallbackPayload(for: wakePayload, hostName: host.displayName, inboxChanged: true)
+        }
         do {
             let summary = try await fetchNeedsYouWithTimeout(host: host)
             let dismissed = preferencesStore.loadDismissedErrors()
-            let activeItems = summary.items.filter { !$0.isResolved && !$0.isDismissed(in: dismissed) }
-            let matchedItem = activeItems.first(where: { $0.kind == wakePayload.eventKind })
-                ?? activeItems.sorted(by: { $0.kind.priorityRank < $1.kind.priorityRank }).first
-
-            guard let item = matchedItem else {
-                return fallbackPayload(for: wakePayload, hostName: host.displayName)
+            func active(_ item: NeedsYouItem) -> Bool {
+                !item.isResolved && !item.isDismissed(in: dismissed)
+            }
+            let activeItems = summary.items.filter { $0.hostId == host.hostId && active($0) }
+            let matches = activeItems.filter { $0.kind == wakePayload.eventKind && $0.wakeId == wakeId }
+            guard summary.hostId == host.hostId, matches.count == 1, let item = matches.first else {
+                return fallbackPayload(for: wakePayload, hostName: host.displayName, inboxChanged: true)
             }
 
             let groupTitle = summary.groups.first(where: { $0.groupId == item.groupId })?.title
                 ?? item.groupTitleHint
                 ?? item.groupId
-            let badge = max(1, summary.totalCount - summary.items.filter { $0.isDismissed(in: dismissed) }.count)
+            // Wake only the named host. Missing data from another host must
+            // not replace the global badge with this host's partial count.
+            let others = hosts.filter { !$0.isRevoked && $0.hostId != host.hostId }
+            var badge: Int? = activeItems.filter { $0.kind.defaultBucket == .needsYou }.count
+            if !others.isEmpty {
+                let cached = await adapter.cachedRefreshOutcomes(for: others) ?? []
+                for other in others {
+                    guard let snapshot = cached.first(where: { $0.hostId == other.hostId })?.summary,
+                          snapshot.hostId == other.hostId else {
+                        badge = nil
+                        break
+                    }
+                    let count = snapshot.items.filter {
+                        $0.hostId == other.hostId && active($0) && $0.kind.defaultBucket == .needsYou
+                    }.count
+                    badge = badge.map { $0 + count }
+                }
+            }
             return Self.buildPayload(
                 item: item,
                 hostName: host.displayName,
@@ -131,15 +172,15 @@ public struct WakeNotificationEnricher: Sendable {
         item: NeedsYouItem,
         hostName: String,
         groupTitle: String,
-        badgeCount: Int
+        badgeCount: Int?
     ) -> EnrichedNotificationPayload {
         let category: String
         switch item.kind {
         case .waitingApproval:
             category = CompanionNotificationIdentifiers.approvalCategory
-        case .waitingReply, .memberError:
+        case .waitingReply:
             category = CompanionNotificationIdentifiers.replyCategory
-        case .doneUnread:
+        case .memberError, .doneUnread:
             category = CompanionNotificationIdentifiers.infoCategory
         }
 
@@ -176,7 +217,8 @@ public struct WakeNotificationEnricher: Sendable {
 
     private func fallbackPayload(
         for wake: PushWakePayload,
-        hostName: String?
+        hostName: String?,
+        inboxChanged: Bool = false
     ) -> EnrichedNotificationPayload {
         let title = hostName ?? "CCCC"
         let body: String
@@ -192,10 +234,10 @@ public struct WakeNotificationEnricher: Sendable {
         }
         return EnrichedNotificationPayload(
             title: title,
-            subtitle: wake.eventKind.shortLabel,
-            body: body,
+            subtitle: inboxChanged ? "" : wake.eventKind.shortLabel,
+            body: inboxChanged ? L10n.t("notify.inbox_updated") : body,
             categoryIdentifier: CompanionNotificationIdentifiers.infoCategory,
-            badgeCount: 1,
+            badgeCount: nil,
             threadIdentifier: wake.hostId,
             userInfo: [
                 CompanionNotificationIdentifiers.userInfoHostId: wake.hostId,

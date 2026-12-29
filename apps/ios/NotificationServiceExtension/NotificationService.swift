@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 /// UNNotificationServiceExtension：
-/// 收到 APNs wake-only 推送（仅含 `{ host_id, event_kind }`，零正文）后，
+/// 收到 APNs wake-only 推送（仅含主机、类型与可选的不透明标识，零正文）后，
 /// 在设备端直接向已配对 daemon 拉取轻量标题/摘要并替换为原生富通知 + 交互类别（Approve/Deny/Quick Reply）。
 final class NotificationService: UNNotificationServiceExtension, @unchecked Sendable {
     private let lock = NSLock()
@@ -60,7 +60,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             mutable.body = enriched.body
             mutable.categoryIdentifier = enriched.categoryIdentifier
             mutable.threadIdentifier = enriched.threadIdentifier
-            mutable.badge = NSNumber(value: enriched.badgeCount)
+            mutable.badge = enriched.badgeCount.map { NSNumber(value: $0) }
             var mergedInfo = mutable.userInfo
             for (key, value) in enriched.userInfo {
                 mergedInfo[key] = value
@@ -87,19 +87,6 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     }
 
     private func parseWakePayload(from userInfo: [AnyHashable: Any]) -> PushWakePayload? {
-        if let cccc = userInfo["cccc"] as? [String: Any],
-           let hostId = cccc["host_id"] as? String,
-           let kindRaw = cccc["event_kind"] as? String,
-           let kind = NeedsYouKind(rawValue: kindRaw)
-        {
-            return PushWakePayload(hostId: hostId, eventKind: kind)
-        }
-        if let hostId = userInfo["host_id"] as? String,
-           let kindRaw = userInfo["event_kind"] as? String,
-           let kind = NeedsYouKind(rawValue: kindRaw)
-        {
-            return PushWakePayload(hostId: hostId, eventKind: kind)
-        }
-        return nil
+        PushWakePayload.parse(userInfo)
     }
 }

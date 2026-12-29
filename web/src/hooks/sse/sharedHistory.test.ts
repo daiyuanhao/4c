@@ -3,13 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { useGroupStore } from "../../stores/useGroupStore";
 import type { GroupDoc, LedgerEvent } from "../../types";
 import { isSharedHistory } from "../../stores/groupHistoryMerge";
+import { reconcileLedgerTail } from "./reconcileLedgerTail";
 import { createSharedHistoryBatch } from "./sharedHistory";
 
-const { show, tail, search, older } = vi.hoisted(() => ({
+const { show, tail, search, older, boundary, statuses } = vi.hoisted(() => ({
   show: vi.fn(),
   tail: vi.fn(),
   search: vi.fn(),
   older: vi.fn(),
+  boundary: vi.fn(),
+  statuses: vi.fn().mockResolvedValue({ ok: true, result: { statuses: {} } }),
 }));
 vi.mock("../../services/api", async (importOriginal) => {
   const unavailable = async () => ({ ok: false, error: { code: "unavailable", message: "" } });
@@ -17,13 +20,14 @@ vi.mock("../../services/api", async (importOriginal) => {
     ...(await importOriginal<typeof import("../../services/api")>()),
     fetchGroup: show,
     fetchLedgerTail: tail,
+    fetchLedgerBoundary: boundary,
     searchChatMessages: search,
     fetchOlderMessages: older,
     fetchActors: unavailable,
     fetchSettings: unavailable,
     fetchPresentation: unavailable,
     fetchContext: unavailable,
-    fetchLedgerStatuses: unavailable,
+    fetchLedgerStatuses: statuses,
   };
 });
 
@@ -229,4 +233,109 @@ it("stops a repeated cursor without losing retry or resetting the visible page",
   expect(bucket.isLoadingHistory).toBe(false);
   expect(bucket.hasMoreHistory).toBe(true);
   expect(rows().map((e) => e.id)).toEqual(["e1001"]);
+});
+
+it("does not cut a hole between an in-flight older page and a reconnect", async () => {
+  const state = useGroupStore.getState();
+  const gid = group.group_id;
+  const page = (start: number, count: number) =>
+    Array.from({ length: count }, (_, i) => event(start + i));
+  state.setEvents(page(101, 800), gid);
+  state.setHasMoreHistory(true, gid, "e101");
+  let finish!: () => void;
+  older
+    .mockReset()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, result: { events: page(51, 50), has_more: true } });
+        }),
+    )
+    .mockResolvedValueOnce({ ok: true, result: { events: page(1, 50), has_more: false } });
+  const loading = state.loadMoreHistory(gid);
+  boundary.mockResolvedValueOnce({ ok: true, result: { events: [event(1000)] } });
+  search.mockResolvedValueOnce({ ok: true, result: { events: page(901, 100), has_more: false } });
+  await reconcileLedgerTail(gid, () => true, "e900");
+  finish();
+  await loading;
+  await state.loadMoreHistory(gid);
+  expect(rows().length).toBe(1000);
+  expect(rows().map((x) => x.id)).toEqual(page(1, 1000).map((x) => x.id));
+  expect(useGroupStore.getState().chatByGroup[gid].hasMoreHistory).toBe(false);
+});
+
+it("keeps a manual reading window and its earlier cursor when replay falls back to a tail", async () => {
+  const state = useGroupStore.getState();
+  const gid = group.group_id;
+  state.setEvents(
+    Array.from({ length: 1400 }, (_, i) => event(i + 1)),
+    gid,
+  );
+  state.setHasMoreHistory(true, gid, "e1");
+  boundary.mockResolvedValue({ ok: true, result: { events: [event(1401)] } });
+  search.mockResolvedValueOnce({ ok: false, error: { code: "event_not_found" } });
+  tail.mockResolvedValueOnce({
+    ok: true,
+    result: { events: [event(1400), event(1401)], has_more: true },
+  });
+  await reconcileLedgerTail(gid, () => true, "expired");
+  expect(rows()).toHaveLength(1401);
+  expect(rows()[199]?.id).toBe("e200");
+  expect(useGroupStore.getState().chatByGroup[gid].historyBefore).toBe("e1");
+});
+
+it("stops requesting history pages when the reader leaves during a catch-up", async () => {
+  let current = true;
+  boundary.mockResolvedValueOnce({ ok: true, result: { events: [event(10000)] } });
+  search.mockReset().mockImplementation(async () => {
+    current = false;
+    const page = search.mock.calls.length;
+    return { ok: true, result: { events: [event(page * 200)], has_more: page < 50 } };
+  });
+  const before = rows();
+  await reconcileLedgerTail(group.group_id, () => current, "anchor");
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(rows()).toBe(before);
+});
+
+it("fills a gap before a snapshot even when a live row already overlaps its end", async () => {
+  const state = useGroupStore.getState();
+  const gid = group.group_id;
+  const ledger = Array.from({ length: 1000 }, (_, i) => event(i + 1));
+  state.setEvents([...ledger.slice(0, 100), event(1000)], gid);
+  state.setHasMoreHistory(false, gid, "e1");
+  boundary.mockResolvedValue({ ok: true, result: { events: [event(1000)] } });
+  search.mockResolvedValueOnce({ ok: false, error: { code: "event_not_found" } });
+  tail.mockResolvedValueOnce({ ok: true, result: { events: ledger.slice(-60), has_more: true } });
+  older.mockImplementation(async (_gid, before, limit) => {
+    const end = ledger.findIndex((e) => e.id === before);
+    return {
+      ok: true,
+      result: { events: ledger.slice(Math.max(0, end - limit), end), has_more: end > limit },
+    };
+  });
+  await reconcileLedgerTail(gid, () => true, "expired");
+  expect(useGroupStore.getState().chatByGroup[gid].historyBefore).toBe("e941");
+  for (let i = 0; i < 20 && useGroupStore.getState().chatByGroup[gid].hasMoreHistory; i++)
+    await state.loadMoreHistory(gid);
+  expect(rows().map((e) => e.id)).toEqual(ledger.map((e) => e.id));
+});
+
+it("hydrates only the requested tail when re-opening a cached group", async () => {
+  const state = useGroupStore.getState();
+  state.setEvents(
+    Array.from({ length: 1000 }, (_, i) => event(i + 1)),
+    group.group_id,
+  );
+  statuses.mockClear();
+  show.mockResolvedValueOnce({ ok: true, result: { group } });
+  tail.mockResolvedValueOnce({
+    ok: true,
+    result: { events: [event(1000), event(1001)], has_more: true },
+  });
+  search.mockReset().mockResolvedValueOnce({ ok: true, result: { events: [], has_more: false } });
+  void state.loadGroup(group.group_id);
+  await vi.runOnlyPendingTimersAsync();
+  expect(statuses).toHaveBeenCalledExactlyOnceWith(group.group_id, ["e1000", "e1001"]);
+  expect(rows()).toHaveLength(1001);
 });

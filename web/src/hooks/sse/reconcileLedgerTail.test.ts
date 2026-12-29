@@ -96,4 +96,66 @@ describe("reconcileLedgerTail", () => {
     await reconcileLedgerTail("g-test", () => true, "anchor");
     expect(fetchStatuses).toHaveBeenCalledWith("g-test", ["anchor", "private-old"]);
   });
+
+  it("stops at the observed end even if writers keep appending", async () => {
+    fetchBoundary.mockResolvedValue({
+      ok: true,
+      result: { events: [event("end")], count: 1, has_more: true },
+    });
+    searchMessages
+      .mockResolvedValueOnce({
+        ok: true,
+        result: { events: [event("end")], count: 1, has_more: true },
+      })
+      .mockResolvedValue({
+        ok: true,
+        result: { events: [event("later")], count: 1, has_more: false },
+      });
+    expect(await reconcileLedgerTail("g-test", () => true, "anchor")).toBe("end");
+    expect(searchMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["chat.message", "group.started"])(
+    "uses a fixed exclusive boundary for %s",
+    async (kind) => {
+      fetchBoundary.mockResolvedValue({
+        ok: true,
+        result: { events: [event("end", kind)], count: 1, has_more: true },
+      });
+      searchMessages
+        .mockResolvedValueOnce({
+          ok: true,
+          result: { events: [event("middle")], count: 1, has_more: true },
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          result: { events: [event("last")], count: 1, has_more: false },
+        });
+      await reconcileLedgerTail("g-test", () => true, "anchor");
+      expect(searchMessages.mock.calls.map((call) => [call[2]?.after, call[2]?.before])).toEqual([
+        ["anchor", "end"],
+        ["middle", "end"],
+      ]);
+      expect(testState.chatByGroup["g-test"].events.map((row) => row.id)).toEqual([
+        "anchor",
+        "middle",
+        "last",
+        ...(kind === "chat.message" ? ["end"] : []),
+      ]);
+    },
+  );
+
+  it("bounds receipt reads when the ledger has not moved", async () => {
+    testState.chatByGroup["g-test"].events = Array.from({ length: 10001 }, (_, i) =>
+      event(String(i)),
+    );
+    fetchBoundary.mockResolvedValue({
+      ok: true,
+      result: { events: [event("10000")], count: 1, has_more: true },
+    });
+    await reconcileLedgerTail("g-test", () => true, "10000");
+    expect(fetchStatuses).toHaveBeenCalledTimes(1);
+    expect(fetchStatuses.mock.calls[0][1]).toContain("10000");
+    expect(testState.setEvents).not.toHaveBeenCalled();
+  });
 });

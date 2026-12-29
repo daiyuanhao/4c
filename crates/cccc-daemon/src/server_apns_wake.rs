@@ -12,7 +12,7 @@
 
 use cccc_contracts::needs_you::{NeedsYouItem, NeedsYouKind, NeedsYouSummary};
 use cccc_core::HomeLayout;
-use cccc_core::apns_sender::Http2ApnsSender;
+use cccc_core::apns_sender::{Http2ApnsSender, ItemWake};
 use cccc_core::push_devices::{ApnsConfig, PushDeviceStore};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,9 +94,9 @@ pub(crate) struct ApnsWakeTracker {
     // A manual retry can briefly remove the error from the live snapshot.
     quota_windows: HashMap<String, chrono::DateTime<chrono::Utc>>,
     /// Urgent items held back briefly while the user is actively using the Mac:
-    /// `fingerprint -> (group_id, kind, release_at)`. Cleared automatically if
+    /// `fingerprint -> (wake, release_at)`. Cleared automatically if
     /// resolved on Mac before `release_at`.
-    deferred: HashMap<String, (String, NeedsYouKind, Instant)>,
+    deferred: HashMap<String, (ItemWake, Instant)>,
     last_dispatched: HashMap<(String, NeedsYouKind), Instant>,
     debounce_window: Duration,
     mac_active_defer: Duration,
@@ -122,23 +122,19 @@ impl ApnsWakeTracker {
     /// Observes a fresh `NeedsYouSummary` snapshot assuming the host user is
     /// not active (immediate dispatch).
     #[cfg(test)]
-    pub(crate) fn observe(
-        &mut self,
-        summary: &NeedsYouSummary,
-        now: Instant,
-    ) -> Vec<(String, NeedsYouKind)> {
+    pub(crate) fn observe(&mut self, summary: &NeedsYouSummary, now: Instant) -> Vec<ItemWake> {
         self.observe_with_host_activity(summary, now, false).0
     }
 
     /// Observes a fresh `NeedsYouSummary` snapshot and returns:
-    /// - deduplicated `(group_id, kind)` pairs ready to dispatch via APNs now;
+    /// - deduplicated items ready to dispatch via APNs now;
     /// - optional earliest deadline when a deferred item should be re-checked.
     pub(crate) fn observe_with_host_activity(
         &mut self,
         summary: &NeedsYouSummary,
         now: Instant,
         mac_user_active: bool,
-    ) -> (Vec<(String, NeedsYouKind)>, Option<Instant>) {
+    ) -> (Vec<ItemWake>, Option<Instant>) {
         let utc = chrono::Utc::now();
         self.quota_windows.retain(|_, reset| *reset > utc);
         let mut current_keys = HashSet::new();
@@ -157,14 +153,10 @@ impl ApnsWakeTracker {
                 if mac_user_active && !self.mac_active_defer.is_zero() {
                     self.deferred.insert(
                         key.clone(),
-                        (
-                            item.group_id.clone(),
-                            item.kind,
-                            now + self.mac_active_defer,
-                        ),
+                        (ItemWake::from_item(item), now + self.mac_active_defer),
                     );
                 } else {
-                    ready_urgent.push((item.group_id.clone(), item.kind));
+                    ready_urgent.push(ItemWake::from_item(item));
                 }
             }
             current_keys.insert(key);
@@ -183,18 +175,18 @@ impl ApnsWakeTracker {
         let due_keys: Vec<String> = self
             .deferred
             .iter()
-            .filter(|(_, (_, _, release_at))| !mac_user_active || now >= *release_at)
+            .filter(|(_, (_, release_at))| !mac_user_active || now >= *release_at)
             .map(|(key, _)| key.clone())
             .collect();
         for key in due_keys {
-            if let Some((group_id, kind, _)) = self.deferred.remove(&key) {
-                ready_urgent.push((group_id, kind));
+            if let Some((wake, _)) = self.deferred.remove(&key) {
+                ready_urgent.push(wake);
             }
         }
         let next_deadline = self
             .deferred
             .values()
-            .map(|(_, _, release_at)| *release_at)
+            .map(|(_, release_at)| *release_at)
             .min();
 
         // 定期淘汰过期防抖记录，避免长期运行下已删除群组堆积。
@@ -204,8 +196,8 @@ impl ApnsWakeTracker {
 
         let mut to_dispatch = Vec::new();
         let mut emitted_in_tick = HashSet::new();
-        for (group_id, kind) in ready_urgent {
-            let bucket = (group_id.clone(), kind);
+        for wake in ready_urgent {
+            let bucket = (wake.group_id.clone(), wake.kind);
             if !emitted_in_tick.insert(bucket.clone()) {
                 continue;
             }
@@ -215,7 +207,7 @@ impl ApnsWakeTracker {
                 continue;
             }
             self.last_dispatched.insert(bucket, now);
-            to_dispatch.push((group_id, kind));
+            to_dispatch.push(wake);
         }
         (to_dispatch, next_deadline)
     }
@@ -336,16 +328,12 @@ impl ApnsWakeScheduler {
                             let host_id = summary.host_id.clone();
                             let dispatch_cancelled = Arc::clone(&cancelled);
                             let _ = tokio::task::spawn_blocking(move || {
-                                for (group_id, kind) in triggers {
+                                for wake in triggers {
                                     if dispatch_cancelled.load(Ordering::Acquire) {
                                         break;
                                     }
-                                    let _ = sender.dispatch_wake_for_group(
-                                        &dispatch_home,
-                                        &group_id,
-                                        &host_id,
-                                        kind,
-                                    );
+                                    let _ =
+                                        sender.dispatch_item_wake(&dispatch_home, &host_id, &wake);
                                 }
                             })
                             .await;
@@ -518,7 +506,7 @@ mod tests {
         ]);
         assert_eq!(
             tracker.observe(&with_approval, t0 + Duration::from_secs(5)),
-            vec![("g_1".to_owned(), NeedsYouKind::WaitingApproval)]
+            vec![ItemWake::from_item(&with_approval.items[0])]
         );
 
         // 4. Another approval in the same group within 15s debounce window -> merged/suppressed.
@@ -536,7 +524,7 @@ mod tests {
         let after_window = make_summary(vec![item("g_1", NeedsYouKind::WaitingApproval, "req-3")]);
         assert_eq!(
             tracker.observe(&after_window, t0 + Duration::from_secs(25)),
-            vec![("g_1".to_owned(), NeedsYouKind::WaitingApproval)]
+            vec![ItemWake::from_item(&after_window.items[0])]
         );
     }
 
@@ -601,7 +589,7 @@ mod tests {
 
         let (sent, deadline) =
             tracker.observe_with_host_activity(&req2, t0 + Duration::from_secs(161), true);
-        assert_eq!(sent, vec![("g_1".to_owned(), NeedsYouKind::WaitingReply)]);
+        assert_eq!(sent, vec![ItemWake::from_item(&req2.items[0])]);
         assert_eq!(deadline, None);
 
         // 4. Deferred item releases immediately if user leaves the Mac before 60s.
@@ -611,10 +599,7 @@ mod tests {
         assert!(sent.is_empty());
         let (sent, deadline) =
             tracker.observe_with_host_activity(&req3, t0 + Duration::from_secs(210), false);
-        assert_eq!(
-            sent,
-            vec![("g_2".to_owned(), NeedsYouKind::WaitingApproval)]
-        );
+        assert_eq!(sent, vec![ItemWake::from_item(&req3.items[0])]);
         assert_eq!(deadline, None);
     }
 

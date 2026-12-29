@@ -331,6 +331,13 @@ agent to inspect the complete output. Restoring a Group or reconnecting its acti
 restores history without replaying it as new bubbles; ordinary message unread indicators are
 independent of these brief progress previews. The same rules apply to every managed Runtime.
 
+When **Messages** reconnects, new messages can appear while 4C fills gaps from
+the last confirmed position. A failed read retries automatically. Each pass stops
+at a fixed ledger position, so ongoing traffic does not delay the first update.
+You can keep reading older pages during recovery. Once you return to the bottom,
+4C can release older rows from memory even in paused or offline groups. Scroll
+up to load them again.
+
 In **Messages**, a follow-up can join a turn that's already running. Its waiting
 indicator leaves the current tool steps visible. A progress note in chat also
 keeps those steps open until the turn finishes. The timer starts at the first
@@ -338,7 +345,11 @@ visible event and carries on as new steps arrive.
 
 When you follow the latest messages in an unfiltered group chat, 4C can release older
 pages from memory after the list settles. Scroll up to load them again. Reading older
-messages, searching or following a link keeps your place. A confirmed reply can replace
+messages, searching or following a link keeps your place. Reconnecting keeps the pages
+you are reading, including a page still loading. Switching groups cancels the previous
+group’s catch-up requests. Returning to it resumes from its saved position.
+
+A confirmed reply can replace
 its temporary text once the turn has finished and the reply has left the member’s
 recent previews. This does not remove messages from the group’s history.
 

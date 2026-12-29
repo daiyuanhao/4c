@@ -94,6 +94,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
   const clearPresentationSlotAttention = useModalStore((s) => s.clearPresentationSlotAttention);
 
   const eventSourceRef = useRef<EventStreamSource | null>(null);
+  const ledgerReady = useRef(false);
+  const ledgerReads = useRef<AbortController | null>(null);
   const flushSharedHistory = useRef<(() => void) | null>(null);
   const headlessEventSourceRef = useRef<EventStreamSource | null>(null);
   const sseRegistryRef = useRef(createSseConnectionRegistry<EventStreamSource>());
@@ -207,10 +209,13 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     }
   }
 
-  async function reconcileGroupLedger(groupId: string, scopeReady: Promise<void>) {
+  async function reconcileGroupLedger(groupId: string, scopeReady: Promise<void>, retryMs = 1000) {
     const syncs = ledgerSyncsByGroupRef.current;
+    const signal = ledgerReads.current?.signal;
+    if (!signal || signal.aborted) return;
     const visit = groupVisitRef.current;
     const isCurrentVisit = () =>
+      !signal.aborted &&
       groupVisitRef.current === visit &&
       selectedGroupIdRef.current === groupId &&
       useGroupStore.getState().selectedGroupId === groupId;
@@ -267,15 +272,23 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
             }
           }
         },
+        signal,
       );
-      if (
-        nextCursor &&
-        isCurrentVisit() &&
-        String(ledgerCursorByGroupRef.current.get(groupId) || "").trim() === startCursor
-      ) {
-        ledgerCursorByGroupRef.current.set(groupId, nextCursor);
+      if (nextCursor !== null && isCurrentVisit()) {
+        if (nextCursor) ledgerCursorByGroupRef.current.set(groupId, nextCursor);
+        ledgerReady.current = true;
       }
     } finally {
+      // Live rows can be displayed during a gap, but cannot certify the missing prefix.
+      if (!ledgerReady.current && isCurrentVisit()) {
+        const cancel = () => window.clearTimeout(timer);
+        const timer = window.setTimeout(() => {
+          signal.removeEventListener("abort", cancel);
+          if (isCurrentVisit())
+            void reconcileGroupLedger(groupId, scopeReady, Math.min(30000, retryMs * 2));
+        }, retryMs);
+        signal.addEventListener("abort", cancel, { once: true });
+      }
       const remaining = (syncs.get(groupId) || 1) - 1;
       if (remaining) syncs.set(groupId, remaining);
       else syncs.delete(groupId);
@@ -1060,6 +1073,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
   }
 
   function closeLedgerStream() {
+    ledgerReads.current?.abort();
+    ledgerReads.current = null;
     flushSharedHistory.current?.();
     flushSharedHistory.current = null;
     clearSwitchReconnectingTimer();
@@ -1172,6 +1187,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     const es = openEventStream(
       api.withAuthToken(`/api/v1/groups/${encodeURIComponent(groupId)}/ledger/stream`),
     );
+    ledgerReady.current = false;
     const ledgerToken = sseRegistryRef.current.set("ledger", groupId, es);
     if (keepLiveStatus) {
       // Switching Groups is not an interruption: keep the live status while the new
@@ -1188,6 +1204,9 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     es.onopen = () => {
       if (!sseRegistryRef.current.isCurrent(ledgerToken)) return;
       clearSwitchReconnectingTimer();
+      ledgerReads.current?.abort();
+      ledgerReads.current = new AbortController();
+      ledgerReady.current = false;
       const isReconnect = hasConnectedOnceRef.current || needsVisibilityCatchupRef.current;
       setSSEStatus("connected");
       setSSEError(null);
@@ -1221,6 +1240,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       if (!sseRegistryRef.current.isCurrent(ledgerToken)) return;
       clearSwitchReconnectingTimer();
       setSSEStatus("disconnected");
+      ledgerReady.current = false;
+      ledgerReads.current?.abort();
       // Keep this logical subscription alive: the shared transport reconnects
       // with its delivered cursor so Rust can replay the missed ledger events.
     };
@@ -1241,7 +1262,8 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
         const eventId = String(event.id || "").trim();
         const ids = processedIdsRef.current;
         const alreadyProcessed = !!eventId && ids.has(eventId);
-        if (eventId && !alreadyProcessed) ledgerCursorByGroupRef.current.set(groupId, eventId);
+        if (eventId && !alreadyProcessed && ledgerReady.current)
+          ledgerCursorByGroupRef.current.set(groupId, eventId);
         if (!history.consume(event, alreadyProcessed)) {
           processLedgerEvent(groupId, event, {
             alreadyProcessed,

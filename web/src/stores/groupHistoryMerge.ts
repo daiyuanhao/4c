@@ -3,6 +3,7 @@ import type { ChatMessageData, GroupDoc, LedgerEvent } from "../types";
 export function mergeOlderLedgerEvents(
   current: LedgerEvent[],
   older: LedgerEvent[],
+  before?: string,
 ): { events: LedgerEvent[]; added: number } {
   const existingIds = new Set(
     current.map((event) => String(event.id || "").trim()).filter(Boolean),
@@ -13,7 +14,17 @@ export function mergeOlderLedgerEvents(
     existingIds.add(eventId);
     return true;
   });
-  return { events: [...uniqueOlder, ...current], added: uniqueOlder.length };
+  // An expired cursor can leave a gap inside a preserved reading window.
+  const index = before
+    ? Math.max(
+        0,
+        current.findIndex((event) => event.id === before),
+      )
+    : 0;
+  return {
+    events: [...current.slice(0, index), ...uniqueOlder, ...current.slice(index)],
+    added: uniqueOlder.length,
+  };
 }
 
 // Mirror shared_group::import::authored_after. Backfill arrives on the live

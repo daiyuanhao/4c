@@ -220,6 +220,18 @@ struct CoreEngineTests {
         #expect(midnight.displaySummary != midnight.summary)
     }
 
+    @Test("The daemon and both APNs envelope layouts identify the same approval")
+    func wakeIdentity() throws {
+        let item = NeedsYouItem(hostId: "host-1", groupId: "g_1", actorId: "codex-1", kind: .waitingApproval,
+                                since: "later", summary: "Updated title",
+                                actionPayload: .object(["request_id": .string("req-1"), "generation": .string("gen")]))
+        let id = "5c9e25889cce22989f628fbb96bca78e279228535dd225e608e80ed4d74553b9"
+        #expect(item.wakeId == id)
+        let fields = ["host_id": item.hostId, "event_kind": item.kind.rawValue, "wake_id": id]
+        #expect(PushWakePayload.parse(fields)?.wakeId == id)
+        #expect(PushWakePayload.parse(["cccc": fields])?.wakeId == id)
+    }
+
     @Test("Dismiss one member alert locally, retaining others, across refresh and restart")
     @MainActor
     func dismissMemberErrorAcrossRefresh() async throws {
@@ -256,6 +268,52 @@ struct CoreEngineTests {
         #expect(!store.settledRows.contains { $0.id == alert.id })
         await store.refreshAll()
         #expect(store.totalNeedsYouCount == 5)
+        #expect(store.resolveRow(hostId: "studio", groupId: "g1", itemId: alert.id) == nil)
+        #expect(store.resolveRow(hostId: "studio", groupId: "g1", itemId: nil) != nil)
+        let current = try #require(store.needsYouRows.first { $0.item.kind == .waitingApproval && $0.item.hostId == "studio" })
+        #expect(store.resolveRow(hostId: "studio", groupId: "wrong", itemId: current.id) == nil)
+        #expect(store.resolveRow(hostId: "lab", groupId: "g1", itemId: current.id) == nil)
+        #expect(store.resolveRow(hostId: "studio", groupId: "g1", itemId: current.id)?.id == current.id)
+        #expect(store.resolveRow(hostId: "", groupId: "", itemId: current.id)?.id == current.id)
+
+        for onlyError in [true, false] {
+            let enricher = WakeNotificationEnricher(
+                hostStore: hostStore,
+                adapter: StubMultiHostAdapter(errorSince: alert.item.since, errorSummary: alert.item.summary, onlyError: onlyError, cached: true),
+                preferencesStore: CompanionPreferencesStore(directoryURL: directory)
+            )
+            let stale = await enricher.enrich(wakePayload: PushWakePayload(hostId: "studio", eventKind: .memberError, wakeId: alert.item.wakeId))
+            #expect(stale.badgeCount == nil)
+            #expect(stale.categoryIdentifier == CompanionNotificationIdentifiers.infoCategory)
+            #expect(stale.userInfo[CompanionNotificationIdentifiers.userInfoGroupId] == nil)
+            #expect(stale.userInfo[CompanionNotificationIdentifiers.userInfoItemId] == nil)
+            #expect(stale.body != approval.item.summary)
+            let other = NeedsYouItem(hostId: "lab", groupId: "removed", actorId: "ci", kind: .memberError,
+                                     since: alert.item.since, summary: "Removed")
+            for wakeId in [nil, other.wakeId] {
+                let expired = await enricher.enrich(wakePayload: PushWakePayload(hostId: "lab", eventKind: .memberError, wakeId: wakeId))
+                #expect(expired.badgeCount == nil)
+                #expect(expired.userInfo[CompanionNotificationIdentifiers.userInfoItemId] == nil)
+            }
+            let lab = try #require(store.needsYouRows.first { $0.item.hostId == "lab" && $0.item.kind == .memberError })
+            let live = await enricher.enrich(wakePayload: PushWakePayload(hostId: "lab", eventKind: .memberError, wakeId: lab.item.wakeId))
+            #expect(live.badgeCount == (onlyError ? 1 : 5))
+            let missingCache = WakeNotificationEnricher(
+                hostStore: hostStore, adapter: StubMultiHostAdapter(errorSince: alert.item.since),
+                preferencesStore: CompanionPreferencesStore(directoryURL: directory)
+            )
+            let partial = await missingCache.enrich(wakePayload: PushWakePayload(hostId: "lab", eventKind: .memberError, wakeId: lab.item.wakeId))
+            #expect(partial.badgeCount == nil)
+            #expect(partial.userInfo[CompanionNotificationIdentifiers.userInfoItemId] == lab.id)
+            #expect(live.categoryIdentifier == CompanionNotificationIdentifiers.infoCategory)
+            #expect(live.userInfo[CompanionNotificationIdentifiers.userInfoActorId] == "ci")
+            if !onlyError {
+                let valid = await enricher.enrich(wakePayload: PushWakePayload(hostId: "studio", eventKind: .waitingApproval, wakeId: current.item.wakeId))
+                #expect(valid.badgeCount == 5)
+                #expect(valid.categoryIdentifier == CompanionNotificationIdentifiers.approvalCategory)
+                #expect(valid.userInfo[CompanionNotificationIdentifiers.userInfoActorId] == "release")
+            }
+        }
         let again = makeStore("2026-12-28T15:28:32Z")
         await again.bootstrap()
         #expect(again.totalNeedsYouCount == 5)
@@ -1493,13 +1551,24 @@ private actor StubRustCoreBackend: RustCoreBackend {
 private struct StubMultiHostAdapter: ClientCoreAdapter {
     var errorSince: String? = nil
     var errorSummary = "Build error"
+    var onlyError = false
+    var cached = false
+
+    func cachedRefreshOutcomes(for hosts: [HostRecord]) async -> [HostRefreshOutcome]? {
+        guard cached else { return nil }
+        var results: [HostRefreshOutcome] = []
+        for host in hosts {
+            results.append(HostRefreshOutcome(hostId: host.hostId, summary: try? await fetchNeedsYou(host: host), connectionState: .online))
+        }
+        return results
+    }
     var groups: [GroupNeedsYouCounts] = []
 
     func fetchNeedsYou(host: HostRecord) async throws -> NeedsYouSummary {
         if host.hostId == "host_revoked" {
             throw ClientCoreError.unauthorizedRevoked
         }
-        return NeedsYouSummary(
+        let summary = NeedsYouSummary(
             hostId: host.hostId,
             generatedAt: ISO8601DateParser.format(),
             totalCount: 3,
@@ -1526,11 +1595,14 @@ private struct StubMultiHostAdapter: ClientCoreAdapter {
                     actorId: "release",
                     kind: .waitingApproval,
                     since: ISO8601DateParser.format(),
-                    summary: "Approve release"
+                    summary: "Approve release", actionPayload: .object(["request_id": .string("req-1"), "generation": .string("gen")])
                 ),
             ],
             groups: groups
         )
+        guard onlyError else { return summary }
+        return NeedsYouSummary(hostId: host.hostId, generatedAt: summary.generatedAt,
+                               totalCount: 1, items: Array(summary.items.prefix(1)), groups: groups)
     }
 
     func executeAction(_ action: OfflineAction, host: HostRecord) async throws -> IdempotentActionReceipt {

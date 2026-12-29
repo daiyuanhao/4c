@@ -510,6 +510,8 @@ public struct CompanionRootView: View {
         await store.refreshAll()
         if let row = store.resolveRow(hostId: target.hostId, groupId: target.groupId, itemId: target.itemId) {
             showDetail(row)
+        } else if target.itemId != nil {
+            store.showBanner(L10n.t("notify.item_unavailable"))
         }
     }
 }

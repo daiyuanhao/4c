@@ -154,7 +154,7 @@ public final class WakePushManager: NSObject {
         #endif
     }
 
-    /// 处理 APNs 静默/远端 wake-only 推送（仅含 `host_id` + `event_kind`，绝不含正文）。
+    /// 处理 APNs 静默/远端 wake-only 推送（可带不透明的通知标识，绝不含正文）。
     public func handleRemoteWake(userInfo: [AnyHashable: Any]) async -> Bool {
         guard let payload = Self.parseWakePayload(from: userInfo) else {
             return false
@@ -189,7 +189,7 @@ public final class WakePushManager: NSObject {
         content.body = enriched.body
         content.categoryIdentifier = enriched.categoryIdentifier
         content.threadIdentifier = enriched.threadIdentifier
-        content.badge = NSNumber(value: enriched.badgeCount)
+        content.badge = NSNumber(value: badgeCount)
         content.sound = .default
         content.userInfo = enriched.userInfo
 
@@ -202,20 +202,7 @@ public final class WakePushManager: NSObject {
     }
 
     public static func parseWakePayload(from userInfo: [AnyHashable: Any]) -> PushWakePayload? {
-        if let ccccDict = userInfo["cccc"] as? [String: Any],
-           let hostId = ccccDict["host_id"] as? String,
-           let kindRaw = ccccDict["event_kind"] as? String,
-           let kind = NeedsYouKind(rawValue: kindRaw)
-        {
-            return PushWakePayload(hostId: hostId, eventKind: kind)
-        }
-        if let hostId = userInfo["host_id"] as? String,
-           let kindRaw = userInfo["event_kind"] as? String,
-           let kind = NeedsYouKind(rawValue: kindRaw)
-        {
-            return PushWakePayload(hostId: hostId, eventKind: kind)
-        }
-        return nil
+        PushWakePayload.parse(userInfo)
     }
 }
 

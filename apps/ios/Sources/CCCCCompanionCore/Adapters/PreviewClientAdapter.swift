@@ -392,7 +392,7 @@ public actor PreviewClientAdapter: ClientCoreAdapter {
                     id: "m_3",
                     sender: "architect",
                     isUser: false,
-                    text: "Wake-only payload schema is frozen to { host_id, event_kind }. No message text ever touches APNs.",
+                    text: "APNs receives the host ID, event kind and an optional opaque wake ID. Message text stays off APNs.",
                     timestamp: ISO8601DateParser.format(now.addingTimeInterval(-780))
                 ),
                 ThreadMessage(

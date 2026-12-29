@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import * as api from "../services/api";
 import { useGroupStore, useUIStore } from "../stores";
 import { getChatSession } from "../stores/useUIStore";
 import type { LedgerEvent } from "../types";
@@ -265,7 +266,10 @@ it("discards a catch-up from the previous visit after switching away and back", 
       release = resolve;
     });
     await test.open();
+    const signal = vi.mocked(api.searchChatMessages).mock.lastCall?.[3]?.signal;
+    expect(signal?.aborted).toBe(false);
     await test.switchGroup("other");
+    expect(signal?.aborted).toBe(true);
     const current = await test.switchGroup("g");
     await act(async () => {
       release();
@@ -397,6 +401,28 @@ it("waits for visibility before restarting an overflowed subscription", async ()
   } finally {
     if (previous) Object.defineProperty(document, "hidden", previous);
     else Reflect.deleteProperty(document, "hidden");
+    await test.close();
+  }
+});
+
+it("does not let a live event skip a failed reconnect read", async () => {
+  const test = await setup();
+  try {
+    await test.open();
+    fixture.missing = [message("missing-0"), message("missing-1")];
+    fixture.resumed = true;
+    fixture.boundaryFailed = true;
+    await test.open();
+    await act(async () => test.deliver(fixture.missing[1]));
+    fixture.boundaryFailed = false;
+    await test.open();
+    expect(useGroupStore.getState().chatByGroup.g.events.map((e) => e.id)).toEqual([
+      "anchor",
+      "missing-0",
+      "missing-1",
+    ]);
+    expect(test.count()).toBe(2);
+  } finally {
     await test.close();
   }
 });

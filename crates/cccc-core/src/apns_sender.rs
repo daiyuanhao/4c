@@ -15,9 +15,10 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use cccc_contracts::needs_you::NeedsYouKind;
+use cccc_contracts::needs_you::{NeedsYouItem, NeedsYouKind};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -27,6 +28,54 @@ use crate::HomeLayout;
 use crate::push_devices::{
     ApnsConfig, ApnsDeliveryTarget, ApnsWakeTransport, PushDeviceStore, build_apns_wake_envelope,
 };
+
+/// Preserve the original target across debounce and deferred dispatch. Never
+/// send an action ID, group name, actor name or message text through APNs.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ItemWake {
+    pub group_id: String,
+    pub kind: NeedsYouKind,
+    wake_id: String,
+}
+
+impl ItemWake {
+    #[must_use]
+    pub fn from_item(item: &NeedsYouItem) -> Self {
+        let field = |name: &str| item.action_payload[name].as_str().unwrap_or("");
+        let (kind, generation, anchor) = match item.kind {
+            NeedsYouKind::WaitingReply => ("waiting_reply", "", field("source_event_id")),
+            NeedsYouKind::WaitingApproval => {
+                ("waiting_approval", field("generation"), field("request_id"))
+            }
+            NeedsYouKind::MemberError => ("member_error", "", item.since.as_str()),
+            NeedsYouKind::DoneUnread => ("done_unread", "", item.since.as_str()),
+        };
+        // Byte lengths, in the same order as NeedsYouItem.wakeId in Swift.
+        let mut hash = Sha256::new();
+        for value in [
+            item.host_id.as_str(),
+            &item.group_id,
+            &item.actor_id,
+            kind,
+            generation,
+            anchor,
+        ] {
+            hash.update(format!("{}:", value.len()));
+            hash.update(value.as_bytes());
+        }
+        Self {
+            group_id: item.group_id.clone(),
+            kind: item.kind,
+            wake_id: format!("{:x}", hash.finalize()),
+        }
+    }
+
+    fn envelope(&self, host_id: &str) -> Value {
+        let mut body = build_apns_wake_envelope(host_id, self.kind);
+        body["wake_id"] = json!(self.wake_id);
+        body
+    }
+}
 
 /// Apple rejects APNs provider tokens older than 60 minutes; rotate at 45 min.
 const JWT_CACHE_TTL_SECONDS: u64 = 45 * 60;
@@ -220,6 +269,16 @@ impl Http2ApnsSender {
         }
     }
 
+    /// Target a single inbox item, retaining the same per-group device scope.
+    pub fn dispatch_item_wake(
+        &self,
+        home: &HomeLayout,
+        host_id: &str,
+        wake: &ItemWake,
+    ) -> io::Result<ApnsBatchReport> {
+        self.dispatch_group_envelope(home, &wake.group_id, wake.envelope(host_id))
+    }
+
     /// Dispatches a wake-only APNs payload to registered APNs devices authorized
     /// for `group_id`, purging permanently invalid tokens automatically.
     pub fn dispatch_wake_for_group(
@@ -229,12 +288,21 @@ impl Http2ApnsSender {
         host_id: &str,
         kind: NeedsYouKind,
     ) -> io::Result<ApnsBatchReport> {
+        self.dispatch_group_envelope(home, group_id, build_apns_wake_envelope(host_id, kind))
+    }
+
+    fn dispatch_group_envelope(
+        &self,
+        home: &HomeLayout,
+        group_id: &str,
+        envelope: Value,
+    ) -> io::Result<ApnsBatchReport> {
         let Some(config) = ApnsConfig::load(home)? else {
             return Ok(ApnsBatchReport::default());
         };
         let store = PushDeviceStore::new(home.clone())?;
         let targets = store.apns_targets_for_group(group_id)?;
-        self.dispatch_wake_targets(&config, &store, &targets, host_id, kind)
+        self.dispatch_wake_targets(&config, &store, &targets, &envelope)
     }
 
     /// Dispatches a wake-only APNs payload to all registered APNs targets,
@@ -251,7 +319,12 @@ impl Http2ApnsSender {
         };
         let store = PushDeviceStore::new(home.clone())?;
         let targets = store.apns_targets()?;
-        self.dispatch_wake_targets(&config, &store, &targets, host_id, kind)
+        self.dispatch_wake_targets(
+            &config,
+            &store,
+            &targets,
+            &build_apns_wake_envelope(host_id, kind),
+        )
     }
 
     fn dispatch_wake_targets(
@@ -259,17 +332,15 @@ impl Http2ApnsSender {
         config: &ApnsConfig,
         store: &PushDeviceStore,
         targets: &[ApnsDeliveryTarget],
-        host_id: &str,
-        kind: NeedsYouKind,
+        envelope: &Value,
     ) -> io::Result<ApnsBatchReport> {
         if targets.is_empty() {
             return Ok(ApnsBatchReport::default());
         }
-        let envelope = build_apns_wake_envelope(host_id, kind);
         let mut report = ApnsBatchReport::default();
 
         for target in targets {
-            match self.send_target(config, target, &envelope)? {
+            match self.send_target(config, target, envelope)? {
                 ApnsSendOutcome::Delivered => {
                     report.delivered += 1;
                 }
@@ -409,9 +480,54 @@ mod tests {
     use super::*;
     use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, KeyPair, UnparsedPublicKey};
     use cccc_contracts::companion::{PushDeviceRegisterRequest, PushPlatform};
-    use std::io::{Read, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::Arc;
+
+    // TCP may deliver HTTP headers and the APNs body in separate reads.
+    fn read_request(sock: &std::net::TcpStream) -> String {
+        sock.set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("timeout");
+        let mut reader = BufReader::new(sock.take(8192));
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert!(reader.read_line(&mut headers).expect("headers") > 0);
+        }
+        let size = headers
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+            .expect("content length");
+        assert!(size <= 8192);
+        let mut body = vec![0; size];
+        reader.read_exact(&mut body).expect("request body");
+        headers.push_str(std::str::from_utf8(&body).expect("JSON body"));
+        headers
+    }
+
+    #[test]
+    fn item_wake_matches_ios_without_exposing_action_fields() {
+        let mut item = NeedsYouItem {
+            host_id: "host-1".into(),
+            group_id: "g_1".into(),
+            actor_id: "codex-1".into(),
+            kind: NeedsYouKind::WaitingApproval,
+            since: "now".into(),
+            summary: "private".into(),
+            action_payload: json!({"request_id":"req-1","generation":"gen"}),
+            resolution_event_id: None,
+        };
+        let wake = ItemWake::from_item(&item);
+        let mut expected = build_apns_wake_envelope("host-1", item.kind);
+        expected["wake_id"] =
+            json!("5c9e25889cce22989f628fbb96bca78e279228535dd225e608e80ed4d74553b9");
+        assert_eq!(wake.envelope("host-1"), expected);
+        item.since = "later".into();
+        assert_eq!(wake, ItemWake::from_item(&item));
+        item.action_payload["generation"] = json!("next");
+        assert_ne!(wake, ItemWake::from_item(&item));
+    }
 
     #[test]
     fn es256_jwt_verifies_and_410_purges_invalid_apns_token() {
@@ -456,12 +572,7 @@ mod tests {
         let captured_server = Arc::clone(&captured);
         let server = std::thread::spawn(move || {
             let (mut sock, _) = listener.accept().expect("accept");
-            sock.set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("timeout");
-            let mut buf = vec![0u8; 8192];
-            let n = sock.read(&mut buf).expect("read");
-            *captured_server.lock().expect("lock") =
-                String::from_utf8_lossy(&buf[..n]).into_owned();
+            *captured_server.lock().expect("lock") = read_request(&sock);
             let body = r#"{"reason":"Unregistered","timestamp":1735123456}"#;
             let resp = format!(
                 "HTTP/1.1 410 Gone\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
@@ -562,8 +673,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let server = std::thread::spawn(move || {
             let (mut sock, _) = listener.accept().expect("accept");
-            let mut buf = vec![0u8; 4096];
-            let _ = sock.read(&mut buf);
+            read_request(&sock);
             let body = r#"{"reason":"InvalidProviderToken"}"#;
             let resp = format!(
                 "HTTP/1.1 403 Forbidden\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",

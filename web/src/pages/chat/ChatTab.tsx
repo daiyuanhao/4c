@@ -1412,9 +1412,9 @@ export function ChatTab({
       useGroupStore.getState().trimLiveHistory(selectedGroupId);
     }
   }, [selectedGroupId]);
+  // The viewport determines whether it is safe to trim, even in a stopped Group.
   const allowHistoryTrim =
     liveWorkBucket?.canTrimHistory &&
-    groupActivelyDelivering &&
     displayedView === "messages" &&
     !storedActiveMemberId &&
     !hasChatFilter &&
