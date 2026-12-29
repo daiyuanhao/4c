@@ -1972,8 +1972,10 @@ ordinary recipient does not silently remove it; resolve the unavailable target b
 message. A reply to a former Group member keeps that member as an unavailable recipient rather than
 silently choosing someone else.
 
-In a stopped member's conversation, **Wake and send** sends the message and
-starts that member. Enter does the same. Opening the conversation or writing
+In a stopped member's conversation, choose **Wake and send** or press Enter.
+This starts the member and delivers your message once. In a shared Group,
+4C also prepares the member's workspace before launch. A device receipt can
+arrive while the member is still starting. Opening the conversation or writing
 a draft leaves the member stopped. If the member requires a manual start,
 follow the prompt in the message box first.
 
