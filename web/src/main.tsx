@@ -14,6 +14,8 @@ import { receivePushTargets } from "./features/pushNotifications/navigation";
 import { WebRoot } from "./WebRoot";
 import { captureInstallPrompt } from "./features/pwaInstall/install";
 import { reloadForNewBuild } from "./features/connect/reloadPage";
+import { isConnectFramePath } from "./features/connect/protocol";
+import { fetchWebAccessSession, shouldForceTokenLogin } from "./services/api";
 
 // Before anything renders, so that a notification click reaching a starting page is kept.
 receivePushTargets();
@@ -66,6 +68,12 @@ captureInstallPrompt();
 applyBrandingToDocument(DEFAULT_WEB_BRANDING);
 applyTextScale(getStoredTextScale());
 applyUiStylePrefs();
+
+// 与 i18nReady 并行预热会话探测：fetchWebAccessSession 内部已按短期读缓存去重，
+// 挂载 AuthGate 时直接复用在途请求或结果，零额外重复请求且缩短首屏等待。
+if (!isConnectFramePath(window.location.pathname) && !shouldForceTokenLogin()) {
+  void fetchWebAccessSession();
+}
 
 function renderApp() {
   ReactDOM.createRoot(document.getElementById("root")!).render(

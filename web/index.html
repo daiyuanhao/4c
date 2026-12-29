@@ -2,11 +2,17 @@
 <html lang="en" data-ui-style="preview">
   <head>
     <meta charset="UTF-8" />
+    <meta name="theme-color" content="#ffffff" />
     <script>
       (() => {
+        const apply = (mode) => {
+          document.documentElement.classList.add(mode);
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", mode === "dark" ? "#1c1f26" : "#ffffff");
+        };
         const host = window.__ccccHostColorScheme;
         if (host === "light" || host === "dark") {
-          document.documentElement.classList.add(host);
+          apply(host);
           return;
         }
         const hostMode = window.__ccccHostThemeMode;
@@ -26,7 +32,7 @@
           }
         }
         if (stored === "light" || stored === "dark") {
-          document.documentElement.classList.add(stored);
+          apply(stored);
           return;
         }
         const isMobile =
@@ -44,24 +50,169 @@
             Math.cos(90.833 * rad) / (Math.cos(lat) * Math.cos(decl)) -
             Math.tan(lat) * Math.tan(decl);
           if (cosH > 1) {
-            document.documentElement.classList.add("dark");
+            apply("dark");
             return;
           }
           if (cosH < -1) {
-            document.documentElement.classList.add("light");
+            apply("light");
             return;
           }
           const halfDayHours = Math.acos(cosH) / rad / 15;
           const localHour = now.getHours() + now.getMinutes() / 60;
           const solarTheme =
             localHour >= 12 - halfDayHours && localHour < 12 + halfDayHours ? "light" : "dark";
-          document.documentElement.classList.add(solarTheme);
+          apply(solarTheme);
           return;
         }
         const automatic = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        document.documentElement.classList.add(automatic);
+        apply(automatic);
       })();
     </script>
+    <style data-cccc-boot-style>
+      :root {
+        --b0: #fff;
+        --b1: #f5f5f4;
+        --b2: #0f172a14;
+        --b3: #0f172a0f;
+      }
+      html.dark {
+        --b0: #1c1f26;
+        --b1: #191c22;
+        --b2: #ffffff12;
+        --b3: #ffffff12;
+      }
+      html {
+        background: var(--b0);
+      }
+      body {
+        margin: 0;
+      }
+      #b {
+        position: fixed;
+        inset: 0;
+        background: var(--b0);
+        padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+      }
+      #b,
+      #b .m,
+      #b .t,
+      #b .f,
+      #b .r,
+      #b p,
+      #b .i {
+        display: flex;
+      }
+      #b * {
+        box-sizing: border-box;
+      }
+      #b i,
+      #b b {
+        display: block;
+        height: 12px;
+        border-radius: 6px;
+        background: var(--b3);
+        animation: cb 1.8s infinite;
+      }
+      #b .s {
+        display: none;
+        width: 240px;
+        flex: none;
+        background: var(--b1);
+        border-right: 1px solid var(--b2);
+        padding: 16px 14px;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #b .s i + i {
+        height: 30px;
+      }
+      @media (min-width: 768px) {
+        #b .s {
+          display: flex;
+        }
+      }
+      #b .m,
+      #b .f,
+      #b p {
+        flex: 1;
+        min-width: 0;
+        flex-direction: column;
+      }
+      #b .t,
+      #b .i {
+        align-items: center;
+        justify-content: space-between;
+      }
+      #b .t {
+        height: 52px;
+        flex: none;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--b2);
+      }
+      #b .t i + i {
+        width: 24px;
+        height: 24px;
+      }
+      #b .f,
+      #b .w {
+        width: 100%;
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 20px 16px;
+      }
+      #b .f {
+        gap: 22px;
+      }
+      #b .r {
+        gap: 12px;
+      }
+      #b b,
+      #b .i i + i {
+        width: 28px;
+        height: 28px;
+        border-radius: 99px;
+        flex: none;
+      }
+      #b p {
+        margin: 0;
+        gap: 8px;
+      }
+      #b p i:first-child {
+        width: 72px;
+        height: 10px;
+      }
+      #b p i:last-child {
+        width: 56%;
+      }
+      #b .u {
+        justify-content: flex-end;
+      }
+      #b .u i {
+        width: 44%;
+        height: 34px;
+        border-radius: 14px;
+      }
+      #b .w {
+        padding-top: 8px;
+      }
+      #b .i {
+        height: 46px;
+        border-radius: 14px;
+        border: 1px solid var(--b2);
+        padding: 0 10px 0 14px;
+      }
+      @keyframes cb {
+        50% {
+          opacity: 0.45;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #b i,
+        #b b {
+          animation: none;
+        }
+      }
+    </style>
     <script>
       // A notification click can reach the page after DOMContentLoaded but before the app's
       // modules run. Keep those clicks until receivePushTargets takes over, which checks them.
@@ -88,7 +239,6 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#000000" />
     <title>CCCC - AI Agent Collaboration</title>
     <meta
       name="description"
@@ -103,7 +253,30 @@
     <meta name="apple-mobile-web-app-title" content="CCCC" />
   </head>
   <body data-lcd-scope>
-    <div id="root"></div>
+    <div id="root">
+      <div id="b" data-cccc-boot aria-hidden="true">
+        <div class="s">
+          <i style="width: 68px"></i><i></i><i style="width: 86%"></i><i style="width: 92%"></i>
+        </div>
+        <div class="m">
+          <div class="t"><i style="width: 108px"></i><i></i></div>
+          <div class="f">
+            <div class="r">
+              <b></b>
+              <p><i></i><i style="width: 78%"></i><i></i></p>
+            </div>
+            <div class="r u"><i></i></div>
+            <div class="r">
+              <b></b>
+              <p><i></i><i style="width: 86%"></i><i></i></p>
+            </div>
+          </div>
+          <div class="w">
+            <div class="i"><i style="width: 120px"></i><i></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <!-- Keeps #root from being the last child of <body>. Overlays and Mermaid's temporary render
          element are added to and removed from the end of <body>; while #root is last, each such
          change toggles its :last-child state and restyles the whole app. -->

@@ -17,6 +17,7 @@ vi.mock("./features/connect/ConnectEmbeddedApp", () => ({
 import { WebRoot } from "./WebRoot";
 import { useComposerStore } from "./stores/useComposerStore";
 import { beginPendingPageWork, usePendingPageWork } from "./stores/usePendingPageWork";
+import { resetHostWorkspaceReadyForTest } from "./utils/hostReady";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -90,3 +91,49 @@ it("protects independent in-flight work synchronously, without guarding an ordin
   await act(async () => root.unmount());
   host.remove();
 });
+
+it.each([
+  { label: "工作台主界面", pathname: "/ui/", open: true, selector: "[data-app]" },
+  { label: "登录/鉴权页", pathname: "/ui/", open: false, selector: "[data-login]" },
+  { label: "Connect 嵌入页", pathname: "/ui/connect", open: true, selector: "[data-app]" },
+])(
+  "在 $label 首次绘制完成后向 iOS 发送一次 ccccWorkspaceReady",
+  async ({ pathname, open, selector }) => {
+    resetHostWorkspaceReadyForTest();
+    const originalWebkit = Reflect.get(window, "webkit");
+    const originalRaf = window.requestAnimationFrame;
+    const postMessage = vi.fn();
+    Reflect.set(window, "webkit", { messageHandlers: { ccccWorkspaceReady: { postMessage } } });
+    const frames: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+
+    shell.open = open;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<WebRoot pathname={pathname} />));
+      expect(host.querySelector(selector)).not.toBeNull();
+      expect(postMessage).not.toHaveBeenCalled();
+
+      while (frames.length > 0) {
+        frames.shift()?.(16);
+      }
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledWith({ ready: true });
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      if (originalWebkit === undefined) {
+        Reflect.deleteProperty(window, "webkit");
+      } else {
+        Reflect.set(window, "webkit", originalWebkit);
+      }
+      window.requestAnimationFrame = originalRaf;
+      resetHostWorkspaceReadyForTest();
+    }
+  },
+);
