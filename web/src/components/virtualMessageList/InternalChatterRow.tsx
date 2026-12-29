@@ -163,22 +163,21 @@ export function InternalChatterRow({
     );
   }
   const member = message._chatterMember!;
-  if (member.solo) {
-    return (
-      <div
-        data-update-member={member.key}
-        className="relative ml-3 min-w-0 border-l border-[var(--glass-border-subtle)] pl-2 py-1.5 sm:pl-3 motion-safe:animate-[fade-in_160ms_ease-out]"
-      >
-        {children}
-      </div>
-    );
-  }
   const senderName = sender(message);
+  const memberLabel = member.solo
+    ? formatInternalChatterParticipants(
+        { senders: [], recipients: [], events: [message] },
+        displayNameMap,
+        separator,
+        groupLabelById,
+      ) || senderName
+    : senderName;
   return (
     <UpdateMember
       detailKey={member.key}
       detailIncludesSender
-      sender={senderName}
+      standalone={member.solo}
+      sender={memberLabel}
       avatar={renderChatterAvatar(message, senderName, { actorById, groupId, isDark })}
       preview={line(message)}
       open={member.open}

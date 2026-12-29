@@ -426,12 +426,16 @@ describe("chatInternalChatter", () => {
       }),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "x3", "chatter:x4"]);
+    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "x3", "x4"]);
     expect(rows[0]._chatterGroup?.senders).toEqual(["dingtalk-bridge-1febc5", "Orca · Dispatch"]);
-    expect(rows[2]._chatterGroup?.senders).toEqual(["Orca · Dispatch"]);
-    expect(formatInternalChatterParticipants(rows[2]._chatterGroup!, new Map())).toBe(
-      "Orca · Dispatch → @foreman",
-    );
+    expect(rows[2]._chatterGroup).toBeUndefined();
+    expect(rows[2]._chatterMember).toEqual({ key: "detail:x4", open: false, solo: true });
+    expect(
+      formatInternalChatterParticipants(
+        { senders: [], recipients: [], events: [events[3]] },
+        new Map(),
+      ),
+    ).toBe("Orca · Dispatch → @foreman");
   });
 
   it("merges adjacent updates across senders, tasks and delivery modes", () => {
@@ -459,7 +463,7 @@ describe("chatInternalChatter", () => {
     expect(chatterFoldKind(rows[2]._chatterGroup!.events)).toBe("mail");
   });
 
-  it("collapses contiguous and solo internal segments into compact fold rows while preserving user messages", () => {
+  it("aggregates 2+ messages under a group header and keeps solo messages single-layer", () => {
     const events = [
       msg("e1", "user", ["claude-1"]),
       msg("e2", "claude-1", ["design"]),
@@ -474,16 +478,26 @@ describe("chatInternalChatter", () => {
     expect(collapsed[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["e2", "e3"]);
     expect(collapsed[1]._chatterGroup?.senders).toEqual(["claude-1", "design"]);
     expect(collapsed[2].id).toBe("e4");
-    expect(collapsed[3]._chatterGroup?.groupId).toBe("chatter:e5");
-    expect(collapsed[3]._chatterGroup?.events.map((e) => e.id)).toEqual(["e5"]);
+    expect(collapsed[3].id).toBe("e5");
+    expect(collapsed[3]._chatterGroup).toBeUndefined();
+    expect(collapsed[3]._chatterMember).toEqual({ key: "detail:e5", open: false, solo: true });
 
-    // 展开单条折叠行时直接展示全文（solo=true, open=true），无需点击第二层。
+    // 单条消息直接原地展开成 1 层，不套 1 message 聚合头。
     const expandedSolo = collapseInternalAgentChatter(events, {
       enabled: true,
-      choices: new Map([["chatter:e5", true]]),
+      choices: new Map([["detail:e5", true]]),
     });
-    expect(expandedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "chatter:e5", "e5"]);
-    expect(expandedSolo[4]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
+    expect(expandedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "e5"]);
+    expect(expandedSolo[3]._chatterGroup).toBeUndefined();
+    expect(expandedSolo[3]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
+
+    // 跳转到单条折叠消息时，同样原地展开这一层。
+    const revealedSolo = collapseInternalAgentChatter(events, {
+      enabled: true,
+      keepVisibleIds: new Set(["e5"]),
+    });
+    expect(revealedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "e5"]);
+    expect(revealedSolo[3]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
   });
 
   it("reveals segments that are explicitly expanded or contain a jump/highlight target", () => {
@@ -521,7 +535,7 @@ describe("chatInternalChatter", () => {
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
     expect(findChatterGroupIdForEvent(rows, "e3")).toBe("chatter:e2");
-    expect(findChatterGroupIdForEvent(rows, "e5")).toBe("chatter:e5");
+    expect(findChatterGroupIdForEvent(rows, "e5")).toBe("detail:e5");
     expect(findChatterGroupIdForEvent(rows, "e1")).toBeNull();
     expect(collapseInternalAgentChatter(events, { enabled: false })).toBe(events);
   });
@@ -558,8 +572,10 @@ describe("chatInternalChatter", () => {
   ])("does not let a visible event join or bridge a fold ($by)", (boundary) => {
     const events = [msg("a", "agent", ["peer"]), boundary, msg("c", "agent", ["peer"])];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "b", "chatter:c"]);
+    expect(rows.map((row) => row.id)).toEqual(["a", "b", "c"]);
+    expect(rows[0]._chatterMember).toEqual({ key: "detail:a", open: false, solo: true });
     expect(rows[1]).toBe(boundary);
+    expect(rows[2]._chatterMember).toEqual({ key: "detail:c", open: false, solo: true });
   });
 
   it("keeps a fold steady while its message waits for a busy member and is tried again", () => {
@@ -583,7 +599,7 @@ describe("chatInternalChatter", () => {
       ).map((row) => row.id);
     expect(rows("failed", "actor_busy")).toEqual(["chatter:a"]);
     expect(rows("claimed", "actor_busy")).toEqual(["chatter:a"]);
-    expect(rows("failed")).toEqual(["chatter:a", "b"]);
+    expect(rows("failed")).toEqual(["a", "b"]);
   });
 
   it("formats sender-to-recipient directions clearly for single, multi-recipient, fan-in, and two-way chatter", () => {

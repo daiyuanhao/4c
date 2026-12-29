@@ -271,4 +271,95 @@ describe("InternalChatterRow", () => {
     expect(header.textContent).toContain("3 timelineUpdates.send");
     expect(header.textContent).toContain("All three OK");
   });
+
+  it("renders a single foldable message as one flat layer without a '1 message' group wrapper", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "solo1",
+        kind: "chat.message",
+        ts: "2026-12-29T00:50:00Z",
+        by: "ethanai-developer",
+        group_id: "g_local",
+        data: { to: ["user:waterbang"], text: "你好，在线的！现在用显式回复已经正常啦。" },
+      },
+    ];
+    const actorById = new Map<string, Actor>([
+      [
+        "ethanai-developer",
+        {
+          id: "ethanai-developer",
+          title: "developer",
+          runtime: "antigravity",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+    ]);
+    const displayNameMap = new Map([["ethanai-developer", "developer"]]);
+
+    // 1. 折叠态：只有 1 层，没有 1 message 聚合头，也没有嵌套竖线缩进
+    const collapsedRows = collapseInternalAgentChatter(events, { enabled: true });
+    await act(async () =>
+      root.render(
+        <>
+          {collapsedRows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(0);
+    const collapsedRow = host.querySelector('[data-update-member="detail:solo1"]')!;
+    expect(collapsedRow.className).not.toContain("border-l");
+    expect(collapsedRow.className).not.toContain("ml-3");
+    expect(collapsedRow.textContent).toContain("developer → waterbang");
+    expect(collapsedRow.textContent).toContain("你好，在线的！");
+    expect(collapsedRow.textContent).not.toContain("timelineUpdates.send");
+
+    // 2. 展开态：原地替换成消息正文，不重复显示发件人/预览行，仅保留收起按钮
+    const expandedRows = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices: new Map([["detail:solo1", true]]),
+    });
+    await act(async () =>
+      root.render(
+        <>
+          {expandedRows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            >
+              <div data-solo-bubble>完整消息体</div>
+            </InternalChatterRow>
+          ))}
+        </>,
+      ),
+    );
+
+    expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(0);
+    const expandedRow = host.querySelector('[data-update-member="detail:solo1"]')!;
+    expect(expandedRow.className).not.toContain("border-l");
+    expect(expandedRow.querySelector("[data-solo-bubble]")?.textContent).toBe("完整消息体");
+    const toggleBtn = expandedRow.querySelector("button")!;
+    expect(toggleBtn.textContent?.trim()).toBe("");
+  });
 });

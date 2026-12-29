@@ -310,7 +310,11 @@ function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean
   );
 }
 
-/** Preserve the raw list for replies and navigation. Single agent-to-agent updates also fold into one compact row. */
+/**
+ * Preserve the raw list for replies and navigation.
+ * - A single foldable update renders as one standalone single-layer row (no `1 message` group wrapper).
+ * - Two or more adjacent foldable updates aggregate under a collapsible `N messages` header.
+ */
 export function collapseInternalAgentChatter(
   messages: readonly LedgerEvent[],
   options: {
@@ -329,10 +333,22 @@ export function collapseInternalAgentChatter(
       canFold(event, event.id ? options.deliveryById?.[event.id] : undefined) ? event : undefined,
     (events): ChatDisplayEvent[] => {
       const first = events[0];
+      if (events.length === 1) {
+        const key = updateDetailKey(first.id!);
+        return [
+          {
+            ...first,
+            _chatterMember: {
+              key,
+              open: choices.get(key) ?? !!visible?.has(first.id!),
+              solo: true,
+            },
+          },
+        ];
+      }
       const ids = events.map((event) => event.id!);
       const groupId = updateFoldKey(ids, choices);
       const open = choices.get(groupId) ?? (!!visible?.size && ids.some((id) => visible.has(id)));
-      const solo = events.length === 1;
       const group = { groupId, open, events, ...collectParticipants(events) };
       const rows: ChatDisplayEvent[] = [
         {
@@ -350,12 +366,7 @@ export function collapseInternalAgentChatter(
           const key = updateDetailKey(event.id!);
           rows.push({
             ...event,
-            // 单条协作展开折叠头后直接展示全文，避免再点第二层开关。
-            _chatterMember: {
-              key,
-              open: solo ? true : (choices.get(key) ?? !!visible?.has(event.id!)),
-              solo,
-            },
+            _chatterMember: { key, open: choices.get(key) ?? !!visible?.has(event.id!) },
           });
         }
       }
@@ -366,16 +377,21 @@ export function collapseInternalAgentChatter(
   );
 }
 
-/** Look up the exact displayed fold, including after a prepend or delivery status change. */
+/** Look up the exact displayed fold key, including standalone solo rows and multi-message groups. */
 export function findChatterGroupIdForEvent(
   displayed: readonly ChatDisplayEvent[],
   targetEventId: string,
 ): string | null {
   if (!targetEventId) return null;
-  return (
-    displayed.find((row) => row._chatterGroup?.events.some((event) => event.id === targetEventId))
-      ?._chatterGroup?.groupId ?? null
-  );
+  for (const row of displayed) {
+    if (row._chatterGroup?.events.some((event) => event.id === targetEventId)) {
+      return row._chatterGroup.groupId;
+    }
+    if (row._chatterMember?.solo && row.id === targetEventId) {
+      return row._chatterMember.key;
+    }
+  }
+  return null;
 }
 
 function buildEventTitleFallbackMap(
@@ -475,14 +491,12 @@ export function formatInternalChatterParticipants(
   groupLabelById?: Readonly<Record<string, string>>,
 ): string {
   const effectiveNames = buildEventTitleFallbackMap(group.events, displayNameMap, groupLabelById);
-  const rawSenders =
-    group.events && groupLabelById
-      ? group.events.map((event) => formatEventSenderToken(event, groupLabelById))
-      : group.senders;
-  const rawRecipients =
-    group.events && groupLabelById
-      ? group.events.flatMap((event) => formatEventRecipientTokens(event, groupLabelById))
-      : group.recipients;
+  const rawSenders = group.events?.length
+    ? group.events.map((event) => formatEventSenderToken(event, groupLabelById))
+    : group.senders;
+  const rawRecipients = group.events?.length
+    ? group.events.flatMap((event) => formatEventRecipientTokens(event, groupLabelById))
+    : group.recipients;
   const senderLabels = uniqueLabels(rawSenders, effectiveNames);
   const recipientLabels = uniqueLabels(rawRecipients, effectiveNames);
 

@@ -158,6 +158,7 @@ export function UpdateMember({
   open,
   onToggle,
   detailIncludesSender = false,
+  standalone = false,
   children,
 }: {
   detailKey: string;
@@ -169,6 +170,7 @@ export function UpdateMember({
   open: boolean;
   onToggle?: ToggleUpdate;
   detailIncludesSender?: boolean;
+  standalone?: boolean;
   children?: ReactNode;
 }) {
   const compact = open && detailIncludesSender;
@@ -194,7 +196,10 @@ export function UpdateMember({
   return (
     <div
       data-update-member={detailKey}
-      className="@container/update relative ml-3 min-w-0 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3"
+      className={classNames(
+        "@container/update relative min-w-0",
+        !standalone && "ml-3 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3",
+      )}
     >
       {onToggle ? (
         <button
@@ -219,8 +224,14 @@ export function UpdateMember({
       {open ? (
         <div
           className={classNames(
-            "min-w-0 pl-1 motion-safe:animate-[fade-in_160ms_ease-out]",
-            compact ? "pr-8" : "py-1.5 sm:pl-7",
+            "min-w-0 motion-safe:animate-[fade-in_160ms_ease-out]",
+            standalone
+              ? compact
+                ? "pr-8"
+                : "py-1.5"
+              : compact
+                ? "pl-1 pr-8"
+                : "pl-1 py-1.5 sm:pl-7",
           )}
         >
           {children}
