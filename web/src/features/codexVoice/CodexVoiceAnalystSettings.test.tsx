@@ -198,7 +198,7 @@ describe("CodexVoiceAnalystSettings", () => {
       ok: true,
       result: { analyst: null, restarted: true, started_new_session: true, discarded_work: true },
     });
-    const confirm = vi.fn(() => true);
+    const confirm = vi.fn(() => false);
     Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
     const { host, root } = await renderSettings(
       controller({
@@ -213,7 +213,7 @@ describe("CodexVoiceAnalystSettings", () => {
     );
 
     const toggle = host.querySelector('input[type="checkbox"]');
-    if (!(toggle instanceof HTMLInputElement)) throw new Error("default command toggle not found");
+    if (!(toggle instanceof HTMLInputElement)) throw new Error("default command toggle missing");
     await act(async () => toggle.click());
     const input = host.querySelector<HTMLInputElement>('input[placeholder="codex"]')!;
     const command = "'/opt/test tools/codex' --model fixture --profile demo";
@@ -233,14 +233,82 @@ describe("CodexVoiceAnalystSettings", () => {
     expect(save.disabled).toBe(false);
     await act(async () => save.click());
 
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(confirm).toHaveBeenCalledWith("codexVoiceAnalystSettingsDiscardConfirm");
+    // 即使桌面 WebView 抑制 window.confirm（直接返回 false），也通过应用内弹窗完成确认。
+    expect(confirm).not.toHaveBeenCalled();
+    const dialog = document.body.querySelector<HTMLElement>("[data-chet-save-confirm]");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("codexVoiceAnalystSettingsDiscardConfirm");
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    await act(async () => buttonWithText(dialog!, "codexVoiceAnalystSettingsApplyRestart").click());
+
+    expect(document.body.querySelector("[data-chet-save-confirm]")).toBeNull();
     expect(api.updateSettings).toHaveBeenCalledWith({
       settings: { ...customSettings, runtime_mode: "structured", command },
       environmentSet: {},
       environmentUnset: [],
       environmentClear: false,
       discardCurrentWork: true,
+    });
+    await act(async () => root.unmount());
+  });
+
+  it("confirms runtime identity switch in-app even when window.confirm is suppressed", async () => {
+    api.fetchSettings.mockResolvedValue({
+      ok: true,
+      result: { settings: { ...customSettings, runtime: "claude" }, environment_keys: [] },
+    });
+    api.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+    api.updateSettings.mockResolvedValue({
+      ok: true,
+      result: { analyst: null, restarted: true, started_new_session: true, discarded_work: false },
+    });
+    const confirm = vi.fn(() => false);
+    Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
+    const { host, root } = await renderSettings(
+      controller({
+        analyst: {
+          generation: "analyst-1",
+          tui_ready: false,
+          structured: true,
+          phase: "ready",
+          last_result: "",
+          warning: "",
+        },
+      }),
+    );
+
+    const combobox = host.querySelector<HTMLButtonElement>('[role="combobox"]');
+    if (!combobox) throw new Error("runtime combobox missing");
+    await act(async () => combobox.click());
+    const antigravityOption = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent?.includes("Antigravity"));
+    if (!antigravityOption) throw new Error("Antigravity option missing");
+    await act(async () => antigravityOption.click());
+
+    await act(async () => buttonWithText(host, "codexVoiceAnalystSettingsApplyRestart").click());
+    expect(confirm).not.toHaveBeenCalled();
+    const firstDialog = document.body.querySelector<HTMLElement>("[data-chet-save-confirm]");
+    expect(firstDialog?.textContent).toContain("codexVoiceAnalystIdentityChangeConfirm");
+
+    // 取消确认不发起保存请求
+    await act(async () => buttonWithText(firstDialog!, "common:cancel").click());
+    expect(document.body.querySelector("[data-chet-save-confirm]")).toBeNull();
+    expect(api.updateSettings).not.toHaveBeenCalled();
+
+    // 再次点击并确认后完成保存并重启
+    await act(async () => buttonWithText(host, "codexVoiceAnalystSettingsApplyRestart").click());
+    const secondDialog = document.body.querySelector<HTMLElement>("[data-chet-save-confirm]");
+    await act(async () =>
+      buttonWithText(secondDialog!, "codexVoiceAnalystSettingsApplyRestart").click(),
+    );
+
+    expect(api.updateSettings).toHaveBeenCalledWith({
+      settings: { ...customSettings, runtime: "antigravity", runtime_mode: "acp", command: "" },
+      environmentSet: {},
+      environmentUnset: [],
+      environmentClear: false,
+      discardCurrentWork: false,
     });
     await act(async () => root.unmount());
   });

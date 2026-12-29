@@ -60,3 +60,24 @@ it("does not stop work or change settings when the user declines", async () => {
   expect(outcome.cancelled).toBe(true);
   expect(updateSettings).not.toHaveBeenCalled();
 });
+
+it("supports async in-app confirmation callbacks", async () => {
+  updateSettings.mockResolvedValueOnce({
+    ok: true,
+    result: { analyst: null, restarted: true, started_new_session: true, discarded_work: false },
+  });
+  const confirm = vi.fn(async () => true);
+
+  const outcome = await saveVoiceAnalystSettingsWithConsent({
+    request,
+    analystBusy: false,
+    identityConfirmationRequired: true,
+    confirm,
+    discardConfirmation: "discard work",
+    identityConfirmation: "change identity",
+  });
+
+  expect(outcome.cancelled).toBe(false);
+  expect(confirm).toHaveBeenCalledWith("change identity");
+  expect(updateSettings).toHaveBeenCalledWith({ ...request, discardCurrentWork: false });
+});

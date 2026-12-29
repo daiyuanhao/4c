@@ -77,7 +77,12 @@ function ChetEditPanel({
   // A save or a Profile being edited holds the dialog, as it held the settings page.
   const [managing, setManaging] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
-  const held = form.saving || form.profileSaving || profileEditing || managing;
+  const held =
+    form.saving ||
+    form.profileSaving ||
+    profileEditing ||
+    managing ||
+    Boolean(form.pendingConfirmation);
   const close = () => {
     if (held) return;
     form.discard();

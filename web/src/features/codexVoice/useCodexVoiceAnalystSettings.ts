@@ -57,6 +57,12 @@ export function useCodexVoiceAnalystSettings(
   const [profileSaving, setProfileSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  // 桌面 WebView（如 Mac 4C.app）会静默抑制 window.confirm 并返回 false，改用应用内确认弹窗。
+  const [pendingConfirmation, setPendingConfirmation] = useState<{
+    message: string;
+    destructive: boolean;
+  } | null>(null);
+  const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const { settings, setSettings, commandFields } = useVoiceRuntimeDraft(
     emptyVoiceAnalystSettings,
     () => setSaved(""),
@@ -64,6 +70,29 @@ export function useCodexVoiceAnalystSettings(
   const profileSaveRef = useRef<VoiceProfileCheckpoint | null>(null);
   const dirty = useRef(false);
   const loadInFlight = useRef(false);
+
+  const settlePendingConfirmation = useCallback((confirmed: boolean) => {
+    const resolve = confirmResolverRef.current;
+    confirmResolverRef.current = null;
+    setPendingConfirmation(null);
+    resolve?.(confirmed);
+  }, []);
+
+  const requestConfirmation = useCallback(
+    (message: string, destructive: boolean): Promise<boolean> => {
+      if (confirmResolverRef.current) {
+        confirmResolverRef.current(false);
+        confirmResolverRef.current = null;
+      }
+      return new Promise<boolean>((resolve) => {
+        confirmResolverRef.current = resolve;
+        setPendingConfirmation({ message, destructive });
+      });
+    },
+    [],
+  );
+
+  useEffect(() => () => settlePendingConfirmation(false), [settlePendingConfirmation]);
 
   const settingsError = useCallback(
     (error: { code: string; message: string; details?: unknown }) =>
@@ -241,6 +270,7 @@ export function useCodexVoiceAnalystSettings(
     setSaving(true);
     setError("");
     setSaved("");
+    const discardConfirmation = t("codexVoiceAnalystSettingsDiscardConfirm");
     const outcome = await saveVoiceAnalystSettingsWithConsent({
       request: {
         settings: nextSettings,
@@ -253,8 +283,8 @@ export function useCodexVoiceAnalystSettings(
       identityConfirmationRequired:
         changesAnalystIdentity &&
         Boolean(controller.analyst?.tui_ready || controller.analyst?.structured),
-      confirm: (message) => window.confirm(message),
-      discardConfirmation: t("codexVoiceAnalystSettingsDiscardConfirm"),
+      confirm: (message) => requestConfirmation(message, message === discardConfirmation),
+      discardConfirmation,
       identityConfirmation: t("codexVoiceAnalystIdentityChangeConfirm"),
     });
     if (outcome.cancelled) {
@@ -353,6 +383,7 @@ export function useCodexVoiceAnalystSettings(
   };
 
   const discard = () => {
+    settlePendingConfirmation(false);
     profileSaveRef.current = null;
     setSettings(loadedSettings);
     setMode(loadedSettings.profile_id ? "profile" : "custom");
@@ -360,6 +391,15 @@ export function useCodexVoiceAnalystSettings(
     setSaved("");
     setError("");
   };
+
+  const confirmPending = useCallback(
+    () => settlePendingConfirmation(true),
+    [settlePendingConfirmation],
+  );
+  const cancelPending = useCallback(
+    () => settlePendingConfirmation(false),
+    [settlePendingConfirmation],
+  );
 
   return {
     hasChanges,
@@ -379,6 +419,9 @@ export function useCodexVoiceAnalystSettings(
     profileSaving,
     error,
     saved,
+    pendingConfirmation,
+    confirmPending,
+    cancelPending,
     callActive,
     analystBusy,
     editingDisabled,

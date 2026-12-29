@@ -73,7 +73,7 @@ it("offers every admitted Runtime Profile and independently persists each identi
     refresh: vi.fn(async () => undefined),
   } as unknown as CodexVoiceSessionController;
 
-  const confirm = vi.fn(() => true);
+  const confirm = vi.fn(() => false);
 
   Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
   try {
@@ -222,7 +222,14 @@ it("offers every admitted Runtime Profile and independently persists each identi
         buttons.find((button) => button.textContent === "codexVoiceAnalystSettingsSave")?.click(),
       );
 
-      expect(confirm).toHaveBeenCalledWith("codexVoiceAnalystIdentityChangeConfirm");
+      expect(confirm).not.toHaveBeenCalled();
+      const dialog = document.body.querySelector<HTMLElement>("[data-chet-save-confirm]");
+      expect(dialog?.textContent).toContain("codexVoiceAnalystIdentityChangeConfirm");
+      await act(async () =>
+        [...dialog!.querySelectorAll("button")]
+          .find((button) => button.textContent === "codexVoiceAnalystSettingsApplyRestart")
+          ?.click(),
+      );
 
       expect(api.updateSettings).toHaveBeenCalledWith({
         settings: {

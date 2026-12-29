@@ -3,6 +3,13 @@ import { useTranslation } from "react-i18next";
 import { StructuredRuntimeSettingsFields } from "../../components/modals/StructuredRuntimeSettingsFields";
 import { SettingsSaveBar } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { useChetName } from "../chet/chetScope";
 import { VoiceRuntimeProfileActions } from "../voice/VoiceRuntimeProfileActions";
 import { useCodexVoiceAnalystSettings } from "./useCodexVoiceAnalystSettings";
@@ -31,7 +38,7 @@ export function CodexVoiceAnalystSettingsFields({
   /** Shown last in the form, above its save bar. */
   children?: ReactNode;
 }) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "common"]);
   const name = useChetName();
   // A refused save explains itself under the fields; bring it above the sticky save bar.
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -110,6 +117,28 @@ export function CodexVoiceAnalystSettingsFields({
           </>
         }
       />
+      {form.pendingConfirmation ? (
+        <Dialog open onOpenChange={(open) => !open && form.cancelPending()}>
+          <DialogContent className="max-w-md gap-4 p-5" data-chet-save-confirm>
+            <DialogTitle className="pr-8">{t("codexVoiceAnalystSettingsApplyRestart")}</DialogTitle>
+            <DialogDescription className="leading-relaxed text-[var(--color-text-secondary)]">
+              {form.pendingConfirmation.message}
+            </DialogDescription>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={form.cancelPending}>
+                {t("common:cancel")}
+              </Button>
+              <Button
+                type="button"
+                variant={form.pendingConfirmation.destructive ? "destructive" : "default"}
+                onClick={form.confirmPending}
+              >
+                {t("codexVoiceAnalystSettingsApplyRestart")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </section>
   );
 }
