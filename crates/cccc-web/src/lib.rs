@@ -12,6 +12,7 @@ mod browser_surface;
 #[cfg(not(feature = "browser-automation"))]
 #[path = "browser_surface_disabled.rs"]
 mod browser_surface;
+mod chet_children;
 mod chet_group_input;
 mod chet_im_input;
 mod chet_im_notice;
@@ -848,6 +849,7 @@ where
         chet_group_input::spawn(app_state.clone());
         chet_im_input::spawn(app_state.clone());
         chet_upkeep::spawn(app_state.clone());
+        chet_children::spawn(app_state.clone());
         relay_bridge::spawn(app_state.clone(), app.clone());
     }
     routes::spawn_dots_events(app_state);

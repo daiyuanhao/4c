@@ -12,11 +12,13 @@ import {
 } from "../../utils/timelineUpdates";
 import { useUIStore } from "../../stores";
 import type { ChetLiveTurn } from "../../services/api/chet";
+import type { ChetOpenedSession } from "../../services/api/chetSessions";
 import type { ChetBriefing, ChetFileId, ChetReceipt } from "../../services/api/chetPersonal";
 import { classNames } from "../../utils/classNames";
 import type { VoiceConversationTurn } from "../codexVoice/codexVoiceProtocol";
 import { ChetBriefingLines } from "./ChetBriefingLines";
 import { ChetProgressUpdates, GroupProgressLine } from "./ChetProgressUpdates";
+import { ChetOpenedSessionCard, type ChetOpenedSessions } from "./ChetOpenedSessionCard";
 import { useChetName } from "./chetScope";
 import type {
   ChetProgressItem,
@@ -44,7 +46,8 @@ type TimelineBriefingEntry = { briefing: ChetBriefing; kind: "proactive" | "look
 type TimelineRow =
   | { kind: "entry"; item: ChetTimelineItem }
   | { kind: "voice"; turns: ChetTranscriptItem[] }
-  | { kind: "briefing"; entry: TimelineBriefingEntry };
+  | { kind: "briefing"; entry: TimelineBriefingEntry }
+  | { kind: "opened"; session: ChetOpenedSession };
 
 function progressKey({ input, message }: ChetProgressItem): string | undefined {
   if (
@@ -84,18 +87,20 @@ const rowTime = (row: TimelineRow) =>
       ? row.item.createdAt
       : row.kind === "voice"
         ? row.turns[0].createdAt
-        : row.entry.briefing.created_at,
+        : row.kind === "briefing"
+          ? row.entry.briefing.created_at
+          : // A result arrives where the conversation is by then.
+            (row.session.ended_at ?? row.session.created_at),
   );
 
-/** Puts each report after the last entry older than it; one older than the loaded page waits. */
-function withBriefings(
+/** Puts each report and opened session after the last entry older than it; one older than the loaded page waits. */
+function withDated(
   rows: readonly TimelineRow[],
-  briefings: readonly TimelineBriefingEntry[],
+  dated: readonly TimelineRow[],
   hasOlder: boolean,
 ): TimelineRow[] {
   const all = [...rows];
-  for (const entry of briefings) {
-    const row: TimelineRow = { kind: "briefing", entry };
+  for (const row of dated) {
     const at = rowTime(row);
     let place = all.length;
     while (place > 0 && !(rowTime(all[place - 1]) <= at)) place -= 1;
@@ -121,6 +126,7 @@ export function ChetTimeline({
   receiptBusy = false,
   onRestoreReceipt,
   onOpenPersonalTab,
+  opened,
   liveTurns,
   liveCallId = null,
   liveTurn = null,
@@ -144,6 +150,8 @@ export function ChetTimeline({
   receiptBusy?: boolean;
   onRestoreReceipt?: (changeId: string) => Promise<ChetSaveError>;
   onOpenPersonalTab?: (tab: ChetFileId) => void;
+  /** 只有第一个 Chet 的主会话会有。 */
+  opened?: ChetOpenedSessions;
   liveTurns: readonly VoiceConversationTurn[];
   liveCallId?: string | null;
   liveTurn?: ChetLiveTurn | null;
@@ -184,11 +192,16 @@ export function ChetTimeline({
     ...briefings.map((briefing) => ({ briefing, kind: "proactive" as const })),
     ...lookAroundReports.map((briefing) => ({ briefing, kind: "look_around" as const })),
   ];
+  const dated: TimelineRow[] = [
+    ...allBriefings.map((entry) => ({ kind: "briefing" as const, entry })),
+    ...(opened?.items ?? []).map((session) => ({ kind: "opened" as const, session })),
+  ];
+  const openedKey = opened?.items.map((item) => `${item.id}:${item.state}`).join(",") ?? "";
   const contentKey = `${items.length}:${items[items.length - 1]?.id || ""}:${
     items[items.length - 1]?.kind === "request"
       ? (items[items.length - 1] as ChetRequestItem).state
       : ""
-  }:${liveTurn ? `${liveTurn.turn_id}:${liveTurn.revision}` : ""}:${liveTurns.map((turn) => turn.text.length).join(",")}:${briefings[briefings.length - 1]?.id || ""}:${lookAroundReports[lookAroundReports.length - 1]?.id || ""}:${receipts.length}`;
+  }:${liveTurn ? `${liveTurn.turn_id}:${liveTurn.revision}` : ""}:${liveTurns.map((turn) => turn.text.length).join(",")}:${briefings[briefings.length - 1]?.id || ""}:${lookAroundReports[lookAroundReports.length - 1]?.id || ""}:${receipts.length}:${openedKey}`;
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -258,7 +271,7 @@ export function ChetTimeline({
   const [jump, setJump] = useState<{ id: string; requested?: boolean } | null>(null);
   // Place briefings first: they interrupt a run just like a reply or a voice turn.
   const rows = groupUpdates(
-    loaded ? withBriefings(timelineRows(items), allBriefings, hasOlder) : [],
+    loaded ? withDated(timelineRows(items), dated, hasOlder) : [],
     (row) => (row.kind === "entry" && row.item.kind === "progress" ? row.item : undefined),
     (updates: ChetProgressItem[]) => [
       {
@@ -317,7 +330,7 @@ export function ChetTimeline({
     window.setTimeout(() => target.classList.remove("lcd-row-highlighted"), 1600);
   }, [jump, hasOlder, loadingOlder, onLoadOlder, t, rows, choices, setOpen]);
 
-  const empty = loaded && !items.length && !liveTurns.length && !allBriefings.length;
+  const empty = loaded && !items.length && !liveTurns.length && !dated.length;
   let speakingRow = -1;
   let latestSeq = -Infinity;
   rows.forEach((row, index) => {
@@ -412,6 +425,22 @@ export function ChetTimeline({
                 }
               >
                 <ChetBriefingLines briefing={briefing} onOpenGroup={onOpenGroup} />
+              </ChetBlock>
+            );
+          }
+          if (row.kind === "opened") {
+            const { session } = row;
+            return (
+              <ChetBlock
+                key={`opened:${session.id}`}
+                meta={
+                  <>
+                    <span className="lcd-row-name">{chetName}</span>
+                    <Time value={session.ended_at ?? session.created_at} />
+                  </>
+                }
+              >
+                {opened ? <ChetOpenedSessionCard session={session} opened={opened} /> : null}
               </ChetBlock>
             );
           }

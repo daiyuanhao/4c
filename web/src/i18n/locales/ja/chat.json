@@ -1622,6 +1622,28 @@
     "sessionInvalid": "セッション名または操作が無効です。",
     "branchNotReady": "このターンの完了後に分岐できます。",
     "branchInvalid": "このメッセージからは分岐できません。",
-    "actionFailed": "セッション操作に失敗しました。"
+    "actionFailed": "セッション操作に失敗しました。",
+    "openedBy": "{{name}} が開始",
+    "open": "開く",
+    "stop": "停止",
+    "stopping": "停止中…",
+    "stopFailed": "停止できませんでした。もう一度お試しください。",
+    "openedState": {
+      "not_started": "開けませんでした",
+      "requested": "準備中",
+      "running": "進行中",
+      "needs_user": "確認待ち",
+      "completed": "完了",
+      "failed": "未完了",
+      "stopped": "停止済み"
+    },
+    "openedError": {
+      "limit": "3 つのセッションが作業中です。終わってからお試しください。",
+      "full": "セッション数が上限です。",
+      "notTaken": "開始できないまま時間が経ったため、取り消しました。",
+      "unconfirmed": "接続が切れ、完了したか確認できません。",
+      "chetStopped": "{{name}} は停止中です。",
+      "other": "エラーが発生しました。セッションを開いて確認してください。"
+    }
   }
 }

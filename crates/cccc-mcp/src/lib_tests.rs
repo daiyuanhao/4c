@@ -703,3 +703,73 @@ async fn secretary_bootstrap_handles_sanitized_env_and_rejects_outside_paths() {
         assert_eq!(tools[0]["name"], "cccc_voice_secretary_task");
     }
 }
+
+async fn until(done: impl Fn() -> bool) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !done() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
+async fn a_call_that_waits_keeps_the_time_it_arrived() {
+    let mut lines = super::received_lines(std::io::Cursor::new("first\nsecond\n"));
+    assert_eq!(lines.recv().await.expect("first").1.expect("line"), "first");
+    until(|| !lines.is_empty()).await;
+    let answered = chrono::Utc::now();
+    let (received_at, line) = lines.recv().await.expect("second");
+    assert_eq!(line.expect("line"), "second");
+    assert!(received_at.expect("time") <= answered);
+    assert!(lines.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_full_queue_holds_the_host_up_and_loses_no_call() {
+    use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering};
+    struct Host(std::io::Cursor<String>, Arc<AtomicUsize>);
+    impl std::io::Read for Host {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            // One call at a time.
+            let read = self.0.read(&mut buffer[..4])?;
+            self.1.fetch_add(read / 4, Ordering::SeqCst);
+            Ok(read)
+        }
+    }
+    let total = super::WAITING_CALLS * 2;
+    let calls: String = (0..total).map(|n| format!("{n:03}\n")).collect();
+    let taken = Arc::new(AtomicUsize::new(0));
+    let host = Host(std::io::Cursor::new(calls), taken.clone());
+    let mut lines = super::received_lines(std::io::BufReader::new(host));
+    // The queue and the one that does not fit.
+    until(|| taken.load(Ordering::SeqCst) > super::WAITING_CALLS).await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(taken.load(Ordering::SeqCst), super::WAITING_CALLS + 1);
+    for n in 0..total {
+        let (received_at, line) = lines.recv().await.expect("call");
+        assert_eq!(line.expect("line"), format!("{n:03}"));
+        assert_eq!(received_at.is_some(), n <= super::WAITING_CALLS);
+    }
+    assert!(lines.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_call_of_unknown_time_opens_and_stops_nothing() {
+    let temp = tempfile::tempdir().expect("home");
+    let home = cccc_core::HomeLayout::from_path(temp.path()).expect("layout");
+    let client = cccc_client::DaemonClient::new(home);
+    for action in ["create", "stop"] {
+        let args = serde_json::json!({"action":action,"title":"t","task":"t"});
+        let args = args.as_object().expect("arguments").clone();
+        let call = crate::chet_session::call(&client, args);
+        let error = super::RECEIVED_AT.scope(None, call).await;
+        assert!(
+            error
+                .expect_err("refused")
+                .to_string()
+                .contains("chet_session_needs_user")
+        );
+    }
+}

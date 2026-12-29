@@ -626,6 +626,14 @@ impl CodexVoiceSessions {
         if seeding && let Some(earlier) = earlier_conversation(home, id).await? {
             input = format!("{earlier}\n\n{input}");
         }
+        // Not for a Group message: what the user's sessions found is not for its sender.
+        let mut reported = Vec::new();
+        if group_input.is_none()
+            && let Some((context, ids)) = crate::chet_children::context(home, id).await
+        {
+            input = format!("{context}\n\n{input}");
+            reported = ids;
+        }
         if crate::chet_group_input::include_progress(
             home,
             &analyst.analyst,
@@ -710,6 +718,7 @@ impl CodexVoiceSessions {
             analyst.seed_pending.store(false, Ordering::Release);
         }
         drop(state);
+        crate::chet_children::mark_reported(home, reported).await;
         if let Some(source) = voice_source {
             let owned_home = home.clone();
             let generation = analyst.analyst.generation().to_owned();
@@ -1018,6 +1027,13 @@ impl CodexVoiceSessions {
                 since,
             });
         }
+    }
+
+    /// Whether this session waits for the user's permission or answer.
+    pub(crate) fn has_open_request(&self) -> bool {
+        let mut approvals = Vec::new();
+        self.collect_own_chet_approvals(None, &mut approvals);
+        !approvals.is_empty()
     }
 
     pub(crate) async fn chet_status(&self) -> serde_json::Value {

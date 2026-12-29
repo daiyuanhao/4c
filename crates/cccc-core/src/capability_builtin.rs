@@ -76,6 +76,9 @@ pub fn actor_base_tool_names(
         .copied()
 }
 
+/// Only for the first Chet's main session, which alone holds an origin.
+pub const CHET_TOOL_NAMES: &[&str] = &["cccc_chet_session"];
+
 /// Discovery and conversation entry point for explicitly enabled native sessions.
 pub const LOCAL_SESSION_TOOL_NAMES: &[&str] = &["cccc_session"];
 

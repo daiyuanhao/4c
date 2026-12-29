@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createChetSession,
   fetchChetSessions,
+  isChetOpenedSessionEnded,
   isChetSessionWorking,
   MAIN_CHET_SESSION_ID,
+  stopChetOpenedSession,
   updateChetSession,
+  type ChetOpenedSession,
   type ChetSessionBranchRef,
   type ChetSessionSummary,
 } from "../../services/api/chetSessions";
@@ -35,6 +38,7 @@ export function useChetSessions({
 }) {
   const [supported, setSupported] = useState(false);
   const [sessions, setSessions] = useState<ChetSessionSummary[]>([]);
+  const [opened, setOpened] = useState<ChetOpenedSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>(MAIN_CHET_SESSION_ID);
   const [seenResults, setSeenResults] = useState<Record<string, string>>(() =>
     loadChetSessionSeenResults(chet),
@@ -59,6 +63,7 @@ export function useChetSessions({
     unsupportedRef.current = false;
     setSupported(false);
     setSessions([]);
+    setOpened([]);
   }, [chet]);
 
   const markSessionSeen = useCallback(
@@ -74,9 +79,13 @@ export function useChetSessions({
 
   const applySessions = useCallback(
     (list: ChetSessionSummary[]) => {
+      const cards = list.flatMap((item) => item.opened ?? []);
       setSupported(true);
       setSessions(list);
-      anyWorkingRef.current = list.some((item) => !item.archived && isChetSessionWorking(item));
+      setOpened(cards);
+      anyWorkingRef.current =
+        list.some((item) => !item.archived && isChetSessionWorking(item)) ||
+        cards.some((item) => !isChetOpenedSessionEnded(item));
       const activeId = activeSessionIdRef.current;
       const activeEntry = list.find((item) => item.id === activeId && !item.archived);
       if (activeEntry) {
@@ -238,6 +247,19 @@ export function useChetSessions({
     [chet, markSessionSeen],
   );
 
+  const stopOpened = useCallback(
+    async (id: string): Promise<boolean> => {
+      const response = await stopChetOpenedSession(id);
+      if (!mountedRef.current) return true;
+      if (!response.ok) return false;
+      const stopped = response.result;
+      setOpened((current) => current.map((item) => (item.id === stopped.id ? stopped : item)));
+      void refresh();
+      return true;
+    },
+    [refresh],
+  );
+
   const openSessions = useMemo(() => sessions.filter((item) => !item.archived), [sessions]);
   const archivedSessions = useMemo(() => sessions.filter((item) => item.archived), [sessions]);
   const unreadSessionIds = useMemo(() => {
@@ -264,6 +286,8 @@ export function useChetSessions({
     activeSessionId,
     activeSession,
     unreadSessionIds,
+    opened,
+    stopOpened,
     busyAction,
     refresh,
     selectSession,

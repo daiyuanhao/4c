@@ -97,6 +97,14 @@ async fn call_scoped(
     if name == "cccc_voice_secretary_task" {
         return Err("This tool requires a host-issued secretary task grant".into());
     }
+    if name == "cccc_chet_session" {
+        if context.is_some() || via_capability_use {
+            return Err(
+                "permission_denied: Only Chet's main conversation can open sessions.".into(),
+            );
+        }
+        return crate::chet_session::call(client, arguments).await;
+    }
     if is_message_operation(name)
         && let Some(key) = arguments
             .keys()

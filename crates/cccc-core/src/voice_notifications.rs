@@ -492,6 +492,15 @@ pub fn require_active_origin(home: &HomeLayout, token: &str) -> io::Result<()> {
     }
 }
 
+/// The Runtime launch that an active origin was given to.
+pub fn origin_generation(home: &HomeLayout, token: &str) -> io::Result<String> {
+    read(home)?
+        .origins
+        .remove(token)
+        .map(|origin| origin.generation)
+        .ok_or_else(|| invalid("Voice Analyst origin is no longer active"))
+}
+
 /// Called BEFORE canonical ledger append. A failed append leaves only an inert intent.
 /// This function never copies the host-only token into the ledger event.
 pub fn register_request(home: &HomeLayout, token: &str, event: &Event) -> io::Result<()> {

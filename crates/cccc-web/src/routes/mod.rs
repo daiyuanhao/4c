@@ -10,9 +10,10 @@ mod browser_delivery_view;
 mod capabilities;
 pub(crate) mod chet;
 mod chet_attachments;
+mod chet_children;
 mod chet_linked_groups;
 mod chet_personal;
-mod chet_sessions;
+pub(crate) mod chet_sessions;
 pub(crate) mod chets;
 mod codex_voice;
 mod companion;
@@ -151,6 +152,7 @@ pub fn router() -> Router<AppState> {
         .merge(settings::routes())
         .merge(capabilities::routes())
         .merge(chet::routes())
+        .merge(chet_children::routes())
         .merge(chet_sessions::routes())
         .merge(chets::routes())
         .merge(streams::routes())

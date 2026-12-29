@@ -47,7 +47,7 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().expect("tool name").to_owned())
             .collect::<BTreeSet<_>>();
-        assert_eq!(catalog.len(), 53);
+        assert_eq!(catalog.len(), 54);
         assert!(names.contains("cccc_tracker"));
         assert!(names.contains("cccc_voice_secretary_task"));
         for retired in [
@@ -76,6 +76,7 @@ mod tests {
             .chain(cccc_core::web_model_tool_names())
             .chain(cccc_core::USER_CONTROL_TOOL_NAMES.iter().copied())
             .chain(cccc_core::LOCAL_SESSION_TOOL_NAMES.iter().copied())
+            .chain(cccc_core::CHET_TOOL_NAMES.iter().copied())
             .chain(cccc_core::VOICE_SECRETARY_TASK_TOOL_NAMES.iter().copied())
             .map(str::to_owned)
             .chain(packs)

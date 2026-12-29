@@ -3,6 +3,7 @@ mod actions;
 mod argument_normalization;
 mod backlog_projection;
 mod bootstrap;
+mod chet_session;
 mod code_mode;
 mod codex_image_result;
 mod context_projection;
@@ -37,7 +38,7 @@ use cccc_core::{CORE_TOOL_NAMES, HomeLayout};
 use serde_json::{Map, Value, json};
 use std::fmt;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::AsyncWriteExt;
 
 const SUPPORTED_LEGACY_PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2024-11-05"];
 const DEFAULT_LEGACY_PROTOCOL_VERSION: &str = SUPPORTED_LEGACY_PROTOCOL_VERSIONS[0];
@@ -146,6 +147,44 @@ pub async fn run_stdio_with_local_session(
     result
 }
 
+type ReceivedAt = Option<chrono::DateTime<chrono::Utc>>;
+
+tokio::task_local! {
+    /// When the host sent the call that is being answered, if that is known.
+    pub(crate) static RECEIVED_AT: ReceivedAt;
+}
+
+/// Beyond these the host waits, as it does for any program that reads slowly.
+const WAITING_CALLS: usize = 32;
+
+/// Calls are answered one after another, but a waiting one is noted when it arrives. Once
+/// the queue was full, later ones may have been held up unseen, so their time is unknown.
+/// The thread does not hold up the end of the process.
+fn received_lines(
+    input: impl std::io::BufRead + Send + 'static,
+) -> tokio::sync::mpsc::Receiver<(ReceivedAt, std::io::Result<String>)> {
+    use tokio::sync::mpsc::error::TrySendError;
+    let (sender, receiver) = tokio::sync::mpsc::channel(WAITING_CALLS);
+    std::thread::spawn(move || {
+        let mut held_up = false;
+        for line in input.lines() {
+            let failed = line.is_err();
+            let received_at = (!held_up).then(chrono::Utc::now);
+            let sent = match sender.try_send((received_at, line)) {
+                Err(TrySendError::Full(line)) => {
+                    held_up = true;
+                    sender.blocking_send(line).is_ok()
+                }
+                sent => sent.is_ok(),
+            };
+            if !sent || failed {
+                return;
+            }
+        }
+    });
+    receiver
+}
+
 async fn run_stdio_loop(
     home: &HomeLayout,
     runtime: Option<&str>,
@@ -165,9 +204,10 @@ async fn run_stdio_loop(
     let mut codex_client = false;
     let owned_binding = std::env::var_os(cccc_core::owned_mcp::BINDING_FILE_ENV);
     let mut registration_attempted = owned_binding.is_none();
-    let mut input = BufReader::new(tokio::io::stdin()).lines();
+    let mut input = received_lines(std::io::BufReader::new(std::io::stdin()));
     let mut output = tokio::io::stdout();
-    while let Some(line) = input.next_line().await? {
+    while let Some((received_at, line)) = input.recv().await {
+        let line = line?;
         if line.trim().is_empty() {
             continue;
         }
@@ -203,7 +243,9 @@ async fn run_stdio_loop(
         let mut response = if let Some(native) = native.as_mut() {
             native.handle(home, &client, &request).await
         } else {
-            handle(home, &client, &request, None).await
+            RECEIVED_AT
+                .scope(received_at, handle(home, &client, &request, None))
+                .await
         };
         // Convert first, so the notice is never folded into the metadata it compares.
         codex_image_result::preserve_images(codex_client, &request, &mut response);
@@ -509,7 +551,33 @@ pub(crate) fn secretary_task_token(home: &HomeLayout) -> Option<String> {
     (token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(token)
 }
 
+/// The host gives an origin only to the first Chet's main session. The daemon checks it on
+/// every call; this only keeps the tool away from everyone it would refuse.
+fn is_main_chet(context: Option<RequestContext<'_>>) -> bool {
+    context.is_none()
+        && std::env::var(cccc_core::voice_notifications::ORIGIN_ENV)
+            .is_ok_and(|origin| !origin.is_empty())
+}
+
 async fn visible_tools_with_context(
+    home: &HomeLayout,
+    client: &DaemonClient,
+    context: Option<RequestContext<'_>>,
+) -> Vec<Value> {
+    let is_chets = |tool: &Value| {
+        tool["name"]
+            .as_str()
+            .is_some_and(|name| cccc_core::CHET_TOOL_NAMES.contains(&name))
+    };
+    let mut visible = profile_tools(home, client, context).await;
+    visible.retain(|tool| !is_chets(tool));
+    if is_main_chet(context) && !secretary_task_mode() {
+        visible.extend(tools::catalog().into_iter().filter(is_chets));
+    }
+    visible
+}
+
+async fn profile_tools(
     home: &HomeLayout,
     client: &DaemonClient,
     context: Option<RequestContext<'_>>,

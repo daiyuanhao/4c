@@ -1622,6 +1622,28 @@
     "sessionInvalid": "Invalid session title or action.",
     "branchNotReady": "Wait for this turn to finish before branching.",
     "branchInvalid": "This message cannot be branched.",
-    "actionFailed": "Session action failed."
+    "actionFailed": "Session action failed.",
+    "openedBy": "Opened by {{name}}",
+    "open": "Open",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "stopFailed": "Could not stop it. Try again.",
+    "openedState": {
+      "not_started": "Not opened",
+      "requested": "Opening",
+      "running": "In progress",
+      "needs_user": "Needs you",
+      "completed": "Done",
+      "failed": "Not finished",
+      "stopped": "Stopped"
+    },
+    "openedError": {
+      "limit": "Three sessions are already busy. Try again when one finishes.",
+      "full": "There are too many sessions.",
+      "notTaken": "It took too long to open and was cancelled.",
+      "unconfirmed": "The connection was lost. It may not have finished.",
+      "chetStopped": "{{name}} is stopped.",
+      "other": "Something went wrong. Open the session to check."
+    }
   }
 }

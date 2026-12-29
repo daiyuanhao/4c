@@ -941,6 +941,18 @@ host. You can also delete it from its settings. The default Chet cannot be delet
 
 For now, voice, Unattended, `@chet` in Groups and private IM chats reach the first Chet only.
 
+#### Sessions Chet opens for you
+
+Ask Chet to do something in a separate session, and it opens one with a short hand-over: the goal,
+what it knows and what to deliver. The session gets its own tab, marked as opened by Chet, and works
+on while you keep talking. A card in the original conversation shows its state and result, and lets
+you open or stop it. Chet hears of the result with your next message.
+
+Only your own message to Chet can do this, one session per message. A member's message, or a turn
+CCCC started, cannot. At most three sessions work beside the main one; when all are busy, Chet says
+so instead of queuing. This works in the main conversation of the first Chet; a session Chet opened
+cannot open more.
+
 #### Starting and stopping Chet
 
 Chet starts on its own when it is first given work. Until then its head in the sidebar and in the

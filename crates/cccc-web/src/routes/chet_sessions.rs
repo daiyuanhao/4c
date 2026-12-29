@@ -101,6 +101,7 @@ fn main_view(state: &AppState, title: &str) -> Result<Value, ApiError> {
         "archived":false,
         "branched_from":null,
         "latest_result_id":latest_result(&state.home),
+        "opened":super::chet_children::cards(&state.home),
         "status":status(state, &state.home)?,
     }))
 }
@@ -210,6 +211,23 @@ async fn scope(state: &AppState, sid: &str) -> Result<HomeLayout, ApiError> {
     stored(&state.home, move |home| chet_sessions::scope(home, &sid)).await
 }
 
+/// The state of the session `home` is scoped to.
+pub(crate) async fn scoped(state: AppState, home: HomeLayout) -> Result<AppState, ApiError> {
+    if home.is_first_chet() {
+        return Ok(state);
+    }
+    Ok(AppState {
+        codex_voice: state
+            .codex_voice
+            .further(&home)
+            .await
+            .map_err(VoiceGateError::into_api_error)?,
+        client: cccc_client::DaemonClient::new(home.clone()).without_voice_origin(),
+        home,
+        ..state
+    })
+}
+
 async fn forward(
     State(state): State<AppState>,
     Path((sid, rest)): Path<(String, String)>,
@@ -217,20 +235,7 @@ async fn forward(
 ) -> Result<Response, ApiError> {
     require_interactive_web(&state)?;
     let home = scope(&state, &sid).await?;
-    let scoped = if home.is_first_chet() {
-        state
-    } else {
-        AppState {
-            codex_voice: state
-                .codex_voice
-                .further(&home)
-                .await
-                .map_err(VoiceGateError::into_api_error)?,
-            client: cccc_client::DaemonClient::new(home.clone()).without_voice_origin(),
-            home,
-            ..state
-        }
-    };
+    let scoped = scoped(state, home).await?;
     let routes = super::chet::session_routes().merge(super::codex_voice::session_routes());
     redispatch(request, &rest, routes.with_state(scoped)).await
 }

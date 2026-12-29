@@ -870,6 +870,36 @@ for further Chets):
   line of the user's next message. Archiving stops the session and keeps its
   history; until restored it refuses input with `chet_session_archived` (409).
   The main session cannot be archived.
+
+The first Chet's main session can open sessions itself with the local operation
+`chet_session { by:"user", _voice_origin, action }`, behind the MCP tool
+`cccc_chet_session`:
+
+- `create { title, task, brief? }`, `list`, `get { session_id }` and
+  `stop { session_id }`. Every action requires the active origin of that main
+  session. Other sessions never hold one, so a session Chet opened cannot open
+  another (`permission_denied`).
+- `create` and `stop` also require that the user started the running turn. The
+  daemon asks the session holder which inputs the turn took; each MUST be the
+  user's own text, voice or private IM message, with a receipt of that same
+  generation and turn and no result. They carry `asked_at`, the time of the tool
+  call; a receipt later than that means the call was an earlier turn's. A Group
+  message, a turn CCCC started, or anything that cannot be confirmed is refused
+  with `chet_session_needs_user`. The order of history records is not evidence.
+- The session ID follows from the generation and turn. Repeating the request in
+  the same turn returns the first session with `"new":false`; a different one is
+  `chet_session_already_opened`.
+- `state` is `requested`, `running`, `needs_user`, `completed`, `failed` or
+  `stopped`. One Web server opens, stops and follows the sessions. A request it
+  did not take within 10 minutes fails with `not_taken`. The three-session limit
+  applies: `chet_session_limit`, without a queue. An input that was handed over
+  is never submitted again; without a known outcome it ends as `unconfirmed`.
+
+The requests and their results are in `sessions/opened_by_chet.json`, apart from
+the history and the session list, which older versions keep reading unchanged.
+In `GET /api/v1/chet/sessions` the main session lists them as `opened`;
+`POST /api/v1/chet/children/{id}/stop` stops one. The main session's next input
+from the user carries the results it has not been told about.
 - `…/{sid}/` followed by `chet/history`, `chet/status`, `chet/start`,
   `chet/stop`, `chet/inputs`, `chet/attachments`, `codex_voice/calls/active` or
   `codex_voice/analysts/{generation}/…` answers like the same path without the

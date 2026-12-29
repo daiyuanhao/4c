@@ -144,6 +144,10 @@ export function ChetWorkspace({
     renameSession: renameChetSessionTab,
     archiveSession: archiveChetSessionTab,
     restoreSession: restoreChetSessionTab,
+    selectSession: selectChetSessionTab,
+    stopOpened: stopOpenedSession,
+    sessions: knownSessions,
+    opened: openedItems,
   } = chetSessions;
 
   const surfaceSessionError = useCallback(
@@ -205,6 +209,28 @@ export function ChetWorkspace({
       void restoreChetSessionTab(sessionId).then(surfaceSessionError);
     },
     [restoreChetSessionTab, surfaceSessionError],
+  );
+
+  const openedByChetIds = useMemo(() => new Set(openedItems.map((item) => item.id)), [openedItems]);
+  const opened = useMemo(
+    () => ({
+      items: openedItems,
+      canOpen: (id: string) =>
+        knownSessions.some((item) => item.id === id && !(item.archived && webReadOnly)),
+      onOpen: (id: string) => {
+        if (knownSessions.some((item) => item.id === id && item.archived)) handleRestoreSession(id);
+        else selectChetSessionTab(id);
+      },
+      onStop: webReadOnly ? undefined : stopOpenedSession,
+    }),
+    [
+      handleRestoreSession,
+      knownSessions,
+      openedItems,
+      selectChetSessionTab,
+      stopOpenedSession,
+      webReadOnly,
+    ],
   );
 
   const handleStart = useCallback(() => {
@@ -484,6 +510,7 @@ export function ChetWorkspace({
       archivedSessions={chetSessions.archivedSessions}
       activeSessionId={chetSessions.activeSessionId}
       unreadSessionIds={chetSessions.unreadSessionIds}
+      openedByChetIds={openedByChetIds}
       mainWorking={chet.working || controller.analystWorking}
       readOnly={webReadOnly}
       busy={chetSessions.busyAction}
@@ -933,6 +960,7 @@ export function ChetWorkspace({
                           onOpenPersonalTab={openPersonalSidePanel}
                           runtimeControl={composerModelControl}
                           scrollKey={`${further?.id ?? "default"}:${MAIN_CHET_SESSION_ID}`}
+                          opened={opened}
                           onBranch={
                             chetSessions.supported && !webReadOnly
                               ? (recordId) => handleBranchFromRecord(MAIN_CHET_SESSION_ID, recordId)

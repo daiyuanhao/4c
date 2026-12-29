@@ -109,7 +109,7 @@ impl DaemonClient {
             request.args.remove(CHET_INSTANCE_ARG);
             return;
         }
-        if request.op == "group_terminal_agent" {
+        if matches!(request.op.as_str(), "group_terminal_agent" | "chet_session") {
             request
                 .args
                 .remove(cccc_core::voice_notifications::ORIGIN_ARG);
@@ -126,6 +126,7 @@ impl DaemonClient {
                 | "connect_send_files"
                 | "message_upload_preflight"
                 | "group_terminal_agent"
+                | "chet_session"
         ) && let Some(origin) = origin.filter(|value| !value.is_empty())
         {
             request.args.insert(

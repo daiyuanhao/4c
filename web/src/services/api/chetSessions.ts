@@ -15,6 +15,8 @@ export type ChetSessionSummary = {
   archived: boolean;
   branched_from: ChetSessionBranchRef | null;
   latest_result_id: string | null;
+  /** Chet 从这个会话另开的会话；目前只有主会话会有。 */
+  opened?: ChetOpenedSession[];
   status: ChetStatus;
 };
 
@@ -26,6 +28,59 @@ export type CreateChetSessionParams = {
 };
 
 export type UpdateChetSessionParams = { title?: string; archived?: boolean };
+
+export type ChetOpenedState =
+  | "requested"
+  | "running"
+  | "needs_user"
+  | "completed"
+  | "failed"
+  | "stopped";
+
+/** 用户让 Chet 另开的会话，在主会话里显示为一张卡片。 */
+export type ChetOpenedSession = {
+  id: string;
+  title: string;
+  state: ChetOpenedState;
+  created_at: string;
+  ended_at: string | null;
+  stop_requested: boolean;
+  /** 结果开头，完整内容在该会话里。 */
+  excerpt: string;
+  truncated: boolean;
+  error: string;
+};
+
+const OPENED_STATES: ReadonlySet<unknown> = new Set<ChetOpenedState>([
+  "requested",
+  "running",
+  "needs_user",
+  "completed",
+  "failed",
+  "stopped",
+]);
+
+export function isChetOpenedSessionEnded(item: Pick<ChetOpenedSession, "state">): boolean {
+  return item.state === "completed" || item.state === "failed" || item.state === "stopped";
+}
+
+function parseOpened(value: unknown): ChetOpenedSession | null {
+  if (!isObject(value) || typeof value.id !== "string" || typeof value.created_at !== "string") {
+    return null;
+  }
+  if (!OPENED_STATES.has(value.state)) return null;
+  return {
+    id: value.id,
+    title: typeof value.title === "string" ? value.title : "",
+    state: value.state as ChetOpenedState,
+    created_at: value.created_at,
+    ended_at: typeof value.ended_at === "string" ? value.ended_at : null,
+    stop_requested: value.stop_requested === true,
+    excerpt: typeof value.excerpt === "string" ? value.excerpt : "",
+    truncated: value.truncated === true,
+    error: typeof value.error === "string" ? value.error : "",
+  };
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -55,6 +110,13 @@ function parseSessionSummary(value: unknown): ChetSessionSummary | null {
       typeof value.latest_result_id === "string" && value.latest_result_id.trim()
         ? value.latest_result_id.trim()
         : null,
+    ...(Array.isArray(value.opened)
+      ? {
+          opened: value.opened
+            .map(parseOpened)
+            .filter((item): item is ChetOpenedSession => item !== null),
+        }
+      : {}),
     status,
   };
 }
@@ -79,6 +141,16 @@ export async function fetchChetSessions(
     parsed.push(entry);
   }
   return { ok: true, result: parsed };
+}
+
+/** 停止 Chet 另开的会话；对话保留。 */
+export async function stopChetOpenedSession(id: string): Promise<ApiResponse<ChetOpenedSession>> {
+  const response = await apiJson<unknown>(`/api/v1/chet/children/${encodeURIComponent(id)}/stop`, {
+    method: "POST",
+  });
+  if (!response.ok) return response;
+  const child = parseOpened(isObject(response.result) ? response.result.child : undefined);
+  return child ? { ok: true, result: child } : invalid("Chet session response is malformed");
 }
 
 /** 新建空白会话或从指定历史记录分叉新会话（仅建记录，首次发言才拉起进程）。 */

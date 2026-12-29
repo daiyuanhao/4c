@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArchiveRestore, X } from "lucide-react";
+import { ArchiveRestore, CornerDownRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PlusIcon } from "../../components/Icons";
 import { ScrollFade } from "../../components/ScrollFade";
@@ -17,6 +17,8 @@ export interface ChetSessionTabsBarProps {
   archivedSessions: readonly ChetSessionSummary[];
   activeSessionId: string;
   unreadSessionIds: ReadonlySet<string>;
+  /** Chet 自己开的会话。 */
+  openedByChetIds?: ReadonlySet<string>;
   mainWorking?: boolean;
   readOnly?: boolean;
   busy?: boolean;
@@ -37,6 +39,7 @@ export function ChetSessionTabsBar({
   archivedSessions,
   activeSessionId,
   unreadSessionIds,
+  openedByChetIds,
   mainWorking = false,
   readOnly = false,
   busy = false,
@@ -111,6 +114,9 @@ export function ChetSessionTabsBar({
           const unread = !isActive && unreadSessionIds.has(session.id);
           const label = sessionDisplayName(session);
           const isEditing = editingId === session.id;
+          const openedBy = openedByChetIds?.has(session.id)
+            ? t("chat:chetSessions.openedBy", { name: chetName })
+            : "";
 
           return (
             <div
@@ -150,7 +156,7 @@ export function ChetSessionTabsBar({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  title={label}
+                  title={openedBy ? `${label} · ${openedBy}` : label}
                   onClick={() => onSelectSession(session.id)}
                   onDoubleClick={() => startRename(session)}
                   className={classNames(
@@ -164,6 +170,16 @@ export function ChetSessionTabsBar({
                       aria-hidden="true"
                       data-chet-session-working={session.id}
                       className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500 dark:bg-emerald-400"
+                    />
+                  ) : null}
+                  {openedBy ? (
+                    <CornerDownRight
+                      size={12}
+                      strokeWidth={2}
+                      role="img"
+                      aria-label={openedBy}
+                      data-chet-session-opened={session.id}
+                      className="shrink-0 text-[var(--color-text-tertiary)]"
                     />
                   ) : null}
                   <span className="truncate leading-none">{label}</span>

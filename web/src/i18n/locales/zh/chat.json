@@ -1622,6 +1622,28 @@
     "sessionInvalid": "会话名称或操作无效。",
     "branchNotReady": "当前这一轮尚未结束，完成后即可分叉。",
     "branchInvalid": "该条消息不支持分叉。",
-    "actionFailed": "会话操作失败。"
+    "actionFailed": "会话操作失败。",
+    "openedBy": "{{name}} 开的",
+    "open": "打开",
+    "stop": "停止",
+    "stopping": "正在停止…",
+    "stopFailed": "没停下来，请再试一次。",
+    "openedState": {
+      "not_started": "没开成",
+      "requested": "正在打开",
+      "running": "进行中",
+      "needs_user": "等你确认",
+      "completed": "已完成",
+      "failed": "没完成",
+      "stopped": "已停止"
+    },
+    "openedError": {
+      "limit": "已有 3 个会话在忙，等一个结束再试。",
+      "full": "会话总数已满。",
+      "notTaken": "等太久没能打开，已取消。",
+      "unconfirmed": "连接中断，不确定是否做完。",
+      "chetStopped": "{{name}} 已停止。",
+      "other": "出错了，打开会话看看。"
+    }
   }
 }

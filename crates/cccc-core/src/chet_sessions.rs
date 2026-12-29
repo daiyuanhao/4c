@@ -79,7 +79,7 @@ pub struct Update {
     pub archived: Option<bool>,
 }
 
-fn sessions_root(home: &HomeLayout) -> PathBuf {
+pub(crate) fn sessions_root(home: &HomeLayout) -> PathBuf {
     match home.chet() {
         Some(id) => crate::chets::state_dir(home, id),
         None => home.root().join("state").join("chet"),
@@ -133,7 +133,7 @@ fn update<T>(
     outcome.expect("the change ran")
 }
 
-fn private_dir(path: &std::path::Path) -> io::Result<()> {
+pub(crate) fn private_dir(path: &std::path::Path) -> io::Result<()> {
     std::fs::create_dir_all(path)?;
     #[cfg(unix)]
     {

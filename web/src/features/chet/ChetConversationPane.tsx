@@ -27,6 +27,7 @@ import {
   chetPause,
 } from "./chetLifecycle";
 import { ChetStoppedMask } from "./ChetStoppedMask";
+import type { ChetOpenedSessions } from "./ChetOpenedSessionCard";
 import { ChetTimeline } from "./ChetTimelineView";
 import { savedTurnsNotYetLoaded } from "./chetTimeline";
 import type { ChetConversation, ChetLifecycleFailure } from "./useChetConversation";
@@ -54,6 +55,7 @@ export function ChetConversationPane({
   scrollKey,
   branchHeader,
   onBranch,
+  opened,
 }: {
   controller: CodexVoiceSessionController;
   chet: ChetConversation;
@@ -66,6 +68,8 @@ export function ChetConversationPane({
   suppressNetworkReadErrors?: boolean;
   /** Validated IDs of Groups currently pinned to this Chet, counted toward the per-message limit. */
   linkedGroupIds?: readonly string[];
+  /** Sessions Chet opened from this conversation. */
+  opened?: ChetOpenedSessions;
   onReviewRecovery(owners: ProcessRecoveryOwner[]): void;
   /** Opens a local Working Group when a @group chip is clicked. */
   onOpenGroup?: (groupId: string) => void;
@@ -258,6 +262,7 @@ export function ChetConversationPane({
           items={chet.items}
           briefings={chet.personal.data?.briefings}
           lookAroundReports={chet.personal.data?.look_around?.reports}
+          opened={opened}
           receipts={chet.personal.data?.receipts}
           receiptBusy={chet.personal.busy}
           onRestoreReceipt={chet.personal.restore}
