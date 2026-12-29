@@ -2401,6 +2401,16 @@ export function ChatTab({
                   directMember
                     ? (id) => {
                         if (taskView) closeTaskView();
+                        if (id === directMember.id) {
+                          selectGroupMessagesTab(selectedGroupId);
+                          const cur = useComposerStore
+                            .getState()
+                            .toText.split(",")
+                            .map((item) => item.trim())
+                            .filter(Boolean);
+                          if (cur.includes(id)) toggleRecipient(id);
+                          return;
+                        }
                         const isLocalTabActor = runtimeActors.some(
                           (actor) => actor.id === id && actor.enabled !== false,
                         );

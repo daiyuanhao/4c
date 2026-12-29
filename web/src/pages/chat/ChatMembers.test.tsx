@@ -34,6 +34,7 @@ describe("ChatMembers invite entry", () => {
   let host: HTMLDivElement;
   let header: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
+  const previousComposer = useComposerStore.getState();
   const previousGroup = useGroupStore.getState();
   const previousModal = useModalStore.getState();
   const previousUI = useUIStore.getState();
@@ -57,6 +58,7 @@ describe("ChatMembers invite entry", () => {
     await act(async () => root.unmount());
     host.remove();
     header.remove();
+    useComposerStore.setState(previousComposer, true);
     useGroupStore.setState(previousGroup, true);
     useModalStore.setState(previousModal, true);
     useUIStore.setState(previousUI, true);
@@ -510,5 +512,99 @@ describe("ChatMembers invite entry", () => {
     expect(onSelect).toHaveBeenNthCalledWith(1, "ethanai-developer");
     expect(onSelect).toHaveBeenNthCalledWith(2, "design");
     expect(useComposerStore.getState().toText).toBe("");
+  });
+
+  it("deselects an already-selected member on re-click while keeping other recipients and draft text", async () => {
+    const sharedGroup = {
+      handle: "dyhsmacboo",
+      owner: true,
+      read_only: false,
+      people: [],
+      agents: [],
+    };
+    const localActors: Actor[] = [
+      { id: "antigravity-1", title: "antigravity-1", runtime: "antigravity", enabled: true },
+      { id: "codex-1", title: "codex-1", runtime: "codex", enabled: true },
+    ];
+    useComposerStore.setState({
+      activeGroupId: "g-toggle",
+      toText: "antigravity-1",
+      composerText: "keep this draft",
+      composerAgentMentionTokens: [
+        { scope: "selected", actorId: "antigravity-1", token: "@antigravity-1", start: 0, end: 14 },
+      ],
+      replyTarget: null,
+      destGroupId: "",
+    });
+    useGroupStore.setState({
+      selectedGroupId: "g-toggle",
+      groupDoc: { group_id: "g-toggle", shared_group: sharedGroup },
+    });
+
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-toggle"
+          actors={localActors}
+          header={header}
+          compact={false}
+          canSelect
+          selected={["antigravity-1"]}
+          composer={createRef<HTMLTextAreaElement>()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const agyBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("antigravity-1"),
+    )!;
+    const codexBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+      el.textContent?.includes("codex-1"),
+    )!;
+    expect(agyBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(agyBtn.getAttribute("title")).toBe("memberList.deselect");
+    expect(codexBtn.getAttribute("title")).toBe("memberList.select");
+
+    // 再次点击已选中的成员：取消选中并保留草稿
+    await act(async () => agyBtn.click());
+    expect(useComposerStore.getState().toText).toBe("");
+    expect(useComposerStore.getState().composerText).toBe("keep this draft");
+    expect(useComposerStore.getState().composerAgentMentionTokens).toEqual([]);
+
+    // 多选收件人时，再次点击其中之一仅移除该收件人
+    useComposerStore.setState({ toText: "antigravity-1, codex-1" });
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-toggle"
+          actors={localActors}
+          header={header}
+          compact={false}
+          canSelect
+          selected={["antigravity-1", "codex-1"]}
+          composer={createRef<HTMLTextAreaElement>()}
+        />,
+      );
+    });
+    await act(async () => agyBtn.click());
+    expect(useComposerStore.getState().toText).toBe("codex-1");
+
+    // 点击未选中的成员仍然切换为该收件人
+    await act(async () => {
+      root.render(
+        <ChatMembers
+          groupId="g-toggle"
+          actors={localActors}
+          header={header}
+          compact={false}
+          canSelect
+          selected={["codex-1"]}
+          composer={createRef<HTMLTextAreaElement>()}
+        />,
+      );
+    });
+    await act(async () => agyBtn.click());
+    expect(useComposerStore.getState().toText).toBe("antigravity-1");
   });
 });
