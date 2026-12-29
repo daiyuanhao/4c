@@ -31,6 +31,7 @@ import {
   shouldUseVirtualizedMessageList,
   VIRTUAL_OVERSCAN_ROWS,
   wasAtBottomBeforeContentChange,
+  wasAtEndBeforeResize,
 } from "./virtualMessageListHelpers";
 import {
   getCorrectedScrollTopForAnchor,
@@ -680,6 +681,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   const [shortForHistory, setShortForHistory] = useState(false);
   const previousScrollLayout = useRef<{
     height: number;
+    contentHeight: number;
     bottomInset: number;
     hidden?: boolean;
   } | null>(null);
@@ -688,12 +690,34 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       scheduleForceStickToBottom();
     }
   });
+  // A list at its end stays there within the frame that changes its size. Waiting for the
+  // scheduled scroll would first show new messages behind the composer, then jump.
+  const keepEndInView = useEffectEvent((el: HTMLDivElement) => {
+    const previous = previousScrollLayout.current;
+    if (
+      !previous ||
+      previous.hidden ||
+      prevResetKeyRef.current !== resetKey ||
+      contextWindow ||
+      !didInitialScrollRef.current ||
+      followModeRef.current !== "follow"
+    )
+      return;
+    const end = el.scrollHeight - el.clientHeight;
+    if (!wasAtEndBeforeResize({ ...previous, scrollTop: el.scrollTop, end })) return;
+    // A request may be taller than the page; its own follow decides which part to show.
+    const tail = displayMessages.at(-1);
+    const reply = tail && !readOnly ? pendingReplyView(tail) : null;
+    if (reply?.state === "pending" || reply?.state === "unknown") return;
+    if (end - el.scrollTop >= 1) el.scrollTop = end;
+  });
   useLayoutEffect(() => {
     const el = parentRef.current;
     if (!el) return;
     const measure = () => {
       const height = el.clientHeight;
       if (height > 0) {
+        keepEndInView(el);
         // Viewport height and the dock's measured tail room can change the end
         // of the list without any change to the messages. So can a list shown
         // again after another view or a zoom hid it: messages that arrived
@@ -705,7 +729,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         ) {
           followResizedLayout();
         }
-        previousScrollLayout.current = { height, bottomInset };
+        previousScrollLayout.current = { height, contentHeight: el.scrollHeight, bottomInset };
       } else if (previousScrollLayout.current) {
         previousScrollLayout.current = { ...previousScrollLayout.current, hidden: true };
       }

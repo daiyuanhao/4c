@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { LedgerEvent } from "../types";
-import { isAdjacentReply, shouldSuppressDirectRoute } from "./virtualMessageListHelpers";
+import {
+  isAdjacentReply,
+  shouldSuppressDirectRoute,
+  wasAtEndBeforeResize,
+} from "./virtualMessageListHelpers";
 
 describe("shouldSuppressDirectRoute", () => {
   const userToDesign: LedgerEvent = {
@@ -55,5 +59,30 @@ describe("shouldSuppressDirectRoute", () => {
     };
     expect(isAdjacentReply(userToDesign, reply)).toBe(true);
     expect(isAdjacentReply(userToAll, reply)).toBe(false);
+  });
+});
+
+describe("wasAtEndBeforeResize", () => {
+  const before = { height: 600, contentHeight: 1600 };
+
+  it("keeps the end when a message arrives or the composer grows", () => {
+    expect(wasAtEndBeforeResize({ ...before, scrollTop: 1000, end: 1220 })).toBe(true);
+    expect(wasAtEndBeforeResize({ ...before, scrollTop: 1000, end: 1057 })).toBe(true);
+  });
+
+  it("keeps the end when a sent draft makes the page taller", () => {
+    // The browser first pulls the offset back to the new, nearer end.
+    expect(wasAtEndBeforeResize({ ...before, scrollTop: 943, end: 943 })).toBe(true);
+  });
+
+  it("leaves a reader who is further up in place", () => {
+    expect(wasAtEndBeforeResize({ ...before, scrollTop: 900, end: 1220 })).toBe(false);
+    expect(wasAtEndBeforeResize({ ...before, scrollTop: 0, end: 943 })).toBe(false);
+  });
+
+  it("starts at the end of a list that did not fill the page", () => {
+    expect(wasAtEndBeforeResize({ height: 600, contentHeight: 400, scrollTop: 0, end: 90 })).toBe(
+      true,
+    );
   });
 });
