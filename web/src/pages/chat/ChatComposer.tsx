@@ -98,6 +98,7 @@ import {
   startComposerHistory,
   type ComposerHistorySession,
 } from "./chatComposerHistory";
+import { prepareMarkdownRenderer } from "../../components/markdownRendererLoader";
 import { useComposerStore } from "../../stores/useComposerStore";
 
 const SLASH_COMMAND_PAGE_SIZE = 8;
@@ -302,6 +303,9 @@ export function ChatComposer({
   const composerText = useComposerStore((s) => s.composerText);
   const isWebAdmin = useUIStore((s) => s.isWebAdmin);
   const webReadOnly = useUIStore((s) => s.webReadOnly);
+  useEffect(() => {
+    if (selectedGroupId && !webReadOnly) prepareMarkdownRenderer();
+  }, [selectedGroupId, webReadOnly]);
   const composerHistoryRef = useRef<ComposerHistorySession | null>(null);
   const [mentionComposing, setMentionComposing] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);

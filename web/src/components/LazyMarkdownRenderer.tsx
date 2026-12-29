@@ -1,9 +1,6 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHighlight";
-
-const MarkdownRenderer = lazy(() =>
-  import("./MarkdownRenderer").then((module) => ({ default: module.MarkdownRenderer })),
-);
+import { getMarkdownRenderer } from "./markdownRendererLoader";
 
 type LazyMarkdownRendererProps = {
   content: string;
@@ -34,6 +31,7 @@ export function LazyMarkdownRenderer({
   pathRoot,
   onBringToTerminal,
 }: LazyMarkdownRendererProps) {
+  const [MarkdownRenderer] = useState(getMarkdownRenderer);
   return (
     <Suspense fallback={fallback}>
       <MarkdownRenderer
