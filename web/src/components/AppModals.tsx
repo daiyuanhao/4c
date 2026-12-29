@@ -1954,6 +1954,7 @@ export function AppModals({
         isOpen={modals.addActor}
         isDark={isDark}
         busy={busy}
+        sharedHandle={sharedGroup?.handle}
         hasForeman={!!memberHandle || hasForeman}
         runtimes={runtimes}
         suggestedActorId={suggestedActorId}

@@ -4,6 +4,7 @@ import { ComposerTriggerMenu } from "./ComposerTriggerMenu";
 import { ComposerSendControl } from "./ComposerSendControl";
 import { ComposerTypingPlaceholder } from "./ComposerTypingPlaceholder";
 import { ComposerResizeHandle } from "./ComposerResizeHandle";
+import { ChetWaitingNotice } from "./ChetWaitingNotice";
 import { ComposerFailedSends } from "./ComposerFailedSends";
 import { useComposerHeightResize } from "./useComposerHeightResize";
 
@@ -301,7 +302,6 @@ export function ChatComposer({
   // The draft text is owned here, not by ChatTab: only the composer needs a
   // re-render per keystroke.
   const composerText = useComposerStore((s) => s.composerText);
-  const isWebAdmin = useUIStore((s) => s.isWebAdmin);
   const webReadOnly = useUIStore((s) => s.webReadOnly);
   useEffect(() => {
     if (selectedGroupId && !webReadOnly) prepareMarkdownRenderer();
@@ -1237,6 +1237,7 @@ export function ChatComposer({
         )}
       >
         <ComposerFailedSends groupId={selectedGroupId} isDark={isDark} />
+        <ChetWaitingNotice groupId={selectedGroupId} actors={actors} />
 
         {replyTarget && (
           <ComposerReplyBar
@@ -1332,7 +1333,6 @@ export function ChatComposer({
               sharedPeople={sharedPeople}
               sharedAgents={sharedAgents}
               sharedNames={sharedChat ? memberNames : undefined}
-              allowChet={isWebAdmin === true && (!destGroupId || destGroupId === selectedGroupId)}
               selectedGroupActorsHydrating={selectedGroupActorsHydrating}
               toTokens={toTokens}
               unavailableRecipients={visibleUnavailableRecipients}

@@ -377,7 +377,7 @@ it("uses consistent shared-group names in recipient chips and reply headers with
     const buttons = () => [
       ...host.querySelectorAll<HTMLButtonElement>(row + " button[aria-pressed]"),
     ];
-    const order = ["@all", "@foreman", "@peers", "@chet", "@开发", "@测试"];
+    const order = ["@all", "@foreman", "@peers", "@开发", "@测试"];
     expect(buttons().map((button) => button.textContent)).toEqual(order);
     const local = buttons().find((button) => button.textContent === "@开发")!;
     expect(selected()).toEqual([]);

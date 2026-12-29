@@ -10,6 +10,7 @@ use std::{
     path::PathBuf,
     sync::{Mutex, OnceLock},
 };
+use tokio::runtime::Handle;
 
 pub type Reply = BoxFuture<'static, Result<Value, String>>;
 static HANDLER: OnceLock<fn(HomeLayout, Value) -> Reply> = OnceLock::new();
@@ -27,9 +28,28 @@ pub(crate) fn enabled() -> bool {
 // has not yet been relaunched. Chat replication can proceed meanwhile.
 static RESTORING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
+// Members woken by a message start on delivery threads, which have no runtime of their own.
+static RUNTIME: LastRuntime = LastRuntime(Mutex::new(None));
+
+/// The runtime of the daemon running now. One started later in this process replaces it.
+struct LastRuntime(Mutex<Option<Handle>>);
+
+impl LastRuntime {
+    fn remember(&self) {
+        if let Ok(runtime) = Handle::try_current() {
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(runtime);
+        }
+    }
+
+    fn get(&self) -> Option<Handle> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 pub(crate) struct Restoring(PathBuf);
 
 pub(crate) fn restoring(home: &HomeLayout) -> Restoring {
+    RUNTIME.remember();
     let path = home.root().to_owned();
     RESTORING
         .lock()
@@ -47,12 +67,13 @@ impl Drop for Restoring {
     }
 }
 
-// Like the device-session host, called from blocking daemon dispatch.
+// Called from blocking daemon dispatch and from delivery threads.
 pub(crate) fn call(home: &HomeLayout, body: Value) -> Result<Value, OpError> {
     let handler = HANDLER
         .get()
         .ok_or_else(|| OpError::new("workspace_unavailable", "Workspace host unavailable"))?;
-    let runtime = tokio::runtime::Handle::try_current()
+    let runtime = Handle::try_current()
+        .or_else(|error| RUNTIME.get().ok_or(error))
         .map_err(|e| OpError::new("workspace_unavailable", e.to_string()))?;
     tokio::task::block_in_place(|| runtime.block_on(handler(home.clone(), body)))
         .map_err(|error| OpError::new("workspace_error", error))
@@ -127,5 +148,23 @@ pub(crate) fn retire(home: &HomeLayout, wire: &str) {
         && let Err(err) = call(home, json!({"action":"retire","wire":wire}))
     {
         tracing::warn!(%wire,error=%err.message,"will retry folder cleanup");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_later_daemon_in_this_process_replaces_the_runtime() {
+        let last = LastRuntime(Mutex::new(None));
+        for turn in 0..2 {
+            let runtime = tokio::runtime::Runtime::new().expect("runtime");
+            runtime.block_on(async { last.remember() });
+            // As on a delivery thread: outside any runtime.
+            let handle = last.get().expect("remembered");
+            let task = handle.spawn(async move { turn });
+            assert_eq!(handle.block_on(task).expect("a live runtime"), turn);
+        }
     }
 }

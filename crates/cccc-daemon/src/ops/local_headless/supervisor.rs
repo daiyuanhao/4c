@@ -459,8 +459,7 @@ fn attach_with_diagnostics(
     let app = Arc::new(app);
     let workspace = super::super::actor_runtime::LaunchWorkspace::capture(group, actor, &cwd);
     let scope = workspace.clone().for_actor(actor);
-    let prompt =
-        cccc_core::system_prompt::render_session_with_scope(home, group, actor, scope.as_ref());
+    let prompt = super::super::actor_runtime::launch_prompt(home, group, actor, scope.as_ref());
     let usage_scope_key = super::super::usage_limits::actor_account_scope(
         home,
         &group.group_id,

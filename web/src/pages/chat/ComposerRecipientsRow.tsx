@@ -19,7 +19,6 @@ interface ComposerRecipientsRowProps {
   sharedPeople?: SharedGroupPerson[];
   sharedAgents?: SharedGroupAgent[];
   sharedNames?: ReadonlyMap<string, string>;
-  allowChet?: boolean;
   selectedGroupActorsHydrating?: boolean;
   toTokens: string[];
   unavailableRecipients?: string[];
@@ -36,7 +35,6 @@ export const ComposerRecipientsRow = memo(function ComposerRecipientsRow({
   sharedPeople = [],
   sharedAgents = [],
   sharedNames,
-  allowChet = false,
   selectedGroupActorsHydrating,
   toTokens,
   unavailableRecipients = [],
@@ -51,7 +49,8 @@ export const ComposerRecipientsRow = memo(function ComposerRecipientsRow({
     "@all",
     "@foreman",
     "@peers",
-    ...(allowChet || toTokens.includes(CHET_SELECTOR) ? [CHET_SELECTOR] : []),
+    // Not offered: with several Chets it is unclear which one. Shown once a message is for it.
+    ...(toTokens.includes(CHET_SELECTOR) ? [CHET_SELECTOR] : []),
   ];
   const remoteIds = new Set(sharedAgents.map((agent) => agent.id));
   // Keep this device's shortcuts in reach even when many other people join.

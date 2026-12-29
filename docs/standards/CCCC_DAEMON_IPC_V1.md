@@ -916,6 +916,36 @@ finishes first. A session whose Runtime starts without its own earlier
 transcript gets up to 48 KiB of the newest conversation text with its first
 input; messages that look like they hold a credential are left out.
 
+The user can bring any Chet into a Group as an ordinary Actor with a session of
+its own. Only `by:"user"` may do so; the record of which Chet a member is stays in
+`state/chets/members.json`, keyed by Group, Actor and Actor generation, and never
+in the Group document.
+
+- `chet_member_add { group_id, chet, title, default_scope_key?, memory_when_shared? }`: `chet` is empty for the first Chet.
+  Copies its Runtime settings and private environment to the new Actor, which
+  keeps its own from then on. Its sessions start with the
+  Chet's `SOUL.md`, `GOALS.md` and `MEMORY.md`; in a shared Group only `SOUL.md`,
+  unless `memory_when_shared`. `files` in the result lists each `{ file, state }`:
+  `empty`, `included`, `cut`, `withheld` (it looks like it holds a credential),
+  `too_long` (over 64 KB) or `unreadable` (also when it is not a regular file).
+  The title
+  `chet` is refused with `chet_name_reserved`, also in a later `actor_update`.
+- `chet_members_resume { group_id }`: end the wait of every Chet in the Group.
+- `chet_members_release { chet }`: stop a Chet's members, remove the private
+  variables copied to them and make them ordinary ones, before the Chet is deleted.
+
+`actor_remove` of such a member is refused for agents, a Foreman included.
+
+`actor_list` marks such a member with `chet: { id, name, waiting }`. After 20
+messages in a row that no person wrote, `waiting` is true: new ones stay unread
+in the Group, a local `system.notify` with `context.kind` `chet_member_waiting`
+tells the user, and `message_deliver` from an agent returns `delivery_blocked`.
+A message from this computer's user to any Chet of the Group, or
+`chet_members_resume`, starts all their counts over and delivers what was held. A
+message from a person on another computer does so only for the Chets it addresses.
+A count is kept on the member's own computer; it is not a hop count for the whole
+shared Group.
+
 The storage identity used to match a saved session MUST come from the
 daemon's launch environment. It is checked again on resume. A stale
 configuration, unconfirmed holder or lost reply MUST NOT cause an automatic

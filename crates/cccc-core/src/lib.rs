@@ -29,6 +29,7 @@ pub mod chet_children;
 pub mod chet_history;
 pub mod chet_home;
 pub mod chet_linked_groups;
+pub mod chet_members;
 pub mod chet_personal;
 pub mod chet_sessions;
 pub mod chets;

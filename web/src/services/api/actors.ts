@@ -280,6 +280,47 @@ export async function addActor(
   }
 }
 
+export type ChetMemberFile = {
+  file: string;
+  state: "empty" | "included" | "cut" | "too_long" | "withheld" | "unreadable";
+};
+
+/** `files` says how much of each of the Chet's own files came along. */
+export async function addChetMember(
+  groupId: string,
+  member: {
+    /** Empty for the first Chet. */
+    chet: string;
+    title: string;
+    /** Empty to follow the Group's folder. */
+    default_scope_key: string;
+    memory_when_shared: boolean;
+  },
+) {
+  invalidateGroupActorsReads(groupId);
+  try {
+    return await apiJson<{ actor: Actor; files: ChetMemberFile[] }>(
+      `/api/v1/groups/${encodeURIComponent(groupId)}/chet_members`,
+      { method: "POST", body: JSON.stringify(member) },
+    );
+  } finally {
+    invalidateGroupActorsReads(groupId);
+  }
+}
+
+/** Let the waiting Chets of a Group take the messages they held. */
+export async function resumeChetMembers(groupId: string) {
+  invalidateGroupActorsReads(groupId);
+  try {
+    return await apiJson<{ resumed: string[] }>(
+      `/api/v1/groups/${encodeURIComponent(groupId)}/chet_members/resume`,
+      { method: "POST" },
+    );
+  } finally {
+    invalidateGroupActorsReads(groupId);
+  }
+}
+
 export async function updateActor(
   groupId: string,
   actorId: string,

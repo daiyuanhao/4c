@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AddChetMemberPanel } from "../../../features/chet/AddChetMemberPanel";
 import { LocalSessionsPicker } from "../../../features/localSessions/LocalSessionsPicker";
 import { resolveFallbackSelectionRuntime } from "../../../features/runtimeSwitch/fallbackDefaultProfile";
 import { FallbackProfileField } from "../../../features/runtimeSwitch/FallbackProfileField";
-import { RuntimeCategoryPicker } from "../../../features/runtimeSwitch/RuntimeCategoryPicker";
+import {
+  RuntimeCategoryPicker,
+  type MemberSource,
+} from "../../../features/runtimeSwitch/RuntimeCategoryPicker";
 import { useFallbackWorkspaceTrust } from "../../../features/runtimeSwitch/useFallbackWorkspaceTrust";
 import { useChatObscuringView } from "../../../hooks/useChatObscuringView";
 import { useModalA11y } from "../../../hooks/useModalA11y";
@@ -55,6 +59,8 @@ import {
 } from "./types";
 import { useAcpPlugins } from "./useAcpPlugins";
 
+type CreateTab = "managed" | "web" | "existing" | "chet";
+
 function CreateActorRuntimeCategoryPicker({
   value,
   existingAllowed,
@@ -62,25 +68,33 @@ function CreateActorRuntimeCategoryPicker({
   existingBusy,
   onChange,
 }: {
-  value: "managed" | "web" | "existing";
+  value: CreateTab;
   existingAllowed: boolean;
   busy: boolean;
   existingBusy: boolean;
-  onChange: (value: "managed" | "web" | "existing") => void;
+  onChange: (value: CreateTab) => void;
 }) {
   const { t } = useTranslation("actors");
   const category = value === "existing" ? "native" : value;
   const switchingAwayBusy =
-    value === "existing" && existingBusy ? t("layout:localSessions.joining") : undefined;
+    existingBusy && value === "existing"
+      ? t("layout:localSessions.joining")
+      : existingBusy && value === "chet"
+        ? t("adding")
+        : undefined;
   const busyReason = busy ? t("adding") : switchingAwayBusy;
   return (
-    <RuntimeCategoryPicker
+    <RuntimeCategoryPicker<MemberSource>
       value={category}
       current={category}
       canSwitch={existingAllowed}
+      choices={
+        existingAllowed ? ["managed", "native", "web", "chet"] : ["managed", "native", "web"]
+      }
       disabledReasons={{
         managed: busyReason,
         web: busyReason,
+        chet: busyReason,
         native: !existingAllowed ? t("runtimeSwitch.notAdmin") : busy ? t("adding") : undefined,
       }}
       onChange={(next) => onChange(next === "native" ? "existing" : next)}
@@ -132,9 +146,10 @@ export function CreateActorConfigModal({
   onCancel,
   onSelectGroup,
   initialExistingSessions = false,
+  sharedHandle,
 }: CreateActorConfigProps) {
   const { t } = useTranslation("actors");
-  const [createTab, setCreateTab] = useState<"managed" | "web" | "existing">(() => {
+  const [createTab, setCreateTab] = useState<CreateTab>(() => {
     if (initialExistingSessions) return "existing";
     return isWebModelRuntime(runtime) ? "web" : "managed";
   });
@@ -145,8 +160,10 @@ export function CreateActorConfigModal({
   );
   const canJoinNative = useUIStore((state) => state.isWebAdmin === true && !state.webReadOnly);
   const existingAllowed = canJoinNative && Boolean(groupId);
-  const activeCreateTab = !existingAllowed && createTab === "existing" ? "managed" : createTab;
+  const activeCreateTab =
+    !existingAllowed && (createTab === "existing" || createTab === "chet") ? "managed" : createTab;
   const existingActive = existingAllowed && activeCreateTab === "existing";
+  const chetActive = existingAllowed && activeCreateTab === "chet";
   const { modalRef } = useModalA11y(isOpen, onCancel);
   useChatObscuringView(isOpen);
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(() => initialRuntimeMode(runtime));
@@ -414,10 +431,11 @@ export function CreateActorConfigModal({
   };
 
   const handleTabChange = (nextId: string) => {
-    const next = nextId as "managed" | "web" | "existing";
+    const next = nextId as CreateTab;
     if (next === createTab) return;
     const restoreSourceFocus = () => {
-      if (next !== "existing" && createTab !== "existing") return;
+      const ownPanel = (tab: CreateTab) => tab === "existing" || tab === "chet";
+      if (!ownPanel(next) && !ownPanel(createTab)) return;
       setTimeout(() => {
         [
           ...document.querySelectorAll<HTMLElement>(
@@ -429,16 +447,18 @@ export function CreateActorConfigModal({
       }, 0);
     };
 
-    if (next === "existing") {
-      createDrafts.current[createCategory] = {
-        runtime,
-        command,
-        useDefaultCommand,
-        runtimeMode,
-        useProfile,
-        profileId,
-      };
-      setCreateTab("existing");
+    if (next === "existing" || next === "chet") {
+      if (createTab === "managed" || createTab === "web") {
+        createDrafts.current[createCategory] = {
+          runtime,
+          command,
+          useDefaultCommand,
+          runtimeMode,
+          useProfile,
+          profileId,
+        };
+      }
+      setCreateTab(next);
       restoreSourceFocus();
       return;
     }
@@ -717,7 +737,7 @@ export function CreateActorConfigModal({
       panelClassName={ACTOR_MODAL_CREATE_PANEL_CLASS}
       modalRef={modalRef}
       footerActions={
-        existingActive ? undefined : (
+        existingActive || chetActive ? undefined : (
           <>
             {error ? (
               <div className="mb-3 flex items-start justify-between gap-3" role="alert">
@@ -809,7 +829,31 @@ export function CreateActorConfigModal({
             </div>
           </div>
         ) : null}
-        <div className={existingActive && groupId ? "hidden" : "contents"}>{formPanelContent}</div>
+        {chetActive && groupId ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="shrink-0 px-4 pt-4 sm:px-5">
+              <CreateActorRuntimeCategoryPicker
+                value={activeCreateTab}
+                existingAllowed={existingAllowed}
+                busy={busy === "actor-add"}
+                existingBusy={existingBusy}
+                onChange={handleTabChange}
+              />
+            </div>
+            <AddChetMemberPanel
+              scopes={attachedScopes}
+              activeScopeKey={activeScopeKey}
+              onScopeAttached={onScopeAttached}
+              groupId={groupId}
+              handle={sharedHandle}
+              onBusyChange={setExistingBusy}
+              onClose={handleCancel}
+            />
+          </div>
+        ) : null}
+        <div className={(existingActive || chetActive) && groupId ? "hidden" : "contents"}>
+          {formPanelContent}
+        </div>
       </div>
       <PendingJumpNotice />
     </ModalFrame>

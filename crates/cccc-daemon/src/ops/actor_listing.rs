@@ -197,6 +197,7 @@ fn list_snapshot(
     } else {
         BTreeMap::new()
     };
+    let chets = super::chet_members::records(home);
     group
         .actors
         .iter()
@@ -252,6 +253,11 @@ fn list_snapshot(
                     "usage_limits".into(),
                     super::usage_limits::actor_field(home, &group.group_id, &actor),
                 );
+                if let Some(chet) =
+                    super::chet_members::field(home, &chets, &group.group_id, &actor)
+                {
+                    object.insert("chet".into(), chet);
+                }
                 if actor.runtime.is_web_model() {
                     object.extend(web_model_queue_fields(home, group, &actor)?);
                 }

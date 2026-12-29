@@ -2,25 +2,28 @@ import { useTranslation } from "react-i18next";
 import { classNames } from "../../utils/classNames";
 import type { RuntimeCategory } from "./runtimeCategory";
 
-export function RuntimeCategoryPicker({
+/** Creating a member can also bring in a Chet. */
+export type MemberSource = RuntimeCategory | "chet";
+
+export function RuntimeCategoryPicker<Source extends MemberSource = RuntimeCategory>({
   value,
   current,
   canSwitch,
-  choices = ["managed", "native", "web"],
+  choices = ["managed", "native", "web"] as unknown as readonly Source[],
   disabled,
   disabledReasons,
   onChange,
 }: {
-  value: RuntimeCategory;
-  current: RuntimeCategory;
+  value: Source;
+  current: Source;
   canSwitch: boolean;
-  choices?: readonly RuntimeCategory[];
+  choices?: readonly Source[];
   disabled?: boolean;
-  disabledReasons?: Partial<Record<RuntimeCategory, string | undefined>>;
-  onChange: (value: RuntimeCategory) => void;
+  disabledReasons?: Partial<Record<Source, string | undefined>>;
+  onChange: (value: Source) => void;
 }) {
   const { t } = useTranslation("actors");
-  const unavailable = (choice: RuntimeCategory) =>
+  const unavailable = (choice: Source) =>
     !canSwitch && choice !== current && (choice === "native" || current === "native");
   return (
     <div data-actor-choice-panel>

@@ -102,5 +102,16 @@ pub(crate) fn displayed_scope(scope: EffectiveScope) -> EffectiveScope {
 
 pub(crate) fn session_prompt(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> String {
     let scope = effective_scope(group, Some(actor));
-    cccc_core::system_prompt::render_session_with_scope(home, group, actor, scope.as_ref())
+    launch_prompt(home, group, actor, scope.as_ref())
+}
+
+/// The launch text for a session whose workspace is known already.
+pub(crate) fn launch_prompt(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    scope: Option<&EffectiveScope>,
+) -> String {
+    let prompt = cccc_core::system_prompt::render_session_with_scope(home, group, actor, scope);
+    crate::ops::chet_members::with_instructions(home, group, actor, prompt)
 }

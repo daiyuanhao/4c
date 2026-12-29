@@ -623,7 +623,8 @@
     "notDetected": "未检测到",
     "command": "启动命令",
     "notAdmin": "只有管理员可以接入原生会话或解除关联。",
-    "managedChangeRequiresAdmin": "只有管理员可以切换运行时。"
+    "managedChangeRequiresAdmin": "只有管理员可以切换运行时。",
+    "chet": "Chet"
   },
   "workingDirectory": "工作目录",
   "followGroupDirectory": "跟随工作组",
@@ -752,5 +753,24 @@
     "requiredError": "请先在 ~/.cccc/acp-plugins/*.yaml 配置并选择一个 ACP 插件。",
     "selectRequiredReason": "请先选择一个 ACP 插件",
     "commandMissingReason": "未检测到插件命令"
+  },
+  "chetMember": {
+    "pick": "选哪个 Chet",
+    "name": "群里的名字",
+    "defaultName": "我的 Chet",
+    "nameOf": "{{handle}} 的 Chet",
+    "nameReserved": "「Chet」指你自己的 Chet，请换个名字。",
+    "hint": "它在群里单独开一个会话，带上任务、灵魂和记忆，不带私聊。运行时设置和私有环境变量会复制过来，之后各改各的。",
+    "leads": "它是你在这个群的第一个成员，可以添加、启停和移除你的其他成员。",
+    "gone": "这个 Chet 已被删除，请重新选一个。",
+    "submit": "加进群",
+    "hintShared": "它在群里单独开一个会话，带上灵魂，不带私聊。运行时设置和私有环境变量会复制过来，之后各改各的。",
+    "memory": "带上任务和记忆",
+    "memoryHint": "群里的同事能和它聊，可能问出里面的内容。",
+    "joined": "{{name}} 已进群。",
+    "fileWithheld": "{{file}} 里像是有密钥，没有带上。",
+    "fileCut": "{{file}} 太长，只带了前 8000 个字。",
+    "fileTooLong": "{{file}} 超过 64 KB，没有带上。",
+    "fileUnreadable": "{{file}} 读不出来，没有带上。"
   }
 }

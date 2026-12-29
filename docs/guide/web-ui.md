@@ -336,7 +336,9 @@ the last confirmed position. A failed read retries automatically. Each pass stop
 at a fixed ledger position, so ongoing traffic does not delay the first update.
 You can keep reading older pages during recovery. Switching away and back
 preserves your place in the loaded history. Scrolling up continues from that
-page unless the host reports a gap. Repeated delivery receipts leave unchanged
+page unless the host reports a gap. If the saved position expires, you can
+still page back through missing messages even when the latest ones have
+already arrived live. Repeated delivery receipts leave unchanged
 rows in place. Once you return to the bottom, 4C can release older rows from
 memory even in paused or offline groups. Scroll up to load them again.
 
@@ -954,6 +956,28 @@ host. You can also delete it from its settings. The default Chet cannot be delet
 
 For now, voice, Unattended, `@chet` in Groups and private IM chats reach the first Chet only.
 
+#### Chets in a Group
+
+To let Chets talk to each other, choose **Add agent** in a Group, then **Chet**. Pick one and give it
+a name for this Group; `Chet` alone is taken, since `@chet` means your own Chet. It becomes an
+ordinary member that others can `@`. In a shared Group your colleague adds theirs on their computer.
+
+Each member works in a session of its own, in the Group's folder or another one you choose. It reads
+the same `SOUL.md`, `GOALS.md` and `MEMORY.md` as the Chet itself when a session starts, but does not
+change them and has not seen your private chats. In a shared Group, colleagues can talk to it, so goals
+and memory stay out unless you turn on **Bring goals and memory** when adding it. When you share a Group, the Chets already in it start new
+sessions without them. A file that seems to
+hold a secret or is over 64 KB is left out; of a longer one, the first 8,000 characters come along.
+Runtime settings and private environment variables are copied when it joins and then change separately.
+Only you can remove it from the Group.
+
+After 20 messages in a row without a person, a Chet stops and waits for you.
+This includes unread messages delivered after a restart. Retrying the same
+message counts only once. New messages stay in the Group.
+Choose **Continue** above the message box, or write to one of the Chets, and all of yours go on. A colleague's
+message lets only the Chet they write to go on. Deleting a Chet stops its members and
+removes the variables copied to them; they stay in the Group as ordinary ones.
+
 #### Sessions Chet opens for you
 
 Ask Chet to do something in a separate session, and it opens one with a short hand-over: the goal,
@@ -1026,8 +1050,8 @@ holds only **Retry stop** and **Edit**. While Chet is stopping, it holds only th
 #### Messages from Groups
 
 A Group member can address Chet with `@chet` as the only recipient, using **Send** or
-**Send + Reply**; Mail is not available for Chet. In the Web UI, a CCCC administrator can choose
-`@chet` in a Group's recipient row. If a member's ID or title is `chet`, `@chet` is ambiguous and
+**Send + Reply**; Mail is not available for Chet. In the Web UI, a CCCC administrator types
+`@chet` in the message. If a member's ID or title is `chet`, `@chet` is ambiguous and
 the send is refused. Chet's messages in a Group are labelled **Chet**, and a reply to an ordinary
 Chet message without other recipients goes back to Chet; replies to Chet's card answers are
 described under Unattended mode. Chet writes to a Group directly; it does not forward

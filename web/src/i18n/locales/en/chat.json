@@ -1645,5 +1645,10 @@
       "chetStopped": "{{name}} is stopped.",
       "other": "Something went wrong. Open the session to check."
     }
+  },
+  "chetWaiting": {
+    "text": "Waiting for you after many agent messages in a row: {{name}}.",
+    "separator": ", ",
+    "resume": "Continue"
   }
 }

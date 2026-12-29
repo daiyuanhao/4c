@@ -25,6 +25,7 @@ pub(crate) mod capabilities;
 mod chet_children;
 mod chet_group_wait;
 pub(crate) mod chet_history;
+mod chet_members;
 pub(crate) mod chet_proactive;
 pub(crate) mod codex_mcp;
 pub(crate) mod codex_voice_analyst;
@@ -146,6 +147,7 @@ pub(crate) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         capabilities::resolve_operation,
         chet_children::resolve_operation,
         chet_group_wait::resolve_operation,
+        chet_members::resolve_operation,
         chet_history::resolve_operation,
         messaging::resolve_operation,
         message_pins::resolve_operation,

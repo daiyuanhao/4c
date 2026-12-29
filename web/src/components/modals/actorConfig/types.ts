@@ -112,6 +112,8 @@ export interface EditActorConfigProps extends ActorConfigBaseProps {
 
 export interface CreateActorConfigProps extends ActorConfigBaseProps {
   mode: "create";
+  /** This instance's name in a shared Group. */
+  sharedHandle?: string;
   initialExistingSessions?: boolean;
   hasForeman: boolean;
   suggestedActorId: string;
