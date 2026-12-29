@@ -826,6 +826,12 @@
   "usageBar": {
     "signedInAs": "Signed in as {{email}}",
     "used": "Used",
+    "remaining": "Left",
+    "toggleMetricHint": "Switch between used and remaining quota",
+    "metricLabel": "Quota display mode",
+    "densityLabel": "Status bar detail level",
+    "compact": "Compact",
+    "detailed": "Detailed",
     "refresh": "Refresh usage",
     "passive": "Passive",
     "error": "Unavailable",
