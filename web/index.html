@@ -2,13 +2,13 @@
 <html lang="en" data-ui-style="preview">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#ebebea" />
+    <meta name="theme-color" content="#f3f3ef" />
     <script>
       (() => {
         const apply = (mode) => {
           document.documentElement.classList.add(mode);
           const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", mode === "dark" ? "#141415" : "#ebebea");
+          if (meta) meta.setAttribute("content", mode === "dark" ? "#141415" : "#f3f3ef");
         };
         const host = window.__ccccHostColorScheme;
         if (host === "light" || host === "dark") {
