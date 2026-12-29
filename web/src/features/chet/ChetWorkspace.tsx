@@ -40,6 +40,7 @@ import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetEditDialog } from "./ChetEditDialog";
 import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./ChetPersonalDialog";
 import { ChetHead } from "./ChetHead";
+import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
 import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
 import { ChetSubSessionPane } from "./ChetSubSessionPane";
@@ -501,6 +502,18 @@ export function ChetWorkspace({
       }
     : undefined;
 
+  const isChetWorkingNow = chet.working || controller.analystWorking;
+  const isChetVoiceActive = !further && controller.isEngaged && controller.target.kind === "chet";
+  const headerAvatarBehavior = resolveChetAvatarBehavior({
+    voiceActive: isChetVoiceActive,
+    voicePhase: controller.phase,
+    microphoneMuted: controller.microphoneMuted,
+    playbackBlocked: controller.playbackBlocked,
+    sleeping: chet.lifecycle === "stopped",
+    working: isChetWorkingNow,
+    failed: Boolean(controller.error),
+  });
+
   // 手机窄屏下开出多个会话时，将 Tab 栏挪到全宽二级条，避免与顶栏右侧「无人值守」挤成 60px 小缝。
   const showSessionTabs = chetSessions.supported && chetSessions.openSessions.length > 0;
   const mobileMultiSessionStrip =
@@ -557,9 +570,10 @@ export function ChetWorkspace({
               {voiceMenuKey}
               {!(isSmallScreen && showSessionTabs && !mobileMultiSessionStrip) ? (
                 <ChetHead
-                  size={isSmallScreen ? 16 : 32}
-                  working={chet.working || controller.analystWorking}
-                  className="shrink-0 max-[350px]:hidden md:h-7 md:w-7"
+                  size={isSmallScreen ? 18 : 24}
+                  state={headerAvatarBehavior.state}
+                  working={headerAvatarBehavior.working}
+                  className="shrink-0 max-[350px]:hidden"
                 />
               ) : null}
               {showSessionTabs && !mobileMultiSessionStrip ? (

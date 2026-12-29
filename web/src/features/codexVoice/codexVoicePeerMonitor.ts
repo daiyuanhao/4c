@@ -8,17 +8,21 @@ export class CodexVoicePeerMonitor {
     peer: RTCPeerConnection;
     audio: HTMLAudioElement;
     resumeAudio(): Promise<boolean>;
+    onRemoteStream?(stream: MediaStream): void;
     onPhase(phase: CodexVoicePhase): void;
     onFailure(code: string): void;
     isStopping(): boolean;
     isStarting(): boolean;
   }): void {
     this.close();
-    const { peer, audio, resumeAudio, onPhase, onFailure, isStopping, isStarting } = args;
+    const { peer, audio, resumeAudio, onRemoteStream, onPhase, onFailure, isStopping, isStarting } =
+      args;
     this.peer = peer;
     peer.ontrack = (event) => {
       if (this.peer !== peer || isStopping()) return;
-      audio.srcObject = event.streams[0] || new MediaStream([event.track]);
+      const remoteStream = event.streams[0] || new MediaStream([event.track]);
+      audio.srcObject = remoteStream;
+      onRemoteStream?.(remoteStream);
       void resumeAudio();
     };
     peer.onconnectionstatechange = () => {

@@ -316,20 +316,22 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
     [t],
   );
 
-  // Structured / ACP 模式下，按真实时间序穿插思考步骤与工具步骤，并对同路径重复读取自动折叠计数。
+  // Structured / ACP 模式下，实时流仅展示工具调用步骤（思考流输出期间不显示思考正文），并对同路径重复读取自动折叠计数。
   const liveTimelineSteps = useMemo<WorkTimelineStep[]>(() => {
     if (turn.mode !== "structured") return [];
     const sourceSteps =
       turn.timelineSteps.length > 0
         ? turn.timelineSteps
         : [...turn.completedTools, ...(turn.activeTool ? [turn.activeTool] : [])];
-    const mapped = sourceSteps.map((step) =>
-      inlineToolToTimelineStep(
-        step,
-        translator,
-        step.status === "running" || step === turn.activeTool,
-      ),
-    );
+    const mapped = sourceSteps
+      .filter((step) => step.kind !== "thinking")
+      .map((step) =>
+        inlineToolToTimelineStep(
+          step,
+          translator,
+          step.status === "running" || step === turn.activeTool,
+        ),
+      );
     return collapseRepeatedReadSteps(mapped);
   }, [translator, turn.activeTool, turn.completedTools, turn.mode, turn.timelineSteps]);
 
@@ -342,9 +344,6 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
     [turn.narrativeBlocks],
   );
   const smoothedMarkdown = useSmoothedStreamText(rawMarkdown, markdownContainerRef);
-  const hasTimelineThinking = liveTimelineSteps.some((step) => step.kind === "thinking");
-  // 若时间线中已按真实顺序穿插思考行，则顶部状态行不再重复折叠同一段思考文本。
-  const hasThoughtDisclosure = Boolean(turn.thoughtText) && !hasTimelineThinking;
   // 进入最终回复正文且工具/计划已停跑时，将 4 步实时时间线自动平滑收折进顶部单行摘要，
   // 落盘替换成 WorkRhythmBar 时做到 0px 跳动；若用户手动点开则尊重展开态并跨落盘记忆。
   const hasFinalStreamBody =
@@ -354,8 +353,8 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
   const timelineAutoCollapsed = liveTimelineSteps.length > 0 && hasFinalStreamBody;
   const timelineExpanded =
     liveTimelineSteps.length > 0 && (!timelineAutoCollapsed || thoughtExpanded);
-  const canToggleHeaderProcess = hasThoughtDisclosure || timelineAutoCollapsed;
-  const headerDisclosureExpanded = hasThoughtDisclosure ? thoughtExpanded : timelineExpanded;
+  const canToggleHeaderProcess = timelineAutoCollapsed;
+  const headerDisclosureExpanded = timelineExpanded;
 
   // 冷静节流仅作用于变化频繁的动作文本；耗时秒数直接拼接，保证计时顺畅不卡顿。
   const rawActionHeadline = useMemo(() => {
@@ -514,18 +513,6 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
                 </button>
               ) : null}
             </div>
-
-            {/* 思考过程折叠区：与落盘 WorkRhythmBar 共享 disclosureKey，限高独立滚动 */}
-            {hasThoughtDisclosure ? (
-              <SmoothDisclosure open={thoughtExpanded}>
-                <div
-                  className="mt-1 ml-1 max-h-60 overflow-y-auto border-l border-[var(--color-border-primary)] pl-2.5 pr-1 text-[11.5px] whitespace-pre-wrap break-words leading-5 text-[var(--color-text-tertiary)]"
-                  data-inline-live-thought
-                >
-                  {turn.thoughtText}
-                </div>
-              </SmoothDisclosure>
-            ) : null}
           </div>
 
           {/* Structured / ACP 实时直出「活体时间线」：0→1 步平滑展开、进入最终正文平滑收折进顶部摘要 */}

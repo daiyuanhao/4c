@@ -22,6 +22,8 @@ import {
   codexVoiceCallStatus,
   codexVoiceDisplayIdentity,
 } from "./codexVoiceControllerText";
+import { ChetHead } from "../chet/ChetHead";
+import { resolveChetAvatarBehavior } from "../chet/chetAvatarBehavior";
 import type { ChetDim } from "../chet/chetLifecycle";
 import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
 import { SpeakingVoiceSelect } from "./SpeakingVoiceSelect";
@@ -242,6 +244,15 @@ function PanelBody({
   const startLabel = controller.isStarting
     ? t("modals:codexVoiceStarting")
     : t("voiceTarget.start", { target: targetLabel });
+  const chetVoiceBehavior =
+    engaged && target.kind === "chet"
+      ? resolveChetAvatarBehavior({
+          voiceActive: true,
+          voicePhase: controller.phase,
+          microphoneMuted: controller.microphoneMuted,
+          playbackBlocked: controller.playbackBlocked,
+        })
+      : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm" data-voice-call-panel-body>
       {showClose ? (
@@ -300,9 +311,22 @@ function PanelBody({
       <div className="scrollbar-subtle min-h-0 flex-1 overflow-y-auto" data-voice-call-panel-scroll>
         {engaged ? (
           <div
-            className="mx-4 mt-3 flex items-center gap-2 border border-[var(--color-text-primary)] bg-[var(--color-bg-primary)] px-3 py-2.5"
+            className="mx-4 mt-3 flex items-center gap-2.5 border border-[var(--color-text-primary)] bg-[var(--color-bg-primary)] px-3 py-2.5"
             data-voice-call-current
           >
+            {chetVoiceBehavior ? (
+              <ChetHead
+                size={52}
+                variant="plush"
+                state={chetVoiceBehavior.state}
+                expression={chetVoiceBehavior.expression}
+                level={chetVoiceBehavior.level}
+                liveVoiceLevel
+                working={chetVoiceBehavior.working}
+                interactive
+                className="shrink-0"
+              />
+            ) : null}
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block break-words font-semibold text-[var(--color-text-primary)]">
                 {targetLabel}

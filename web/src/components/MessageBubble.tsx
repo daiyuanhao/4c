@@ -52,6 +52,7 @@ import { ActorAvatar } from "./ActorAvatar";
 import { formatEventLine, mayContainMarkdown } from "./messageBubble/helpers";
 import { AgentStateTooltip } from "./messageBubble/AgentStateTooltip";
 import { MessageContent } from "./messageBubble/MessageContent";
+import { MessageAttachments } from "./messageBubble/MessageAttachments";
 import { MessageBubbleBody } from "./messageBubble/MessageBubbleBody";
 import { useMessageMentionTokens } from "./messageBubble/useMessageMentionTokens";
 import { buildMessageCopyText } from "./messageBubble/messageCopyText";
@@ -818,6 +819,15 @@ export const MessageBubble = memo(
         fallbackDuration={turnDuration}
       />
     ) : null;
+    const detachUserAttachments = fromReader && blobAttachments.length > 0 && Boolean(blobGroupId);
+    const hasBubbleTextOrMeta =
+      !detachUserAttachments ||
+      Boolean(bubbleBodyText.trim()) ||
+      Boolean(!suppressAdjacentReplyQuote && quoteText) ||
+      presentationRefs.length > 0 ||
+      voiceDocumentRefs.length > 0 ||
+      taskRefs.length > 0 ||
+      Boolean(insight);
     const bubbleContent = (
       <>
         <MessageBubbleBody
@@ -847,6 +857,7 @@ export const MessageBubble = memo(
           collapseLongBody={isLongSubduedBody}
           insight={insight}
           blobAttachments={blobAttachments}
+          hideAttachments={detachUserAttachments}
           blobGroupId={blobGroupId}
           panelGroupId={groupId}
           senderName={lcdAuthorName}
@@ -865,6 +876,20 @@ export const MessageBubble = memo(
         />
       </>
     );
+    const detachedUserAttachments = detachUserAttachments ? (
+      <MessageAttachments
+        attachments={blobAttachments}
+        blobGroupId={blobGroupId}
+        panelGroupId={groupId}
+        sender={lcdAuthorName}
+        sentAt={ev.ts}
+        isUserMessage={isUserMessage}
+        isDark={isDark}
+        attachmentKeyPrefix={stableMessageAttachmentKey}
+        sourceEventId={!ev._streaming && !isOptimistic ? String(ev.id || "").trim() : ""}
+        downloadTitle={(name) => t("download", { name })}
+      />
+    ) : null;
 
     const isPlainUserHead =
       fromReader &&
@@ -1110,12 +1135,22 @@ export const MessageBubble = memo(
         {agentStateTooltip}
         <div className="lcd-row-body">
           {workRhythmHeader}
-          <div
-            className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}
-            title={isPlainUserHead || isPlainAiHead ? fullMessageTimestamp : undefined}
-          >
-            {bubbleContent}
-          </div>
+          {hasBubbleTextOrMeta ? (
+            <div
+              className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}
+              title={isPlainUserHead || isPlainAiHead ? fullMessageTimestamp : undefined}
+            >
+              {bubbleContent}
+            </div>
+          ) : null}
+          {detachedUserAttachments ? (
+            <div
+              className="lcd-row-detached-attachments"
+              title={isPlainUserHead && !hasBubbleTextOrMeta ? fullMessageTimestamp : undefined}
+            >
+              {detachedUserAttachments}
+            </div>
+          ) : null}
           <MessageRowFooter actions={messageActionProps} status={messageFooter} />
         </div>
       </div>

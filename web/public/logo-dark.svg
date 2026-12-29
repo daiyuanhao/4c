@@ -1,7 +1,12 @@
-<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-  <title>4c logo</title>
-  <desc>4c Chet 16x16 pixel mascot mark.</desc>
-  <g transform="translate(48,48) scale(26)" fill="#F8FAFC">
-    <path d="M5 0h6v1h-6zM3 1h10v1h-10zM2 2h12v1h-12zM1 3h14v1h-14zM1 4h14v1h-14zM0 5h16v1h-16zM0 6h5v1h-5zM7 6h4v1h-4zM13 6h3v1h-3zM0 7h5v1h-5zM7 7h4v1h-4zM13 7h3v1h-3zM0 8h16v1h-16zM0 9h16v1h-16zM0 10h16v1h-16zM1 11h14v1h-14zM1 12h14v1h-14zM2 13h12v1h-12zM3 14h10v1h-10zM5 15h6v1h-6z"/>
-  </g>
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>CCCC logo</title>
+  <desc>Dimensional light round mascot mark with vertical capsule eyes for dark surfaces.</desc>
+  <defs>
+    <radialGradient id="plush-sphere" cx="36%" cy="28%" r="74%" fx="34%" fy="24%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="56%" stop-color="#EAEAEF"/>
+      <stop offset="100%" stop-color="#B6B6C2"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#plush-sphere)" fill-rule="evenodd" d="M256 32A224 224 0 1 1 256 480A224 224 0 1 1 256 32ZM198 188C211.255 188 222 198.745 222 212V276C222 289.255 211.255 300 198 300C184.745 300 174 289.255 174 276V212C174 198.745 184.745 188 198 188ZM314 188C327.255 188 338 198.745 338 212V276C338 289.255 327.255 300 314 300C300.745 300 290 289.255 290 276V212C290 198.745 300.745 188 314 188Z"/>
 </svg>

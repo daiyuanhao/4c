@@ -28,6 +28,7 @@ export function MessageBubbleBody({
   collapseLongBody = false,
   insight,
   blobAttachments,
+  hideAttachments = false,
   blobGroupId,
   panelGroupId,
   senderName,
@@ -59,6 +60,8 @@ export function MessageBubbleBody({
     local_preview_url: string;
     sourceIndex: number;
   }>;
+  /** 用户本人消息将附件拆到文字气泡外独立陈列，避免气泡套图框。 */
+  hideAttachments?: boolean;
   blobGroupId: string;
   panelGroupId: string;
   senderName: string;
@@ -144,22 +147,24 @@ export function MessageBubbleBody({
 
       {/* Attachments are part of the message: they follow its text with no rule between
           them, and the sender's insight about the whole message follows them. */}
-      <MessageAttachments
-        attachments={blobAttachments}
-        blobGroupId={blobGroupId}
-        panelGroupId={panelGroupId}
-        sender={senderName}
-        sentAt={event.ts}
-        isUserMessage={isUserMessage}
-        isDark={isDark}
-        attachmentKeyPrefix={stableMessageAttachmentKey}
-        sourceEventId={
-          !event._streaming && !(event.data as { _optimistic?: unknown } | undefined)?._optimistic
-            ? String(event.id || "").trim()
-            : ""
-        }
-        downloadTitle={(name) => t("download", { name })}
-      />
+      {!hideAttachments ? (
+        <MessageAttachments
+          attachments={blobAttachments}
+          blobGroupId={blobGroupId}
+          panelGroupId={panelGroupId}
+          sender={senderName}
+          sentAt={event.ts}
+          isUserMessage={isUserMessage}
+          isDark={isDark}
+          attachmentKeyPrefix={stableMessageAttachmentKey}
+          sourceEventId={
+            !event._streaming && !(event.data as { _optimistic?: unknown } | undefined)?._optimistic
+              ? String(event.id || "").trim()
+              : ""
+          }
+          downloadTitle={(name) => t("download", { name })}
+        />
+      ) : null}
 
       {!collapseLongBody ? insightSection : null}
     </>

@@ -934,3 +934,68 @@ it("marks local-only Chet messages in a shared Group with a local-only tag and k
   expect(badge?.textContent).toBe("sharedChat.localOnly");
   expect(host.querySelector("[data-lcd-row]")?.getAttribute("data-plain-user-head")).toBeNull();
 });
+
+it("detaches reader-sent image attachments outside the text bubble and omits empty bubble for image-only user messages", async () => {
+  const imageAttachment = {
+    kind: "image",
+    path: "state/blobs/a1b2c3d4",
+    title: "shot.png",
+    mime_type: "image/png",
+  };
+  await act(async () =>
+    root.render(
+      <MessageBubble
+        event={{
+          id: "user-text-and-img",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-29T06:46:00Z",
+          data: { text: "ui bug", to: ["design"], attachments: [imageAttachment] },
+        }}
+        actorById={new Map()}
+        actors={[]}
+        displayNameMap={new Map()}
+        agentState={null}
+        taskById={new Map()}
+        isDark={true}
+        groupId="g1"
+        groupLabelById={{}}
+        onReply={() => undefined}
+        onShowRecipients={() => undefined}
+      />,
+    ),
+  );
+  const bubble = host.querySelector(".lcd-row-content");
+  const detached = host.querySelector(".lcd-row-detached-attachments");
+  expect(bubble?.textContent).toContain("ui bug");
+  expect(bubble?.querySelector("[data-message-attachments]")).toBeNull();
+  expect(detached?.querySelector("[data-message-attachments]")).not.toBeNull();
+
+  await act(async () =>
+    root.render(
+      <MessageBubble
+        event={{
+          id: "user-img-only",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-29T06:47:00Z",
+          data: { text: "", to: ["design"], attachments: [imageAttachment] },
+        }}
+        actorById={new Map()}
+        actors={[]}
+        displayNameMap={new Map()}
+        agentState={null}
+        taskById={new Map()}
+        isDark={true}
+        groupId="g1"
+        groupLabelById={{}}
+        onReply={() => undefined}
+        onShowRecipients={() => undefined}
+      />,
+    ),
+  );
+  expect(host.querySelector(".lcd-row-content")).toBeNull();
+  expect(
+    host.querySelector(".lcd-row-detached-attachments [data-message-attachments]"),
+  ).not.toBeNull();
+});

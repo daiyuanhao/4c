@@ -170,7 +170,7 @@ function ChetMessageFooter({
   );
 }
 
-/** 1:1 对齐工作组 MessageBubble 右侧用户胶囊气泡：外置紧凑元数据行 + 圆润胶囊正文。 */
+/** 1:1 对齐工作组 MessageBubble 右侧用户气泡：外置紧凑元数据行 + 抬升气泡正文 + 独立附件区。 */
 export function UserBlock({
   id,
   quote,
@@ -178,6 +178,7 @@ export function UserBlock({
   meta,
   text,
   note,
+  attachments,
   children,
 }: {
   id?: string;
@@ -186,8 +187,10 @@ export function UserBlock({
   meta: ReactNode;
   text: string;
   note?: string;
+  attachments?: ReactNode;
   children?: ReactNode;
 }) {
+  const hasBubbleContent = Boolean(quote || text.trim() || note || children);
   return (
     <div
       className="message-row lcd-row group"
@@ -200,18 +203,19 @@ export function UserBlock({
     >
       <div className="lcd-row-head">{meta}</div>
       <div className="lcd-row-body">
-        <div className="lcd-row-content">
-          {quote}
-          {text ? (
-            <div className="whitespace-pre-wrap break-words text-[0.875rem] leading-[1.65] text-[var(--color-text-primary)]">
-              {text}
-            </div>
-          ) : null}
-          {children}
-          {note ? (
-            <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">{note}</p>
-          ) : null}
-        </div>
+        {hasBubbleContent ? (
+          <div className="lcd-row-content">
+            {quote}
+            {text ? (
+              <div className="whitespace-pre-wrap break-words text-[0.875rem] leading-[1.65] text-[var(--color-text-primary)]">
+                {text}
+              </div>
+            ) : null}
+            {children}
+            {note ? <p className="mt-1.5 text-[11px] text-amber-300">{note}</p> : null}
+          </div>
+        ) : null}
+        {attachments ? <div className="lcd-row-detached-attachments">{attachments}</div> : null}
         {footer}
       </div>
     </div>
@@ -908,13 +912,19 @@ export function RequestEntry({
               <Time value={item.createdAt} />
             </>
           }
+          attachments={
+            requestAttachments.length > 0 ? (
+              <ChetRequestAttachments
+                requestId={item.id}
+                attachments={requestAttachments}
+                hasText={false}
+              />
+            ) : undefined
+          }
         >
-          <ChetRequestAttachments
-            requestId={item.id}
-            attachments={requestAttachments}
-            hasText={Boolean(item.text.trim())}
-          />
-          <ChetRequestGroupChips groups={requestGroups} onOpenGroup={onOpenGroup} />
+          {requestGroups.length > 0 ? (
+            <ChetRequestGroupChips groups={requestGroups} onOpenGroup={onOpenGroup} />
+          ) : null}
         </UserBlock>
       ) : item.source === "group" ? (
         <GroupMessageBlock item={item} onOpen={onOpenGroupMessage} />

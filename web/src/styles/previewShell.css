@@ -138,6 +138,15 @@
   opacity: 1;
 }
 
+/* 休眠/停用态：小尺寸立体矢量头像静态呈现闭眼安睡帧，不跳动。 */
+:root[data-ui-style="preview"] .chet-head[data-chet-state="sleep"] > [data-frame="rest"] {
+  opacity: 0;
+}
+
+:root[data-ui-style="preview"] .chet-head[data-chet-state="sleep"] > [data-frame="blink"] {
+  opacity: 1;
+}
+
 :root[data-ui-style="preview"] .chet-head[data-chet-head="working"] {
   animation: chet-head-bob 3.6s ease-in-out infinite;
   will-change: transform;

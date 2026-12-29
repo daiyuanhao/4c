@@ -383,7 +383,8 @@ function ChetSidebarItem({
           <AlertIcon size={18} className="text-amber-600 dark:text-amber-400" />
         ) : isDefault ? (
           <ChetHead
-            size={16}
+            size={20}
+            state={summary.dim === "stopped" ? "sleep" : summary.working ? "work" : "idle"}
             working={summary.working}
             className={summary.dim ? "opacity-[0.45] grayscale" : undefined}
           />
@@ -456,7 +457,8 @@ function ChetSidebarItem({
               <AlertIcon size={16} className="text-amber-600 dark:text-amber-400" />
             ) : (
               <ChetHead
-                size={16}
+                size={18}
+                state={summary.dim === "stopped" ? "sleep" : summary.working ? "work" : "idle"}
                 working={summary.working}
                 className={summary.dim ? "opacity-[0.45] grayscale" : undefined}
               />

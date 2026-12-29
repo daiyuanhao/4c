@@ -29,6 +29,7 @@ import {
 import { ChetStoppedMask } from "./ChetStoppedMask";
 import type { ChetOpenedSessions } from "./ChetOpenedSessionCard";
 import { ChetTimeline } from "./ChetTimelineView";
+import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { savedTurnsNotYetLoaded } from "./chetTimeline";
 import type { ChetConversation, ChetLifecycleFailure } from "./useChetConversation";
 import { chetHermesFailureText, chetHermesProblemText } from "./chetHermesProblemText";
@@ -185,6 +186,16 @@ export function ChetConversationPane({
   const pause = chetPause(chet.lifecycle);
   const masked = chetMasked(chet);
   const canCompose = !masked && !readOnly && !chet.uploading;
+  const isDefaultChet = !useChetScope();
+  const emptyMascotBehavior = resolveChetAvatarBehavior({
+    voiceActive: isDefaultChet && controller.isEngaged && controller.target.kind === "chet",
+    voicePhase: controller.phase,
+    microphoneMuted: controller.microphoneMuted,
+    playbackBlocked: controller.playbackBlocked,
+    sleeping: pause === "stopped",
+    working: !pause && (chet.working || controller.analystWorking),
+    failed: Boolean(controller.error),
+  });
   return (
     <section
       ref={paneRef}
@@ -270,6 +281,7 @@ export function ChetConversationPane({
           liveTurns={savedTurnsNotYetLoaded(chet.items, controller.conversation)}
           liveCallId={controller.call?.generation ?? null}
           liveTurn={chet.status?.live ?? null}
+          emptyMascotBehavior={emptyMascotBehavior}
           loaded={chet.loaded}
           hasOlder={chet.hasOlder}
           loadingOlder={chet.loadingOlder}

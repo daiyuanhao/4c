@@ -258,4 +258,67 @@ describe("InlineLiveTurn multi-actor compact row & live timeline", () => {
         ?.getAttribute("data-smooth-disclosure"),
     ).toBe("open");
   });
+
+  it("hides streaming thinking steps and thought text during live output while keeping tool steps and Thinking status", async () => {
+    const thinkingTurn: InlineLiveActorTurn = {
+      ...makePtyTurn("design"),
+      mode: "structured",
+      phase: "thinking",
+      statusKey: "thinking",
+      thoughtText: "Selected variant requires implementing the lightweight matte card.",
+      needsTerminalFallback: false,
+      completedTools: [
+        {
+          id: "t1",
+          kind: "read",
+          summary: "Read MessageBubbleBody.tsx",
+          detail: "",
+          status: "completed",
+        },
+      ],
+      activeTool: null,
+      timelineSteps: [
+        {
+          id: "th1",
+          kind: "thinking",
+          summary: "Selected variant requires implementing...",
+          detail: "Selected variant requires implementing the lightweight matte card.",
+          status: "running",
+        },
+        {
+          id: "t1",
+          kind: "read",
+          summary: "Read MessageBubbleBody.tsx",
+          detail: "",
+          status: "completed",
+        },
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <InlineLiveTurn
+          groupId="g1"
+          model={{
+            turns: [thinkingTurn],
+            delegations: [],
+            activeCount: 1,
+            headline: "design",
+            activeActorIds: new Set(["design"]),
+            settledActorIds: new Set(),
+          }}
+          isDark
+          onOpenRuntimeActor={vi.fn()}
+        />,
+      );
+    });
+
+    expect(host.querySelector('[data-work-step-kind="thinking"]')).toBeNull();
+    expect(host.querySelector("[data-inline-live-thought]")).toBeNull();
+    expect(host.textContent).not.toContain("Selected variant requires");
+    expect(host.textContent).toContain("Thinking");
+    expect(host.querySelector("[data-inline-live-tools]")?.textContent).toContain(
+      "MessageBubbleBody.tsx",
+    );
+  });
 });

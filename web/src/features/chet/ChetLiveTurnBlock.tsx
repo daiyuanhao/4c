@@ -16,6 +16,7 @@ import type { ChetLiveActivity, ChetLivePlanEntry, ChetLiveTurn } from "../../se
 import type { StreamingActivity } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { ChetHead } from "./ChetHead";
+import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { useChetName } from "./chetScope";
 import type { ChetRequestState } from "./chetTimeline";
 
@@ -120,7 +121,10 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
 
   const { timelineSteps, activeToolStep } = useMemo(() => {
     if (!live) return { timelineSteps: [] as WorkTimelineStep[], activeToolStep: null };
-    const rawToolActivities = live.activities.filter((item) => item.kind !== "plan");
+    // 实时流式输出期间不展示思考流步骤，仅呈现工具调用步骤与流式正文。
+    const rawToolActivities = live.activities.filter(
+      (item) => item.kind !== "plan" && item.kind !== "thinking",
+    );
     let runningStep: WorkTimelineStep | null = null;
     const mappedTools = rawToolActivities.map((item) => {
       const running = isRunningActivityStatus(item.status);
@@ -131,30 +135,11 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
       return step;
     });
 
-    const combined: WorkTimelineStep[] = [];
-    if (trimmedThinking) {
-      const thinkingDetail = live.thinking_truncated ? `…\n${trimmedThinking}` : trimmedThinking;
-      const thinkingIsLive = !runningStep && !trimmedText;
-      combined.push(
-        buildWorkTimelineStepFromActivity(
-          {
-            id: `${live.turn_id}:thinking`,
-            kind: "thinking",
-            status: thinkingIsLive ? "started" : "completed",
-            summary: thinkingDetail,
-            detail: thinkingDetail,
-          },
-          translator,
-          { isLive: thinkingIsLive },
-        ),
-      );
-    }
-    combined.push(...mappedTools);
     return {
-      timelineSteps: collapseRepeatedReadSteps(combined),
+      timelineSteps: collapseRepeatedReadSteps(mappedTools),
       activeToolStep: runningStep as WorkTimelineStep | null,
     };
-  }, [live, translator, trimmedText, trimmedThinking]);
+  }, [live, translator]);
 
   const activePlanEntry = useMemo(
     () => planEntries.find((entry) => entry.status === "in_progress") ?? null,
@@ -193,6 +178,13 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
   const isWorkingMotion = state === "working" || state === "preparing";
   const isWaitingAttention = state === "waiting";
   const hasStreamBody = timelineSteps.length > 0 || planEntries.length > 0 || Boolean(trimmedText);
+  const avatarBehavior = resolveChetAvatarBehavior({
+    waiting: isWaitingAttention,
+    speakingText: Boolean(trimmedText) && !activeToolStep,
+    thinking:
+      state === "preparing" || (Boolean(trimmedThinking) && !activeToolStep && !trimmedText),
+    working: isWorkingMotion || state === "queued" || state === "sending",
+  });
 
   return (
     <div
@@ -210,13 +202,9 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
         <span className="lcd-row-who">
           <span
             aria-hidden="true"
-            className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
+            className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-visible"
           >
-            <ChetHead
-              size={16}
-              working={isWorkingMotion || state === "queued" || state === "sending"}
-              className="h-3.5 w-3.5"
-            />
+            <ChetHead size={18} state={avatarBehavior.state} working={avatarBehavior.working} />
           </span>
           <span className="lcd-row-name">{chetName}</span>
         </span>
