@@ -142,3 +142,65 @@ it("lists Antigravity models and writes only --model", async () => {
     "agy --dangerously-skip-permissions --model gemini-4-neon-high",
   );
 });
+
+it("resets model options when switching runtimes without remounting and ignores stale responses", async () => {
+  await render("codex", "codex --search");
+  await openModels();
+  expect(host.textContent).toContain("GPT-6.3-Astra");
+
+  // 从 Codex 切到 Claude Code：应立刻切换为 Claude 预设模型，不再残留 GPT-6.3-Astra
+  await render("claude", "claude --dangerously-skip-permissions");
+  expect(host.textContent).not.toContain("GPT-6.3-Astra");
+  await openModels();
+  const claudeOptionTexts = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+    (el) => el.textContent || "",
+  );
+  expect(claudeOptionTexts.some((text) => text.includes("Opus"))).toBe(true);
+  expect(claudeOptionTexts.some((text) => text.includes("GPT-6.3-Astra"))).toBe(false);
+
+  // 再从 Claude Code 切到 Antigravity：应重新拉取 Antigravity 模型列表
+  let resolveSlowCodex: ((value: unknown) => void) | undefined;
+  fetchRuntimeModels.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSlowCodex = resolve;
+      }),
+  );
+  await render("codex", "codex --search");
+  await openModels();
+  expect(fetchRuntimeModels).toHaveBeenLastCalledWith("codex", { refresh: false });
+
+  // 在 Codex 拉取完成前切到 Antigravity，迟到的 Codex 响应不得覆盖 Antigravity
+  fetchRuntimeModels.mockResolvedValueOnce({
+    ok: true,
+    result: {
+      complete: true,
+      fetched_at: "",
+      models: [
+        {
+          id: "gemini-4-neon-medium",
+          label: "Gemini 4 Neon (Medium)",
+          is_default: true,
+          efforts: [],
+        },
+      ],
+    },
+  });
+  await render("antigravity", "agy --dangerously-skip-permissions");
+  await act(async () => {
+    resolveSlowCodex?.({
+      ok: true,
+      result: { complete: true, fetched_at: "", models: codexModels },
+    });
+    await Promise.resolve();
+  });
+  expect(host.textContent).not.toContain("GPT-6.3-Astra");
+
+  await openModels();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(fetchRuntimeModels).toHaveBeenLastCalledWith("antigravity", { refresh: false });
+  expect(host.textContent).toContain("Gemini 4 Neon (Medium)");
+  expect(host.textContent).not.toContain("GPT-6.3-Astra");
+});

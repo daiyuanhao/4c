@@ -61,6 +61,7 @@ export function ActorRuntimeFields({
       <OpenCodeManagedModelHint runtime={runtime} />
       {isModelRuntime(runtime) && (runtime === "antigravity" || runtimeMode !== "acp") ? (
         <RuntimeModelPicker
+          key={runtime}
           runtime={runtime}
           command={modelCommand}
           disabled={disabled}

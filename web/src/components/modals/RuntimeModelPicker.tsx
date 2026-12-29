@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SelectMenu } from "../ui/select-menu";
 import {
@@ -30,6 +30,10 @@ type Listing =
   | { status: "ready"; models: RuntimeModel[] }
   | { status: "failed"; notInstalled: boolean };
 
+function initialListingFor(listed: ListedModelRuntime | null): Listing {
+  return listed ? { status: "idle" } : { status: "ready", models: CLAUDE_PRESET_MODELS };
+}
+
 /**
  * Model and reasoning effort for a Codex, Claude Code or Antigravity member. Codex and
  * Antigravity are listed from the installed CLI, so a newly released model appears
@@ -52,21 +56,39 @@ export function RuntimeModelPicker({
   const { t } = useTranslation("actors");
   const listed: ListedModelRuntime | null = runtime === "claude" ? null : runtime;
   // Listed when a menu first opens, so opening the editor never starts the CLI.
-  const [listing, setListing] = useState<Listing>(
-    listed ? { status: "idle" } : { status: "ready", models: CLAUDE_PRESET_MODELS },
+  // Bind listing state to `runtime` so switching providers immediately drops the previous list.
+  const [listingState, setListingState] = useState<{ runtime: ModelRuntime; listing: Listing }>(
+    () => ({ runtime, listing: initialListingFor(listed) }),
   );
+  const requestSeqRef = useRef(0);
+  const activeRuntimeRef = useRef<ModelRuntime>(runtime);
+  activeRuntimeRef.current = runtime;
+
+  useEffect(() => {
+    setListingState((prev) =>
+      prev.runtime === runtime ? prev : { runtime, listing: initialListingFor(listed) },
+    );
+  }, [listed, runtime]);
+
+  const listing =
+    listingState.runtime === runtime ? listingState.listing : initialListingFor(listed);
+
   const load = useCallback(
     async (refresh: boolean) => {
       if (!listed) return;
-      setListing({ status: "loading" });
+      const targetRuntime = runtime;
+      const reqId = ++requestSeqRef.current;
+      setListingState({ runtime: targetRuntime, listing: { status: "loading" } });
       const response = await fetchRuntimeModels(listed, { refresh });
-      setListing(
-        response.ok
+      if (requestSeqRef.current !== reqId || activeRuntimeRef.current !== targetRuntime) return;
+      setListingState({
+        runtime: targetRuntime,
+        listing: response.ok
           ? { status: "ready", models: response.result.models }
           : { status: "failed", notInstalled: response.error.code === "runtime_not_installed" },
-      );
+      });
     },
-    [listed],
+    [listed, runtime],
   );
   const loadOnOpen = (open: boolean) => {
     if (open && listing.status === "idle") void load(false);
@@ -147,6 +169,7 @@ export function RuntimeModelPicker({
             ) : null}
           </div>
           <SelectMenu
+            key={runtime}
             ariaLabel={t("runtimeModel")}
             value={model || DEFAULT}
             options={modelOptions}
