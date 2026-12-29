@@ -110,7 +110,7 @@ export function GroupSidebarSortableList({
       }
     >
       <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
-        <div className={groupSidebarListClass(isCollapsed)}>
+        <div className={groupSidebarListClass(isCollapsed, true)}>
           {groups.map((group, index) => {
             const gid = String(group.group_id || "");
             return (

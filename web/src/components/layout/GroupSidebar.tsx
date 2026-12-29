@@ -338,7 +338,7 @@ export function GroupSidebar({
         );
       }
       return (
-        <div className={groupSidebarListClass(isCollapsed)}>
+        <div className={groupSidebarListClass(isCollapsed, true)}>
           {groups.map((g) => {
             const gid = String(g.group_id || "");
             return (

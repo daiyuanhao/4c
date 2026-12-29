@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { getSidebarReorderActivation, sidebarGroupInitials } from "./groupSidebarModel";
+import {
+  getSidebarReorderActivation,
+  groupSidebarListClass,
+  sidebarGroupInitials,
+} from "./groupSidebarModel";
 
 describe("sidebarGroupInitials", () => {
   it.each([
@@ -26,4 +30,12 @@ describe("getSidebarReorderActivation", () => {
 
   // The collapsed rail and the expanded list get different padding; the safe-area inset is what
   // keeps the last row above the home indicator in both.
+});
+
+describe("groupSidebarListClass", () => {
+  it("indents expanded group lists inside the section header while leaving collapsed rails centered", () => {
+    expect(groupSidebarListClass(false, true)).toContain("pl-2");
+    expect(groupSidebarListClass(false)).not.toContain("pl-2");
+    expect(groupSidebarListClass(true, true)).not.toContain("pl-2");
+  });
 });

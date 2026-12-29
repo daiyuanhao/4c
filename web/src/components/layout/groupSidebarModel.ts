@@ -44,8 +44,9 @@ export function groupSidebarScrollClass(isCollapsed: boolean): string {
   return `min-h-0 flex-1 overflow-auto overscroll-contain touch-pan-y scrollbar-hide ${padding}`;
 }
 
-export function groupSidebarListClass(isCollapsed: boolean): string {
-  return isCollapsed ? "flex flex-col items-center gap-0.5" : "space-y-0.5 md:space-y-1";
+export function groupSidebarListClass(isCollapsed: boolean, indented = false): string {
+  if (isCollapsed) return "flex flex-col items-center gap-0.5";
+  return indented ? "space-y-0.5 pl-2 md:space-y-1" : "space-y-0.5 md:space-y-1";
 }
 
 /** Distinguish related names like ts-im and ts-clash even with the sidebar closed. */
