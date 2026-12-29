@@ -1108,27 +1108,38 @@ export function ChatComposer({
       runtime,
       runtimeMode: primaryTargetActor.effective_runtime_mode || primaryTargetActor.runtime_mode,
       command: actorCommandIsCurrent(primaryTargetActor) ? primaryTargetActor.command : null,
+      effectiveModel: primaryTargetActor.effective_model ?? null,
+      effectiveEffort: primaryTargetActor.effective_effort ?? null,
       actorTitle,
       canSwitch,
       running: Boolean(primaryTargetActor.running),
     };
   }, [memberNames, primaryTargetActor, selectedGroupId, webReadOnly]);
   const handleSaveActorQuickModel = useCallback(
-    async (nextCommand: string) => {
+    async (nextCommand: string, options?: { allowDiscardBusy?: boolean }) => {
       if (!selectedGroupId || !composerRuntimeTarget) {
         return { ok: false as const, error: t("common:error") };
       }
       const { actor, runtime, runtimeMode, running } = composerRuntimeTarget;
+      const allowDiscardBusy = Boolean(options?.allowDiscardBusy);
       const response = await updateActor(
         selectedGroupId,
         actor.id,
         undefined,
         commandOverrideForRuntime(runtime, runtimeMode || "default", nextCommand),
+        undefined,
+        running && !allowDiscardBusy ? { applyLive: true } : undefined,
       );
       if (!response.ok) {
         return { ok: false as const, error: formatDaemonError(response.error) };
       }
-      if (running) {
+      // 后端已在活着的会话内在线热切成功时直接刷新状态，无需重启进程。
+      if (running && response.result?.applied_live !== true) {
+        // 成员正忙无法在线热切时先征得用户二次确认，再执行会打断当前回答的重启。
+        if (response.result?.live_reason === "busy" && !allowDiscardBusy) {
+          void useGroupStore.getState().refreshActors(selectedGroupId);
+          return { ok: false as const, needsBusyConfirm: true };
+        }
         const restartResponse = await restartActor(selectedGroupId, actor.id);
         if (!restartResponse.ok) {
           void useGroupStore.getState().refreshActors(selectedGroupId);
@@ -1650,6 +1661,8 @@ export function ChatComposer({
                     runtimeMode={composerRuntimeTarget.runtimeMode}
                     command={composerRuntimeTarget.command}
                     modelLabel={composerRuntimeTarget.actor.model_label}
+                    effectiveModel={composerRuntimeTarget.effectiveModel}
+                    effectiveEffort={composerRuntimeTarget.effectiveEffort}
                     subjectLabel={composerRuntimeTarget.actorTitle}
                     canSwitch={composerRuntimeTarget.canSwitch}
                     running={composerRuntimeTarget.running}

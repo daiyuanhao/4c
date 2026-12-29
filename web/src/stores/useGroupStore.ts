@@ -90,6 +90,8 @@ const RUNTIME_OBSERVATION_KEYS = [
   "runner_effective",
   "effective_runtime",
   "effective_runtime_mode",
+  "effective_model",
+  "effective_effort",
   "terminal_program_status",
   "runtime_session_status",
   "runtime_session_resume_eligible",
@@ -787,6 +789,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
           const u = updateById.get(String(a.id || "").trim());
           if (!u) return a;
           if (terminalProgramOnly && !isUnmanagedTerminalRunning(a)) return a;
+          const hasEffectiveModel = Object.prototype.hasOwnProperty.call(u, "effective_model");
+          const hasEffectiveEffort = Object.prototype.hasOwnProperty.call(u, "effective_effort");
           const hasRuntimeSessionStatus = Object.prototype.hasOwnProperty.call(
             u,
             "runtime_session_status",
@@ -831,6 +835,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
             a.terminal_program_status !== terminalProgramStatus ||
             a.effective_working_updated_at !== (u.effective_working_updated_at ?? null) ||
             a.effective_active_task_id !== (u.effective_active_task_id ?? null) ||
+            (hasEffectiveModel && (a.effective_model ?? null) !== (u.effective_model ?? null)) ||
+            (hasEffectiveEffort && (a.effective_effort ?? null) !== (u.effective_effort ?? null)) ||
             (hasRuntimeSessionStatus &&
               (a.runtime_session_status ?? null) !== (u.runtime_session_status ?? null)) ||
             (hasRuntimeSessionResumeEligible &&
@@ -858,6 +864,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
                 : {}),
               effective_working_updated_at: u.effective_working_updated_at ?? null,
               effective_active_task_id: u.effective_active_task_id ?? null,
+              ...(hasEffectiveModel ? { effective_model: u.effective_model ?? null } : {}),
+              ...(hasEffectiveEffort ? { effective_effort: u.effective_effort ?? null } : {}),
               // Present only while the daemon cannot observe the agent; cleared otherwise.
               runtime_observation_error: u.runtime_observation_error,
               ...(hasRuntimeSessionStatus

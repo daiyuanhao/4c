@@ -24,6 +24,8 @@ export type ProfileScope = "global" | "user";
 
 export type ActorRuntimeActionResult = {
   actor?: Actor;
+  applied_live?: boolean;
+  live_reason?: string;
   runtime_confirmation_required?: boolean;
   /** Present when this start began a new conversation instead of the saved one. */
   runtime_session_replaced?: { at: string; reasons: string[]; message?: string };
@@ -299,6 +301,8 @@ export async function updateActor(
     capabilityHidden?: string[];
     defaultScopeKey?: string;
     backgroundSession?: boolean;
+    /** 仅修改模型时请求后端在活着的会话内直接热切，无需重启进程。 */
+    applyLive?: boolean;
   },
 ) {
   invalidateGroupActorsReads(groupId);
@@ -324,6 +328,7 @@ export async function updateActor(
   if (opts?.defaultScopeKey !== undefined) body.default_scope_key = opts.defaultScopeKey;
   if (typeof opts?.backgroundSession === "boolean")
     body.background_session = opts.backgroundSession;
+  if (opts?.applyLive === true) body.apply_live = true;
   try {
     return await apiJson<ActorRuntimeActionResult>(
       `/api/v1/groups/${encodeURIComponent(groupId)}/actors/${encodeURIComponent(actorId)}`,

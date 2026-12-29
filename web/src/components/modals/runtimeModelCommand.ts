@@ -53,6 +53,31 @@ export type AntigravityModelFamily = {
   directId?: string;
 };
 
+/**
+ * 同时兼容 `model`（如命令中的 `gemini-4-neon-high`）和 `model` + `effort`
+ * （真实 `agy` 握手回报的 `gemini-4-neon` + `high`）两种写法匹配模型列表项。
+ */
+export function matchAntigravityModel(
+  models: readonly RuntimeModel[],
+  rawModel?: string | null,
+  rawEffort?: string | null,
+): RuntimeModel | undefined {
+  const model = String(rawModel || "").trim();
+  const effort = String(rawEffort || "")
+    .trim()
+    .toLowerCase();
+  if (!model) return undefined;
+  const lowerModel = model.toLowerCase();
+  const candidates = effort ? [`${lowerModel}-${effort}`, lowerModel] : [lowerModel];
+  for (const candidate of candidates) {
+    const exact = models.find(
+      (item) => item.id.toLowerCase() === candidate || item.label.toLowerCase() === candidate,
+    );
+    if (exact) return exact;
+  }
+  return undefined;
+}
+
 /** 将 Antigravity 扁平模型列表按模型系列聚合成「系列 + 思考强度档位」，供滑块与简洁列表复用。 */
 export function groupAntigravityModelFamilies(
   models: readonly RuntimeModel[],
@@ -199,13 +224,16 @@ export function formatEffortDisplay(effort: string): string {
 
 /**
  * 解析输入栏右下角统一的运行时展示字段（不含 CLI / ACP 后缀）。
- * Chet 与 Group 共用，优先从有效启动命令提取模型与思考强度。
+ * Chet 与 Group 共用：优先展示运行中会话真实上报的 effectiveModel / effectiveEffort，
+ * 缺省时再从有效启动命令或模型列表默认项回退。
  */
 export function parseComposerRuntimeDisplay(args: {
   runtime: string;
   /** null means the running command is unknown. An empty command uses defaults. */
   command?: string | string[] | null;
   modelLabel?: string | null;
+  effectiveModel?: string | null;
+  effectiveEffort?: string | null;
   models?: readonly RuntimeModel[];
   defaultText?: string;
 }): ComposerRuntimeDisplay {
@@ -221,7 +249,9 @@ export function parseComposerRuntimeDisplay(args: {
     };
   }
   const runtimeLabel = (RUNTIME_INFO[runtime]?.label || runtime).replace(/\s+CLI$/i, "");
-  if (args.command === null) {
+  const liveModel = String(args.effectiveModel || "").trim();
+  const liveEffort = String(args.effectiveEffort || "").trim();
+  if (args.command === null && !liveModel && !liveEffort) {
     return {
       runtimeLabel,
       model: "",
@@ -231,14 +261,25 @@ export function parseComposerRuntimeDisplay(args: {
       summary: runtimeLabel,
     };
   }
-  const commandStr = formatRuntimeCommand(args.command);
-  const rawModel = readModel(commandStr);
-  const rawEffort = isModelRuntime(runtime) ? readEffort(runtime, commandStr) : "";
+  const commandStr = args.command === null ? "" : formatRuntimeCommand(args.command);
+  const cmdModel = readModel(commandStr);
+  const cmdEffort = isModelRuntime(runtime) ? readEffort(runtime, commandStr) : "";
+  const rawModel = liveModel || cmdModel;
+  const rawEffort = liveEffort || cmdEffort;
   const models = args.models ?? (runtime === "claude" ? CLAUDE_PRESET_MODELS : []);
   const defaultModelEntry = models.find((item) => item.is_default);
-  const matchedEntry = rawModel
-    ? models.find((item) => item.id === rawModel || item.label === rawModel)
-    : defaultModelEntry;
+  const matchedEntry =
+    runtime === "antigravity"
+      ? rawModel
+        ? matchAntigravityModel(models, rawModel, rawEffort)
+        : defaultModelEntry
+      : rawModel
+        ? models.find(
+            (item) =>
+              item.id.toLowerCase() === rawModel.toLowerCase() ||
+              item.label.toLowerCase() === rawModel.toLowerCase(),
+          )
+        : defaultModelEntry;
 
   const fallbackModel = !rawModel
     ? String(args.modelLabel || "")
@@ -258,7 +299,7 @@ export function parseComposerRuntimeDisplay(args: {
     if (labelSource) {
       const split = splitAntigravityModelLabel(labelSource);
       displayModel = split.family;
-      displayEffort = split.effort;
+      displayEffort = split.effort || rawEffort;
     }
   } else {
     displayModel = matchedEntry?.label || rawModel || distinctFallback;

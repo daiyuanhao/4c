@@ -287,6 +287,10 @@ export type ChetStatus = {
   manually_stopped: boolean;
   /** The Runtime the running Chet was started with; absent while none runs. */
   runtime?: string;
+  /** 运行中会话实际生效的模型 ID/名称（未知为 null，不猜测）。 */
+  effective_model?: string | null;
+  /** 运行中会话实际生效的思考强度（未知为 null，不猜测）。 */
+  effective_effort?: string | null;
   /**
    * The saved settings or the shared Profile they use changed after this Chet started. It keeps
    * its old Runtime and takes no new input until it is restarted.
@@ -730,6 +734,16 @@ export function parseChetStatusValue(value: unknown): ChetStatus | null {
         : null,
     manually_stopped: value.manually_stopped,
     ...(isString(value.runtime) && value.runtime ? { runtime: value.runtime } : {}),
+    ...(isString(value.effective_model) && value.effective_model.trim()
+      ? { effective_model: value.effective_model.trim() }
+      : value.effective_model === null
+        ? { effective_model: null }
+        : {}),
+    ...(isString(value.effective_effort) && value.effective_effort.trim()
+      ? { effective_effort: value.effective_effort.trim() }
+      : value.effective_effort === null
+        ? { effective_effort: null }
+        : {}),
     restart_required: value.restart_required === true,
     ...(isString(value.fresh_start_token) && value.fresh_start_token
       ? { fresh_start_token: value.fresh_start_token }
@@ -774,6 +788,7 @@ export async function startChet(
 export type ChetApplyOutcome = {
   analyst: CodexVoiceAnalystInfo | null;
   restarted: boolean;
+  applied_live?: boolean;
   started_new_session: boolean;
   discarded_work: boolean;
 };

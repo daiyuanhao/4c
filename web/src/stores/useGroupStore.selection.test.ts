@@ -140,4 +140,46 @@ describe("group selection", () => {
     expect(useGroupStore.getState().actors).toBe(actors);
     expect(useGroupStore.getState().actors[0].running).toBe(true);
   });
+
+  it("updates effective_model and effective_effort from actor.activity and clears them when explicitly null", () => {
+    const store = useGroupStore.getState();
+    store.updateActorActivity(
+      [
+        {
+          id: "implementer",
+          running: true,
+          effective_working_state: "idle",
+          effective_model: "gemini-4-neon",
+          effective_effort: "high",
+        },
+      ],
+      "g_active",
+    );
+    expect(useGroupStore.getState().actors[0].effective_model).toBe("gemini-4-neon");
+    expect(useGroupStore.getState().actors[0].effective_effort).toBe("high");
+
+    // 省略字段时不抹掉已有值
+    store.updateActorActivity(
+      [{ id: "implementer", running: true, effective_working_state: "working" }],
+      "g_active",
+    );
+    expect(useGroupStore.getState().actors[0].effective_model).toBe("gemini-4-neon");
+    expect(useGroupStore.getState().actors[0].effective_effort).toBe("high");
+
+    // 显式 null 清空
+    store.updateActorActivity(
+      [
+        {
+          id: "implementer",
+          running: false,
+          effective_working_state: "stopped",
+          effective_model: null,
+          effective_effort: null,
+        },
+      ],
+      "g_active",
+    );
+    expect(useGroupStore.getState().actors[0].effective_model).toBeNull();
+    expect(useGroupStore.getState().actors[0].effective_effort).toBeNull();
+  });
 });

@@ -518,6 +518,10 @@ export type Actor = {
   acp_plugin_id?: string;
   effective_runtime_mode?: RuntimeMode;
   effective_runtime?: string;
+  /** 运行中会话实际生效的模型 ID/名称（未知为 null，不猜测）。 */
+  effective_model?: string | null;
+  /** 运行中会话实际生效的思考强度（未知为 null，不猜测）。 */
+  effective_effort?: string | null;
   runtime_state_source?: "terminal" | "managed_session" | string;
   runtime_session_status?: string | null;
   runtime_session_resume_eligible?: boolean | null;

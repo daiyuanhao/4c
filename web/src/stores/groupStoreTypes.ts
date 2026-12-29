@@ -131,6 +131,8 @@ export interface GroupState {
       terminal_program_status?: Actor["terminal_program_status"];
       effective_working_updated_at?: string | null;
       effective_active_task_id?: string | null;
+      effective_model?: string | null;
+      effective_effort?: string | null;
       runtime_session_status?: string | null;
       runtime_session_resume_eligible?: boolean | null;
       runtime_session_last_resume_error?: string | null;

@@ -235,4 +235,61 @@ describe("ComposerModelQuickSwitch", () => {
     expect(span).not.toBeNull();
     expect(span?.textContent).toBe("gpt-5.4High");
   });
+
+  it("aligns Antigravity slider to split effectiveModel + effectiveEffort when command omits --model and uses save label for live swap", async () => {
+    fetchRuntimeModels.mockResolvedValueOnce({
+      ok: true,
+      result: {
+        models: [
+          { id: "gemini-4-neon-low", label: "Gemini Neon (Low)", is_default: false, efforts: [] },
+          { id: "gemini-4-neon-high", label: "Gemini Neon (High)", is_default: false, efforts: [] },
+          {
+            id: "gemini-4-neon-xhigh",
+            label: "Gemini Neon (XHigh)",
+            is_default: false,
+            efforts: [],
+          },
+        ],
+        complete: true,
+        fetched_at: "2026-12-29T00:00:00Z",
+      },
+    });
+    const onSaveCommand = vi.fn(async () => ({ ok: true as const }));
+    await act(async () =>
+      root.render(
+        <ComposerModelQuickSwitch
+          runtime="antigravity"
+          command="agy --dangerously-skip-permissions"
+          effectiveModel="gemini-4-neon"
+          effectiveEffort="high"
+          canSwitch
+          running
+          pillAttribute="data-composer-runtime-pill"
+          onSaveCommand={onSaveCommand}
+        />,
+      ),
+    );
+
+    const trigger = host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!;
+    // 没拉模型列表前已能基于后端上报显示真实模型和思考强度
+    expect(trigger.textContent).toBe("gemini-4-neonHigh");
+
+    await act(async () => trigger.click());
+    expect(trigger.textContent).toBe("Gemini NeonHigh");
+    // 自动对齐到 Gemini Neon 的 High 档位（索引 1）
+    const slider = document.querySelector("[data-composer-effort-slider]")!;
+    expect(slider.getAttribute("aria-valuenow")).toBe("1");
+
+    await act(async () =>
+      document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!.click(),
+    );
+    const applyBtn = document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!;
+    // 运行中 Antigravity 切换明确模型走在线热切，按钮显示保存而非保存并重启
+    expect(applyBtn.textContent).toBe("runtimeModelSave");
+    await act(async () => applyBtn.click());
+    expect(onSaveCommand).toHaveBeenCalledWith(
+      "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh",
+      { allowDiscardBusy: false },
+    );
+  });
 });

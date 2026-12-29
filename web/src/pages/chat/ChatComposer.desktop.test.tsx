@@ -8,6 +8,9 @@ import type { Actor } from "../../types";
 import type { DirectMemberWake } from "../../hooks/chat/useDirectMemberWake";
 import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
 import { ChatComposer } from "./ChatComposer";
+import * as actorsApi from "../../services/api/actors";
+import * as systemApi from "../../services/api/system";
+import { resetComposerModelListingCache } from "../../components/modals/runtimeModelCommand";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("./LazyVoiceSecretaryComposerControl", () => ({
@@ -370,5 +373,140 @@ describe("ChatComposer desktop slim layout", () => {
     });
     expect(useComposerStore.getState().composerText).toBe("");
     expect(toggleRecipient).toHaveBeenCalledWith("design");
+  });
+
+  it("运行中 Antigravity 在线热切返回 applied_live=true 时跳过 restartActor，未热切则回退重启，model_rejected 不重启", async () => {
+    resetComposerModelListingCache();
+    const fetchModelsSpy = vi.spyOn(systemApi, "fetchRuntimeModels").mockResolvedValue({
+      ok: true,
+      result: {
+        models: [
+          { id: "gemini-4-neon-high", label: "Gemini Neon (High)", is_default: false, efforts: [] },
+          {
+            id: "gemini-4-neon-xhigh",
+            label: "Gemini Neon (XHigh)",
+            is_default: false,
+            efforts: [],
+          },
+        ],
+        complete: true,
+        fetched_at: "2026-12-29T00:00:00Z",
+      },
+    });
+    const updateSpy = vi.spyOn(actorsApi, "updateActor");
+    const restartSpy = vi.spyOn(actorsApi, "restartActor");
+    const refreshSpy = vi
+      .spyOn(useGroupStore.getState(), "refreshActors")
+      .mockResolvedValue(undefined);
+    const agyActor: Actor = {
+      id: "design",
+      title: "design",
+      runtime: "antigravity",
+      role: "peer",
+      running: true,
+      command: ["agy", "--dangerously-skip-permissions"],
+      effective_model: "gemini-4-neon",
+      effective_effort: "high",
+    };
+
+    try {
+      // 1) applied_live: true -> 不调用 restartActor
+      updateSpy.mockResolvedValueOnce({ ok: true, result: { applied_live: true } });
+      await act(async () =>
+        root.render(
+          <DesktopHarness
+            key="live-swap"
+            directRecipientId="design"
+            directRecipientName="design"
+            actors={[agyActor]}
+          />,
+        ),
+      );
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+      );
+      expect(updateSpy).toHaveBeenCalledWith(
+        "g1",
+        "design",
+        undefined,
+        "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh",
+        undefined,
+        { applyLive: true },
+      );
+      expect(restartSpy).not.toHaveBeenCalled();
+      expect(refreshSpy).toHaveBeenCalledWith("g1");
+
+      // 2) applied_live: false + live_reason="busy" -> 先弹应用内确认不打断，确认后才 restartActor
+      updateSpy.mockResolvedValueOnce({
+        ok: true,
+        result: { applied_live: false, live_reason: "busy" },
+      });
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+      );
+      expect(restartSpy).not.toHaveBeenCalled();
+      const busyConfirm = document.querySelector("[data-composer-model-busy-confirm]");
+      expect(busyConfirm).not.toBeNull();
+      updateSpy.mockResolvedValueOnce({ ok: true, result: {} });
+      restartSpy.mockResolvedValueOnce({ ok: true, result: {} });
+      await act(async () => busyConfirm!.querySelectorAll<HTMLButtonElement>("button")[1]!.click());
+      expect(restartSpy).toHaveBeenCalledTimes(1);
+
+      // 3) applied_live: false + live_reason="needs_restart" -> 直接回落调用 restartActor
+      restartSpy.mockClear();
+      updateSpy.mockResolvedValueOnce({
+        ok: true,
+        result: { applied_live: false, live_reason: "needs_restart" },
+      });
+      restartSpy.mockResolvedValueOnce({ ok: true, result: {} });
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+      );
+      expect(restartSpy).toHaveBeenCalledTimes(1);
+
+      // 3) model_rejected -> 报错且绝不调用 restartActor
+      restartSpy.mockClear();
+      updateSpy.mockResolvedValueOnce({
+        ok: false,
+        error: { code: "model_rejected", message: "Model rejected by agy" },
+      });
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!.click(),
+      );
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+      );
+      expect(restartSpy).not.toHaveBeenCalled();
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        "Model rejected by agy",
+      );
+    } finally {
+      fetchModelsSpy.mockRestore();
+      updateSpy.mockRestore();
+      restartSpy.mockRestore();
+      refreshSpy.mockRestore();
+      resetComposerModelListingCache();
+    }
   });
 });

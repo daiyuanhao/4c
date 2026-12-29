@@ -317,6 +317,7 @@ export async function updateCodexVoiceAnalystSettings(args: {
   return apiJson<{
     analyst: CodexVoiceAnalystInfo | null;
     restarted: boolean;
+    applied_live?: boolean;
     started_new_session: boolean;
     discarded_work: boolean;
   }>(chetRoute("/codex_voice/analyst-settings", args.chet), {

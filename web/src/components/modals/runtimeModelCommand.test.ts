@@ -3,6 +3,7 @@ import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import {
   formatComposerRuntimeSummary,
   groupAntigravityModelFamilies,
+  matchAntigravityModel,
   parseComposerRuntimeDisplay,
   readEffort,
   readModel,
@@ -231,5 +232,53 @@ describe("formatComposerRuntimeSummary", () => {
       formatComposerRuntimeSummary({ runtime: "codex", command: "codex", modelLabel: "Codex CLI" }),
     ).toBe("Codex");
     expect(formatComposerRuntimeSummary({ runtime: "" })).toBe("");
+  });
+
+  it("matches live effective_model + effective_effort for both split (agy handshake) and joined forms", () => {
+    const agyModels = [
+      { id: "gemini-4-neon-low", label: "Gemini Neon (Low)", is_default: false, efforts: [] },
+      { id: "gemini-4-neon-high", label: "Gemini Neon (High)", is_default: false, efforts: [] },
+      { id: "gemini-4-neon-xhigh", label: "Gemini Neon (XHigh)", is_default: false, efforts: [] },
+    ];
+    // 真实 agy 握手回报：effective_model="gemini-4-neon" + effective_effort="high"
+    expect(matchAntigravityModel(agyModels, "gemini-4-neon", "high")?.id).toBe(
+      "gemini-4-neon-high",
+    );
+    expect(matchAntigravityModel(agyModels, "gemini-4-neon-high", "")?.id).toBe(
+      "gemini-4-neon-high",
+    );
+
+    const parsedWithModels = parseComposerRuntimeDisplay({
+      runtime: "antigravity",
+      command: "",
+      effectiveModel: "gemini-4-neon",
+      effectiveEffort: "high",
+      models: agyModels,
+      defaultText: "默认",
+    });
+    expect(parsedWithModels.primaryText).toBe("Gemini Neon");
+    expect(parsedWithModels.secondaryText).toBe("High");
+
+    // 模型列表尚未拉取时，依然直接呈现真实模型与强度，不回退「Antigravity 默认」
+    const parsedWithoutModels = parseComposerRuntimeDisplay({
+      runtime: "antigravity",
+      command: "",
+      effectiveModel: "gemini-4-neon",
+      effectiveEffort: "high",
+      defaultText: "默认",
+    });
+    expect(parsedWithoutModels.primaryText).toBe("gemini-4-neon");
+    expect(parsedWithoutModels.secondaryText).toBe("High");
+
+    // 跨运行时待重启态（command === null）下，后端上报真实运行模型也能展示
+    const parsedPendingSwitch = parseComposerRuntimeDisplay({
+      runtime: "claude",
+      command: null,
+      effectiveModel: "opus",
+      effectiveEffort: "max",
+      defaultText: "默认",
+    });
+    expect(parsedPendingSwitch.primaryText).toBe("Opus");
+    expect(parsedPendingSwitch.secondaryText).toBe("Max");
   });
 });

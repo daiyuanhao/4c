@@ -15,6 +15,7 @@ import {
   groupAntigravityModelFamilies,
   hasSeparateEffort,
   isModelRuntime,
+  matchAntigravityModel,
   modelFlag,
   parseComposerRuntimeDisplay,
   readCachedRuntimeModels,
@@ -34,6 +35,10 @@ export type ComposerModelQuickSwitchProps = {
   runtimeMode?: RuntimeMode;
   command?: string | string[] | null;
   modelLabel?: string | null;
+  /** 运行中会话后端上报的真实模型 ID/名称。 */
+  effectiveModel?: string | null;
+  /** 运行中会话后端上报的真实思考强度。 */
+  effectiveEffort?: string | null;
   /** 仅用于展示 tooltip / aria-label 的归属名称（如成员名或 Chet）。 */
   subjectLabel?: string;
   /** 是否允许点击快切模型/思考强度（绑定 Profile、非模型 Runtime 或只读时为 false）。 */
@@ -69,6 +74,8 @@ export function ComposerModelQuickSwitch({
   runtimeMode,
   command,
   modelLabel,
+  effectiveModel,
+  effectiveEffort,
   subjectLabel,
   canSwitch,
   running = false,
@@ -131,10 +138,12 @@ export function ComposerModelQuickSwitch({
         runtime: normalizedRuntime,
         command,
         modelLabel,
+        effectiveModel,
+        effectiveEffort,
         models,
         defaultText: defaultWord,
       }),
-    [normalizedRuntime, command, modelLabel, models, defaultWord],
+    [normalizedRuntime, command, modelLabel, effectiveModel, effectiveEffort, models, defaultWord],
   );
 
   const [open, setOpen] = useState(false);
@@ -147,9 +156,22 @@ export function ComposerModelQuickSwitch({
   const isAntigravity = modelRuntime === "antigravity";
   const draftModel = readModel(draft);
   const draftEffort = modelRuntime ? readEffort(modelRuntime, draft) : "";
+  const liveModel = String(effectiveModel || "").trim();
+  const liveEffort = String(effectiveEffort || "").trim();
   const defaultModel = models.find((item) => item.is_default);
-  const currentModelEntry =
-    models.find((item) => item.id === draftModel) || (draftModel ? undefined : defaultModel);
+  // Antigravity 真实 agy 握手会返回拆分形式（model="gemini-4-neon" + effort="high"），
+  // 命令里是拼接形式（"gemini-4-neon-high"）；未改动草稿且命令缺省模型时按后端真实值对齐选中态。
+  const effectiveAgyEntry = useMemo(() => {
+    if (!isAntigravity) return undefined;
+    if (draftModel) return matchAntigravityModel(models, draftModel, "");
+    if (liveModel) return matchAntigravityModel(models, liveModel, liveEffort);
+    return undefined;
+  }, [draftModel, isAntigravity, liveEffort, liveModel, models]);
+  const selectedAgyId = effectiveAgyEntry?.id || draftModel;
+  const currentModelEntry = isAntigravity
+    ? effectiveAgyEntry
+    : models.find((item) => item.id.toLowerCase() === (draftModel || liveModel).toLowerCase()) ||
+      (draftModel ? undefined : defaultModel);
 
   // Antigravity 按模型系列聚合（如 Gemini Neon -> Low / Medium / High / XHigh）
   const agyFamilies = useMemo(
@@ -157,17 +179,17 @@ export function ComposerModelQuickSwitch({
     [isAntigravity, models],
   );
   const currentAgyFamily = useMemo(() => {
-    if (!isAntigravity || !draftModel) return undefined;
+    if (!isAntigravity || !selectedAgyId) return undefined;
     return agyFamilies.find(
       (family) =>
-        family.directId === draftModel ||
-        family.variants.some((variant) => variant.id === draftModel),
+        family.directId === selectedAgyId ||
+        family.variants.some((variant) => variant.id === selectedAgyId),
     );
-  }, [agyFamilies, draftModel, isAntigravity]);
+  }, [agyFamilies, isAntigravity, selectedAgyId]);
   const currentAgyVariant = useMemo(() => {
-    if (!currentAgyFamily || !draftModel) return undefined;
-    return currentAgyFamily.variants.find((variant) => variant.id === draftModel);
-  }, [currentAgyFamily, draftModel]);
+    if (!currentAgyFamily || !selectedAgyId) return undefined;
+    return currentAgyFamily.variants.find((variant) => variant.id === selectedAgyId);
+  }, [currentAgyFamily, selectedAgyId]);
 
   // 统一抽象滑块档位：Codex/Claude 走 `"" + efforts`，Antigravity 选中多档系列时走该系列的 variants。
   const effortStops = useMemo<Array<{ key: string; label: string; apply: () => void }>>(() => {
@@ -199,14 +221,13 @@ export function ComposerModelQuickSwitch({
     if (rawEfforts.length === 0) return [];
     const values = ["", ...rawEfforts.map((item) => item.value)];
     if (draftEffort && !values.includes(draftEffort)) values.push(draftEffort);
+    const defaultEffortHint = (!draftModel && liveEffort) || currentModelEntry?.default_effort;
     return values.map((stop) => ({
       key: stop || "default",
       label: stop
         ? formatEffortDisplay(stop)
-        : currentModelEntry?.default_effort
-          ? t("runtimeEffortDefaultNamed", {
-              name: formatEffortDisplay(currentModelEntry.default_effort),
-            })
+        : defaultEffortHint
+          ? t("runtimeEffortDefaultNamed", { name: formatEffortDisplay(defaultEffortHint) })
           : defaultWord,
       apply: () => {
         setError("");
@@ -228,6 +249,7 @@ export function ComposerModelQuickSwitch({
     draftEffort,
     draftModel,
     isAntigravity,
+    liveEffort,
     modelRuntime,
     runtimeMode,
     t,
@@ -351,14 +373,16 @@ export function ComposerModelQuickSwitch({
 
   const currentModelDisplayName = isAntigravity
     ? currentAgyFamily?.family ||
-      (draftModel
-        ? splitAntigravityModelLabel(currentModelEntry?.label || draftModel).family
+      (selectedAgyId || liveModel
+        ? splitAntigravityModelLabel(currentModelEntry?.label || selectedAgyId || liveModel).family
         : t("runtimeModelDefault", { runtime: display.runtimeLabel }))
     : draftModel
       ? currentModelEntry?.label || draftModel
-      : defaultModel
-        ? defaultModel.label
-        : t("runtimeModelDefault", { runtime: display.runtimeLabel });
+      : liveModel
+        ? currentModelEntry?.label || liveModel
+        : defaultModel
+          ? defaultModel.label
+          : t("runtimeModelDefault", { runtime: display.runtimeLabel });
 
   const modelChoices: Array<{
     key: string;
@@ -372,7 +396,7 @@ export function ComposerModelQuickSwitch({
           key: "__default__",
           id: "",
           label: t("runtimeModelDefault", { runtime: display.runtimeLabel }),
-          selected: !draftModel,
+          selected: !selectedAgyId,
           hasSlider: false,
         },
         ...agyFamilies.map((family) => {
@@ -381,7 +405,7 @@ export function ComposerModelQuickSwitch({
               key: family.directId,
               id: family.directId,
               label: family.family,
-              selected: draftModel === family.directId,
+              selected: selectedAgyId === family.directId,
               hasSlider: false,
             };
           }
@@ -791,7 +815,11 @@ export function ComposerModelQuickSwitch({
             >
               {saving
                 ? t("common:loading")
-                : t(running ? "runtimeModelSaveRestart" : "runtimeModelSave")}
+                : t(
+                    running && !(isAntigravity && Boolean(draftModel))
+                      ? "runtimeModelSaveRestart"
+                      : "runtimeModelSave",
+                  )}
             </Button>
           </div>
         )}

@@ -92,9 +92,17 @@ describe("ChetSessionTabsBar", () => {
     expect(host.querySelector('[data-chet-session-working="main"]')).not.toBeNull();
     expect(host.querySelector('[data-chet-session-working="s-1"]')).not.toBeNull();
     expect(host.querySelector('[data-chet-session-unread="s-1"]')).not.toBeNull();
-    // main 不可关闭，非 main 均有归档关闭按钮
+    // main 不可关闭，非 main 均有归档关闭按钮，且压制触屏 44px 强撑与非激活态占位
     expect(host.querySelector('[data-chet-session-close="main"]')).toBeNull();
-    expect(host.querySelector('[data-chet-session-close="s-1"]')).not.toBeNull();
+    const s1Close = host.querySelector('[data-chet-session-close="s-1"]');
+    expect(s1Close).not.toBeNull();
+    expect(s1Close?.getAttribute("class")).toContain("!min-h-0 !min-w-0");
+    expect(s1Close?.getAttribute("class")).toContain("pointer-coarse:hidden");
+    expect(
+      host
+        .querySelector('[data-chet-session-tab="main"] button[role="tab"]')
+        ?.getAttribute("class"),
+    ).toContain("!min-h-0 !min-w-0");
 
     // 点击 + 新建会话 Tab
     await act(async () =>

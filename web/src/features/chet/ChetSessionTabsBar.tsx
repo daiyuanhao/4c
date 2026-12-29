@@ -154,8 +154,9 @@ export function ChetSessionTabsBar({
                   onClick={() => onSelectSession(session.id)}
                   onDoubleClick={() => startRename(session)}
                   className={classNames(
-                    "inline-flex h-full max-w-[11rem] items-center gap-1.5 px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
-                    !isMain && !readOnly && "pr-1",
+                    // 压制全局 pointer:coarse 44px 最小宽高，避免撑破顶栏/窄屏条；保持完整行高热区。
+                    "inline-flex h-full !min-h-0 !min-w-0 max-w-[9.5rem] items-center gap-1.5 px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)] sm:max-w-[11rem]",
+                    !isMain && !readOnly && (isActive ? "pr-1" : "pointer-fine:pr-1"),
                   )}
                 >
                   {working ? (
@@ -187,10 +188,11 @@ export function ChetSessionTabsBar({
                     onArchiveSession(session.id);
                   }}
                   className={classNames(
-                    "mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-text-tertiary)] transition-opacity hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:opacity-100",
+                    // 触屏下禁用全局 44px 强撑并改用伪元素扩热区；非激活 Tab 在触屏下隐藏关闭键免占空气宽度。
+                    "relative mr-1 inline-flex h-5 w-5 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded text-[var(--color-text-tertiary)] transition-opacity after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:opacity-100",
                     isActive
                       ? "opacity-75 hover:opacity-100"
-                      : "opacity-0 group-hover/tab:opacity-75 group-hover/tab:hover:opacity-100",
+                      : "opacity-0 pointer-coarse:hidden group-hover/tab:opacity-75 group-hover/tab:hover:opacity-100",
                   )}
                 >
                   <X size={12} strokeWidth={2} aria-hidden="true" />
@@ -218,7 +220,7 @@ export function ChetSessionTabsBar({
             data-chet-session-add=""
             aria-label={t("chat:chetSessions.newTab")}
             title={t("chat:chetSessions.newTab")}
-            className="inline-flex h-8 w-8 !min-h-8 !min-w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50 sm:h-7 sm:w-7"
+            className="relative inline-flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50"
           >
             <PlusIcon size={15} strokeWidth={1.8} aria-hidden="true" />
           </button>
@@ -232,7 +234,7 @@ export function ChetSessionTabsBar({
                 data-chet-session-archived=""
                 aria-label={t("chat:chetSessions.archived")}
                 title={t("chat:chetSessions.archived")}
-                className="inline-flex h-8 w-8 !min-h-8 !min-w-8 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-[var(--color-text-tertiary)] shadow-none transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] sm:h-7 sm:w-7"
+                className="relative inline-flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-[var(--color-text-tertiary)] shadow-none transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
               >
                 <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>

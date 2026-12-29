@@ -355,14 +355,22 @@ export function ChetWorkspace({
     settingsForm.mode === "custom" &&
     commandIsCurrent &&
     isModelRuntime(composerRuntime);
+  const activeSessionStatus =
+    chetSessions.activeSessionId === MAIN_CHET_SESSION_ID
+      ? chet.status
+      : (chetSessions.activeSession?.status ?? chet.status);
   const handleQuickSaveChetCommand = useCallback(
     async (
       nextCommand: string,
       options?: { allowDiscardBusy?: boolean },
     ): Promise<ComposerQuickSaveResult> => {
-      return settingsForm.saveQuickCommand(nextCommand, options);
+      const result = await settingsForm.saveQuickCommand(nextCommand, options);
+      if (result.ok) {
+        void chetSessions.refresh();
+      }
+      return result;
     },
-    [settingsForm],
+    [chetSessions, settingsForm],
   );
   const composerModelControl = composerRuntime ? (
     <ComposerModelQuickSwitch
@@ -370,6 +378,8 @@ export function ChetWorkspace({
       runtime={composerRuntime}
       runtimeMode={configured?.runtime_mode}
       command={commandIsCurrent ? configured?.command : null}
+      effectiveModel={activeSessionStatus?.effective_model ?? null}
+      effectiveEffort={activeSessionStatus?.effective_effort ?? null}
       subjectLabel={name}
       canSwitch={canQuickSwitchChetModel}
       running={chetRunning}
@@ -463,6 +473,28 @@ export function ChetWorkspace({
       }
     : undefined;
 
+  // 手机窄屏下开出多个会话时，将 Tab 栏挪到全宽二级条，避免与顶栏右侧「无人值守」挤成 60px 小缝。
+  const showSessionTabs = chetSessions.supported && chetSessions.openSessions.length > 0;
+  const mobileMultiSessionStrip =
+    isSmallScreen && chetSessions.supported && chetSessions.openSessions.length > 1;
+  const sessionTabsBar = showSessionTabs ? (
+    <ChetSessionTabsBar
+      chetName={name}
+      openSessions={chetSessions.openSessions}
+      archivedSessions={chetSessions.archivedSessions}
+      activeSessionId={chetSessions.activeSessionId}
+      unreadSessionIds={chetSessions.unreadSessionIds}
+      mainWorking={chet.working || controller.analystWorking}
+      readOnly={webReadOnly}
+      busy={chetSessions.busyAction}
+      onSelectSession={chetSessions.selectSession}
+      onCreateSession={handleCreateSessionTab}
+      onRenameSession={handleRenameSession}
+      onArchiveSession={handleArchiveSession}
+      onRestoreSession={handleRestoreSession}
+    />
+  ) : null;
+
   return (
     <>
       {isActive ? (
@@ -494,33 +526,15 @@ export function ChetWorkspace({
             <div className="flex h-full min-w-0 flex-1 items-center gap-1.5 md:gap-2 @container/chetTitle">
               <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
               {voiceMenuKey}
-              {!(
-                isSmallScreen &&
-                chetSessions.supported &&
-                chetSessions.openSessions.length > 0
-              ) ? (
+              {!(isSmallScreen && showSessionTabs && !mobileMultiSessionStrip) ? (
                 <ChetHead
                   size={isSmallScreen ? 16 : 32}
                   working={chet.working || controller.analystWorking}
                   className="shrink-0 max-[350px]:hidden md:h-7 md:w-7"
                 />
               ) : null}
-              {chetSessions.supported && chetSessions.openSessions.length > 0 ? (
-                <ChetSessionTabsBar
-                  chetName={name}
-                  openSessions={chetSessions.openSessions}
-                  archivedSessions={chetSessions.archivedSessions}
-                  activeSessionId={chetSessions.activeSessionId}
-                  unreadSessionIds={chetSessions.unreadSessionIds}
-                  mainWorking={chet.working || controller.analystWorking}
-                  readOnly={webReadOnly}
-                  busy={chetSessions.busyAction}
-                  onSelectSession={chetSessions.selectSession}
-                  onCreateSession={handleCreateSessionTab}
-                  onRenameSession={handleRenameSession}
-                  onArchiveSession={handleArchiveSession}
-                  onRestoreSession={handleRestoreSession}
-                />
+              {showSessionTabs && !mobileMultiSessionStrip ? (
+                sessionTabsBar
               ) : (
                 <h1
                   id={domId("codex-voice-analyst-title")}
@@ -841,6 +855,15 @@ export function ChetWorkspace({
                   activeId={effectiveMobilePane}
                   onChange={(pane) => setMobilePane(pane as typeof mobilePane)}
                 />
+              ) : null}
+
+              {mobileMultiSessionStrip && !timersShown && !personalShown ? (
+                <div
+                  data-chet-session-strip=""
+                  className="flex h-9 shrink-0 items-center border-b border-[var(--glass-border-subtle)] px-2"
+                >
+                  {sessionTabsBar}
+                </div>
               ) : null}
 
               <div className="flex min-h-0 min-w-0 flex-1">
