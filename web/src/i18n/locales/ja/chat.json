@@ -1378,8 +1378,11 @@
     "contextIncomplete": "以前の文脈の一部は読み込まれていません。"
   },
   "timelineUpdates": {
+    "send_one": "{{count}} 件のメッセージ",
     "send": "{{count}} 件のメッセージ",
+    "mail_one": "{{count}} 件のメール",
     "mail": "{{count}} 件のメール",
+    "progress_one": "{{count}} 件の進捗",
     "progress": "{{count}} 件の進捗"
   },
   "internalChatter": {

@@ -796,6 +796,7 @@ export function createGroupStoreAsyncActions(
         // Overlapping pages are normal after a backfill or a reconnect. Follow
         // the server cursor until we actually add a row or reach the end.
         const visited = new Set<string>();
+        let failed = false;
         while (!visited.has(before)) {
           visited.add(before);
           const resp = await api.fetchOlderMessages(
@@ -803,7 +804,10 @@ export function createGroupStoreAsyncActions(
             before,
             before && visited.size === 1 ? 50 : 200,
           );
-          if (!resp.ok) break;
+          if (!resp.ok) {
+            failed = true;
+            break;
+          }
           const page = projectFetchedChatEvents(resp.result.events || []);
           const cursor = firstChatId(page);
           const current = getGroupChatBucket(get().chatByGroup, gid);
@@ -824,7 +828,15 @@ export function createGroupStoreAsyncActions(
           );
           return;
         }
-        set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: false }) ?? state);
+        // 游标原地打转或回到已访问页时，说明没有更早的新记录，关闭分页防止重复请求；
+        // 网络/接口失败时保留 hasMoreHistory 供后续重试。
+        set(
+          (state) =>
+            buildChatBucketPatch(state, gid, {
+              ...(failed ? {} : { hasMoreHistory: false }),
+              isLoadingHistory: false,
+            }) ?? state,
+        );
       } catch {
         set((state) => buildChatBucketPatch(state, gid, { isLoadingHistory: false }) ?? state);
       }

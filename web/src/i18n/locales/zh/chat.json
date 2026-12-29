@@ -1378,8 +1378,11 @@
     "contextIncomplete": "部分更早的上下文未加载。"
   },
   "timelineUpdates": {
+    "send_one": "{{count}} 条消息",
     "send": "{{count}} 条消息",
+    "mail_one": "{{count}} 封邮件",
     "mail": "{{count}} 封邮件",
+    "progress_one": "{{count}} 条进度",
     "progress": "{{count}} 条进度"
   },
   "internalChatter": {
