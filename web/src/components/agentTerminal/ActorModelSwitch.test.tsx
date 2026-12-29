@@ -82,6 +82,65 @@ it("saves the chosen model to the command and restarts a running member", async 
   );
   await act(async () => opus!.click());
   await act(async () => save().click());
-  expect(updateActor).toHaveBeenCalledWith("g1", "dev", undefined, "claude --model opus");
+  expect(updateActor).toHaveBeenCalledWith(
+    "g1",
+    "dev",
+    undefined,
+    "claude --model opus",
+    undefined,
+    { applyLive: true },
+  );
   expect(onRestart).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a busy member unchanged on cancel and restarts only after confirmation", async () => {
+  const onRestart = vi.fn();
+  const onSaved = vi.fn();
+  const actor = { ...claude(["claude", "--model", "sonnet"]), effective_working_state: "working" };
+  await act(async () =>
+    root.render(
+      <ActorModelSwitch
+        actor={actor}
+        groupId="g1"
+        running
+        onRestart={onRestart}
+        onSaved={onSaved}
+      />,
+    ),
+  );
+  await act(async () => host.querySelector("button")!.click());
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="runtimeModel"]')!.click(),
+  );
+  const opus = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+    item.textContent?.includes("Opus"),
+  );
+  await act(async () => opus!.click());
+  const save = () =>
+    [...document.querySelectorAll("button")].find(
+      (btn) => btn.textContent === "runtimeModelSaveRestart",
+    )!;
+  const actions = () =>
+    document.querySelectorAll<HTMLButtonElement>("[data-composer-model-busy-confirm] button");
+  await act(async () => save().click());
+  await act(async () => actions()[0].click());
+  expect(updateActor).not.toHaveBeenCalled();
+  expect(onRestart).not.toHaveBeenCalled();
+  expect(actions()).toHaveLength(0);
+  await act(async () => save().click());
+  updateActor.mockResolvedValueOnce({
+    ok: true,
+    result: { applied_live: false, live_reason: "needs_restart" },
+  });
+  await act(async () => actions()[1].click());
+  expect(updateActor).toHaveBeenCalledExactlyOnceWith(
+    "g1",
+    "dev",
+    undefined,
+    "claude --model opus",
+    undefined,
+    { applyLive: true, discardCurrentWork: true },
+  );
+  expect(onRestart).toHaveBeenCalledOnce();
+  expect(onSaved).not.toHaveBeenCalled();
 });

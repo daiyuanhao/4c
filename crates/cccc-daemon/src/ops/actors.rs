@@ -274,6 +274,17 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     .into_iter()
     .flatten()
     .any(|value| value == true);
+    // A quick switch asks us to check the proposed launch before saving it.
+    // Ordinary edits may intentionally stage settings for a later start.
+    let discard_current_work = patch
+        .remove("discard_current_work")
+        .or_else(|| request.args.get("discard_current_work").cloned())
+        .map(|value| {
+            value.as_bool().ok_or_else(|| {
+                OpError::new("invalid_args", "discard_current_work must be a boolean")
+            })
+        })
+        .transpose()?;
     if patch.remove("runner").is_some() {
         return Err(OpError::new(
             "unsupported_field",
@@ -416,6 +427,27 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     };
     final_preview.role = None;
     final_preview.normalize_runtime_constraints();
+    if let Some(discard) = discard_current_work {
+        if !apply_live
+            || patch.len() != 1
+            || !patch.contains_key("command")
+            || has_profile_id_arg
+            || !profile_action.is_empty()
+        {
+            return Err(OpError::new(
+                "invalid_args",
+                "discard_current_work requires a command-only live model update",
+            ));
+        }
+        // Do not record a refusal for the member's *saved* command: this
+        // draft is still in the picker and may never be accepted.
+        if let Some(conflict) = runtime_session::precheck(home, &group, &final_preview, true) {
+            return Err(conflict.refusal());
+        }
+        if !discard && model_switch_would_interrupt(home, &group, current)? {
+            return Err(model_switch_busy());
+        }
+    }
     let configured_runtime = if profile_reference_patched && profile_id.is_empty() {
         actor_profile_runtime::configured_runtime(home, &final_preview)?
     } else {
@@ -583,7 +615,20 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     let mut effect = ActorUpdateEffect::None;
     let live = apply_live.then(|| switch_model_live(home, &group_id, &original_actor, &actor));
-    if let Some(LiveSwitch::Rejected { message }) = &live {
+    let refusal = match &live {
+        Some(LiveSwitch::Rejected { message }) => {
+            Some(OpError::new("model_rejected", message.clone()))
+        }
+        // A turn can start between the initial observation and the owner
+        // handling the switch. Roll back before appending actor.update.
+        Some(LiveSwitch::NeedsRestart { reason })
+            if reason == "busy" && discard_current_work == Some(false) =>
+        {
+            Some(model_switch_busy())
+        }
+        _ => None,
+    };
+    if let Some(error) = refusal {
         return Err(rollback_actor_update(
             home,
             &group,
@@ -591,7 +636,7 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             original_secrets.as_ref(),
             None,
             ActorUpdateEffect::None,
-            OpError::new("model_rejected", message.clone()),
+            error,
         ));
     }
     if enabled_patched && !actor.enabled {
@@ -735,8 +780,33 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(result)
 }
 
-/// Move a running member to the model just saved. The save stands whenever the
-/// provider does not refuse the model, so a restart can still apply it.
+fn model_switch_would_interrupt(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+) -> Result<bool, OpError> {
+    crate::session_owner::read_scope(|| {
+        actor_runtime::require_owner_observation(home, group, actor)?;
+        if let Some(state) = super::local_headless::structured_state(&group.group_id, &actor.id) {
+            return Ok(state["working"] == true);
+        }
+        // A terminal may be busy even without a managed session.
+        Ok(actor_process_running(group, actor)
+            && super::working_state::runtime_actor_fields(home, actor, group, true)
+                .get("effective_working_state")
+                .is_some_and(|state| state == "working"))
+    })
+}
+
+fn model_switch_busy() -> OpError {
+    OpError::new(
+        "actor_model_busy",
+        "The member is working. Confirm before interrupting its turn.",
+    )
+}
+
+/// Move a running member to the model just saved. A restart can apply
+/// accepted settings when the provider does not support a live change.
 fn switch_model_live(
     home: &HomeLayout,
     group_id: &str,

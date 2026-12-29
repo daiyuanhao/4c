@@ -71,7 +71,7 @@ describe("ComposerModelQuickSwitch", () => {
     const trigger = host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!;
     // 首次挂载不主动拉起 CLI，胶囊显示 Codex + 默认
     expect(fetchRuntimeModels).not.toHaveBeenCalled();
-    expect(trigger.textContent).toBe("Codexcommon:default");
+    expect(trigger.textContent).toBe("CodexruntimeEffortDefault");
 
     // 打开浮层才按需拉取模型列表，拿到真实默认模型与思考强度后胶囊同步升级
     await act(async () => trigger.click());
@@ -92,6 +92,7 @@ describe("ComposerModelQuickSwitch", () => {
     // 点击 xhigh 档位圆点
     const xhighStop = document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!;
     await act(async () => xhighStop.click());
+    expect(document.querySelector("[data-composer-effort-peak]")).not.toBeNull();
     expect(initialApplyBtn.disabled).toBe(false);
 
     // 切进模型列表并选择 gpt-5.4-mini（该模型不含 xhigh，应自动回退为默认思考强度）
@@ -106,10 +107,24 @@ describe("ComposerModelQuickSwitch", () => {
     )!;
     await act(async () => miniOption.click());
     expect(document.querySelector('[data-composer-model-view="effort"]')).not.toBeNull();
+    expect(document.querySelector("[data-composer-effort-peak]")).toBeNull();
 
     // 在新模型上选 low
     const lowStop = document.querySelector<HTMLButtonElement>('[data-composer-effort-stop="low"]')!;
     await act(async () => lowStop.click());
+    const slider = document.querySelector<HTMLElement>('[role="slider"]')!;
+    const press = (key: string) =>
+      act(async () => {
+        slider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    // The second model tops out at Medium. The animation follows the last
+    // position, without implicitly applying the selection.
+    await press("End");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Medium");
+    expect(slider.closest("[data-composer-effort-peak]")).not.toBeNull();
+    expect(onSaveCommand).not.toHaveBeenCalled();
+    await press("ArrowLeft");
+    expect(slider.closest("[data-composer-effort-peak]")).toBeNull();
 
     const applyBtn = document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!;
     await act(async () => applyBtn.click());
@@ -166,10 +181,12 @@ describe("ComposerModelQuickSwitch", () => {
     expect(trigger.textContent).toBe("Gemini NeonHigh");
     expect(document.querySelector('[data-composer-model-view="effort"]')).not.toBeNull();
     expect(document.querySelector("[data-composer-effort-slider]")).not.toBeNull();
+    expect(document.querySelector("[data-composer-effort-peak]")).toBeNull();
 
     await act(async () =>
       document.querySelector<HTMLButtonElement>('[data-composer-effort-stop="xhigh"]')!.click(),
     );
+    expect(document.querySelector("[data-composer-effort-peak]")).not.toBeNull();
     await act(async () =>
       document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
     );
@@ -178,6 +195,38 @@ describe("ComposerModelQuickSwitch", () => {
       "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh",
       { allowDiscardBusy: false },
     );
+  });
+
+  it("uses the thumb travel for both end stops on a six-position slider", async () => {
+    const save = vi.fn();
+    await act(async () =>
+      root.render(
+        <ComposerModelQuickSwitch
+          runtime="claude"
+          command="claude --model opus --effort high"
+          pillAttribute="data-composer-runtime-pill"
+          canSwitch
+          onSaveCommand={save}
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!.click(),
+    );
+    const slider = document.querySelector<HTMLElement>('[role="slider"]')!;
+    vi.spyOn(slider, "getBoundingClientRect").mockReturnValue(new DOMRect(72, 224, 246, 32));
+    const point = (type: string, clientX: number) =>
+      act(async () => {
+        slider.dispatchEvent(new PointerEvent(type, { clientX, pointerId: 1, bubbles: true }));
+      });
+    await point("pointerdown", 292);
+    expect(slider.getAttribute("aria-valuetext")).toBe("Max");
+    expect(slider.closest("[data-composer-effort-peak]")).not.toBeNull();
+    await point("pointermove", 98);
+    expect(slider.getAttribute("aria-valuenow")).toBe("0");
+    expect(slider.closest("[data-composer-effort-peak]")).toBeNull();
+    await point("pointerup", 98);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("shows in-popover busy confirmation without window.confirm when save requests it", async () => {
@@ -210,6 +259,7 @@ describe("ComposerModelQuickSwitch", () => {
 
     const confirmBox = document.querySelector("[data-composer-model-busy-confirm]");
     expect(confirmBox).not.toBeNull();
+    expect(confirmBox?.textContent).toContain("modals:codexVoiceAnalystSettingsDiscardConfirm");
 
     const confirmButtons = confirmBox!.querySelectorAll<HTMLButtonElement>("button");
     await act(async () => confirmButtons[1]!.click());
@@ -217,6 +267,47 @@ describe("ComposerModelQuickSwitch", () => {
     expect(onSaveCommand).toHaveBeenLastCalledWith("claude --model sonnet --effort max", {
       allowDiscardBusy: true,
     });
+  });
+
+  it("keeps confirmation actionable if a legacy busy response refreshes the saved command", async () => {
+    const save = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, needsBusyConfirm: true })
+      .mockResolvedValueOnce({ ok: true });
+    const render = (effort: string) =>
+      act(async () =>
+        root.render(
+          <ComposerModelQuickSwitch
+            runtime="claude"
+            subjectLabel="Alpha"
+            command={`claude --model sonnet --effort ${effort}`}
+            canSwitch
+            running
+            pillAttribute="data-composer-runtime-pill"
+            onSaveCommand={save}
+          />,
+        ),
+      );
+    await render("low");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!.click(),
+    );
+    await act(async () =>
+      document.querySelector<HTMLElement>('[data-composer-effort-stop="max"]')!.click(),
+    );
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+    );
+    await render("max");
+    const prompt = document.querySelector("[data-composer-model-busy-confirm]")!;
+    expect(prompt.textContent).toContain("runtimeModelBusy:Alpha");
+    expect(prompt.textContent).not.toContain("codexVoiceAnalystSettingsDiscardConfirm");
+    await act(async () => prompt.querySelectorAll("button")[1].click());
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith("claude --model sonnet --effort max", {
+      allowDiscardBusy: true,
+    });
+    expect(document.querySelector("[data-composer-model-popover]")).toBeNull();
   });
 
   it("renders a non-interactive static pill when switching is disabled or runtime is unsupported", async () => {

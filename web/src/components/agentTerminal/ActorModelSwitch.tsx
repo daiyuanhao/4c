@@ -4,19 +4,18 @@ import { Button } from "../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { SparklesIcon } from "../Icons";
 import type { Actor } from "../../types";
-import { updateActor } from "../../services/api/actors";
-import { formatDaemonError } from "../../utils/daemonErrorText";
+import { ModelSwitchConfirmation } from "../modals/ModelSwitchConfirmation";
+import { saveActorModel } from "../modals/saveActorModel";
 import { MODEL_PICKER_MENU_ATTRIBUTE, RuntimeModelPicker } from "../modals/RuntimeModelPicker";
 import { isModelRuntime, readEffort, readModel } from "../modals/runtimeModelCommand";
 import {
-  commandOverrideForRuntime,
   defaultCommandForRuntime,
   formatRuntimeCommand,
 } from "../modals/runtimeProfileControlsModel";
 
 /**
  * Switches a Codex, Claude Code or Antigravity member's model from its toolbar. The choice
- * is saved to the member's launch command; a running member restarts to use it.
+ * is saved to the member's launch command. Only restart when the live change was unavailable.
  */
 export function ActorModelSwitch({
   actor,
@@ -46,6 +45,7 @@ export function ActorModelSwitch({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(saved);
   const [saving, setSaving] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [error, setError] = useState("");
   if (!isModelRuntime(runtime)) return null;
 
@@ -54,23 +54,28 @@ export function ActorModelSwitch({
   const label = model ? [model, effort].filter(Boolean).join(" · ") : t("runtimeModel");
   const changed = draft.trim() !== saved.trim();
 
-  const save = async () => {
+  const save = async (confirmed = false) => {
+    if (saving) return;
     setSaving(true);
     setError("");
-    const response = await updateActor(
-      groupId,
-      actor.id,
-      undefined,
-      commandOverrideForRuntime(runtime, mode, draft),
-    );
-    setSaving(false);
-    if (!response.ok) {
-      setError(formatDaemonError(response.error));
-      return;
+    try {
+      const result = await saveActorModel(groupId, actor, running, draft, confirmed, (key) =>
+        t(key),
+      );
+      if (!result.ok) {
+        setConfirmBusy(Boolean(result.needsBusyConfirm));
+        setError(result.error || "");
+        return;
+      }
+      setOpen(false);
+      if (result.restart) onRestart();
+      else onSaved?.();
+    } catch {
+      setConfirmBusy(false);
+      setError(t("common:error"));
+    } finally {
+      setSaving(false);
     }
-    setOpen(false);
-    if (running) onRestart();
-    else onSaved?.();
   };
 
   return (
@@ -80,6 +85,7 @@ export function ActorModelSwitch({
         if (saving) return;
         if (next) {
           setDraft(saved);
+          setConfirmBusy(false);
           setError("");
         }
         setOpen(next);
@@ -121,7 +127,11 @@ export function ActorModelSwitch({
           runtime={runtime}
           command={draft}
           disabled={saving}
-          onCommandChange={setDraft}
+          onCommandChange={(command) => {
+            setDraft(command);
+            setConfirmBusy(false);
+            setError("");
+          }}
           menuClassName="z-[1310]"
         />
         {error ? (
@@ -129,22 +139,36 @@ export function ActorModelSwitch({
             {error}
           </p>
         ) : null}
-        <div className="mt-3 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={saving}
-            onClick={() => setOpen(false)}
-          >
-            {t("common:cancel")}
-          </Button>
-          <Button type="button" size="sm" disabled={!changed || saving} onClick={() => void save()}>
-            {saving
-              ? t("common:loading")
-              : t(running ? "runtimeModelSaveRestart" : "runtimeModelSave")}
-          </Button>
-        </div>
+        {confirmBusy ? (
+          <ModelSwitchConfirmation
+            memberName={actor.title || actor.id}
+            saving={saving}
+            onCancel={() => setConfirmBusy(false)}
+            onConfirm={() => void save(true)}
+          />
+        ) : (
+          <div className="mt-3 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={saving}
+              onClick={() => setOpen(false)}
+            >
+              {t("common:cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!changed || saving}
+              onClick={() => void save()}
+            >
+              {saving
+                ? t("common:loading")
+                : t(running ? "runtimeModelSaveRestart" : "runtimeModelSave")}
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

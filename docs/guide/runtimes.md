@@ -308,6 +308,16 @@ saved in settings, the composer shows only the active runtime. Apply or
 restore the saved settings before switching models. Changing recipients
 closes the model picker and discards its unsaved selection.
 
+In the Group and Chet composers, the slider turns blue and violet at the
+model's highest reasoning level. The stars stay still with reduced motion.
+Select **Save** or **Save & Restart** to apply the choice.
+
+The composer and member toolbar check for work in progress before switching
+models. Cancel to keep the current reply and saved command. If you confirm,
+CCCC tries the live switch again and restarts only when needed. If the saved
+conversation cannot accept the change, the picker keeps the previous settings.
+You can still use **Save** in the agent editor to stage a future launch.
+
 A new Codex thread is made durable through native metadata operations before
 the TUI attaches; an ID or planned rollout path alone is not a resumable history.
 Starting or restarting an idle agent does not submit a bootstrap prompt or run

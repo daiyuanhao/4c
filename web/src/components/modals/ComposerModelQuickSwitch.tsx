@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronLeft, ChevronRight, RotateCw, Zap } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
+import { ModelSwitchConfirmation } from "./ModelSwitchConfirmation";
 import type { ListedModelRuntime, RuntimeModel } from "../../services/api/system";
 import type { RuntimeMode } from "../../types";
 import { classNames } from "../../utils/classNames";
@@ -131,7 +132,7 @@ export function ComposerModelQuickSwitch({
   }, [listedRuntime]);
 
   const models = listing.status === "ready" ? listing.models : EMPTY_MODELS;
-  const defaultWord = t("common:default", { defaultValue: "默认" });
+  const defaultWord = t("runtimeEffortDefault");
   const display = useMemo(
     () =>
       parseComposerRuntimeDisplay({
@@ -300,7 +301,7 @@ export function ComposerModelQuickSwitch({
   };
 
   const handleSave = async (allowDiscardBusy = false) => {
-    if (!onSaveCommand || !changed || saving) return;
+    if (!onSaveCommand || saving || (!changed && !(allowDiscardBusy && busyConfirmPending))) return;
     setSaving(true);
     setError("");
     try {
@@ -311,6 +312,7 @@ export function ComposerModelQuickSwitch({
       } else if (result.needsBusyConfirm) {
         setBusyConfirmPending(true);
       } else {
+        setBusyConfirmPending(false);
         setError(result.error || t("common:error"));
       }
     } catch (err) {
@@ -328,8 +330,10 @@ export function ComposerModelQuickSwitch({
       const el = trackRef.current;
       if (!el || effortStops.length <= 1) return;
       const rect = el.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      // The stop centres run from one thumb radius inside each end of the track.
+      const travel = rect.width - rect.height;
+      if (travel <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left - rect.height / 2) / travel));
       const idx = Math.round(ratio * (effortStops.length - 1));
       const targetStop = effortStops[idx];
       if (targetStop && idx !== activeEffortIndex) {
@@ -492,6 +496,7 @@ export function ComposerModelQuickSwitch({
 
   const progressPct =
     effortStops.length > 1 ? (activeEffortIndex / (effortStops.length - 1)) * 100 : 0;
+  const atPeak = supportsSlider && activeEffortIndex === effortStops.length - 1;
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -515,7 +520,11 @@ export function ComposerModelQuickSwitch({
         className="w-[276px] max-w-[calc(100vw-24px)] rounded-2xl p-3 shadow-xl"
       >
         {effectiveView === "effort" ? (
-          <div className="space-y-3" data-composer-model-view="effort">
+          <div
+            className="space-y-3"
+            data-composer-model-view="effort"
+            data-composer-effort-peak={atPeak || undefined}
+          >
             {/* 顶部三列：左思考图标、中当前思考强度 + 模型切换入口、右刷新/重置 */}
             <div className="flex items-center justify-between gap-2">
               <span
@@ -531,7 +540,14 @@ export function ComposerModelQuickSwitch({
                 onClick={() => setView("models")}
                 className="flex min-w-0 flex-1 flex-col items-center rounded-xl bg-[var(--glass-tab-bg)] px-3 py-1.5 text-center transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-60"
               >
-                <span className="truncate text-[13px] font-semibold leading-tight text-sky-600 dark:text-sky-400">
+                <span
+                  className={classNames(
+                    "truncate text-[13px] font-semibold leading-tight transition-colors",
+                    atPeak
+                      ? "text-violet-700 dark:text-violet-400"
+                      : "text-sky-600 dark:text-sky-400",
+                  )}
+                >
                   {currentEffortHeading}
                 </span>
                 <span className="mt-0.5 inline-flex max-w-full items-center gap-0.5 text-xs leading-tight text-[var(--color-text-secondary)]">
@@ -615,20 +631,23 @@ export function ComposerModelQuickSwitch({
                   event.preventDefault();
                   effortStops[nextIdx]?.apply();
                 }}
-                className="relative flex h-8 w-full cursor-pointer select-none items-center rounded-full bg-black/10 p-1 outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:bg-white/12"
+                className="relative flex h-8 w-full cursor-pointer touch-pan-y select-none items-center rounded-full bg-black/10 p-1 outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:bg-white/12"
               >
-                {/* 蓝色已选进度条 */}
+                {/* The decorative layer tracks the fill without changing pointer geometry. */}
                 <div
-                  className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-sky-500 transition-[width] duration-150"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 overflow-hidden rounded-full bg-sky-500 transition-[width] duration-150"
                   style={{
                     width:
                       activeEffortIndex === 0
                         ? "2rem"
                         : `calc(${progressPct}% + ${1 - progressPct / 100}rem)`,
                   }}
-                />
+                >
+                  <span className="composer-effort-sky" />
+                </div>
                 {/* 刻度点（使用 span 避免触屏下全局 button min-width: 44px 撑爆轨道） */}
-                <div className="relative z-10 flex w-full items-center justify-between px-2.5">
+                <div className="relative z-10 flex w-full items-center justify-between">
                   {effortStops.map((stop, idx) => {
                     const isSelected = idx === activeEffortIndex;
                     const isPassed = idx < activeEffortIndex;
@@ -645,7 +664,7 @@ export function ComposerModelQuickSwitch({
                       >
                         <span
                           className={classNames(
-                            "h-1.5 w-1.5 rounded-full transition-opacity",
+                            "h-1.5 w-1.5 rounded-full transition-[opacity,transform]",
                             isSelected
                               ? "opacity-0"
                               : isPassed
@@ -660,6 +679,7 @@ export function ComposerModelQuickSwitch({
                 {/* 白色滑块圆球 */}
                 <span
                   aria-hidden="true"
+                  data-composer-effort-thumb
                   className="pointer-events-none absolute top-0 z-20 h-8 w-8 rounded-full bg-white shadow-[0_1px_6px_rgba(0,0,0,0.28)] ring-1 ring-black/5 transition-[left] duration-150"
                   style={{ left: `calc(${progressPct}% - ${(progressPct / 100) * 2}rem)` }}
                 />
@@ -760,36 +780,16 @@ export function ComposerModelQuickSwitch({
         ) : null}
 
         {busyConfirmPending ? (
-          <div
-            data-composer-model-busy-confirm
-            className="mt-2.5 space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-[var(--color-text-primary)]"
-          >
-            <p className="leading-relaxed">
-              {t("modals:codexVoiceAnalystSettingsDiscardConfirm", {
-                defaultValue: "正在执行任务，保存并重启会中断当前回复。确认继续？",
-              })}
-            </p>
-            <div className="flex justify-end gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={saving}
-                onClick={() => setBusyConfirmPending(false)}
-              >
-                {t("common:cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={saving}
-                onClick={() => void handleSave(true)}
-              >
-                {saving ? t("common:loading") : t("runtimeModelSaveRestart")}
-              </Button>
-            </div>
-          </div>
+          <ModelSwitchConfirmation
+            memberName={
+              pillAttribute === "data-composer-runtime-pill"
+                ? subjectLabel || display.runtimeLabel
+                : undefined
+            }
+            saving={saving}
+            onCancel={() => setBusyConfirmPending(false)}
+            onConfirm={() => void handleSave(true)}
+          />
         ) : (
           /* 底部操作栏常驻固定高度，避免拖动滑块时 side="top" 浮层突然增高导致滑块在手指下跳动 */
           <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-[var(--glass-border-subtle)] pt-2.5">

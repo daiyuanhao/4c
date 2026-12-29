@@ -677,22 +677,27 @@ fn antigravity_switches_a_running_member_and_keeps_the_model_after_a_restart() {
         supervisor::start(&home, &group, &group.actors[0]).expect("start");
     };
     let state = || supervisor::structured_state(&id, "alpha").expect("running");
-    let update = |arguments: &[&str]| {
+    let change = |arguments: &[&str], discard: Option<bool>| {
         let mut command = vec![fixture_program(&home)];
         command.extend(arguments.iter().map(|value| (*value).to_owned()));
+        let mut args = json!({"group_id":id,"actor_id":"alpha","by":"user","apply_live":true});
+        if let Some(discard) = discard {
+            // The Web sends command and the confirmation beside each other.
+            args["command"] = json!(command);
+            args["discard_current_work"] = json!(discard);
+        } else {
+            args["patch"] = json!({"command":command});
+        }
         crate::dispatch::dispatch(
             &home,
             &cccc_contracts::DaemonRequest {
                 v: 1,
                 op: "actor_update".into(),
-                args: json!({"group_id":id,"actor_id":"alpha","by":"user",
-                    "apply_live":true,"patch":{"command":command}})
-                .as_object()
-                .cloned()
-                .expect("arguments"),
+                args: args.as_object().cloned().expect("arguments"),
             },
         )
     };
+    let update = |arguments: &[&str]| change(arguments, None);
     let saved = || store.load(&id).expect("group").actors[0].command.clone();
 
     start();
@@ -701,7 +706,7 @@ fn antigravity_switches_a_running_member_and_keeps_the_model_after_a_restart() {
         json!({"model":"gemini-default","effort":"high"})
     );
     let generation = state()["generation"].clone();
-    let switched = update(&["--model=gemini-x-low"]);
+    let switched = change(&["--model=gemini-x-low"], Some(false));
     assert!(switched.ok, "{switched:?}");
     assert_eq!(switched.result["applied_live"], true);
     assert_eq!(switched.result["actor"]["effective_model"], "gemini-x");
@@ -711,6 +716,66 @@ fn antigravity_switches_a_running_member_and_keeps_the_model_after_a_restart() {
     );
     assert_eq!(state()["generation"], generation, "the process was kept");
     assert_eq!(fixture_arguments(temp.path()).len(), 1);
+
+    // The quick picker may be cancelled. Even a concurrent refresh must
+    // still see the previous command while the confirmation is on screen.
+    let previous = store.load(&id).expect("group");
+    let mut held = cccc_contracts::Event::new("chat.message", &id);
+    held.by = "user".into();
+    held.data = json!({"text":"HOLD","to":["alpha"]})
+        .as_object()
+        .expect("message")
+        .clone();
+    let sent = supervisor::submit_batch(
+        &home,
+        &previous,
+        &previous.actors[0],
+        &[held],
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    assert!(
+        matches!(sent, supervisor::BatchSubmission::Accepted(_)),
+        "{sent:?}"
+    );
+    let ledger = store.ledger_path(&id).expect("ledger");
+    let updates = || {
+        cccc_core::ledger::read_all(&ledger)
+            .expect("events")
+            .into_iter()
+            .filter(|event| event.kind == "actor.update")
+            .count()
+    };
+    let initial_count = updates();
+    let busy = change(&["--model=gemini-y-high"], Some(false));
+    assert_eq!(
+        busy.error.as_ref().map(|e| e.code.as_str()),
+        Some("actor_model_busy")
+    );
+    assert_eq!(saved(), previous.actors[0].command);
+    assert_eq!(updates(), initial_count);
+    assert_eq!(state()["generation"], generation);
+    // Even explicit consent cannot bypass a real resume conflict.
+    let conflict = change(&[], Some(true));
+    assert_eq!(
+        conflict.error.expect("refused").code,
+        "resume_settings_changed"
+    );
+    assert_eq!(saved(), previous.actors[0].command);
+    assert_eq!(updates(), initial_count);
+    let confirmed = change(&["--model=gemini-y-high"], Some(true));
+    assert!(confirmed.ok, "{confirmed:?}");
+    assert_eq!(confirmed.result["live_reason"], "busy");
+    assert_eq!(
+        saved().last().expect("saved model"),
+        "--model=gemini-y-high"
+    );
+    assert_eq!(updates(), initial_count + 1);
+    assert_eq!(state()["generation"], generation);
+    assert!(
+        supervisor::cancel_turn(&id, "alpha", generation.as_str().expect("generation"), None)
+            .expect("finish turn")
+    );
+    assert!(change(&["--model=gemini-x-low"], Some(false)).ok);
 
     // agy refuses a model: the member keeps its saved command and its session.
     let before = saved();

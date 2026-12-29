@@ -39,7 +39,10 @@ export function previousRuntimeStopped(error: unknown): boolean {
 }
 
 /** The next step after a refused start, and after a switch refused before it was saved. */
-export type ResumeRefusalNext = "common:resumeRefused.next" | "common:resumeRefused.switchNext";
+export type ResumeRefusalNext =
+  | "common:resumeRefused.next"
+  | "common:resumeRefused.switchNext"
+  | "actors:runtimeModelNotApplied";
 
 /** What changed, then how to resume the saved conversation or start over. */
 export function resumeRefusalText(

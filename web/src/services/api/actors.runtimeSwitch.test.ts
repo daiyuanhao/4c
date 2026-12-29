@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
   completeActorRuntimeSwitch,
   switchActorRuntime,
+  updateActor,
   type ActorRuntimeSwitchRequest,
 } from "./actors";
 import { setAuthToken } from "./base";
@@ -17,6 +18,26 @@ const request: ActorRuntimeSwitchRequest = {
 afterEach(() => {
   vi.unstubAllGlobals();
   setAuthToken("");
+});
+
+it("keeps an ordinary save separate from an explicitly confirmed live change", async () => {
+  const fetch = vi.fn(
+    async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({ ok: true, result: {} })),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const base = { by: "user", command: "codex -m example" };
+  for (const [options, extra] of [
+    [undefined, {}],
+    [{ applyLive: true }, { apply_live: true, discard_current_work: false }],
+    [
+      { applyLive: true, discardCurrentWork: true },
+      { apply_live: true, discard_current_work: true },
+    ],
+  ] as const) {
+    await updateActor("demo", "worker", undefined, base.command, undefined, options);
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({ ...base, ...extra });
+  }
 });
 
 it("reports an unknown result for an interrupted, empty, or mismatched response", async () => {

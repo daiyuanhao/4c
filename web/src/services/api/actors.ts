@@ -303,6 +303,8 @@ export async function updateActor(
     backgroundSession?: boolean;
     /** 仅修改模型时请求后端在活着的会话内直接热切，无需重启进程。 */
     applyLive?: boolean;
+    /** Only set after confirmation in a running member's model picker. */
+    discardCurrentWork?: boolean;
   },
 ) {
   invalidateGroupActorsReads(groupId);
@@ -328,7 +330,10 @@ export async function updateActor(
   if (opts?.defaultScopeKey !== undefined) body.default_scope_key = opts.defaultScopeKey;
   if (typeof opts?.backgroundSession === "boolean")
     body.background_session = opts.backgroundSession;
-  if (opts?.applyLive === true) body.apply_live = true;
+  if (opts?.applyLive === true) {
+    body.apply_live = true;
+    body.discard_current_work = opts.discardCurrentWork === true;
+  }
   try {
     return await apiJson<ActorRuntimeActionResult>(
       `/api/v1/groups/${encodeURIComponent(groupId)}/actors/${encodeURIComponent(actorId)}`,

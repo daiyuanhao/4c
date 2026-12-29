@@ -83,8 +83,8 @@ import {
   actorCommandIsCurrent,
   canSwitchActorModel,
 } from "../../components/modals/runtimeModelCommand";
-import { commandOverrideForRuntime } from "../../components/modals/runtimeProfileControlsModel";
-import { restartActor, updateActor } from "../../services/api/actors";
+import { saveActorModel } from "../../components/modals/saveActorModel";
+import { restartActor } from "../../services/api/actors";
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { mergeVoiceComposerDraftText } from "./voice-secretary/voiceComposerDraftRouting";
 import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
@@ -1120,26 +1120,17 @@ export function ChatComposer({
       if (!selectedGroupId || !composerRuntimeTarget) {
         return { ok: false as const, error: t("common:error") };
       }
-      const { actor, runtime, runtimeMode, running } = composerRuntimeTarget;
-      const allowDiscardBusy = Boolean(options?.allowDiscardBusy);
-      const response = await updateActor(
+      const { actor, running } = composerRuntimeTarget;
+      const result = await saveActorModel(
         selectedGroupId,
-        actor.id,
-        undefined,
-        commandOverrideForRuntime(runtime, runtimeMode || "default", nextCommand),
-        undefined,
-        running && !allowDiscardBusy ? { applyLive: true } : undefined,
+        actor,
+        running,
+        nextCommand,
+        Boolean(options?.allowDiscardBusy),
+        (key) => t(key),
       );
-      if (!response.ok) {
-        return { ok: false as const, error: formatDaemonError(response.error) };
-      }
-      // 后端已在活着的会话内在线热切成功时直接刷新状态，无需重启进程。
-      if (running && response.result?.applied_live !== true) {
-        // 成员正忙无法在线热切时先征得用户二次确认，再执行会打断当前回答的重启。
-        if (response.result?.live_reason === "busy" && !allowDiscardBusy) {
-          void useGroupStore.getState().refreshActors(selectedGroupId);
-          return { ok: false as const, needsBusyConfirm: true };
-        }
+      if (!result.ok) return result;
+      if (result.restart) {
         const restartResponse = await restartActor(selectedGroupId, actor.id);
         if (!restartResponse.ok) {
           void useGroupStore.getState().refreshActors(selectedGroupId);

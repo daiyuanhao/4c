@@ -87,3 +87,97 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The highest stop has a static gradient even with reduced motion. */
+.composer-effort-sky {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 44% 160% at 53% 110%, #be9affab, transparent),
+    linear-gradient(105deg, #1749ce, #6661fa 36%, #9b65fa 66%, #6337eb);
+  transition: opacity var(--motion-duration-fast) ease-out;
+}
+
+[data-composer-effort-peak] .composer-effort-sky {
+  opacity: 1;
+}
+
+.composer-effort-sky::before,
+.composer-effort-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.composer-effort-sky::before {
+  --star: #fffe 0.8px, transparent 1.6px;
+  --dust: #fffc 0.4px, transparent 1.1px;
+  background:
+    radial-gradient(circle at 5% 37%, var(--star)), radial-gradient(circle at 13% 68%, var(--dust)),
+    radial-gradient(circle at 19% 24%, var(--dust)),
+    radial-gradient(circle at 26% 43%, var(--star)),
+    radial-gradient(circle at 32% 75%, var(--star)),
+    radial-gradient(circle at 37% 28%, var(--dust)),
+    radial-gradient(circle at 41% 59%, var(--dust)),
+    radial-gradient(circle at 47% 36%, var(--dust)),
+    radial-gradient(circle at 54% 21%, var(--star)),
+    radial-gradient(circle at 58% 67%, var(--dust)),
+    radial-gradient(circle at 64% 32%, var(--dust)),
+    radial-gradient(circle at 69% 74%, var(--star)),
+    radial-gradient(circle at 75% 24%, var(--dust)),
+    radial-gradient(circle at 81% 61%, var(--star)), radial-gradient(circle at 86% 40%, var(--dust));
+}
+
+[data-composer-effort-peak] [data-composer-effort-stop] > span {
+  transform: scale(0.55);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-composer-effort-peak] .composer-effort-sky::before {
+    animation: effort-stars 2.8s ease-out;
+  }
+  [data-composer-effort-peak] .composer-effort-sky::after {
+    background: linear-gradient(110deg, transparent 25%, #fff5, transparent 75%);
+    transform: translateX(100%);
+    animation: effort-sweep 750ms var(--motion-ease-standard);
+  }
+  [data-composer-effort-peak] [data-composer-effort-thumb] {
+    animation: effort-arrive var(--motion-duration-slow) var(--motion-duration-instant) ease-out;
+  }
+}
+
+@keyframes effort-stars {
+  0% {
+    transform: translate(-9%, 4%);
+    opacity: 0.25;
+  }
+  28% {
+    opacity: 1;
+  }
+  56% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate(0);
+    opacity: 1;
+  }
+}
+
+@keyframes effort-sweep {
+  from {
+    transform: translateX(-85%);
+  }
+  to {
+    transform: translateX(85%);
+  }
+}
+
+@keyframes effort-arrive {
+  25% {
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.07);
+  }
+}

@@ -5586,10 +5586,25 @@ Args:
   actor_id: string
   by?: string
   patch: Record<string, unknown>
+  apply_live?: boolean
+  discard_current_work?: boolean
   profile_id?: string                      // attach/replace profile link
   profile_action?: "convert_to_custom"     // snapshot profile config + secrets, then unlink
 }
 ```
+
+For a command-only model change, `apply_live: true` requests an in-session
+switch. A confirmed change returns `applied_live: true`. Otherwise the result
+may include `applied_live: false` and a `live_reason` for the caller to handle.
+Provider rejection returns `model_rejected` and restores the previous command.
+
+The model pickers additionally send `discard_current_work: false` on the first
+request. This requires a command-only live update. A known resume conflict
+returns `resume_settings_changed` before saving. A busy member returns
+`actor_model_busy` without committing an update. Only after the user confirms
+interruption may the picker retry with `discard_current_work: true`. That
+choice does not waive resume checks. A restart, if needed, is a separate
+operation. An ordinary save omits both flags.
 
 Patch keys used by CCCC v0.4.x include:
 - Identity/UI: `title`, `model_label` (optional operator-maintained declaration; omission leaves it unchanged, an empty string clears it)
