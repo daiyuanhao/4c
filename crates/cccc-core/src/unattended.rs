@@ -3,15 +3,17 @@
 //! to register and by the daemon to validate each registration.
 
 use cccc_contracts::Event;
-use cccc_contracts::chet::UnattendedSettings;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
-use crate::{GroupDoc, HomeLayout, actors, settings, user_requests};
+use crate::{GroupDoc, HomeLayout, actors, chet_linked_groups, user_requests};
 
-/// The current unattended settings of this instance.
-pub fn load(home: &HomeLayout) -> std::io::Result<UnattendedSettings> {
-    Ok(settings::load(home)?.unattended)
+/// The host's start time for each enabled Group. Missing always means off.
+pub type Periods = BTreeMap<String, String>;
+
+pub fn load(home: &HomeLayout) -> std::io::Result<Periods> {
+    chet_linked_groups::unattended_periods(home)
 }
 
 /// Whether Chet receives this message as a copy, and so may answer it for the
@@ -19,7 +21,7 @@ pub fn load(home: &HomeLayout) -> std::io::Result<UnattendedSettings> {
 /// with a reply obligation after the mode last turned on, and it is not
 /// already addressed to Chet. A message from an earlier period of the mode
 /// does not qualify after the mode is turned off and on again.
-pub fn copies(settings: &UnattendedSettings, group: &GroupDoc, event: &Event) -> bool {
+pub fn copies(settings: &Periods, group: &GroupDoc, event: &Event) -> bool {
     event.group_id == group.group_id
         && copies_fact(settings, group, &event.ts, &event.by, copy_shape(event))
 }
@@ -27,18 +29,13 @@ pub fn copies(settings: &UnattendedSettings, group: &GroupDoc, event: &Event) ->
 /// Same eligibility rule as [`copies`], using pre-extracted event facts from
 /// an incremental projection for an event already verified to belong to `group`.
 pub fn copies_fact(
-    settings: &UnattendedSettings,
+    settings: &Periods,
     group: &GroupDoc,
     ts: &str,
     by: &str,
     has_copy_shape: bool,
 ) -> bool {
-    let Some(since) = settings
-        .since
-        .as_deref()
-        .filter(|_| settings.enabled)
-        .and_then(parse)
-    else {
+    let Some(since) = settings.get(&group.group_id).and_then(|since| parse(since)) else {
         return false;
     };
     has_copy_shape
@@ -100,11 +97,8 @@ mod tests {
         event
     }
 
-    fn on() -> UnattendedSettings {
-        UnattendedSettings {
-            enabled: true,
-            since: Some("2026-11-22T14:00:00.000000Z".into()),
-        }
+    fn on() -> Periods {
+        Periods::from([("g".into(), "2026-11-22T14:00:00.000000Z".into())])
     }
 
     const LATER: &str = "2026-11-22T14:00:01.000000Z";
@@ -117,11 +111,9 @@ mod tests {
             LATER,
         );
         assert!(copies(&on(), &group(), &message));
-        assert!(!copies(&UnattendedSettings::default(), &group(), &message));
-        let off = UnattendedSettings {
-            enabled: false,
-            ..on()
-        };
-        assert!(!copies(&off, &group(), &message));
+        assert!(!copies(&Periods::new(), &group(), &message));
+        let other = Periods::from([("other".into(), LATER.into())]);
+        assert!(!copies(&other, &group(), &message));
+        assert!(!copies_fact(&other, &group(), LATER, "peer", true));
     }
 }

@@ -988,7 +988,7 @@ available only while that terminal is shown in **Activity**, connected, and open
 **Edit** show only their icons, with their names in the tips.
 
 At the top of the panel, **Show activity** sits beside Chet's name. It becomes **Hide activity**
-when the **Activity** pane is open, and it stays in place either way. The **Unattended** switch and
+when the **Activity** pane is open, and it stays in place either way. The **Unattended** menu and
 the key that minimizes Chet are on the right.
 
 In a narrower window and on phones there is no bottom bar. Chet's name with a pencil opens its
@@ -1097,11 +1097,17 @@ connection state.
 
 #### Unattended mode
 
-The **Unattended** switch in Chet's title bar is for times you are away. It applies to every Group on
-this CCCC instance and is off by default; while it is on, Chet's entry below the Group list says
-**Unattended on**. Only a CCCC administrator can turn it on or off.
+Open **Unattended** in the first Chet's title bar to choose which linked Groups Chet
+may handle for you. **2/3** means two of three linked Groups are enabled. Switch
+individual Groups on or off, or choose **Enable all** or **Disable all** for the
+listed Groups. Only an administrator can change these settings.
 
-While it is on, each new message a member of a Group on this instance sends to you with **Send**
+New links start off. Unlinking a Group turns its switch off, even if you link it
+again later. Other Groups keep their own start times. If the old instance-wide
+switch was on when you upgraded, only Groups already linked to this Chet inherit
+that setting. Messages addressed directly to Chet still work independently.
+
+In an enabled Group, each new message a member sends to you with **Send**
 or **Send + Reply** still reaches you, with your usual notifications, and a copy also goes to
 Chet. Messages from other instances and IM are not copied. Chet can reply to the member, answer
 question cards for you, or point out a better approach or a risk; it is instructed to leave to you
@@ -1113,7 +1119,7 @@ A card Chet answered reads **Chet chose A for you** (or **Chet answered for you*
 message is labelled as an answer on your behalf. A card counts as answered once Chet answers it,
 everywhere you see your pending replies. To correct Chet, reply to its answer: by default the reply
 goes to the member who asked. By default, a member's reply to Chet's answer comes to you, and to
-Chet while the switch is on.
+Chet while that Group's switch is on.
 
 Each copy also appears in Chet's conversation, marked as a message to you that was copied; when a
 reply from Chet is recorded in the Group, a link to it is shown there. What Chet writes in its
@@ -1121,7 +1127,7 @@ conversation stays there; only the messages it sends to the Group appear in the 
 switch is on, Chet's entry below the Group list also asks for attention when CCCC finds that
 Chet's Runtime is not ready, for example not installed or waiting for setup.
 
-Turning the switch off stops new copies. Just before each copy is handed to Chet, CCCC checks
+Turning a Group off stops new copies from that Group. Just before each copy is handed to Chet, CCCC checks
 again: a copy that waits there is not handed over, and its entry in Chet's history says it did not start. A copy
 that has already passed that check, because it is being handed over or Chet's Runtime has taken it,
 can still reach Chet, which may then send an ordinary reply to the member, although it can no

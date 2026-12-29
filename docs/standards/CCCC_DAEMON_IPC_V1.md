@@ -1450,17 +1450,21 @@ Result:
 
 #### `unattended_get`
 
-Args: none
+Args: none. Actor-bound reads are refused because this includes private Group IDs.
 
 Result:
 ```ts
-{ unattended: { enabled: boolean; since?: string } }
+{ unattended: { enabled: boolean; since?: string; group_since: Record<string, string> } }
 ```
 
-Unattended mode belongs to this instance's user, not to a Group, and is not
-recorded in any Group ledger. While it is on, Chet also receives each Group
+The first Chet stores the user's private selection with its linked Groups, outside
+the Group ledgers. Each key of `group_since` identifies an enabled linked Group.
+Its value is the host's timestamp for the start of that Group's current period.
+Absence means off. The summary `enabled` means any Group is on and `since` is the
+earliest active start. Eligibility MUST use the individual Group's timestamp.
+In an enabled Group, Chet also receives each
 `chat.message` that a visible member sent to the user with `send` or
-`request_reply` (not IM, not addressed to Chet) at or after `since`, and may
+`request_reply` (not IM, not addressed to Chet) at or after `group_since[group_id]`, and may
 answer a `request_reply` for the user through `reply` with `answer`. Only
 `request_reply` creates a reply obligation; Chet may also reply to an ordinary
 `send`.
@@ -1469,15 +1473,20 @@ answer a `request_reply` for the user through `reply` with `answer`. Only
 
 Args:
 ```ts
-{ by: "user"; enabled: boolean }
+{ by: "user"; enabled: boolean; group_ids?: string[] }
 ```
 
 Result: same as `unattended_get`.
 
 Only the user may call it; a call that carries an Actor or session binding is
-refused with `permission_denied`. Turning the mode on sets `since` to the
-current time when it was off; turning it on again keeps the current `since`.
-Turning it off clears `since`: Chet receives no new copies. A registered copy
+refused with `permission_denied`. The Web sends the affected IDs explicitly,
+including for bulk operations. An empty array, null, or a target outside the
+linked set is invalid. Validate the entire selection before applying any
+changes. Omitting the field applies to all current links for older clients.
+Enabling records the current time only for newly enabled Groups. Disabling or
+unlinking removes the period. New and re-added links start disabled. The
+previous instance-wide setting can only carry over to previously linked Groups.
+A registered copy
 that is no longer eligible at the final check before handoff is recorded as not
 started; a copy that has already passed that check may still be processed and
 get an ordinary reply. New card answers are refused. Messages and answers already written stay in their threads. A copy
@@ -9021,8 +9030,8 @@ record, is `unknown`, never `pending: 0`.
 Callers other than the user are refused. Passing a non-boolean
 `include_chet_breakdown` fails with `invalid_args`; passing
 `include_chet_breakdown: true` with any Actor binding (`_cccc_*_binding`) is
-refused with `permission_denied`. When unattended mode is off, `chet_breakdown`
-is omitted and Chet history is not read. A `chet_breakdown` error (`unknown`)
+refused with `permission_denied`. For each Group outside unattended mode, `chet_breakdown`
+is omitted and Chet history is not read for that Group. A `chet_breakdown` error (`unknown`)
 never degrades the outer Group `state` or `pending` count. The Web port passes
 the Groups the principal may open, requests `include_chet_breakdown` only for
 administrators, folds `dispatched_input_ids` against live in-memory Chet status

@@ -101,6 +101,71 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn unattended_changes_only_requested_links_and_unlinking_disarms_them() {
+    let fix = fixture(WebMode::Normal);
+    let daemon = fix.start_daemon().await;
+    let store = GroupStore::new(fix.home.clone()).expect("store");
+    let a = store.create("Alpha", "").expect("a").group_id;
+    let b = store.create("Beta", "").expect("b").group_id;
+    let c = store.create("Gamma", "").expect("c").group_id;
+    let links = "/api/v1/chet/linked_groups";
+    let mode = "/api/v1/chet/unattended";
+    assert_eq!(
+        fix.admin("PUT", links, json!({"group_ids":[a,b]})).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        fix.call(
+            &fix.user_token,
+            "PUT",
+            mode,
+            json!({"enabled":true,"group_ids":[a]})
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    for bad in [json!(null), json!([]), json!([a, c]), json!(["../bad"])] {
+        assert!(
+            !fix.admin("PUT", mode, json!({"enabled":true,"group_ids":bad}))
+                .await
+                .0
+                .is_success()
+        );
+    }
+    let (_, off) = fix.admin("GET", mode, Value::Null).await;
+    assert_eq!(off["result"]["unattended"]["group_since"], json!({}));
+    let (status, one) = fix
+        .admin("PUT", mode, json!({"enabled":true,"group_ids":[a]}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let start = &one["result"]["unattended"]["group_since"][&a];
+    assert!(start.is_string());
+    let (_, all) = fix
+        .admin("PUT", mode, json!({"enabled":true,"group_ids":[a,b]}))
+        .await;
+    let periods = &all["result"]["unattended"]["group_since"];
+    assert_eq!(periods[&a], *start);
+    assert!(periods[&b].is_string());
+    for ids in [json!([b, c]), json!([a, b, c])] {
+        assert_eq!(
+            fix.admin("PUT", links, json!({"group_ids":ids})).await.0,
+            StatusCode::OK
+        );
+    }
+    let (_, after) = fix.admin("GET", mode, Value::Null).await;
+    assert_eq!(
+        after["result"]["unattended"]["group_since"],
+        json!({(b.clone()):periods[&b]})
+    );
+    let (_, cleared) = fix
+        .admin("PUT", mode, json!({"enabled":false,"group_ids":[a,b,c]}))
+        .await;
+    assert_eq!(cleared["result"]["unattended"]["enabled"], false);
+    fix.stop_daemon(daemon).await;
+}
+
+#[tokio::test]
 async fn chets_keep_independent_linked_groups_and_survive_router_restart() {
     let fix = fixture(WebMode::Normal);
     let daemon = fix.start_daemon().await;

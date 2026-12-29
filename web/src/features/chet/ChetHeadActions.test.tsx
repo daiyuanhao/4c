@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
 import { chetConversationStub } from "./chetTestSupport";
-import { ChetHeadActions, ChetUnattendedSwitch } from "./ChetHeadActions";
+import { ChetHeadActions } from "./ChetHeadActions";
+import { ChetUnattendedMenu } from "./ChetUnattendedMenu";
 import type { ChetConversation } from "./useChetConversation";
 import type { ChetStatus } from "../../services/api/chet";
 import { useUnattendedStore } from "../../stores/useUnattendedStore";
@@ -227,34 +228,96 @@ it("includes Edit before destructive Stop in the status menu when provided for c
   expect(onEdit).toHaveBeenCalledOnce();
 });
 
-it("renders unattended control as a compact monochrome mini-switch matching the header rhythm", async () => {
+const projects = ["Alpha", "Beta", "Gamma"].map((group_title, i) => ({
+  group_id: "g" + i,
+  group_title,
+  scope_key: null,
+}));
+
+it("counts only linked projects and targets one or all visible projects", async () => {
   const setEnabled = vi.fn(async () => undefined);
+  const original = useUnattendedStore.getState();
+  const onRefresh = vi.fn();
+  const start = "2026-12-29T00:00:00Z";
   useUnattendedStore.setState({
-    unattended: { enabled: false, since: null },
+    unattended: { enabled: true, since: start, group_since: { g0: start, g2: start, gone: start } },
     saving: false,
     error: "",
     setEnabled,
   });
-  await act(async () => root.render(<ChetUnattendedSwitch />));
-  const toggle = host.querySelector<HTMLLabelElement>("label[data-unattended]");
-  const input = host.querySelector<HTMLInputElement>('input[role="switch"]');
-  expect(toggle).not.toBeNull();
-  expect(input?.checked).toBe(false);
-  expect(toggle?.getAttribute("data-unattended")).toBe("off");
-  expect(toggle?.className).toContain("h-7");
-  expect(toggle?.className).toContain("!min-h-0 !min-w-0");
-  expect(toggle?.querySelector("[data-unattended-track]")).not.toBeNull();
-  await act(async () => input!.click());
-  expect(setEnabled).toHaveBeenCalledWith(true);
+  try {
+    await act(async () =>
+      root.render(
+        <ChetUnattendedMenu
+          groups={projects}
+          readOnly={false}
+          linksBusy={false}
+          linksFailed={false}
+          onLink={vi.fn()}
+          onRefresh={onRefresh}
+        />,
+      ),
+    );
+    const trigger = host.querySelector<HTMLButtonElement>("button[data-unattended]")!;
+    expect(trigger.textContent).toContain("2/3");
+    await act(async () => trigger.click());
+    expect(onRefresh).toHaveBeenCalledOnce();
+    const inputs = [...document.querySelectorAll<HTMLInputElement>("[data-unattended-group]")];
+    expect(inputs.map((i) => i.checked)).toEqual([true, false, true]);
+    await act(async () => inputs[1].click());
+    expect(setEnabled).toHaveBeenCalledWith(true, ["g1"]);
+    for (const next of [true, false]) {
+      const button = document.querySelector<HTMLButtonElement>(
+        '[data-unattended-all="' + (next ? "on" : "off") + '"]',
+      )!;
+      await act(async () => button.click());
+      expect(setEnabled).toHaveBeenLastCalledWith(next, ["g0", "g1", "g2"]);
+    }
+    await act(async () => useUnattendedStore.setState({ saving: true }));
+    expect(inputs.every((i) => i.disabled)).toBe(true);
+    await act(async () =>
+      useUnattendedStore.setState({
+        saving: false,
+        unattended: { enabled: false, since: null, group_since: {} },
+      }),
+    );
+    expect(trigger.textContent).toContain("0/3");
+    expect(inputs.every((i) => !i.checked)).toBe(true);
+  } finally {
+    await act(async () => useUnattendedStore.setState(original, true));
+  }
+});
 
-  await act(async () => {
-    useUnattendedStore.setState({
-      unattended: { enabled: true, since: "2026-12-29T00:00:00Z" },
-      saving: false,
-      error: "",
-    });
-    root.render(<ChetUnattendedSwitch />);
+it("offers linking instead of a global action when no projects are linked", async () => {
+  const original = useUnattendedStore.getState();
+  const onLink = vi.fn();
+  useUnattendedStore.setState({
+    unattended: { enabled: false, since: null, group_since: {} },
+    saving: false,
+    error: "",
   });
-  const activeToggle = host.querySelector<HTMLLabelElement>('label[data-unattended="on"]');
-  expect(activeToggle?.querySelector<HTMLInputElement>('input[role="switch"]')?.checked).toBe(true);
+  try {
+    await act(async () =>
+      root.render(
+        <ChetUnattendedMenu
+          groups={[]}
+          readOnly={false}
+          linksBusy={false}
+          linksFailed={false}
+          onLink={onLink}
+          onRefresh={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("button[data-unattended]")!.click(),
+    );
+    expect(document.querySelector("[data-unattended-all]")).toBeNull();
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-chet-unattended-menu] button")!.click(),
+    );
+    await vi.waitFor(() => expect(onLink).toHaveBeenCalledOnce());
+  } finally {
+    await act(async () => useUnattendedStore.setState(original, true));
+  }
 });

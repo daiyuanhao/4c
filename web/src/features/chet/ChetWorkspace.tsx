@@ -45,7 +45,7 @@ import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
 import { ChetSubSessionPane } from "./ChetSubSessionPane";
 import { MAIN_CHET_SESSION_ID } from "../../services/api/chetSessions";
 import { useChetSessions, type ChetSessionsActionResult } from "./useChetSessions";
-import { ChetUnattendedSwitch } from "./ChetHeadActions";
+import { ChetUnattendedMenu } from "./ChetUnattendedMenu";
 import { ChetImChannelsBadge } from "./ChetImChannelsBadge";
 import { ChetLinkedGroupsPicker, ChetLinkedGroupsStrip } from "./ChetLinkedGroupsBar";
 import { chetConfirmationGeneration } from "./chetLifecycle";
@@ -294,9 +294,11 @@ export function ChetWorkspace({
 
   useEffect(() => () => clearControls(controlKey), [clearControls, controlKey]);
 
+  const linksKey = chet.linkedGroups.groupIds.join(",");
+  const linksSaving = chet.linkedGroups.saving;
   useEffect(() => {
-    if (isActive && !further) void refreshUnattended();
-  }, [further, isActive, refreshUnattended]);
+    if (isActive && !further && !linksSaving) void refreshUnattended();
+  }, [further, isActive, linksKey, linksSaving, refreshUnattended]);
 
   const savedNotice = settingsForm.saved;
   const clearLifecycleFeedback = chet.clearLifecycleFeedback;
@@ -587,7 +589,19 @@ export function ChetWorkspace({
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {further ? null : <ChetUnattendedSwitch />}
+              {further ? null : (
+                <ChetUnattendedMenu
+                  groups={linkedGroups}
+                  readOnly={webReadOnly}
+                  linksBusy={linksSaving || chet.linkedGroups.loadState === "loading"}
+                  linksFailed={chet.linkedGroups.loadState === "error"}
+                  onRefresh={() => {
+                    void refreshUnattended();
+                    void chet.linkedGroups.refresh();
+                  }}
+                  onLink={() => setLinkedPickerOrigin("header")}
+                />
+              )}
               {!further && (splitLayout || showHeaderLinkedPicker) ? (
                 <span
                   aria-hidden="true"

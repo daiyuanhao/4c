@@ -45,6 +45,16 @@ pub(super) fn session_routes() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 struct UnattendedUpdate {
     enabled: bool,
+    #[serde(default, deserialize_with = "unattended_groups")]
+    group_ids: Option<Vec<String>>,
+}
+
+// Omission is the legacy all-linked operation. Explicit null must never
+// accidentally broaden a targeted request to all projects.
+fn unattended_groups<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    Vec::<String>::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -102,12 +112,11 @@ async fn update_unattended(
     Json(update): Json<UnattendedUpdate>,
 ) -> ApiResult {
     require_interactive_web(&state)?;
-    api::call(
-        &state,
-        "unattended_update",
-        object(json!({"by":"user","enabled":update.enabled})),
-    )
-    .await
+    let mut args = object(json!({"by":"user","enabled":update.enabled}));
+    if let Some(ids) = update.group_ids {
+        args.insert("group_ids".into(), json!(ids));
+    }
+    api::call(&state, "unattended_update", args).await
 }
 
 async fn status(State(state): State<AppState>) -> ApiResult {

@@ -94,10 +94,8 @@ pub enum ImDeliveryStatus {
     Covered,
 }
 
-/// Unattended mode: while it is on, Group messages addressed to the user are
-/// also given to Chet, which acts for the user. It belongs to this instance's
-/// user, not to any Group. The host sets `since` when the mode turns on and
-/// copies only messages from that moment; a client never supplies it.
+/// Legacy instance-wide setting in settings.yaml. New periods are stored
+/// with the first Chet's linked Groups and are scoped to individual Groups.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct UnattendedSettings {
     #[serde(default)]
