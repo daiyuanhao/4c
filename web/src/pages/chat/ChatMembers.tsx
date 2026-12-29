@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Check, Crown, UserPlus, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { AvatarPresenceFrame } from "../../components/AvatarPresenceFrame";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogSheetContent, DialogTitle } from "../../components/ui/dialog";
 import { IconButton } from "../../components/ui/icon-button";
@@ -110,49 +111,6 @@ function resolveLocalActorPresence(
   if (ws === "stopped") return "stopped";
   if (ws === "idle" || terminalState === "idle" || terminalState === "done") return "free";
   return fallback;
-}
-
-function AgentPresenceRing({ state }: { state: "working" | "blocked" }) {
-  if (state === "blocked") {
-    return (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 26 26"
-        fill="none"
-        data-agent-presence-ring="blocked"
-        className="pointer-events-none absolute -inset-[3px] h-[26px] w-[26px] text-amber-500/85 dark:text-amber-400/85"
-      >
-        <circle cx="13" cy="13" r="11.75" stroke="currentColor" strokeWidth="1.5" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 26 26"
-      fill="none"
-      data-agent-presence-ring="working"
-      className="pointer-events-none absolute -inset-[3px] h-[26px] w-[26px] animate-[spin_1.4s_linear_infinite] text-emerald-600/80 motion-reduce:animate-none dark:text-emerald-400/80"
-    >
-      <circle
-        cx="13"
-        cy="13"
-        r="11.75"
-        stroke="currentColor"
-        strokeOpacity="0.16"
-        strokeWidth="1.5"
-      />
-      <circle
-        cx="13"
-        cy="13"
-        r="11.75"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeDasharray="24 52"
-      />
-    </svg>
-  );
 }
 
 export function ChatMembers({
@@ -324,7 +282,15 @@ export function ChatMembers({
             {Array.from(label)[0]}
           </span>
         ) : (
-          <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
+          <AvatarPresenceFrame
+            tone={isBlocked ? "attention" : isWorking ? "working" : null}
+            sizeClassName="h-[1.625rem] w-[1.625rem]"
+            ringDataAttrs={
+              isBlocked || isWorking
+                ? { "data-agent-presence-ring": isBlocked ? "blocked" : "working" }
+                : undefined
+            }
+          >
             <SharedAgentAvatar
               runtime={entry.runtime}
               avatarUrl={entry.avatar_url}
@@ -335,10 +301,7 @@ export function ChatMembers({
               botSize={15}
               botStrokeWidth={1.6}
             />
-            {isWorking || isBlocked ? (
-              <AgentPresenceRing state={isBlocked ? "blocked" : "working"} />
-            ) : null}
-          </span>
+          </AvatarPresenceFrame>
         )}
         <span className="min-w-0 flex-1">
           <span className={classNames("block truncate", person && "font-medium")}>{label}</span>
@@ -447,7 +410,7 @@ export function ChatMembers({
           <section key={person.handle} className="mb-3">
             {row({ id: person.handle, title: person.name }, person)}
             {agents.length > 0 && (
-              <div className="ml-5 border-l border-[var(--glass-border-subtle)] pl-1">
+              <div className="ml-5 space-y-0.5 border-l border-[var(--glass-border-subtle)] pl-1">
                 {agents.map((a) => row(a))}
               </div>
             )}
@@ -456,7 +419,7 @@ export function ChatMembers({
       })}
       {row({ id: shared.handle }, { self: true, owner: shared.owner })}
       {actors.length > 0 && (
-        <div className="ml-5 border-l border-[var(--glass-border-subtle)] pl-1">
+        <div className="ml-5 space-y-0.5 border-l border-[var(--glass-border-subtle)] pl-1">
           {actors.map((a) => row(a, undefined, a))}
         </div>
       )}

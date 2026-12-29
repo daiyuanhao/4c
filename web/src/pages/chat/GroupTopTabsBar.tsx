@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Hourglass, Mail } from "lucide-react";
 
 import { ActorAvatar } from "../../components/ActorAvatar";
+import { AvatarPresenceFrame } from "../../components/AvatarPresenceFrame";
 import {
   EditIcon,
   MoreIcon,
@@ -405,7 +406,15 @@ function GroupTopMemberTabView({
                 "aria-describedby": statusId,
               })}
             >
-              <span className="relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+              <AvatarPresenceFrame
+                tone={isAttention ? "attention" : working ? "working" : null}
+                sizeClassName="h-[24px] w-[24px]"
+                ringDataAttrs={
+                  isAttention || working
+                    ? { "data-member-tab-dot": isAttention ? "attention" : "working" }
+                    : undefined
+                }
+              >
                 <ActorAvatar
                   avatarUrl={item.actor.avatar_url || undefined}
                   avatarBadge={item.actor.avatar_badge || undefined}
@@ -416,43 +425,6 @@ function GroupTopMemberTabView({
                   textClassName="text-[10px]"
                   className={classNames("rounded-full", isStopped && "opacity-50 grayscale-[40%]")}
                 />
-                {isAttention ? (
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    data-member-tab-dot="attention"
-                    className="pointer-events-none absolute -inset-[3px] h-[24px] w-[24px] text-amber-500/85 dark:text-amber-400/85"
-                  >
-                    <circle cx="12" cy="12" r="10.75" stroke="currentColor" strokeWidth="1.5" />
-                  </svg>
-                ) : working ? (
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    data-member-tab-dot="working"
-                    className="pointer-events-none absolute -inset-[3px] h-[24px] w-[24px] animate-[spin_1.4s_linear_infinite] text-emerald-600/80 motion-reduce:animate-none dark:text-emerald-400/80"
-                  >
-                    <circle
-                      cx="12"
-                      cy="12"
-                      r="10.75"
-                      stroke="currentColor"
-                      strokeOpacity="0.16"
-                      strokeWidth="1.5"
-                    />
-                    <circle
-                      cx="12"
-                      cy="12"
-                      r="10.75"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeDasharray="22 48"
-                    />
-                  </svg>
-                ) : null}
                 {inVoiceCall ? (
                   <VoiceCallTargetBadge
                     small
@@ -460,7 +432,7 @@ function GroupTopMemberTabView({
                     className="pointer-events-none absolute -bottom-0.5 -left-0.5 z-10"
                   />
                 ) : null}
-              </span>
+              </AvatarPresenceFrame>
               <span className="max-w-[7.5rem] truncate leading-normal">{item.actorLabel}</span>
               {mailCount > 0 ? (
                 <span

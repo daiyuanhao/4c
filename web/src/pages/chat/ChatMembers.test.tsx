@@ -345,12 +345,19 @@ describe("ChatMembers invite entry", () => {
     const remoteWorkRing = remoteWork.querySelector('[data-agent-presence-ring="working"]');
     expect(remoteWorkRing).not.toBeNull();
     expect(remoteWorkRing?.getAttribute("class")).toContain("animate-[spin_1.4s_linear_infinite]");
+    expect(remoteWorkRing?.getAttribute("class")).toContain("inset-0");
+    expect(remoteWorkRing?.getAttribute("class")).toContain("h-full w-full");
+    expect(remoteWorkRing?.getAttribute("class")).not.toContain("-inset-");
     expect(remoteWork.querySelector('[data-agent-status-label="working"]')).toBeNull();
     expect(remoteWork.getAttribute("title")).toContain("memberList.status.working");
 
     const remoteBlock = rowFor("Remote Block")!;
     expect(remoteBlock.dataset.agentPresence).toBe("blocked");
-    expect(remoteBlock.querySelector('[data-agent-presence-ring="blocked"]')).not.toBeNull();
+    const remoteBlockRing = remoteBlock.querySelector('[data-agent-presence-ring="blocked"]');
+    expect(remoteBlockRing).not.toBeNull();
+    expect(remoteBlockRing?.getAttribute("class")).toContain("inset-0");
+    expect(remoteBlockRing?.getAttribute("class")).toContain("h-full w-full");
+    expect(remoteBlockRing?.getAttribute("class")).not.toContain("-inset-");
     expect(remoteBlock.querySelector('[data-agent-status-label="blocked"]')?.textContent).toBe(
       "memberList.status.blocked",
     );
