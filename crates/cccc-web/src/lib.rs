@@ -44,7 +44,7 @@ mod web_runtime_state;
 use anyhow::Result;
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, StatusCode, Uri, header};
+use axum::http::{HeaderMap, Request, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
@@ -560,7 +560,7 @@ fn spawn_group_resource_reaper(
     });
 }
 
-async fn static_asset(method: axum::http::Method, uri: Uri) -> Response {
+async fn static_asset(method: axum::http::Method, uri: Uri, headers: HeaderMap) -> Response {
     if uri.path().starts_with("/api/") || uri.path().starts_with("/mcp/") {
         return (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({"ok":false,"error":{"code":"not_found","message":"API route not found","details":{}}}))).into_response();
     }
@@ -584,38 +584,68 @@ async fn static_asset(method: axum::http::Method, uri: Uri) -> Response {
     // The push worker's scope holds no pages, so nothing there falls back
     // to the app: a missing worker must not be answered with index.html.
     let asset = web_assets::get_asset(path)
-        .map(|(data, from_disk)| (data, path, from_disk))
+        .map(|asset| (asset, path))
         .or_else(|| {
             (!path.starts_with("push/")
                 && !path
                     .rsplit('/')
                     .next()
                     .is_some_and(|name| name.contains('.')))
-            .then(|| {
-                web_assets::get_asset("index.html")
-                    .map(|(data, from_disk)| (data, "index.html", from_disk))
-            })
+            .then(|| web_assets::get_asset("index.html").map(|asset| (asset, "index.html")))
             .flatten()
         });
-    let Some((data, served_path, from_disk)) = asset else {
+    let Some((asset, served_path)) = asset else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    asset_response(asset, served_path, &headers)
+}
+
+fn asset_response(asset: web_assets::Asset, served_path: &str, headers: &HeaderMap) -> Response {
     let mime = mime_guess::from_path(served_path).first_or_octet_stream();
+    if asset.from_disk || !served_path.starts_with("assets/") {
+        let etag = asset.etag();
+        return revalidated(headers, &etag, mime.as_ref(), asset.data);
+    }
     (
         [
             (header::CONTENT_TYPE, mime.as_ref()),
-            (
-                header::CACHE_CONTROL,
-                if !from_disk && served_path.starts_with("assets/") {
-                    "public, max-age=31536000, immutable"
-                } else {
-                    "no-cache"
-                },
-            ),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
         ],
-        Body::from(data.into_owned()),
+        Body::from(asset.data),
     )
         .into_response()
+}
+
+/// A reply the browser asks for on each load. Unchanged content needs no body.
+pub(crate) fn revalidated(
+    headers: &HeaderMap,
+    etag: &str,
+    content_type: &str,
+    body: impl Into<Body>,
+) -> Response {
+    let validators = [
+        (header::ETAG, etag),
+        (header::CACHE_CONTROL, "no-cache"),
+        // The compression layer adds this to a full reply only, and a 304
+        // has to name the same request headers.
+        (header::VARY, "accept-encoding"),
+    ];
+    if etag_matches(headers, etag) {
+        return (StatusCode::NOT_MODIFIED, validators).into_response();
+    }
+    let content_type = [(header::CONTENT_TYPE, content_type)];
+    (content_type, validators, body.into()).into_response()
+}
+
+/// `If-None-Match` compares weakly: a `W/` prefix does not matter.
+fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
 }
 
 pub async fn serve(home: HomeLayout, host: &str, port: u16) -> Result<SocketAddr> {

@@ -90,15 +90,55 @@ pub(crate) fn read_disk_asset(root: &Path, path: &str) -> Option<Vec<u8>> {
     std::fs::read(&canonical_candidate).ok()
 }
 
-/// 统一资源读取入口；返回 `(字节内容, 是否来自磁盘直读)`。
-pub(crate) fn get_asset(path: &str) -> Option<(Cow<'static, [u8]>, bool)> {
+pub(crate) struct Asset {
+    pub data: Cow<'static, [u8]>,
+    pub from_disk: bool,
+    /// 内嵌资源在编译期已算好的 SHA-256；磁盘直读的内容随时会变，只在需要时现算。
+    embedded_hash: Option<[u8; 32]>,
+}
+
+impl Asset {
+    pub(crate) fn disk(bytes: Vec<u8>) -> Self {
+        Self {
+            data: Cow::Owned(bytes),
+            from_disk: true,
+            embedded_hash: None,
+        }
+    }
+
+    pub(crate) fn embedded(file: rust_embed::EmbeddedFile) -> Self {
+        Self {
+            embedded_hash: Some(file.metadata.sha256_hash()),
+            data: file.data,
+            from_disk: false,
+        }
+    }
+
+    pub(crate) fn etag(&self) -> String {
+        self.embedded_hash
+            .map_or_else(|| content_etag(&self.data), hash_etag)
+    }
+}
+
+/// 由内容决定的 `ETag`，取 SHA-256 前 128 位。
+pub(crate) fn content_etag(content: &[u8]) -> String {
+    hash_etag(Sha256::digest(content).into())
+}
+
+fn hash_etag(hash: [u8; 32]) -> String {
+    let prefix = u128::from_be_bytes(*hash.first_chunk().expect("SHA-256 has 32 bytes"));
+    format!("\"{prefix:032x}\"")
+}
+
+/// 统一资源读取入口。
+pub(crate) fn get_asset(path: &str) -> Option<Asset> {
     if is_unsafe_asset_path(path) {
         return None;
     }
     if let Some(dir) = active_disk_dir() {
-        return read_disk_asset(&dir, path).map(|bytes| (Cow::Owned(bytes), true));
+        return read_disk_asset(&dir, path).map(Asset::disk);
     }
-    WebAssets::get(path).map(|file| (file.data, false))
+    WebAssets::get(path).map(Asset::embedded)
 }
 
 fn collect_disk_asset_names(

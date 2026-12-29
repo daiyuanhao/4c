@@ -1,8 +1,8 @@
+use axum::Router;
 use axum::extract::State;
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
-use axum::{Json, Router};
 
 use crate::AppState;
 
@@ -16,22 +16,22 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/apple-touch-icon.png", get(apple_touch_icon))
 }
 
-async fn manifest(State(state): State<AppState>) -> Result<Response, crate::api::ApiError> {
+async fn manifest(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, crate::api::ApiError> {
     let settings = cccc_core::settings::load(&state.home)
         .map_err(|error| crate::api::ApiError::bad(error.to_string()))?;
-    let mut response = Json(cccc_core::branding::web_app_manifest_for(
-        &state.home,
-        &settings.branding,
+    let manifest = cccc_core::branding::web_app_manifest_for(&state.home, &settings.branding);
+    let body = serde_json::to_vec(&manifest)
+        .map_err(|error| crate::api::ApiError::bad(error.to_string()))?;
+    let etag = crate::web_assets::content_etag(&body);
+    Ok(crate::revalidated(
+        &headers,
+        &etag,
+        "application/manifest+json",
+        body,
     ))
-    .into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/manifest+json"),
-    );
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    Ok(response)
 }
 
 async fn pwa_icon(State(state): State<AppState>) -> Result<Response, crate::api::ApiError> {

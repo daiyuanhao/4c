@@ -55,10 +55,22 @@ async fn branding_is_public_to_read_and_admin_only_to_mutate() {
         default_manifest.headers()[header::CACHE_CONTROL],
         "no-cache"
     );
+    let default_etag = default_manifest.headers()[header::ETAG].clone();
     assert_eq!(
         json(default_manifest).await["icons"][0]["src"],
         "/ui/logo.svg"
     );
+
+    let known_manifest = || {
+        app.clone().oneshot(
+            Request::get("/ui/manifest.webmanifest")
+                .header(header::IF_NONE_MATCH, &default_etag)
+                .body(Body::empty())
+                .expect("request"),
+        )
+    };
+    let unchanged = known_manifest().await.expect("manifest");
+    assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
 
     let boundary = "branding-boundary";
     let body = format!(
@@ -97,15 +109,9 @@ async fn branding_is_public_to_read_and_admin_only_to_mutate() {
     let uploaded = json(uploaded).await;
     assert_eq!(uploaded["result"]["branding"]["has_custom_logo_icon"], true);
 
-    let custom_manifest = app
-        .clone()
-        .oneshot(
-            Request::get("/ui/manifest.webmanifest")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("manifest");
+    // New branding replaces the copy a browser already has.
+    let custom_manifest = known_manifest().await.expect("manifest");
+    assert_eq!(custom_manifest.status(), StatusCode::OK);
     let custom_manifest = json(custom_manifest).await;
     assert_eq!(custom_manifest["icons"][0]["sizes"], "any");
     assert_eq!(custom_manifest["icons"][0]["type"], "image/svg+xml");

@@ -12,11 +12,21 @@ async fn absent_api_routes_and_mutations_do_not_return_a_successful_spa_page() {
         "/api/group-bridge/session/send",
         "/mcp/group-bridge",
     ] {
-        let response = static_asset(axum::http::Method::POST, path.parse().expect("URI")).await;
+        let response = static_asset(
+            axum::http::Method::POST,
+            path.parse().expect("URI"),
+            HeaderMap::new(),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
     }
-    let response = static_asset(axum::http::Method::POST, "/workspace".parse().expect("URI")).await;
+    let response = static_asset(
+        axum::http::Method::POST,
+        "/workspace".parse().expect("URI"),
+        HeaderMap::new(),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
 
     // 路径穿越请求必须直接 404，不得回退 SPA index.html
@@ -25,7 +35,12 @@ async fn absent_api_routes_and_mutations_do_not_return_a_successful_spa_page() {
         "/ui/../../etc/passwd",
         "/ui/assets/%2e%2e/%2e%2e/secret",
     ] {
-        let response = static_asset(axum::http::Method::GET, bad.parse().expect("URI")).await;
+        let response = static_asset(
+            axum::http::Method::GET,
+            bad.parse().expect("URI"),
+            HeaderMap::new(),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{bad}");
     }
 }
@@ -135,4 +150,92 @@ async fn compression_layer_negotiates_brotli_for_assets_and_bypasses_sse_streams
         text.contains("event: connected"),
         "unexpected SSE frame: {text}"
     );
+}
+
+async fn body(response: Response) -> axum::body::Bytes {
+    let body = response.into_body().collect().await.expect("body");
+    body.to_bytes()
+}
+
+#[tokio::test]
+async fn unchanged_pages_are_confirmed_without_sending_them_again() {
+    let app = Router::new()
+        .fallback(static_asset)
+        .layer(http_compression_layer());
+    let get = |path: &str, tag: Option<&str>| {
+        let mut request = Request::builder()
+            .uri(path)
+            .header(header::ACCEPT_ENCODING, "br");
+        if let Some(tag) = tag {
+            request = request.header(header::IF_NONE_MATCH, tag);
+        }
+        app.clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+    };
+
+    let full = get("/ui/", None).await.expect("response");
+    assert_eq!(full.status(), StatusCode::OK);
+    assert_eq!(full.headers()[header::CACHE_CONTROL], "no-cache");
+    let etag = full.headers()[header::ETAG]
+        .to_str()
+        .expect("etag")
+        .to_owned();
+    let vary = full.headers()[header::VARY].clone();
+    let page = body(full).await;
+    assert!(!page.is_empty());
+
+    // SPA 子路由返回同一份 index.html，标识也相同。
+    for (path, tag) in [
+        ("/ui/", etag.clone()),
+        ("/", format!("W/{etag}")),
+        ("/workspace", format!("\"other\", W/{etag} , \"more\"")),
+        ("/ui/", "*".to_owned()),
+    ] {
+        let response = get(path, Some(&tag)).await.expect("response");
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED, "{path} {tag}");
+        assert_eq!(response.headers()[header::ETAG], etag.as_str());
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(response.headers()[header::VARY], vary);
+        assert!(body(response).await.is_empty());
+    }
+
+    let unquoted = etag.trim_matches('"');
+    for tag in ["\"other\"", "W/\"other\"", unquoted, ""] {
+        let response = get("/ui/", Some(tag)).await.expect("response");
+        assert_eq!(response.status(), StatusCode::OK, "{tag}");
+        assert_eq!(body(response).await, page);
+    }
+}
+
+#[tokio::test]
+async fn hashed_assets_stay_immutable_and_disk_assets_follow_their_content() {
+    let embedded = |data: &'static [u8]| {
+        web_assets::Asset::embedded(rust_embed::EmbeddedFile {
+            data: data.into(),
+            metadata: rust_embed::Metadata::__rust_embed_new([7; 32], None, None),
+        })
+    };
+    let mut any = HeaderMap::new();
+    any.insert(header::IF_NONE_MATCH, "*".parse().expect("header"));
+    let response = asset_response(embedded(b"app"), "assets/app-1.js", &any);
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "public, max-age=31536000, immutable"
+    );
+    assert!(!response.headers().contains_key(header::ETAG));
+    assert_eq!(body(response).await, "app");
+
+    // 开发模式直读磁盘：文件一变，旧标识就不再命中。
+    let disk = |text: &str| web_assets::Asset::disk(text.into());
+    let mut seen = HeaderMap::new();
+    seen.insert(
+        header::IF_NONE_MATCH,
+        disk("v1").etag().parse().expect("header"),
+    );
+    for (text, status) in [("v1", StatusCode::NOT_MODIFIED), ("v2", StatusCode::OK)] {
+        let response = asset_response(disk(text), "assets/app.js", &seen);
+        assert_eq!(response.status(), status, "{text}");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+    }
 }
