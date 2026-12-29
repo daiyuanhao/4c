@@ -1463,7 +1463,11 @@
     "openBoard": "Open task board",
     "filterPlaceholder": "Filter task ID or title…",
     "empty": "No active tasks",
-    "noMatch": "No matching tasks"
+    "noMatch": "No matching tasks",
+    "historyCount": "History {{count}}",
+    "historyLabel": "Historical tasks",
+    "statusDone": "Done",
+    "statusArchived": "Archived"
   },
   "voiceCall": {
     "entry": "Realtime voice",

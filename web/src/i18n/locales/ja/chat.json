@@ -1463,7 +1463,11 @@
     "openBoard": "タスクボードを開く",
     "filterPlaceholder": "タスクIDやタイトルで絞り込み…",
     "empty": "進行中のタスクはありません",
-    "noMatch": "一致するタスクはありません"
+    "noMatch": "一致するタスクはありません",
+    "historyCount": "履歴 {{count}} 件",
+    "historyLabel": "履歴タスク",
+    "statusDone": "完了",
+    "statusArchived": "アーカイブ"
   },
   "voiceCall": {
     "entry": "リアルタイム音声",
