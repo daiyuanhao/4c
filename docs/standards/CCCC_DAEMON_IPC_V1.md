@@ -842,8 +842,10 @@ settings, session holder and history. `chet_runtime`, `chet_history_*` and
 `actor_profile_copy_voice_analyst_secrets` accept an optional string `chet`
 naming one; without it they mean the first Chet. An unknown ID MUST return
 `chet_not_found` and MUST NOT fall back to the first Chet. For a further Chet
-only `chet_history_list`, `find`, `register`, `receipt`, `result` and
-`not_started` are allowed: Groups, IM chats and voice reach the first Chet only.
+the main session accepts `chet_history_list`, `find`, `register`, `receipt`,
+`result`, `not_started`, `transcript` and `voice_delegation` with user authority.
+The last two operations record speech and requests for that Chet alone. Group
+dispatch and private IM operations keep their existing first-Chet restriction.
 
 A Chet has a main session and may have others that work at the same time.
 Settings, home, memory, linked Groups and attachments belong to the Chet;
@@ -851,9 +853,9 @@ history, resume receipt, holder and status belong to the session, under
 `sessions/<uuid>/` in the Chet's state directory. `chet` then names both:
 `<id>/<uuid>`, or `/<uuid>` for the first Chet. A plain `<id>` and an absent
 `chet` mean the main session. An unknown session MUST return
-`chet_session_not_found` and MUST NOT fall back to the main one. The operation
-list above also applies to every session but the first Chet's main one: Groups,
-IM chats, voice and turns CCCC starts by itself reach main sessions only.
+`chet_session_not_found` and MUST NOT fall back to the main one. Side sessions allow
+only the six history operations through `not_started` listed above. Voice calls,
+IM chats and turns CCCC starts by itself reach main sessions only.
 
 Interactive administrators use `/api/v1/chet/sessions` (`/api/v1/chets/{id}/chet/sessions`
 for further Chets):
@@ -6148,6 +6150,15 @@ Notes:
   is the separate global target. This snapshot confers no authority to
   start a call or send. Reading it MUST NOT launch a process, open a voice
   session or change settings.
+- An interactive administrator can call a further Chet's main session via
+  `/api/v1/chets/{id}/codex_voice/calls`. Use the same prefix for
+  `GET /active`, `POST` on the collection, both WebSockets
+  (`/{generation}/events` and `/{generation}/media`) and
+  `DELETE /{generation}`. The active and start results carry `chet_id`.
+  A named call requires the Codex `bridge` transport and forbids `target`
+  and `application_context`. The selected Chet handles its own delegations.
+  Only the first Chet can read, reserve or acknowledge global voice notifications.
+  A client MUST NOT substitute a default call for a missing or mismatched ID.
 - `POST /api/v1/codex_voice/calls` accepts `transport`: `webrtc` (default, needs
   `offer_sdp`) or `bridge` (MUST NOT carry `offer_sdp`). `call.transport` reports
   it. With `bridge`, the Web process holds the provider's WebRTC connection over

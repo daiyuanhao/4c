@@ -25,6 +25,31 @@ Strict companion boundary: no daemon, no local agent runtime, and no transcript 
   - `CCCCCompanionNotificationService` (`UNNotificationServiceExtension`: enriches wake-only APNs payloads directly from the paired host)
   - `CCCCCompanionWidgets` (Home Screen / Lock Screen Widget + Dynamic Island / Lock Screen Live Activity)
 
+## Native Chet on iPhone and iPad
+
+Open **Chet** from the bottom control on iPhone or the inbox sidebar on iPad.
+Choose a host and tap a name for its main conversation. Tap the phone beside
+the name or in the conversation to call that Chet. Use **+** to create a Chet.
+The session uses that host's existing administrator login in the workspace.
+Pairing and inbox permissions by themselves do not grant Chet access.
+
+Calls use Codex Voice on the host. The phone requests microphone access when
+you place a call. The host bridges 24 kHz mono PCM to the voice provider and
+keeps the transcript with the selected Chet. Use **Mute** to pause microphone
+transmission and **End** to disconnect. Leaving the app or an audio interruption
+ends the call. Named Chets need a host with scoped call support. Update an old
+host if prompted. The phone never retries a named call with the default Chet.
+
+### Check a native call
+
+1. With a test administrator and a separate test host, create two Chets.
+   Search for one and start a call from the list. Check its name and transcript.
+2. Toggle mute and speaker, hang up and call from inside that Chet's conversation.
+   Check that the other Chet and the default Chet received no input or transcript.
+3. Check microphone denial, an interrupted call, a host without named call support
+   and loss of connectivity. A failed call must release the microphone and must
+   never start a different Chet.
+
 ## Building Rust `cccc-client-core` XCFramework (Optional)
 
 Clean checkouts compile out-of-the-box without prebuilt Rust binaries (falling back to `LANHTTPClientAdapter`).

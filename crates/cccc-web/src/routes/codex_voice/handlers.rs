@@ -97,6 +97,7 @@ pub(super) async fn active(State(state): State<AppState>) -> ApiResult {
     let current = state.codex_voice.current().await;
     let readiness = settings::codex_voice_readiness(&state.home).await;
     Ok(success(json!({
+        "chet_id":state.home.chet(),
         "call":current.call.map(payload::info_value),
         "analyst":current.analyst.map(payload::analyst_info_value),
         "voices":REALTIME_VOICES,
@@ -136,6 +137,17 @@ pub(super) async fn start(
         Some(Some("bridge")) => true,
         _ => return Err(ApiError::bad("transport must be webrtc or bridge")),
     };
+    // A call under /chets/{id} must stay with that Chet's own analyst. A
+    // switchable relay or application context could select a different target.
+    if state.home.chet().is_some()
+        && (!bridged || body.get("target").is_some() || body.get("application_context").is_some())
+    {
+        return Err(ApiError::bad_code(
+            "invalid_chet_call",
+            "A named Chet accepts a direct bridge call only",
+            json!({}),
+        ));
+    }
     if bridged && (provider != VoiceProvider::Codex || !offer_sdp.is_empty()) {
         return Err(ApiError::bad(
             "The bridge transport is for Codex and does not accept offer_sdp",
@@ -285,6 +297,7 @@ fn start_response(state: &AppState, outcome: StartOutcome) -> ApiResult {
                 attach_deadline::spawn(state.clone(), info.clone());
             }
             Ok(success(json!({
+                "chet_id":state.home.chet(),
                 "call":payload::info_value(info),
                 "analyst":started.session.analyst().map(|analyst| payload::analyst_info_value(analyst.info())),
                 "answer_sdp":started.answer_sdp,

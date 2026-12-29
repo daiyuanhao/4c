@@ -38,6 +38,12 @@ pub fn routes() -> Router<AppState> {
             post(handlers::notifications::prepare_output),
         )
         .route("/api/v1/codex_voice/targets", get(handlers::targets))
+}
+
+/// Each Chet has a separate manager for its calls. Notification settings and
+/// member selection belong to the first Chet only.
+pub(super) fn further_routes() -> Router<AppState> {
+    session_routes()
         .route("/api/v1/codex_voice/calls", post(handlers::start))
         .route(
             "/api/v1/codex_voice/calls/{generation}",
@@ -51,11 +57,6 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/codex_voice/calls/{generation}/media",
             get(voice_bridge::upgrade),
         )
-}
-
-/// What every Chet has. Calls and voice notifications belong to the first one.
-pub(super) fn further_routes() -> Router<AppState> {
-    session_routes()
         .route("/api/v1/chet/restart", post(handlers::restart_chet))
         .route(
             "/api/v1/codex_voice/analyst-settings",

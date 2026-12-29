@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 /// iOS 伴侣客户端根视图：
-/// - 当存在可直连的 Web 主机时，iPhone 用底部胶囊在 Web 工作台与原生待处理之间切换，iPad 两者并排；
+/// - 当存在可直连的 Web 主机时，iPhone 用底部胶囊在 Web 工作台、Chet 与原生待处理之间切换，iPad 两者并排；
 /// - 主机管理与扫码配对按需拉起原生 Sheet；
 /// - 收到推送/点击小组件时直接弹出原生快办卡片；尚未配对 Web 主机或纯中继模式下自动全屏呈现原生待处理页。
 public struct CompanionRootView: View {
@@ -31,6 +31,8 @@ public struct CompanionRootView: View {
     @State private var webSession = WebWorkspaceSession()
     /// iPhone 上当前显示的页面；宽屏并排时不使用。
     @State private var page: CompanionPage = .workspace
+    @State private var chetInConversation = false
+    @State private var wideShowsChets = false
     /// 底部胶囊是否展开成主机列表。
     @State private var isCapsuleExpanded = false
     /// 切换页面的滑动距离：整屏宽度，含左右安全区（折叠屏外屏、横屏）。量到之前先放到屏幕外。
@@ -210,6 +212,7 @@ public struct CompanionRootView: View {
         } action: { containerHeight = $0 }
         .onChange(of: hasWebCapableHost) { _, _ in
             // 切到 Web 工作台后右侧详情不再存在，避免它突然变成弹窗
+            if !hasWebCapableHost { page = .workspace; wideShowsChets = false }
             guard isWide else { return }
             selectedRow = nil
             selectedGroupChat = nil
@@ -324,6 +327,22 @@ public struct CompanionRootView: View {
             HStack(spacing: 0) {
                 if isWide {
                     inboxPane(isDocked: true)
+                        #if os(iOS)
+                        .safeAreaInset(edge: .bottom) {
+                            Button {
+                                wideShowsChets = true
+                            } label: {
+                                Label("Chet", systemImage: "phone.bubble").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .padding(.horizontal).padding(.vertical, 6)
+                        }
+                        .sheet(isPresented: $wideShowsChets) {
+                            chetPane(presented: true)
+                                .presentationDetents([.large])
+                        }
+                        #endif
                         .frame(width: InboxSidebar.width(in: containerWidth))
                     InboxSidebar.divider
                 }
@@ -343,6 +362,15 @@ public struct CompanionRootView: View {
                     .offset(x: page == .inbox ? 0 : pageWidth)
                     .accessibilityHidden(page != .inbox)
 
+                #if os(iOS)
+                if page == .chet {
+                    chetPane(presented: false)
+                        .padding(.bottom, chetInConversation || keyboard.isVisible ? 0 : capsuleClearance)
+                        .background(CompanionTheme.canvas.ignoresSafeArea())
+                        .transition(.opacity)
+                }
+                #endif
+
                 Color.black.opacity(isCapsuleExpanded ? 0.18 : 0)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
@@ -354,7 +382,7 @@ public struct CompanionRootView: View {
 
                 // 键盘出现时整个移除，不只设透明，避免从半透明的键盘工具条后面透出影子
                 ZStack {
-                    if !keyboard.isVisible {
+                    if !keyboard.isVisible && !(page == .chet && chetInConversation) {
                         PageCapsule(
                             page: $page,
                             isExpanded: $isCapsuleExpanded,
@@ -383,12 +411,29 @@ public struct CompanionRootView: View {
             }
         }
         .background(CompanionTheme.groupedCanvas.ignoresSafeArea())
-        .onChange(of: page) { _, _ in dismissKeyboard() }
+        .onChange(of: page) { _, page in
+            dismissKeyboard()
+            if page != .chet { chetInConversation = false }
+        }
+        .onChange(of: isWide) { _, wide in
+            if wide && page == .chet { page = .workspace; wideShowsChets = true }
+            if !wide && wideShowsChets { wideShowsChets = false; page = .chet }
+        }
         .onChange(of: keyboard.isVisible || isWide) { _, hidesCapsule in
             if hidesCapsule { isCapsuleExpanded = false }
         }
         .onAppear { keyboard.start() }
     }
+
+    #if os(iOS)
+    private func chetPane(presented: Bool) -> some View {
+        ChetHome(hosts: store.hosts.filter(\.supportsWebWorkspace), hostID: $activeWebHostId,
+                 inConversation: $chetInConversation, openWorkspace: {
+                    wideShowsChets = false
+                    page = .workspace
+                 }, presented: presented)
+    }
+    #endif
 
     private var workspacePane: some View {
         WebWorkspaceView(
@@ -398,7 +443,7 @@ public struct CompanionRootView: View {
             appearance: appearance,
             session: webSession,
             switchNoticeText: hostSwitchNotice,
-            isInboxPresented: isWide || page == .inbox,
+            isInboxPresented: isWide || page != .workspace,
             isInboxDocked: isWide,
             isKeyboardVisible: keyboard.isVisible,
             onOpenInbox: {

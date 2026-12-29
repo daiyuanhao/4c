@@ -1,0 +1,111 @@
+import CCCCCompanionCore
+import Foundation
+import Testing
+
+@Suite("Native Chet")
+struct ChetTests {
+    private func endpoint(_ url: String) throws -> ChetEndpoint {
+        let host = HostRecord(hostId: "local", displayName: "Test", baseURL: try #require(URL(string: url)),
+                              hostPublicKey: "", deviceId: "test", deviceName: "Test", scopes: [])
+        return try #require(ChetEndpoint(host: host))
+    }
+
+    @Test("Chet calls stay with the named Chet on the selected host")
+    func pinned() throws {
+        let first = try #require(ChetAddress(hostID: "local", chetID: nil))
+        let other = try #require(ChetAddress(hostID: "local", chetID: "studio-2"))
+        #expect(first.calls == "/api/v1/codex_voice/calls")
+        #expect(other.call("live_1") == "/api/v1/chets/studio-2/codex_voice/calls/live_1")
+        #expect(other != ChetAddress(hostID: "remote", chetID: "studio-2"))
+        #expect(first.accepts(.object([:])))
+        #expect(!other.accepts(.object([:])))
+        #expect(!other.accepts(.object(["chet_id": .null])))
+        #expect(!other.accepts(.object(["chet_id": .string("another")])))
+        #expect(other.accepts(.object(["chet_id": .string("studio-2")])))
+        #expect(!first.accepts(.object(["chet_id": .string("studio-2")])))
+        for bad in ["", "a/b", ".", "../", "%2F", "x?group=x", "x#", "🔈"] {
+            #expect(ChetAddress(hostID: "local", chetID: bad) == nil)
+            #expect(other.call(bad) == nil)
+        }
+    }
+
+    @Test("Workspace prefixes, ports and media upgrades preserve origin, not stale navigation")
+    func endpoints() throws {
+        let secure = try endpoint("https://test.example:9443/proxy/ui/?group=sample#tab")
+        #expect(secure.cookieName == "__Host-cccc_access_9443")
+        #expect(secure.origin == "https://test.example:9443")
+        #expect(secure.url(path: "/api/v1/chets")?.absoluteString == "https://test.example:9443/proxy/api/v1/chets")
+        #expect(secure.url(path: "/api/v1/chets/a/codex_voice/calls/abc/media", socket: true)?.absoluteString
+                == "wss://test.example:9443/proxy/api/v1/chets/a/codex_voice/calls/abc/media")
+        #expect(secure.url(path: "https://elsewhere.example") == nil)
+        #expect(secure.url(path: "/api/v1/../other") == nil)
+        let direct = try endpoint("http://test.example:8848/ui")
+        #expect(direct.cookieName == "cccc_access_8848")
+        #expect(direct.url(path: "/api/v1/chets")?.absoluteString == "http://test.example:8848/api/v1/chets")
+        #expect(direct.url(path: "/api/v1/events", socket: true)?.scheme == "ws")
+    }
+
+    @Test("Malformed contacts do not create another default or overwrite a named Chet")
+    func list() {
+        let contact: JSONValue = .object(["id": .string("design"), "name": .string("Design")])
+        let entries: JSONValue = .object(["chets": .array([
+            .object(["name": .string("invalid")]), contact, contact,
+            .object(["id": .string("a/"), "name": .string("wrong")])
+        ])])
+        let profiles = ChetProfile.list(hostID: "mac", result: entries)
+        #expect(profiles.map(\.name) == ["Chet", "Design"])
+        #expect(profiles.last?.id.chetID == "design")
+    }
+
+    @Test("Text and completed speech appear once, without internal receipts or unavailable group content")
+    func timeline() throws {
+        let page = try JSONDecoder().decode(JSONValue.self, from: Data("""
+        {"records":[
+          {"id":"1","kind":"input","request":{"text":"Question"}},
+          {"id":"2","kind":"receipt","input_id":"1"},
+          {"id":"3","kind":"result","outcome":{"text":"Answer"}},
+          {"id":"4","kind":"transcript","transcript":{"role":"user","text":"Hello"}},
+          {"id":"4","kind":"transcript","transcript":{"role":"user","text":"Duplicate"}},
+          {"id":"5","kind":"group_input"}
+        ],"sources":{"5":{"status":"unavailable","text":"Hidden"}}}
+        """.utf8))
+        let lines = ChetLine.read(page)
+        #expect(lines.map(\.text) == ["Question", "Answer", "Hello"])
+        #expect(lines.map(\.voice) == [false, false, true])
+        #expect(lines.map(\.outgoing) == [true, false, true])
+    }
+
+    @Test("The bridge receives whole, ordered 20 ms frames and never reuses a partial frame")
+    func framing() {
+        var framer = ChetPCMFrames()
+        let bytes = Data((0..<1920).map { UInt8(truncatingIfNeeded: $0) })
+        #expect(framer.append(bytes.prefix(519)).isEmpty)
+        let frames = framer.append(bytes.dropFirst(519))
+        #expect(frames.map(\.count) == [960, 960])
+        #expect(frames.reduce(Data(), +) == bytes)
+        _ = framer.append(Data(repeating: 1, count: 48))
+        framer.reset()
+        let silence = Data(repeating: 0, count: 960)
+        #expect(framer.append(silence) == [silence])
+    }
+
+    @Test("Provider context frames fit UTF-8 limits without dropping Unicode or delegation identity")
+    func providerCommands() throws {
+        let text = String(repeating: "中文☕️ abc", count: 120)
+        let command: JSONValue = .object([
+            "type": .string("delegation.context.append"),
+            "delegation_item_id": .string("item"),
+            "content": .array([.object(["type": .string("input_text"), "text": .string(text)])])
+        ])
+        let frames = ChetVoiceCommands.frames(command)
+        #expect(frames.count > 1)
+        let parts = try frames.map { frame in
+            #expect(frame["delegation_item_id"]?.stringValue == "item")
+            return try #require(frame["content"]?.arrayValue?.first?["text"]?.stringValue)
+        }
+        #expect(parts.allSatisfy { $0.utf8.count <= 500 })
+        #expect(parts.joined() == text)
+        let control: JSONValue = .object(["type": .string("other")])
+        #expect(ChetVoiceCommands.frames(control) == [control])
+    }
+}

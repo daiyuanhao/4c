@@ -63,7 +63,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect directly to paired CCCC hosts on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate quick replies to agents.</string>
+	<string>Talk to Chet and dictate quick replies to agents.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turn your voice into text replies. Audio may be sent to Apple for recognition.</string>
 	<key>NSSupportsLiveActivities</key>

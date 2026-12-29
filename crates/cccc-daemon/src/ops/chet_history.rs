@@ -86,8 +86,15 @@ pub(crate) fn scope(home: &HomeLayout, request: &DaemonRequest) -> Result<HomeLa
 
 fn store(home: &HomeLayout, request: &DaemonRequest) -> Result<Store, OpError> {
     let home = scope(home, request)?;
-    // Groups, private IM chats and voice reach only the first Chet's main session.
+    // Voice calls belong to a Chet's main session. Keep side sessions, Group
+    // dispatch and private IM routes out of this exception.
+    let main_voice = home.session().is_none()
+        && matches!(
+            request.op.as_str(),
+            "chet_history_voice_delegation" | "chet_history_transcript"
+        );
     if !home.is_first_chet()
+        && !main_voice
         && !matches!(
             request.op.as_str(),
             "chet_history_list"
@@ -792,6 +799,74 @@ mod tests {
             let response = call(&home, "chet_history_list", args);
             assert_eq!(response.error.expect("denial").code, "permission_denied");
         }
+    }
+
+    #[test]
+    fn voice_records_stay_in_the_named_main_session() {
+        let temp = tempfile::tempdir().expect("temp");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        home.initialize().expect("initialize");
+        let other = cccc_core::chets::create(&home, "Studio", Default::default()).expect("Chet");
+        let scoped = home.for_chet(&other.id);
+        let sid = Uuid::new_v4();
+        cccc_core::chet_sessions::create(&scoped, sid, "Side", None).expect("side session");
+        for (op, mut args) in [
+            (
+                "chet_history_transcript",
+                json!({"by":"user","id":Uuid::new_v4(),
+                "transcript":{"call_id":"call","turn_id":"turn","seq":1,"role":"user",
+                    "text":"Hello","final_update":true,"complete":true}}),
+            ),
+            (
+                "chet_history_voice_delegation",
+                json!({"by":"user","id":Uuid::new_v4(),
+                "delegation":{"call_id":"call","delegation_id":"provider-id","text":"Review"}}),
+            ),
+        ] {
+            args["chet"] = json!(format!("{}/{sid}", other.id));
+            assert_eq!(
+                call(&home, op, args.clone())
+                    .error
+                    .expect("side session")
+                    .code,
+                "invalid_args"
+            );
+            args["chet"] = json!("missing");
+            assert_eq!(
+                call(&home, op, args.clone())
+                    .error
+                    .expect("unknown Chet")
+                    .code,
+                "chet_not_found"
+            );
+            args["chet"] = json!(other.id);
+            args["by"] = json!("actor");
+            assert_eq!(
+                call(&home, op, args.clone()).error.expect("not user").code,
+                "permission_denied"
+            );
+            args["by"] = json!("user");
+            assert_eq!(
+                call(&home, op, args.clone()).result["registration"],
+                "inserted"
+            );
+            assert_eq!(call(&home, op, args).result["registration"], "existing");
+        }
+        assert_eq!(
+            Store::for_home(&scoped)
+                .page(None, 10)
+                .expect("named history")
+                .records
+                .len(),
+            2
+        );
+        assert!(
+            Store::for_home(&home)
+                .page(None, 10)
+                .expect("default history")
+                .records
+                .is_empty()
+        );
     }
 
     #[test]

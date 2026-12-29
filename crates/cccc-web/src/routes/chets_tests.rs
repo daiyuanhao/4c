@@ -178,7 +178,13 @@ async fn a_new_chet_answers_on_its_own_routes_without_touching_the_first() {
 async fn an_exhibit_and_a_non_admin_see_no_chets() {
     let f = fixture(WebMode::Exhibit);
     chets::create(&f.home, "Ops", Default::default()).expect("create");
-    for path in ["/api/v1/chets", "/api/v1/chets/ops/chet/history"] {
+    for path in [
+        "/api/v1/chets",
+        "/api/v1/chets/ops/chet/history",
+        "/api/v1/chets/ops/codex_voice/calls/active",
+        "/api/v1/chets/ops/codex_voice/calls/some-generation/media",
+        "/api/v1/chets/ops/codex_voice/calls/some-generation/events",
+    ] {
         assert_eq!(
             f.call("GET", path, Value::Null).await.0,
             StatusCode::FORBIDDEN,
@@ -192,11 +198,97 @@ async fn an_exhibit_and_a_non_admin_see_no_chets() {
         .create("member", vec![], false, None)
         .expect("member")
         .token;
-    for path in ["/api/v1/chets", "/api/v1/chets/ops/chet/history"] {
+    for path in [
+        "/api/v1/chets",
+        "/api/v1/chets/ops/chet/history",
+        "/api/v1/chets/ops/codex_voice/calls/active",
+        "/api/v1/chets/ops/codex_voice/calls/some-generation/media",
+        "/api/v1/chets/ops/codex_voice/calls/some-generation/events",
+    ] {
         assert_eq!(
             f.call("GET", path, Value::Null).await.0,
             StatusCode::FORBIDDEN,
             "{path}"
+        );
+    }
+    for (method, path) in [
+        ("POST", "/api/v1/chets/ops/codex_voice/calls"),
+        ("DELETE", "/api/v1/chets/ops/codex_voice/calls/another-call"),
+    ] {
+        assert_eq!(
+            f.call(method, path, json!({"transport": "bridge"})).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+}
+
+#[tokio::test]
+async fn named_chet_voice_is_scoped_and_never_switches_to_a_member_or_the_first() {
+    let f = fixture(WebMode::Normal);
+    let (status, _) = f
+        .call(
+            "POST",
+            "/api/v1/chets",
+            json!({
+                "name":"Studio", "settings":{"runtime":"antigravity", "runtime_mode":"acp"}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let calls = "/api/v1/chets/studio/codex_voice/calls";
+    let (status, active) = f.call("GET", &format!("{calls}/active"), Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(active["result"]["chet_id"], "studio");
+    assert!(active["result"]["call"].is_null());
+    let (_, primary) = f
+        .call("GET", "/api/v1/codex_voice/calls/active", Value::Null)
+        .await;
+    assert!(primary["result"]["chet_id"].is_null());
+    // A valid request reaches this Chet's admission gate. It must not start
+    // the default analyst, even if that analyst is available.
+    chets::set_manually_stopped(&f.home.for_chet("studio"), true).expect("stop named Chet");
+    let (status, result) = f
+        .call(
+            "POST",
+            calls,
+            json!({"transport":"bridge", "provider":"codex", "client_session_id":"fixture-voice"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(result["error"]["code"], "chet_stopped");
+    assert!(!chets::manually_stopped(&f.home).expect("default state"));
+    for body in [
+        json!({"transport":"webrtc"}),
+        json!({"transport":"bridge","target":{"kind":"chet"}}),
+        json!({"transport":"bridge","application_context":{"id":"other"}}),
+    ] {
+        let (code, response) = f.call("POST", calls, body).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST);
+        assert_eq!(response["error"]["code"], "invalid_chet_call");
+    }
+    let (status, response) = f
+        .call("DELETE", &format!("{calls}/absent"), Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(response["result"]["stopped"], false);
+    for path in ["events", "media"] {
+        let status = f
+            .call("GET", &format!("{calls}/absent/{path}"), Value::Null)
+            .await
+            .0;
+        assert!(matches!(
+            status,
+            StatusCode::BAD_REQUEST | StatusCode::UPGRADE_REQUIRED
+        ));
+    }
+    for path in [
+        "/api/v1/chets/missing/codex_voice/calls",
+        "/api/v1/chets/studio/codex_voice/targets",
+        "/api/v1/chets/studio/codex_voice/notifications",
+    ] {
+        assert_eq!(
+            f.call("GET", path, Value::Null).await.0,
+            StatusCode::NOT_FOUND
         );
     }
 }

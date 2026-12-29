@@ -3,10 +3,11 @@ import SwiftUI
 
 enum CompanionPage: Hashable {
     case workspace
+    case chet
     case inbox
 }
 
-/// iPhone 底部的页面切换胶囊：工作台与待处理。长按「工作台」打开工作台菜单。
+/// iPhone 底部的页面切换胶囊：工作台、Chet 与待处理。长按「工作台」打开工作台菜单。
 ///
 /// 有多台主机时，「工作台」直接写当前主机的名字：再点一次，胶囊向上展开成主机列表；左右滑动换到相邻主机。
 struct PageCapsule<WorkspaceMenu: View>: View {
@@ -106,6 +107,26 @@ struct PageCapsule<WorkspaceMenu: View>: View {
                 }
             }
 
+            #if os(iOS)
+            Button { select(.chet) } label: {
+                segment(.chet) {
+                    Circle()
+                        .fill(page == .chet ? CompanionTheme.inkPrimary : CompanionTheme.inkSecondary)
+                        .frame(width: 20, height: 20)
+                        .overlay {
+                            HStack(spacing: 3) {
+                                ForEach(0..<2) { _ in
+                                    Capsule().fill(CompanionTheme.canvas).frame(width: 2.3, height: 5.2)
+                                }
+                            }
+                        }
+                }
+            }
+            .accessibilityLabel("Chet")
+            .accessibilityIdentifier("page.chet")
+            .accessibilityAddTraits(page == .chet ? .isSelected : [])
+            #endif
+
             Button {
                 select(.inbox)
             } label: {
@@ -127,7 +148,7 @@ struct PageCapsule<WorkspaceMenu: View>: View {
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: 150)
+                .frame(maxWidth: 115)
                 .fixedSize(horizontal: true, vertical: false)
                 .id(host.hostId)
                 .transition(reduceMotion ? .opacity : .push(from: enterEdge))

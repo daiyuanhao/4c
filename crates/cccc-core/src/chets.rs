@@ -1,4 +1,4 @@
-//! The user's further Chets. The first Chet, the one behind voice, `@chet`, unattended
+//! The user's further Chets. The first Chet, the one behind `@chet`, unattended
 //! mode and private IM chats, is not listed here and keeps its own settings and paths.
 //!
 //! `HomeLayout::for_chet` names one of them. Everything private to a Chet (settings,
