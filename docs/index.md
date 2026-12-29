@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: 4C v0.5.3
+  name: 4C v0.5.4
   text: One chat for your coding agents
   tagline: Ask Codex to fix a bug and Claude Code to review it. See who’s working on each task and when someone needs your input.
   actions:
@@ -10,10 +10,10 @@ hero:
       link: /guide/getting-started/#website-installer-recommended
     - theme: alt
       text: Download Mac DMG
-      link: https://github.com/dweb-channel/4c/releases/download/v0.5.3/4C_0.5.3_aarch64.dmg
+      link: https://github.com/dweb-channel/4c/releases/download/v0.5.4/4C_0.5.4_aarch64.dmg
     - theme: alt
       text: What’s new
-      link: /release/v0.5.3_release_notes
+      link: /release/v0.5.4_release_notes
 ---
 
 <script setup>
@@ -25,8 +25,8 @@ import sharedContext from '../screenshots/shared-context.webp'
 </script>
 
 <div class="mac-download">
-  <span>Mac desktop v0.5.3 · Apple Silicon · macOS 13+</span>
-  <span>Signed and notarized · <a href="./guide/getting-started/#mac-desktop">Mac setup</a> · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.3/4C_0.5.3_aarch64.dmg.sha256">SHA-256</a></span>
+  <span>Mac desktop v0.5.4 · Apple Silicon · macOS 13+</span>
+  <span>Signed and notarized · <a href="./guide/getting-started/#mac-desktop">Mac setup</a> · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.4/4C_0.5.4_aarch64.dmg.sha256">SHA-256</a></span>
 </div>
 
 <figure class="home-screens">
@@ -39,13 +39,13 @@ import sharedContext from '../screenshots/shared-context.webp'
   <figcaption>iPhone Duo — split-view approvals unfolded, quick triage folded.</figcaption>
 </figure>
 
-## What’s new in 4C v0.5.3
+## What’s new in 4C v0.5.4
 
-- **Switch hosts on your Mac.** Thumbnails beside the window show each connected host’s real page. Click one to switch.
-- **Read a steadier chat.** Message lists no longer jump after an upgrade, and agent replies sit directly on the page.
-- **Share folders reliably.** Shared workspaces now open even when your home folder is inside a Git repository.
+- **Run parallel Chet sessions.** Open multiple concurrent tabs, branch any message into a new chat, or let Chet spin up a dedicated session for parallel work.
+- **Switch models and effort inline.** See the live model and reasoning effort right in the composer, switch without leaving chat, and hot-switch Antigravity in place.
+- **Faster startup and smoother Mac desktop.** Eliminates cold-start blank screens, detects CLIs from your login shell `PATH`, and supports dragging files directly from Finder.
 
-[Read the v0.5.3 release notes](/release/v0.5.3_release_notes) · [Update an existing installation](/guide/getting-started/#update-the-cli-and-web-ui)
+[Read the v0.5.4 release notes](/release/v0.5.4_release_notes) · [Update an existing installation](/guide/getting-started/#update-the-cli-and-web-ui)
 
 ## Start a project
 

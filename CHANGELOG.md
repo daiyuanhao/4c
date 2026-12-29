@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.4]
+
+Changes since [4C v0.5.3](https://github.com/dweb-channel/4c/releases/tag/v0.5.3).
+
+### Added
+
+- Add concurrent multi-session tabs and branch-in-new-chat for Chet, plus let Chet open dedicated child sessions with live progress/result cards when the user asks for parallel work.
+- Add inline model and reasoning-effort quick switching in both Chet and Group composers with live `effective_model`/`effective_effort` reporting, Antigravity live hot switching, and a peak-effort slider accent.
+- Automatically detect and persist the first available Chet runtime on fresh installs when `codex` is absent, without altering existing configurations.
+- Add dark/light first-paint skeleton, `ETag`/`304` static asset caching, and `AuthGate`-gated iOS ready handshakes to eliminate cold-start blank screens.
+- Sync sidebar group layout across devices, join shared groups immediately with background history sync, and match iOS APNs wake payloads cleanly by `wake_id`.
+
+### Changed
+
+- Simplify the Chet header with a monochrome unattended toggle switch, move New Session into the sidebar menu, indent sidebar group rows under section headings, and refine Preview markdown typography.
+- Merge adjacent same-source folded rows with unified real avatars and cross-group names, fold external dispatch/bridge messages by default, and keep full-screen image previews open when clicking blank space around the image.
+
+### Fixed
+
+- Load login-shell `PATH` when launching the Mac bundled backend from Finder/Dock, disable Tauri native drag-drop interception so Finder file drops work in chat/Chet/workspaces, and reattach host thumbnails after edge-hiding.
+- Allow local-only Chet messaging inside shared groups without entering the signed chain, and bridge direct ACP/structured replies back to shared-group remote humans (`user:<handle>`).
+- Show `working` immediately on pending input for all ACP runtimes, confirm busy model switches before writing settings, replace `window.confirm` with in-app dialogs for Chet runtime changes, and reconcile SSE unread catch-up cleanly on reconnect.
+
 ## [0.5.3]
 
 Changes since [4C v0.5.2](https://github.com/dweb-channel/4c/releases/tag/v0.5.2).
