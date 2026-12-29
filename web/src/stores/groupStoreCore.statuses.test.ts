@@ -361,3 +361,18 @@ describe("web model delivery status across reloads and late responses", () => {
     expect(merged(row(newer))).toEqual(newer);
   });
 });
+
+it("preserves row and list identity for identical receipts, but propagates removals and changes", () => {
+  const events = [source, { ...source, id: "second" }];
+  const same = { obligation_status: { worker: { ...pending } } };
+  expect(mergeLedgerEventStatuses(events, { request: same })).toBe(events);
+  const next = mergeLedgerEventStatuses(events, {
+    request: same,
+    second: { obligation_status: { worker: { ...pending, waiting_reason: "group_paused" } } },
+  });
+  expect(next[0]).toBe(source);
+  expect(next[1]?._obligation_status?.worker.waiting_reason).toBe("group_paused");
+  const removed = mergeLedgerEventStatuses(next, { request: { obligation_status: {} } });
+  expect(removed[0]?._obligation_status).toEqual({});
+  expect(removed[1]).toBe(next[1]);
+});

@@ -334,9 +334,11 @@ independent of these brief progress previews. The same rules apply to every mana
 When **Messages** reconnects, new messages can appear while 4C fills gaps from
 the last confirmed position. A failed read retries automatically. Each pass stops
 at a fixed ledger position, so ongoing traffic does not delay the first update.
-You can keep reading older pages during recovery. Once you return to the bottom,
-4C can release older rows from memory even in paused or offline groups. Scroll
-up to load them again.
+You can keep reading older pages during recovery. Switching away and back
+preserves your place in the loaded history. Scrolling up continues from that
+page unless the host reports a gap. Repeated delivery receipts leave unchanged
+rows in place. Once you return to the bottom, 4C can release older rows from
+memory even in paused or offline groups. Scroll up to load them again.
 
 In **Messages**, a follow-up can join a turn that's already running. Its waiting
 indicator leaves the current tool steps visible. A progress note in chat also

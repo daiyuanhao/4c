@@ -962,3 +962,57 @@ fn ledger_search_member_filter_paginates_member_timeline_past_busy_group_traffic
     );
     assert_eq!(bad.error.expect("invalid").code, "invalid_args");
 }
+
+#[test]
+fn bounded_chat_catchup_allows_larger_pages_only_without_filters_or_statuses() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let created = call(&home, "group_create", json!({"title":"backfill"}));
+    let group = created.result["group"]["group_id"]
+        .as_str()
+        .expect("group id");
+    append(&home, group, "actor.activity", "start");
+    for i in 0..205 {
+        append(&home, group, "chat.message", &format!("m{i}"));
+    }
+    append(&home, group, "actor.activity", "end");
+    append(&home, group, "chat.message", "later");
+    let read = |extra: Value| {
+        let mut query =
+            json!({"group_id":group,"kind":"chat","after":"start","before":"end","limit":1000});
+        for (k, v) in extra.as_object().expect("overrides") {
+            query[k] = v.clone();
+        }
+        call(&home, "ledger_search", query)
+    };
+    let full = read(json!({}));
+    assert_eq!(full.result["count"], 205);
+    assert_eq!(full.result["has_more"], false);
+    assert_eq!(ids(&full).last(), Some(&"m204"));
+    for extra in [
+        json!({"after":null}),
+        json!({"before":null}),
+        json!({"by":"user"}),
+        json!({"with_read_status":true}),
+        json!({"with_obligation_status":true}),
+    ] {
+        let normal = read(extra);
+        assert_eq!(normal.result["count"], 200);
+        assert_eq!(normal.result["has_more"], true);
+    }
+    for i in 0..3 {
+        let mut large = Event::new("chat.message", group);
+        large.id = format!("wide{i}");
+        large.by = "user".into();
+        large
+            .data
+            .insert("text".into(), json!("x".repeat(1024 * 1024)));
+        append_event(&home, &large);
+    }
+    append(&home, group, "actor.activity", "last");
+    let page = read(json!({"after":"later","before":"last"}));
+    assert_eq!(ids(&page), ["wide0"]);
+    assert_eq!(page.result["has_more"], true);
+    let next = read(json!({"after":"wide0","before":"last"}));
+    assert_eq!(ids(&next), ["wide1"]);
+}

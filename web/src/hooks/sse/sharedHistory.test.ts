@@ -339,3 +339,120 @@ it("hydrates only the requested tail when re-opening a cached group", async () =
   expect(statuses).toHaveBeenCalledExactlyOnceWith(group.group_id, ["e1000", "e1001"]);
   expect(rows()).toHaveLength(1001);
 });
+
+it("does not rewind a restored or actively paged window to the delayed tail", async () => {
+  const state = useGroupStore.getState();
+  const gid = group.group_id;
+  const ledger = Array.from({ length: 1050 }, (_, i) => event(1001 + i));
+  state.setEvents(ledger.slice(100), gid);
+  state.setHasMoreHistory(true, gid, ledger[100].id);
+  show.mockResolvedValueOnce({ ok: true, result: { group } });
+  tail.mockResolvedValueOnce({ ok: true, result: { events: ledger.slice(-120), has_more: true } });
+  search.mockReset().mockResolvedValueOnce({ ok: true, result: { events: [], has_more: false } });
+  older.mockReset().mockImplementation(async (_gid, before, limit) => {
+    const end = ledger.findIndex((e) => e.id === before);
+    return {
+      ok: true,
+      result: { events: ledger.slice(Math.max(0, end - limit), end), has_more: end > limit },
+    };
+  });
+  void state.loadGroup(gid);
+  await state.loadMoreHistory(gid);
+  await vi.runOnlyPendingTimersAsync();
+  expect(useGroupStore.getState().chatByGroup[gid].historyBefore).toBe(ledger[50].id);
+  await state.loadMoreHistory(gid);
+  expect(older).toHaveBeenCalledTimes(2);
+  expect(rows().map((e) => e.id)).toEqual(ledger.map((e) => e.id));
+  expect(useGroupStore.getState().chatByGroup[gid].hasMoreHistory).toBe(false);
+});
+
+it("keeps a fully read window complete after a cached tail refresh", async () => {
+  const state = useGroupStore.getState();
+  const gid = group.group_id;
+  const ledger = Array.from({ length: 300 }, (_, i) => event(i + 1));
+  state.setEvents(ledger, gid);
+  state.setHasMoreHistory(false, gid, ledger[0].id);
+  show.mockResolvedValueOnce({ ok: true, result: { group } });
+  tail.mockResolvedValueOnce({ ok: true, result: { events: ledger.slice(-120), has_more: true } });
+  search.mockReset().mockResolvedValueOnce({ ok: true, result: { events: [], has_more: false } });
+  void state.loadGroup(gid);
+  await vi.runOnlyPendingTimersAsync();
+  const bucket = useGroupStore.getState().chatByGroup[gid];
+  expect(bucket.hasMoreHistory).toBe(false);
+  expect(bucket.historyBefore).toBe(ledger[0].id);
+});
+
+it.each([
+  [false, false],
+  [true, false],
+  [true, true],
+])(
+  "recovers a full overlapping live tail after expiry (already present: %s, older pages: %s)",
+  async (early, hadMore) => {
+    const state = useGroupStore.getState(),
+      gid = group.group_id;
+    const all = Array.from({ length: 1000 }, (_, i) => event(i + 1));
+    state.setEvents(all.slice(0, 100), gid);
+    state.setHasMoreHistory(hadMore, gid, "e1");
+    boundary.mockReset().mockResolvedValue({ ok: true, result: { events: [event(1000)] } });
+    search.mockReset().mockResolvedValue({ ok: false, error: { code: "event_not_found" } });
+    tail
+      .mockReset()
+      .mockResolvedValue({ ok: true, result: { events: all.slice(-60), has_more: true } });
+    older.mockReset().mockImplementation(async (_gid, before, limit) => {
+      const end = all.findIndex((e) => e.id === before);
+      return {
+        ok: true,
+        result: { events: all.slice(Math.max(0, end - limit), end), has_more: end > limit },
+      };
+    });
+    const append = () => all.slice(-60).forEach((row) => state.appendEvent(row, gid));
+    if (early) append();
+    const reading = reconcileLedgerTail(gid, () => true, "expired");
+    if (!early) append();
+    await reading;
+    const b = useGroupStore.getState().chatByGroup[gid];
+    expect(b.hasMoreHistory).toBe(true);
+    expect(b.historyBefore).toBe("e941");
+    for (let i = 0; i < 20 && useGroupStore.getState().chatByGroup[gid].hasMoreHistory; i++)
+      await state.loadMoreHistory(gid);
+    expect(rows().map((e) => e.id)).toEqual(all.map((e) => e.id));
+  },
+);
+
+it("does not advance past a message missing from the chat snapshot", async () => {
+  const state = useGroupStore.getState(),
+    gid = group.group_id;
+  state.setEvents([], gid);
+  boundary.mockReset().mockResolvedValue({ ok: true, result: { events: [event(101)] } });
+  tail
+    .mockReset()
+    .mockResolvedValue({ ok: true, result: { events: [event(99), event(100)], has_more: true } });
+  search.mockReset().mockResolvedValue({ ok: true, result: { events: [], has_more: false } });
+  const cursor = await reconcileLedgerTail(gid, () => true);
+  expect(cursor).toBe("e100");
+  expect(await reconcileLedgerTail(gid, () => true, cursor!)).toBe("e101");
+  expect(rows().map((e) => e.id)).toEqual(["e99", "e100", "e101"]);
+});
+
+it("inserts missing rows in ledger order after stepping over an overlapping page", async () => {
+  const state = useGroupStore.getState(),
+    gid = group.group_id;
+  const all = Array.from({ length: 1000 }, (_, i) => event(i + 1));
+  const kept = { ...all[820], _read_status: { reader: true } };
+  state.setEvents([...all.slice(0, 100), kept, ...all.slice(821)], gid);
+  state.setHasMoreHistory(true, gid, "e881");
+  older.mockReset().mockImplementation(async (_g, before, limit) => {
+    const end = all.findIndex((e) => e.id === before);
+    return {
+      ok: true,
+      result: { events: all.slice(Math.max(0, end - limit), end), has_more: end > limit },
+    };
+  });
+  await state.loadMoreHistory(gid);
+  expect(older.mock.calls.map((args) => args[1])).toEqual(["e881", "e831"]);
+  expect(rows().map((e) => e.id)).toEqual(
+    [...all.slice(0, 100), ...all.slice(630)].map((e) => e.id),
+  );
+  expect(rows().find((e) => e.id === "e821")).toBe(kept);
+});

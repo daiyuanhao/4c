@@ -1,6 +1,6 @@
 import * as api from "../../services/api";
 import { MAX_UI_EVENTS } from "../../stores/groupStoreCore";
-import { firstChatId } from "../../stores/groupHistoryMerge";
+import { firstChatId, tailHistoryBoundary } from "../../stores/groupHistoryMerge";
 import { useGroupStore } from "../../stores";
 import type { LedgerEvent } from "../../types";
 import {
@@ -14,7 +14,8 @@ import {
 } from "../../utils/mergeLedgerEvents";
 
 const RECONNECT_LEDGER_TAIL_LIMIT = 60;
-const RECONNECT_FORWARD_PAGE_LIMIT = 200;
+// Older daemons cap this at 200. Always follow has_more and their actual last ID.
+const RECONNECT_FORWARD_PAGE_LIMIT = 1000;
 
 type LedgerCatchup = { cursor: string; events: LedgerEvent[]; hasMoreHistory: boolean | null };
 
@@ -57,33 +58,38 @@ function mergeForwardLedgerEvents(
 
 async function loadTailSnapshot(
   groupId: string,
+  boundary: LedgerEvent | undefined,
   signal?: AbortSignal,
 ): Promise<LedgerCatchup | null> {
-  const [tail, boundary] = await Promise.all([
-    api.fetchLedgerTail(groupId, RECONNECT_LEDGER_TAIL_LIMIT, {
-      includeStatuses: false,
-      cache: "no-store",
-      signal,
-    }),
-    api.fetchLedgerBoundary(groupId, signal),
-  ]);
+  const tail = await api.fetchLedgerTail(groupId, RECONNECT_LEDGER_TAIL_LIMIT, {
+    includeStatuses: false,
+    cache: "no-store",
+    signal,
+  });
   if (!tail.ok) return null;
-  const boundaryEvents = boundary.ok ? boundary.result.events || [] : [];
+  const events = tail.result.events || [];
+  const lastChat = lastEventId(events);
+  // A separately observed chat ID is not evidence that we loaded its body.
+  // A non-chat boundary is safe because we took it before reading this page.
+  if (!lastChat && boundary?.kind === "chat.message") return null;
   return {
-    cursor: lastEventId(boundaryEvents) || lastEventId(tail.result.events || []),
-    events: tail.result.events || [],
+    cursor: boundary?.kind === "chat.message" ? lastChat : boundary?.id || lastChat,
+    events,
     hasMoreHistory: !!tail.result.has_more,
   };
 }
 
-async function loadForwardCatchup(
+async function loadCatchup(
   groupId: string,
   afterEventId: string,
   current: () => boolean,
   signal?: AbortSignal,
 ): Promise<LedgerCatchup | null> {
   const boundary = await api.fetchLedgerBoundary(groupId, signal);
-  if (!current() || !boundary.ok) return null;
+  if (!current()) return null;
+  const end = boundary.ok ? boundary.result.events?.at(-1) : undefined;
+  if (!afterEventId) return loadTailSnapshot(groupId, end, signal);
+  if (!boundary.ok) return null;
   const boundaryId = lastEventId(boundary.result.events || []);
   if (!boundaryId || boundaryId === afterEventId) {
     return { cursor: boundaryId || afterEventId, events: [], hasMoreHistory: null };
@@ -91,7 +97,6 @@ async function loadForwardCatchup(
 
   // Both cursors are exclusive in ledger_search. Bound every page to
   // the same snapshot even when its last event is not a chat message.
-  const end = boundary.result.events.at(-1);
   let cursor = afterEventId;
   const events: LedgerCatchup["events"] = [];
   for (;;) {
@@ -108,7 +113,7 @@ async function loadForwardCatchup(
     );
     if (!current()) return null;
     if (!response.ok) {
-      if (response.error.code === "event_not_found") return loadTailSnapshot(groupId, signal);
+      if (response.error.code === "event_not_found") return loadTailSnapshot(groupId, end, signal);
       return null;
     }
     const page = response.result.events || [];
@@ -124,7 +129,7 @@ async function loadForwardCatchup(
       break;
     }
     const nextCursor = lastEventId(page);
-    if (!nextCursor || nextCursor === cursor) return loadTailSnapshot(groupId, signal);
+    if (!nextCursor || nextCursor === cursor) return loadTailSnapshot(groupId, end, signal);
     cursor = nextCursor;
   }
   return { cursor: lastEventId(events) || boundaryId, events, hasMoreHistory: null };
@@ -140,9 +145,8 @@ export async function reconcileLedgerTail(
   const current = () => !signal?.aborted && isCurrentGroup();
   const anchor = String(afterEventId || "").trim();
   if (!current()) return null;
-  const catchup = anchor
-    ? await loadForwardCatchup(groupId, anchor, current, signal)
-    : await loadTailSnapshot(groupId, signal);
+  const initial = useGroupStore.getState().chatByGroup[groupId];
+  const catchup = await loadCatchup(groupId, anchor, current, signal);
   if (!catchup || !current()) return null;
 
   const store = useGroupStore.getState();
@@ -198,14 +202,13 @@ export async function reconcileLedgerTail(
   if (clipped) {
     store.setHasMoreHistory(true, groupId, "");
   } else if (catchup.hasMoreHistory !== null) {
-    // A live row at the end of a snapshot says nothing about a gap before
-    // its first row. Continue paging from the server's first chat ID.
-    const first = firstChatId(catchup.events);
-    const connected =
-      first && bucket?.hasMoreHistory && currentEvents.some((event) => event.id === first);
-    if (!connected || (!bucket?.isLoadingHistory && bucket?.historyBefore === undefined)) {
-      store.setHasMoreHistory(catchup.hasMoreHistory, groupId, first);
-    }
+    // An expired cursor invalidates the old "no more" verdict. In-flight
+    // live deliveries must not manufacture overlap with a manual reading window.
+    const joinsOldEnd =
+      initial?.hasMoreHistory && lastEventId(initial.events) === firstChatId(catchup.events);
+    const previous = anchor && !joinsOldEnd ? undefined : initial;
+    const boundary = tailHistoryBoundary(previous, catchup.events, catchup.hasMoreHistory);
+    if (boundary) store.setHasMoreHistory(boundary.hasMoreHistory, groupId, boundary.historyBefore);
   }
   for (const reconciliation of reconciliations) {
     const canonicalEventId = String(reconciliation.event.id || "").trim();

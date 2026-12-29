@@ -7759,13 +7759,21 @@ Read events from one Group without delivering messages or creating runtime work.
   until_ts?: string              // inclusive RFC3339 upper bound on event.ts
   before?: string                // exclusive ledger event ID
   after?: string                 // exclusive ledger event ID
-  limit?: number                 // default 50, clamped to 1..200
+  limit?: number                 // default 50, max 200 or 1000 for bounded chat replay below
   with_read_status?: boolean
   with_obligation_status?: boolean
 }
 ```
 
 Result: `{ events: CCCSEventV1[], count: number, has_more: boolean, include_task_replies?: true }`.
+Plain chat replay can request up to 1,000 messages when both `after` and
+`before` are supplied, `kind` is `chat`, and no additional filters or status
+decorations are requested. For limits above 200 the daemon also budgets 2 MiB
+of serialized event data per page before decoration. A single larger event can
+occupy its own page so replay always advances. Clients must follow `has_more`
+and advance `after` to the last returned ID while keeping `before` fixed.
+Older daemons can return 200 or fewer rows even when the requested limit is higher.
+
 `kind` selects event kinds before any other filter: `chat` is `chat.message`,
 `notify` is `system.notify`, `messages` is both of those, and `all` is every
 event kind, including internal ones. `ledger_window` accepts the same values;
