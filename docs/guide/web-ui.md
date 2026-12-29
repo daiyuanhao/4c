@@ -1915,8 +1915,10 @@ including on another computer. Remove the last mention to keep just the quote.
 Select the receipt beside the time on a message you sent to see which
 member devices received it and which have yet to confirm. On messages without
 a visible header, the receipt sits below the text. **Awaiting receipt** means
-a device has yet to confirm delivery. Read status, replies and decisions are
-tracked separately. An agent added later can look up earlier
+a device has yet to confirm delivery. While the Group is visible, 4C checks
+for receipts more often just after you send a message. Even after every device
+confirms, a busy agent may still show **Queued** until its current turn ends.
+Read status, replies and decisions are tracked separately. An agent added later can look up earlier
 messages from the current share without receiving them all as new tasks.
 
 Open an attachment to preview it, or select **Download** to save a copy.

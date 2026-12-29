@@ -194,6 +194,51 @@ describe("composer recipient isolation through actual send callbacks", () => {
     expect(vi.mocked(api.sendMessage).mock.calls[0][2]).toEqual([]);
   });
 
+  it("requests fresh receipts only for a newly accepted shared send", async () => {
+    const { isWebAdmin, webReadOnly } = useUIStore.getState();
+    vi.useFakeTimers();
+    try {
+      const group = {
+        group_id: "g-a",
+        handle: "bob",
+        shared: true,
+        members: shared.people.map((person) => ({ ...person, seq: 1, owner: false })),
+      };
+      vi.mocked(readSharedStatus).mockResolvedValue({
+        ok: true,
+        result: { groups: [group], joining: [], addresses: [] },
+      });
+      await act(async () => {
+        useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
+        useGroupStore.setState({ groupDoc: { group_id: "g-a", shared_group: shared } });
+      });
+      expect(readSharedStatus).toHaveBeenCalledTimes(1);
+      for (const duplicate of [true, false]) {
+        const event = {
+          id: duplicate ? "existing" : "new",
+          kind: "chat.message",
+          group_id: "g-a",
+          by: "user",
+          data: { text: "update", to: ["peer-1"], sg: { author: "bob", seq: duplicate ? 2 : 3 } },
+        };
+        vi.mocked(api.sendMessage).mockResolvedValueOnce({
+          ok: true,
+          result: { event, duplicate },
+        });
+        await act(async () => useComposerStore.getState().setComposerText("update"));
+        await act(async () => chat.sendMessage());
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(readSharedStatus).toHaveBeenCalledTimes(duplicate ? 1 : 2);
+      }
+      expect(api.sendMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => useUIStore.setState({ isWebAdmin, webReadOnly }));
+      vi.useRealTimers();
+    }
+  });
+
   it("uses a shared broadcast once, never reusing it for the following conversation", async () => {
     vi.mocked(api.sendMessage).mockResolvedValue({ ok: true, result: {} });
     await act(async () => {

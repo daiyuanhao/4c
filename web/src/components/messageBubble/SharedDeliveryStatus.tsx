@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { useOptimisticDeviceCount } from "../../features/sharedGroups/useGroupDelivery";
+import type { LedgerEvent } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { CheckIcon, ClockIcon } from "../Icons";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -7,6 +9,55 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 export interface SharedDeliverySummary {
   received: readonly string[];
   pending: readonly string[];
+}
+
+// Size the slot from both localized labels, including the widest count. Only the
+// actual status becomes visible, selectable or available to assistive technology.
+function DeliveryLabel({ received, total }: { received?: number; total: number }) {
+  const { t } = useTranslation("chat");
+  const waiting = t("sharedDelivery.unconfirmed");
+  const delivered = (count: number) =>
+    total === 1
+      ? t("sharedDelivery.deliveredOne")
+      : t("sharedDelivery.deliveredCount", { delivered: count, total });
+  const Mark = received === total ? CheckIcon : ClockIcon;
+  return (
+    <>
+      <Mark size={13} aria-hidden="true" className="shrink-0" />
+      <span
+        className="grid min-w-0 grid-cols-1 text-start whitespace-nowrap tabular-nums before:invisible before:col-start-1 before:row-start-1 before:content-[attr(data-waiting)] after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-delivered)]"
+        data-waiting={waiting}
+        data-delivered={delivered(total)}
+      >
+        <span className="col-start-1 row-start-1 truncate">
+          {received == null ? null : received === 0 ? waiting : delivered(received)}
+        </span>
+      </span>
+    </>
+  );
+}
+
+export function SharedDeliverySpace({
+  event,
+  footer = false,
+}: {
+  event: LedgerEvent;
+  footer?: boolean;
+}) {
+  const total = useOptimisticDeviceCount(event);
+  if (!total) return null;
+  const slot = (
+    <span
+      aria-hidden="true"
+      className={classNames(
+        "invisible flex min-w-0 max-w-full items-center gap-1 px-1 py-0.5 text-xs leading-4",
+        footer && "touch-target-sm",
+      )}
+    >
+      <DeliveryLabel total={total} />
+    </span>
+  );
+  return footer ? <div className="mt-1 flex justify-end px-1">{slot}</div> : slot;
 }
 
 export function SharedDeliveryStatus({
@@ -28,21 +79,8 @@ export function SharedDeliveryStatus({
 
   const allReceived = pendingCount === 0;
   const tone = allReceived ? "ok" : "muted";
-  const summaryLabel =
-    allReceived && total === 1
-      ? t("sharedDelivery.deliveredOne")
-      : receivedCount === 0
-        ? t("sharedDelivery.unconfirmed")
-        : t("sharedDelivery.deliveredCount", { delivered: receivedCount, total });
   const detailAriaLabel = t("sharedDelivery.showDetails", { delivered: receivedCount, total });
-
-  const Mark = allReceived ? CheckIcon : ClockIcon;
-  const label = (
-    <>
-      <Mark size={13} aria-hidden="true" className="shrink-0" />
-      <span className="truncate tabular-nums">{summaryLabel}</span>
-    </>
-  );
+  const label = <DeliveryLabel received={receivedCount} total={total} />;
 
   if (readOnly) {
     return (

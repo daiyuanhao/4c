@@ -35,7 +35,7 @@ import { WorkRhythmBar } from "./messageBubble/WorkRhythmBar";
 import { resolveBubbleTurnTrace } from "./messageBubble/workRhythmActivities";
 import { buildTurnDisclosureKey } from "../stores/turnDisclosureStore";
 import { MessageFooter } from "./messageBubble/MessageBubbleChrome";
-import { SharedDeliveryStatus } from "./messageBubble/SharedDeliveryStatus";
+import { SharedDeliverySpace, SharedDeliveryStatus } from "./messageBubble/SharedDeliveryStatus";
 import {
   browserGroupRecipientIds,
   type WebModelDeliveryStatus,
@@ -890,7 +890,9 @@ export const MessageBubble = memo(
       !msgData?.dst_instance_id
         ? sharedDelivery
         : null;
-    const receiptInHeader = deviceDelivery && !isPlainUserHead;
+    const reserveReceipt =
+      fromReader && isOptimistic && !hasSource && !hasDestination && !isLocalOnlyMessage;
+    const receiptInHeader = !isPlainUserHead && (deviceDelivery || reserveReceipt);
     const timestamp = (
       <time className="lcd-row-time" dateTime={String(ev.ts || "")} title={fullMessageTimestamp}>
         {messageTimestamp}
@@ -899,6 +901,7 @@ export const MessageBubble = memo(
     const messageFooter = (
       <>
         <SharedRevokedMark groupId={groupId} event={ev} />
+        {reserveReceipt && isPlainUserHead ? <SharedDeliverySpace event={ev} footer /> : null}
         <MessageFooter
           priorityGroupId={isUserMessage && !isOptimistic && !inboundCopy ? groupId : undefined}
           actorById={actorById}
@@ -1075,7 +1078,11 @@ export const MessageBubble = memo(
           </span>
           {receiptInHeader ? (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-              <SharedDeliveryStatus delivery={deviceDelivery} />
+              {reserveReceipt ? (
+                <SharedDeliverySpace event={ev} />
+              ) : (
+                <SharedDeliveryStatus delivery={deviceDelivery} />
+              )}
               {timestamp}
             </span>
           ) : (
