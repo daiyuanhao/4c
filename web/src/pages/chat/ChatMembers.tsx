@@ -13,6 +13,7 @@ import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../.
 import type { Actor, ActorAvatarBadge, SharedAgentPresenceState } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { getRuntimeRingTone } from "../../utils/runtimeRingTone";
+import { resolveActorAttentionIssue } from "./actorAttentionIssue";
 import type { LiveWorkCard } from "./liveWorkCards";
 import { fetchGroup } from "../../services/api/groups";
 import "./chatMembers.css";
@@ -158,7 +159,7 @@ export function ChatMembers({
   composer,
   onSelect,
 }: Props) {
-  const { t } = useTranslation(["chat", "layout"]);
+  const { t } = useTranslation(["chat", "layout", "actors", "common"]);
   const shared = useGroupStore((s) =>
     s.groupDoc?.group_id === groupId ? s.groupDoc.shared_group : undefined,
   );
@@ -310,6 +311,8 @@ export function ChatMembers({
     const isWorking = !isDisabled && presence === "working";
     const isBlocked = !isDisabled && presence === "blocked";
     const isStopped = !isDisabled && presence === "stopped";
+    const attentionIssue =
+      !person && localActor && isBlocked ? resolveActorAttentionIssue(localActor, t) : null;
     const taskProgress = isWorking || isBlocked ? taskProgressByAgentId.get(entry.id) : undefined;
     const statusLabel = isDisabled ? t("memberList.disabled") : statusTextFor(presence);
     const inlineStatusText = isDisabled
@@ -319,9 +322,16 @@ export function ChatMembers({
         : isBlocked || isStopped
           ? statusLabel
           : "";
-    const statusDetail = [statusLabel, taskProgress?.taskId, taskProgress?.focus]
+    const statusDetail = [
+      statusLabel,
+      attentionIssue?.detail,
+      taskProgress?.taskId,
+      taskProgress?.focus,
+    ]
       .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
       .join(" · ");
+    const sublineReason =
+      attentionIssue && attentionIssue.summary !== statusLabel ? attentionIssue.summary : "";
 
     const content = (
       <>
@@ -356,10 +366,25 @@ export function ChatMembers({
         )}
         <span className="min-w-0 flex-1">
           <span className={classNames("block truncate", person && "font-medium")}>{label}</span>
-          {entry.title && label !== entry.id && (
-            <span className="block truncate text-xs text-[var(--color-text-secondary)]">
-              {entry.id}
+          {sublineReason ? (
+            <span
+              data-agent-attention-reason
+              className={classNames(
+                "block truncate text-[11px]",
+                attentionIssue?.tone === "error"
+                  ? "text-rose-600/90 dark:text-rose-300/90"
+                  : "text-amber-700/90 dark:text-amber-300/90",
+              )}
+            >
+              {sublineReason}
             </span>
+          ) : (
+            entry.title &&
+            label !== entry.id && (
+              <span className="block truncate text-xs text-[var(--color-text-secondary)]">
+                {entry.id}
+              </span>
+            )
           )}
         </span>
         {person?.self && (

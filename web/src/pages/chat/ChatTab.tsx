@@ -41,6 +41,7 @@ import { NotificationPrompt } from "../../features/pushNotifications/Notificatio
 import { useNotificationPromptOffer } from "../../features/pushNotifications/useNotificationPromptOffer";
 import { classNames } from "../../utils/classNames";
 import { buttonVariants } from "../../components/ui/button-variants";
+import { ActorAttentionBanner } from "./ActorAttentionBanner";
 import { ChatMembers } from "./ChatMembers";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerFailedSends } from "./ComposerFailedSends";
@@ -2337,6 +2338,12 @@ export function ChatTab({
                   ) : null}
                   {selectedGroupId ? (
                     <WorkViewComposerSlot groupId={selectedGroupId} hidden={composerHidden}>
+                      {displayedView === "messages" && !chatCovered ? (
+                        <ActorAttentionBanner
+                          actors={actors}
+                          onOpenActor={handleOpenRuntimeActor}
+                        />
+                      ) : null}
                       <ChatComposer
                         isDark={isDark}
                         prefixOnlyDraft={prefixOnlyDraft}
