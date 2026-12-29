@@ -226,6 +226,9 @@ deleting private launch settings. Retained records from the earlier task-based
 execution are cleaned at their original directories before moving working copies;
 an unavailable control service leaves cleanup pending.
 
+On desktop Web and Mac, the microphone and **Voice options** sit next to
+the attachment button on the left of the composer. Send stays on the right.
+
 On screens narrower than 640 px, the composer keeps the microphone and a
 **Voice options** button in the action bar. Voice options contains capture mode,
 language, prompt polishing, and the workspace entry in a scrollable panel with

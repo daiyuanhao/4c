@@ -1516,10 +1516,7 @@ export function ChatComposer({
                   <AttachmentIcon size={18} aria-hidden="true" />
                 </label>
 
-                <div
-                  data-composer-voice
-                  className="min-w-0 shrink-0 @min-[480px]/composer:ml-auto @min-[480px]/composer:shrink"
-                >
+                <div data-composer-voice className="min-w-0 shrink-0 @min-[480px]/composer:shrink">
                   <LazyVoiceSecretaryComposerControl
                     isDark={isDark}
                     selectedGroupId={selectedGroupId}

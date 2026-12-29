@@ -127,6 +127,15 @@ describe("ChatComposer desktop slim layout", () => {
     expect(host.querySelector("[data-composer-recipients-toggle]")).toBeNull();
   });
 
+  it("桌面输入栏将语音和附件紧邻放在左侧，发送键独立靠右", async () => {
+    await act(async () => root.render(<DesktopHarness />));
+    const tools = host.querySelector("[data-composer-action-group]")!;
+    const voice = tools.querySelector("[data-composer-attach] + [data-composer-voice]")!;
+    expect(voice.className).not.toContain("ml-auto");
+    const send = host.querySelector("[data-composer-send-primary]");
+    expect(send?.closest("[data-composer-action-group]")).toBeNull();
+  });
+
   it("存在不可用收件人时在收件人栏中正常展示", async () => {
     await act(async () => root.render(<DesktopHarness unavailableRecipients={["gone-agent"]} />));
     expect(host.querySelector("[data-composer-recipient-row]")).not.toBeNull();
