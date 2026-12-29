@@ -544,6 +544,20 @@ fn reveal(app: &AppHandle, label: &str, on: bool) {
     };
     if on {
         let _ = rail.show();
+        // 系统隐藏子窗口时会断开它和主窗口的关系，重新显示后要接回去，否则拖动时跟不上。
+        let parent = app
+            .state::<Stage>()
+            .data()
+            .rail
+            .as_ref()
+            .filter(|r| r.label == label)
+            .map(|r| r.parent.clone());
+        if let Some(parent) = parent
+            .and_then(|label| app.get_webview_window(&label))
+            .filter(|parent| parent.is_visible().unwrap_or(false))
+        {
+            let _ = webview_snapshot::follow(&rail, Some(&parent));
+        }
         let _ = rail.eval("reveal(true)");
         return;
     }
