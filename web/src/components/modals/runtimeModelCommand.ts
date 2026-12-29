@@ -5,14 +5,88 @@
 // - Antigravity: `--model <model>`; a reasoning level is part of the model ID.
 
 import { RUNTIME_INFO, type Actor } from "../../types";
-import type { RuntimeModel } from "../../services/api/system";
+import {
+  fetchRuntimeModels,
+  type ListedModelRuntime,
+  type RuntimeModel,
+} from "../../services/api/system";
 import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
+import { runtimeModelArguments } from "./runtimeModelArguments";
 
 export type ModelRuntime = "codex" | "claude" | "antigravity";
 
 export const CLAUDE_EFFORT_OPTIONS = ["low", "medium", "high", "xhigh", "max"].map((value) => ({
   value,
 }));
+
+const STANDARD_EFFORT_VALUES = new Set(["none", "low", "medium", "high", "xhigh", "max"]);
+const EFFORT_SORT_ORDER = ["none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
+
+/**
+ * 将 Antigravity 的展示名（如 `Gemini Neon (High)`）拆分为模型系列名与标准思考强度。
+ * 非思考强度后缀（如 `Orchestrator (Neon)`）保持原样不误拆。
+ */
+export function splitAntigravityModelLabel(label: string): { family: string; effort: string } {
+  const trimmed = label.trim();
+  const parenMatch = /^(.*)\s+\(([^()]+)\)$/.exec(trimmed);
+  if (parenMatch) {
+    const candidateEffort = parenMatch[2].trim().toLowerCase();
+    if (STANDARD_EFFORT_VALUES.has(candidateEffort)) {
+      return { family: parenMatch[1].trim(), effort: candidateEffort };
+    }
+    return { family: trimmed, effort: "" };
+  }
+  // 未拉取模型列表时，直接从 slug（如 gemini-4-neon-high / claude-opus-5-5-xhigh）拆出思考强度后缀。
+  const slugMatch = /^([A-Za-z0-9._-]+)-(low|medium|high|xhigh|max)$/i.exec(trimmed);
+  if (slugMatch) {
+    return { family: slugMatch[1], effort: slugMatch[2].toLowerCase() };
+  }
+  return { family: trimmed, effort: "" };
+}
+
+export type AntigravityModelFamily = {
+  /** 系列名（如 `Gemini Neon`），也是列表中的展示名称。 */
+  family: string;
+  /** 按思考强度排序后的档位与对应真实 `--model` ID。 */
+  variants: Array<{ effort: string; id: string; label: string }>;
+  /** 若该系列仅包含单一无标准思考强度的条目（如 `Orchestrator (Neon)`），直接指向其 ID。 */
+  directId?: string;
+};
+
+/** 将 Antigravity 扁平模型列表按模型系列聚合成「系列 + 思考强度档位」，供滑块与简洁列表复用。 */
+export function groupAntigravityModelFamilies(
+  models: readonly RuntimeModel[],
+): AntigravityModelFamily[] {
+  const byFamily = new Map<string, AntigravityModelFamily>();
+  for (const model of models) {
+    const { family, effort } = splitAntigravityModelLabel(model.label || model.id);
+    if (!effort) {
+      byFamily.set(`direct:${model.id}`, {
+        family: model.label || model.id,
+        variants: [],
+        directId: model.id,
+      });
+      continue;
+    }
+    const existing = byFamily.get(family);
+    const variant = { effort, id: model.id, label: model.label || model.id };
+    if (existing) {
+      if (!existing.variants.some((item) => item.effort === effort)) {
+        existing.variants.push(variant);
+      }
+    } else {
+      byFamily.set(family, { family, variants: [variant] });
+    }
+  }
+  const rank = (value: string) => {
+    const idx = EFFORT_SORT_ORDER.indexOf(value.toLowerCase());
+    return idx >= 0 ? idx : 99;
+  };
+  return [...byFamily.values()].map((entry) => ({
+    ...entry,
+    variants: [...entry.variants].sort((a, b) => rank(a.effort) - rank(b.effort)),
+  }));
+}
 
 /**
  * Claude Code has no listing command. Its aliases follow the newest model of each
@@ -39,42 +113,55 @@ export function modelFlag(runtime: ModelRuntime): string {
   return runtime === "codex" ? "-m" : "--model";
 }
 
-const MODEL_ARG = /(?:^|\s)(?:-m|--model)(?:\s+|=)(["']?)([^\s"']+)\1(?=\s|$)/;
-const MODEL_ARGS = /\s+(?:-m|--model)(?:\s+|=)(["']?)[^\s"']+\1(?=\s|$)/g;
-const CODEX_EFFORT_ARG =
-  /(?:^|\s)(?:-c|--config)\s+(["']?)model_reasoning_effort=(["']?)([A-Za-z_-]+)\2\1(?=\s|$)/;
-const CODEX_EFFORT_ARGS =
-  /\s+(?:-c|--config)\s+(["']?)model_reasoning_effort=(["']?)[A-Za-z_-]+\2\1(?=\s|$)/g;
-const CLAUDE_EFFORT_ARG = /(?:^|\s)--effort(?:\s+|=)(["']?)([A-Za-z_-]+)\1(?=\s|$)/;
-const CLAUDE_EFFORT_ARGS = /\s+--effort(?:\s+|=)(["']?)[A-Za-z_-]+\1(?=\s|$)/g;
-
 export function readModel(command: string): string {
-  return MODEL_ARG.exec(command)?.[2] || "";
+  return runtimeModelArguments(command)?.model?.value ?? "";
 }
 
 export function readEffort(runtime: ModelRuntime, command: string): string {
-  if (runtime === "codex") return CODEX_EFFORT_ARG.exec(command)?.[3] || "";
-  if (runtime === "claude") return CLAUDE_EFFORT_ARG.exec(command)?.[2] || "";
-  return "";
+  return runtimeModelArguments(command, runtime)?.effort?.value ?? "";
 }
 
-/** Replace the command's model and effort; an empty value leaves the choice to the Runtime. */
+/** Keep untouched options in place so older receipts can verify the original command. */
 export function withModelSelection(
   runtime: ModelRuntime,
   command: string,
   selection: { model: string; effort: string },
 ): string {
-  let next = command.replace(MODEL_ARGS, "");
-  if (runtime === "codex") next = next.replace(CODEX_EFFORT_ARGS, "");
-  if (runtime === "claude") next = next.replace(CLAUDE_EFFORT_ARGS, "");
-  next = next.trim();
+  const parsed = runtimeModelArguments(command, runtime);
+  if (!parsed) return command;
   const model = selection.model.trim();
   const effort = hasSeparateEffort(runtime) ? selection.effort.trim() : "";
-  if (model && /^[^\s"']+$/.test(model)) next += ` ${modelFlag(runtime)} ${model}`;
-  if (effort && /^[A-Za-z_-]+$/.test(effort)) {
-    next += runtime === "codex" ? ` -c model_reasoning_effort=${effort}` : ` --effort ${effort}`;
+  const flag = parsed.model?.flag === "--model" ? "--model" : modelFlag(runtime);
+  const modelArg =
+    model && /^[^-\s"'][^\s"']*$/.test(model)
+      ? (parsed.model?.inline ? "--model=" : flag + " ") + formatRuntimeCommand([model])
+      : "";
+  const effortArg =
+    effort && /^[A-Za-z_-]+$/.test(effort)
+      ? (runtime === "codex" ? "-c model_reasoning_effort=" : "--effort ") + effort
+      : "";
+  const next: string[] = [];
+  for (const part of parsed.parts) {
+    if (typeof part === "string") next.push(part);
+    else if (parsed[part.kind] === part) {
+      if (part.value === selection[part.kind].trim()) next.push(part.raw);
+      else next.push(part.kind === "model" ? modelArg : effortArg);
+    }
   }
-  return next;
+  if (!parsed.model) next.push(modelArg);
+  if (!parsed.effort) next.push(effortArg);
+  return [...next, parsed.tail].filter(Boolean).join(" ");
+}
+
+/** A refused restart can leave the previous runtime running on a different command. */
+export function actorCommandIsCurrent(actor: Actor): boolean {
+  return (
+    !actor.fallback_active &&
+    (!actor.effective_runtime || actor.effective_runtime === actor.runtime) &&
+    (!actor.effective_runtime_mode ||
+      !actor.runtime_mode ||
+      actor.effective_runtime_mode === actor.runtime_mode)
+  );
 }
 
 /** Whether the member's model can be switched from its toolbar. */
@@ -82,6 +169,7 @@ export function canSwitchActorModel(actor: Actor): boolean {
   const runtime = String(actor.runtime || "");
   const mode = actor.runtime_mode || "default";
   return (
+    actorCommandIsCurrent(actor) &&
     isModelRuntime(runtime) &&
     (runtime === "antigravity" || mode !== "acp") &&
     // A linked Runtime Profile owns the command; it is changed in the Profile.
@@ -115,8 +203,11 @@ export function formatEffortDisplay(effort: string): string {
  */
 export function parseComposerRuntimeDisplay(args: {
   runtime: string;
+  /** null means the running command is unknown. An empty command uses defaults. */
   command?: string | string[] | null;
   modelLabel?: string | null;
+  models?: readonly RuntimeModel[];
+  defaultText?: string;
 }): ComposerRuntimeDisplay {
   const runtime = String(args.runtime || "").trim();
   if (!runtime) {
@@ -130,26 +221,77 @@ export function parseComposerRuntimeDisplay(args: {
     };
   }
   const runtimeLabel = (RUNTIME_INFO[runtime]?.label || runtime).replace(/\s+CLI$/i, "");
+  if (args.command === null) {
+    return {
+      runtimeLabel,
+      model: "",
+      effort: "",
+      primaryText: runtimeLabel,
+      secondaryText: "",
+      summary: runtimeLabel,
+    };
+  }
   const commandStr = formatRuntimeCommand(args.command);
-  const model = readModel(commandStr);
-  const effort = isModelRuntime(runtime) ? readEffort(runtime, commandStr) : "";
-  const fallbackModel = !model
+  const rawModel = readModel(commandStr);
+  const rawEffort = isModelRuntime(runtime) ? readEffort(runtime, commandStr) : "";
+  const models = args.models ?? (runtime === "claude" ? CLAUDE_PRESET_MODELS : []);
+  const defaultModelEntry = models.find((item) => item.is_default);
+  const matchedEntry = rawModel
+    ? models.find((item) => item.id === rawModel || item.label === rawModel)
+    : defaultModelEntry;
+
+  const fallbackModel = !rawModel
     ? String(args.modelLabel || "")
         .trim()
         .replace(/\s+CLI$/i, "")
     : "";
-  const effectiveModel =
-    model ||
-    (fallbackModel && fallbackModel.toLowerCase() !== runtimeLabel.toLowerCase()
+  const distinctFallback =
+    fallbackModel && fallbackModel.toLowerCase() !== runtimeLabel.toLowerCase()
       ? fallbackModel
-      : "");
-  const summary = [runtimeLabel, effectiveModel, effort].filter(Boolean).join(" · ");
+      : "";
+
+  let displayModel = "";
+  let displayEffort = rawEffort;
+
+  if (runtime === "antigravity") {
+    const labelSource = matchedEntry?.label || rawModel || distinctFallback;
+    if (labelSource) {
+      const split = splitAntigravityModelLabel(labelSource);
+      displayModel = split.family;
+      displayEffort = split.effort;
+    }
+  } else {
+    displayModel = matchedEntry?.label || rawModel || distinctFallback;
+    if (!displayEffort && matchedEntry?.default_effort) {
+      displayEffort = matchedEntry.default_effort;
+    }
+  }
+
+  const formattedEffort = formatEffortDisplay(displayEffort);
+  const primaryText = displayModel || runtimeLabel;
+  // 对于支持模型/思考强度的引擎，未显式解析出思考强度（且当前模型支持独立思考强度或未显式指定模型）时，
+  // 展示次级「默认」标签，避免只剩孤立引擎名。
+  const showDefaultEffortFallback =
+    !formattedEffort &&
+    Boolean(args.defaultText) &&
+    isModelRuntime(runtime) &&
+    (hasSeparateEffort(runtime) ? !matchedEntry || matchedEntry.efforts.length > 0 : !displayModel);
+  const secondaryText =
+    formattedEffort || (showDefaultEffortFallback ? args.defaultText || "" : "");
+  const summary = [
+    runtimeLabel,
+    displayModel,
+    displayEffort || (showDefaultEffortFallback ? args.defaultText : ""),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return {
     runtimeLabel,
-    model: effectiveModel,
-    effort,
-    primaryText: effectiveModel || runtimeLabel,
-    secondaryText: formatEffortDisplay(effort),
+    model: displayModel,
+    effort: displayEffort,
+    primaryText,
+    secondaryText,
     summary,
   };
 }
@@ -164,4 +306,55 @@ export function formatComposerRuntimeSummary(args: {
   modelLabel?: string | null;
 }): string {
   return parseComposerRuntimeDisplay(args).summary;
+}
+
+const LISTING_CACHE_TTL_MS = 15 * 60 * 1000;
+const listingCache = new Map<ListedModelRuntime, { models: RuntimeModel[]; fetchedAt: number }>();
+const listingInFlight = new Map<
+  ListedModelRuntime,
+  Promise<{ ok: true; models: RuntimeModel[] } | { ok: false; notInstalled: boolean }>
+>();
+
+/** 仅供测试清理模块级模型列表缓存，避免用例间串味。 */
+export function resetComposerModelListingCache(): void {
+  listingCache.clear();
+  listingInFlight.clear();
+}
+
+export function readCachedRuntimeModels(runtime: ListedModelRuntime): RuntimeModel[] | null {
+  const hit = listingCache.get(runtime);
+  if (!hit) return null;
+  if (Date.now() - hit.fetchedAt > LISTING_CACHE_TTL_MS) {
+    listingCache.delete(runtime);
+    return null;
+  }
+  return hit.models;
+}
+
+export async function fetchCachedRuntimeModels(
+  runtime: ListedModelRuntime,
+  refresh: boolean,
+): Promise<{ ok: true; models: RuntimeModel[] } | { ok: false; notInstalled: boolean }> {
+  if (!refresh) {
+    const cached = readCachedRuntimeModels(runtime);
+    if (cached) return { ok: true, models: cached };
+    const existing = listingInFlight.get(runtime);
+    if (existing) return existing;
+  }
+  const request = (async () => {
+    try {
+      const response = await fetchRuntimeModels(runtime, { refresh });
+      if (response.ok) {
+        listingCache.set(runtime, { models: response.result.models, fetchedAt: Date.now() });
+        return { ok: true as const, models: response.result.models };
+      }
+      return { ok: false as const, notInstalled: response.error.code === "runtime_not_installed" };
+    } catch {
+      return { ok: false as const, notInstalled: false };
+    } finally {
+      listingInFlight.delete(runtime);
+    }
+  })();
+  listingInFlight.set(runtime, request);
+  return request;
 }

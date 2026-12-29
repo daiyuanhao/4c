@@ -289,10 +289,17 @@ describe("ChetWorkspace", () => {
     expect(html).not.toContain("让审查看一下");
   });
 
-  it("shows the Chet runtime label without an ACP suffix in the Chet composer", () => {
+  it("shows the live Chet runtime read-only when saved settings name a different runtime", () => {
     const html = renderToStaticMarkup(
       <ChetWorkspace
         {...chetPanelSettingsProps()}
+        settingsForm={chetSettingsFormStub({
+          settings: {
+            ...chetSettingsFormStub().settings,
+            runtime: "codex",
+            command: "codex -m other-model",
+          },
+        })}
         chet={chetConversationStub({
           status: {
             generation: "gen-1",
@@ -316,8 +323,9 @@ describe("ChetWorkspace", () => {
         onLeave={vi.fn()}
       />,
     );
-    const pill = html.match(/data-chet-runtime-pill[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    const pill = html.match(/<span[^>]*data-chet-runtime-pill[^>]*>[\s\S]*?<\/span>/)?.[0] ?? "";
     expect(pill).toContain("Antigravity");
+    expect(pill).not.toContain("other-model");
     expect(pill).not.toContain("ACP");
     expect(pill).not.toContain("CLI");
   });
@@ -412,8 +420,8 @@ describe("ChetWorkspace", () => {
     const profilePill =
       profileHtml.match(/<span[^>]*data-chet-runtime-pill[^>]*>[\s\S]*?<\/span><\/span>/)?.[0] ??
       "";
-    expect(profilePill).toContain("opus");
+    expect(profilePill).toContain("Opus");
     expect(profilePill).toContain("Max");
-    expect(profilePill).toContain("Claude Code · opus · max");
+    expect(profilePill).toContain("Claude Code · Opus · max");
   });
 });

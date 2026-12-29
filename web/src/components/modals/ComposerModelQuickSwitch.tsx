@@ -3,24 +3,24 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronLeft, ChevronRight, RotateCw, Zap } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
-import {
-  fetchRuntimeModels,
-  type ListedModelRuntime,
-  type RuntimeModel,
-} from "../../services/api/system";
+import type { ListedModelRuntime, RuntimeModel } from "../../services/api/system";
 import type { RuntimeMode } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { defaultCommandForRuntime, formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import {
   CLAUDE_EFFORT_OPTIONS,
   CLAUDE_PRESET_MODELS,
+  fetchCachedRuntimeModels,
   formatEffortDisplay,
+  groupAntigravityModelFamilies,
   hasSeparateEffort,
   isModelRuntime,
   modelFlag,
   parseComposerRuntimeDisplay,
+  readCachedRuntimeModels,
   readEffort,
   readModel,
+  splitAntigravityModelLabel,
   withModelSelection,
   type ModelRuntime,
 } from "./runtimeModelCommand";
@@ -56,12 +56,13 @@ type Listing =
   | { status: "failed"; notInstalled: boolean };
 
 const CODEX_FALLBACK_EFFORTS = ["low", "medium", "high", "xhigh"].map((value) => ({ value }));
+const EMPTY_MODELS: RuntimeModel[] = [];
 
 /**
  * Chet 与 Group 输入栏共用的「模型 & 思考强度」快切浮层：
  * - 严格只改当前 Runtime 的模型与思考强度，不切换 Runtime；
- * - 支持独立思考强度的引擎（Codex / Claude）默认展示离散分档滑块，点顶部模型名切入模型单选列表；
- * - 无独立思考强度的引擎（如 Antigravity）直接展示模型单选列表。
+ * - 挂载后静默预热模块级模型列表缓存，使默认配置成员也能在胶囊直接展示真实默认模型与思考强度；
+ * - Codex / Claude 及带多档思考强度的 Antigravity 模型系列均支持同款离散分档滑块与简洁模型选择列表。
  */
 export function ComposerModelQuickSwitch({
   runtime,
@@ -77,10 +78,6 @@ export function ComposerModelQuickSwitch({
 }: ComposerModelQuickSwitchProps) {
   const { t } = useTranslation("actors");
   const normalizedRuntime = String(runtime || "").trim();
-  const display = useMemo(
-    () => parseComposerRuntimeDisplay({ runtime: normalizedRuntime, command, modelLabel }),
-    [normalizedRuntime, command, modelLabel],
-  );
   const modelRuntime: ModelRuntime | null = isModelRuntime(normalizedRuntime)
     ? normalizedRuntime
     : null;
@@ -92,6 +89,54 @@ export function ComposerModelQuickSwitch({
     return modelRuntime ? defaultCommandForRuntime(modelRuntime, runtimeMode) : "";
   }, [command, modelRuntime, runtimeMode]);
 
+  const listedRuntime: ListedModelRuntime | null =
+    modelRuntime && modelRuntime !== "claude" ? modelRuntime : null;
+  const [listing, setListing] = useState<Listing>(() => {
+    if (!listedRuntime) return { status: "ready", models: CLAUDE_PRESET_MODELS };
+    const cached = readCachedRuntimeModels(listedRuntime);
+    return cached ? { status: "ready", models: cached } : { status: "idle" };
+  });
+
+  const loadModels = useCallback(
+    async (refresh: boolean) => {
+      if (!listedRuntime) return;
+      if (refresh || !readCachedRuntimeModels(listedRuntime)) {
+        setListing({ status: "loading" });
+      }
+      const outcome = await fetchCachedRuntimeModels(listedRuntime, refresh);
+      setListing(
+        outcome.ok
+          ? { status: "ready", models: outcome.models }
+          : { status: "failed", notInstalled: outcome.notInstalled },
+      );
+    },
+    [listedRuntime],
+  );
+
+  // Runtime 切换时优先复用已拉取过的模块级缓存，不在普通挂载时偷偷启动本机 CLI。
+  useEffect(() => {
+    if (!listedRuntime) {
+      setListing({ status: "ready", models: CLAUDE_PRESET_MODELS });
+      return;
+    }
+    const cached = readCachedRuntimeModels(listedRuntime);
+    setListing(cached ? { status: "ready", models: cached } : { status: "idle" });
+  }, [listedRuntime]);
+
+  const models = listing.status === "ready" ? listing.models : EMPTY_MODELS;
+  const defaultWord = t("common:default", { defaultValue: "默认" });
+  const display = useMemo(
+    () =>
+      parseComposerRuntimeDisplay({
+        runtime: normalizedRuntime,
+        command,
+        modelLabel,
+        models,
+        defaultText: defaultWord,
+      }),
+    [normalizedRuntime, command, modelLabel, models, defaultWord],
+  );
+
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(savedCommand);
   const [view, setView] = useState<"effort" | "models">("effort");
@@ -99,59 +144,105 @@ export function ComposerModelQuickSwitch({
   const [error, setError] = useState("");
   const [busyConfirmPending, setBusyConfirmPending] = useState(false);
 
-  const listedRuntime: ListedModelRuntime | null =
-    modelRuntime && modelRuntime !== "claude" ? modelRuntime : null;
-  const [listing, setListing] = useState<Listing>(
-    listedRuntime ? { status: "idle" } : { status: "ready", models: CLAUDE_PRESET_MODELS },
-  );
-
-  // Runtime 变更时重置模型缓存。
-  useEffect(() => {
-    setListing(
-      listedRuntime ? { status: "idle" } : { status: "ready", models: CLAUDE_PRESET_MODELS },
-    );
-  }, [listedRuntime]);
-
-  const loadModels = useCallback(
-    async (refresh: boolean) => {
-      if (!listedRuntime) return;
-      setListing({ status: "loading" });
-      const response = await fetchRuntimeModels(listedRuntime, { refresh });
-      setListing(
-        response.ok
-          ? { status: "ready", models: response.result.models }
-          : { status: "failed", notInstalled: response.error.code === "runtime_not_installed" },
-      );
-    },
-    [listedRuntime],
-  );
-
-  const models = listing.status === "ready" ? listing.models : [];
+  const isAntigravity = modelRuntime === "antigravity";
   const draftModel = readModel(draft);
   const draftEffort = modelRuntime ? readEffort(modelRuntime, draft) : "";
   const defaultModel = models.find((item) => item.is_default);
   const currentModelEntry =
     models.find((item) => item.id === draftModel) || (draftModel ? undefined : defaultModel);
 
-  const rawEfforts = useMemo(() => {
-    if (!modelRuntime || !hasSeparateEffort(modelRuntime)) return [];
-    if (currentModelEntry) return currentModelEntry.efforts;
-    if (modelRuntime === "claude") return CLAUDE_EFFORT_OPTIONS;
-    // Codex 首次拉取列表期间提供标准档位，让滑块立即可拖动；列表返回后自动同步真实档位。
-    return CODEX_FALLBACK_EFFORTS;
-  }, [currentModelEntry, modelRuntime]);
+  // Antigravity 按模型系列聚合（如 Gemini Neon -> Low / Medium / High / XHigh）
+  const agyFamilies = useMemo(
+    () => (isAntigravity ? groupAntigravityModelFamilies(models) : []),
+    [isAntigravity, models],
+  );
+  const currentAgyFamily = useMemo(() => {
+    if (!isAntigravity || !draftModel) return undefined;
+    return agyFamilies.find(
+      (family) =>
+        family.directId === draftModel ||
+        family.variants.some((variant) => variant.id === draftModel),
+    );
+  }, [agyFamilies, draftModel, isAntigravity]);
+  const currentAgyVariant = useMemo(() => {
+    if (!currentAgyFamily || !draftModel) return undefined;
+    return currentAgyFamily.variants.find((variant) => variant.id === draftModel);
+  }, [currentAgyFamily, draftModel]);
 
-  const effortStops = useMemo(() => {
+  // 统一抽象滑块档位：Codex/Claude 走 `"" + efforts`，Antigravity 选中多档系列时走该系列的 variants。
+  const effortStops = useMemo<Array<{ key: string; label: string; apply: () => void }>>(() => {
+    if (!modelRuntime) return [];
+    if (isAntigravity) {
+      if (!currentAgyFamily || currentAgyFamily.variants.length <= 1) return [];
+      return currentAgyFamily.variants.map((variant) => ({
+        key: variant.effort,
+        label: formatEffortDisplay(variant.effort),
+        apply: () => {
+          setError("");
+          setBusyConfirmPending(false);
+          setDraft(
+            withModelSelection(
+              "antigravity",
+              draft.trim() || defaultCommandForRuntime("antigravity", runtimeMode),
+              { model: variant.id, effort: "" },
+            ),
+          );
+        },
+      }));
+    }
+    if (!hasSeparateEffort(modelRuntime)) return [];
+    const rawEfforts = currentModelEntry
+      ? currentModelEntry.efforts
+      : modelRuntime === "claude"
+        ? CLAUDE_EFFORT_OPTIONS
+        : CODEX_FALLBACK_EFFORTS;
     if (rawEfforts.length === 0) return [];
     const values = ["", ...rawEfforts.map((item) => item.value)];
     if (draftEffort && !values.includes(draftEffort)) values.push(draftEffort);
-    return values;
-  }, [draftEffort, rawEfforts]);
+    return values.map((stop) => ({
+      key: stop || "default",
+      label: stop
+        ? formatEffortDisplay(stop)
+        : currentModelEntry?.default_effort
+          ? t("runtimeEffortDefaultNamed", {
+              name: formatEffortDisplay(currentModelEntry.default_effort),
+            })
+          : defaultWord,
+      apply: () => {
+        setError("");
+        setBusyConfirmPending(false);
+        setDraft(
+          withModelSelection(
+            modelRuntime,
+            draft.trim() || defaultCommandForRuntime(modelRuntime, runtimeMode),
+            { model: draftModel, effort: stop },
+          ),
+        );
+      },
+    }));
+  }, [
+    currentAgyFamily,
+    currentModelEntry,
+    defaultWord,
+    draft,
+    draftEffort,
+    draftModel,
+    isAntigravity,
+    modelRuntime,
+    runtimeMode,
+    t,
+  ]);
 
   const supportsSlider = effortStops.length > 1;
   const effectiveView: "effort" | "models" = supportsSlider ? view : "models";
 
-  const activeEffortIndex = Math.max(0, effortStops.indexOf(draftEffort));
+  const activeEffortKey = isAntigravity
+    ? currentAgyVariant?.effort || ""
+    : draftEffort || "default";
+  const activeEffortIndex = Math.max(
+    0,
+    effortStops.findIndex((stop) => stop.key === activeEffortKey),
+  );
   const changed = draft.trim() !== savedCommand.trim();
 
   const applySelection = useCallback(
@@ -176,8 +267,10 @@ export function ComposerModelQuickSwitch({
       setDraft(savedCommand);
       setError("");
       setBusyConfirmPending(false);
-      setView(modelRuntime && hasSeparateEffort(modelRuntime) ? "effort" : "models");
-      if (listedRuntime && listing.status === "idle") {
+      // 优先以 "effort" 打开：无可用滑块时 effectiveView 自动回落为 "models"，
+      // 一旦 Antigravity/Codex 列表就绪且该模型含多档思考强度即可无缝呈现滑块。
+      setView("effort");
+      if (listedRuntime && listing.status !== "ready") {
         void loadModels(false);
       }
     }
@@ -216,12 +309,12 @@ export function ComposerModelQuickSwitch({
       if (rect.width <= 0) return;
       const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
       const idx = Math.round(ratio * (effortStops.length - 1));
-      const nextEffort = effortStops[idx] ?? "";
-      if (nextEffort !== draftEffort) {
-        applySelection({ model: draftModel, effort: nextEffort });
+      const targetStop = effortStops[idx];
+      if (targetStop && idx !== activeEffortIndex) {
+        targetStop.apply();
       }
     },
-    [applySelection, draftEffort, draftModel, effortStops],
+    [activeEffortIndex, effortStops],
   );
 
   if (!display.summary) return null;
@@ -252,37 +345,112 @@ export function ComposerModelQuickSwitch({
     );
   }
 
-  const currentEffortHeading = draftEffort
-    ? formatEffortDisplay(draftEffort)
-    : currentModelEntry?.default_effort
-      ? t("runtimeEffortDefaultNamed", {
-          name: formatEffortDisplay(currentModelEntry.default_effort),
-        })
-      : t("common:default", { defaultValue: "默认" });
+  const currentEffortHeading =
+    effortStops[activeEffortIndex]?.label ||
+    (draftEffort ? formatEffortDisplay(draftEffort) : defaultWord);
 
-  const currentModelDisplayName = draftModel
-    ? currentModelEntry?.label || draftModel
-    : defaultModel
-      ? defaultModel.label
-      : t("runtimeModelDefault", { runtime: display.runtimeLabel });
+  const currentModelDisplayName = isAntigravity
+    ? currentAgyFamily?.family ||
+      (draftModel
+        ? splitAntigravityModelLabel(currentModelEntry?.label || draftModel).family
+        : t("runtimeModelDefault", { runtime: display.runtimeLabel }))
+    : draftModel
+      ? currentModelEntry?.label || draftModel
+      : defaultModel
+        ? defaultModel.label
+        : t("runtimeModelDefault", { runtime: display.runtimeLabel });
 
-  const modelChoices: Array<{ id: string; label: string; isDefault?: boolean }> = [
-    {
-      id: "",
-      label: defaultModel
-        ? t("runtimeModelDefaultNamed", { runtime: display.runtimeLabel, name: defaultModel.label })
-        : t("runtimeModelDefault", { runtime: display.runtimeLabel }),
-      isDefault: true,
-    },
-    ...models.map((item) => ({ id: item.id, label: item.label })),
-    ...(draftModel && !models.some((item) => item.id === draftModel)
-      ? [{ id: draftModel, label: draftModel }]
-      : []),
-  ];
+  const modelChoices: Array<{
+    key: string;
+    id: string;
+    label: string;
+    selected: boolean;
+    hasSlider: boolean;
+  }> = isAntigravity
+    ? [
+        {
+          key: "__default__",
+          id: "",
+          label: t("runtimeModelDefault", { runtime: display.runtimeLabel }),
+          selected: !draftModel,
+          hasSlider: false,
+        },
+        ...agyFamilies.map((family) => {
+          if (family.directId) {
+            return {
+              key: family.directId,
+              id: family.directId,
+              label: family.family,
+              selected: draftModel === family.directId,
+              hasSlider: false,
+            };
+          }
+          // 切换模型系列时优先保留当前思考强度（如之前是 High），否则选 High / 第一档。
+          const preferred =
+            family.variants.find((item) => item.effort === currentAgyVariant?.effort) ||
+            family.variants.find((item) => item.effort === "high") ||
+            family.variants[0];
+          return {
+            key: family.family,
+            id: preferred.id,
+            label: family.family,
+            selected: currentAgyFamily?.family === family.family,
+            hasSlider: family.variants.length > 1,
+          };
+        }),
+        ...(draftModel && !currentAgyFamily
+          ? [
+              {
+                key: draftModel,
+                id: draftModel,
+                label: draftModel,
+                selected: true,
+                hasSlider: false,
+              },
+            ]
+          : []),
+      ]
+    : [
+        {
+          key: "__default__",
+          id: "",
+          label: defaultModel
+            ? t("runtimeModelDefaultNamed", {
+                runtime: display.runtimeLabel,
+                name: defaultModel.label,
+              })
+            : t("runtimeModelDefault", { runtime: display.runtimeLabel }),
+          selected: !draftModel,
+          hasSlider: hasSeparateEffort(modelRuntime) && (defaultModel?.efforts.length ?? 1) > 0,
+        },
+        ...models.map((item) => ({
+          key: item.id,
+          id: item.id,
+          label: item.label,
+          selected: item.id === draftModel,
+          hasSlider: hasSeparateEffort(modelRuntime) && item.efforts.length > 0,
+        })),
+        ...(draftModel && !models.some((item) => item.id === draftModel)
+          ? [
+              {
+                key: draftModel,
+                id: draftModel,
+                label: draftModel,
+                selected: true,
+                hasSlider: hasSeparateEffort(modelRuntime),
+              },
+            ]
+          : []),
+      ];
 
-  const handleSelectModel = (nextModelId: string) => {
+  const handleSelectModel = (choice: (typeof modelChoices)[number]) => {
+    if (isAntigravity) {
+      applySelection({ model: choice.id, effort: "" });
+      if (choice.hasSlider) setView("effort");
+      return;
+    }
     const targetEntry =
-      models.find((item) => item.id === nextModelId) || (nextModelId ? undefined : defaultModel);
+      models.find((item) => item.id === choice.id) || (choice.id ? undefined : defaultModel);
     const targetEfforts =
       targetEntry?.efforts ??
       (modelRuntime === "claude"
@@ -292,7 +460,7 @@ export function ComposerModelQuickSwitch({
           : []);
     const keepEffort =
       draftEffort && targetEfforts.some((item) => item.value === draftEffort) ? draftEffort : "";
-    applySelection({ model: nextModelId, effort: keepEffort });
+    applySelection({ model: choice.id, effort: keepEffort });
     if (hasSeparateEffort(modelRuntime) && targetEfforts.length > 0) {
       setView("effort");
     }
@@ -421,7 +589,7 @@ export function ComposerModelQuickSwitch({
                     return;
                   }
                   event.preventDefault();
-                  applySelection({ model: draftModel, effort: effortStops[nextIdx] ?? "" });
+                  effortStops[nextIdx]?.apply();
                 }}
                 className="relative flex h-8 w-full cursor-pointer select-none items-center rounded-full bg-black/10 p-1 outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:bg-white/12"
               >
@@ -435,23 +603,21 @@ export function ComposerModelQuickSwitch({
                         : `calc(${progressPct}% + ${1 - progressPct / 100}rem)`,
                   }}
                 />
-                {/* 刻度点 */}
+                {/* 刻度点（使用 span 避免触屏下全局 button min-width: 44px 撑爆轨道） */}
                 <div className="relative z-10 flex w-full items-center justify-between px-2.5">
                   {effortStops.map((stop, idx) => {
                     const isSelected = idx === activeEffortIndex;
                     const isPassed = idx < activeEffortIndex;
                     return (
-                      <button
-                        key={stop || "default"}
-                        type="button"
-                        tabIndex={-1}
-                        data-composer-effort-stop={stop || "default"}
-                        aria-label={stop ? formatEffortDisplay(stop) : currentEffortHeading}
+                      <span
+                        key={stop.key}
+                        role="presentation"
+                        data-composer-effort-stop={stop.key}
                         onClick={(event) => {
                           event.stopPropagation();
-                          if (!saving) applySelection({ model: draftModel, effort: stop });
+                          if (!saving) stop.apply();
                         }}
-                        className="flex h-6 w-6 items-center justify-center rounded-full"
+                        className="flex h-6 w-6 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full"
                       >
                         <span
                           className={classNames(
@@ -463,7 +629,7 @@ export function ComposerModelQuickSwitch({
                                 : "bg-[var(--color-text-tertiary)]/55",
                           )}
                         />
-                      </button>
+                      </span>
                     );
                   })}
                 </div>
@@ -475,12 +641,8 @@ export function ComposerModelQuickSwitch({
                 />
               </div>
               <div className="mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-[var(--color-text-tertiary)]">
-                <span>
-                  {effortStops[0]
-                    ? formatEffortDisplay(effortStops[0])
-                    : t("common:default", { defaultValue: "默认" })}
-                </span>
-                <span>{formatEffortDisplay(effortStops[effortStops.length - 1] || "")}</span>
+                <span>{effortStops[0]?.label || defaultWord}</span>
+                <span>{effortStops[effortStops.length - 1]?.label || ""}</span>
               </div>
             </div>
           </div>
@@ -541,29 +703,28 @@ export function ComposerModelQuickSwitch({
             ) : null}
 
             <div className="max-h-52 space-y-0.5 overflow-y-auto pr-0.5" role="listbox">
-              {modelChoices.map((item) => {
-                const selected = item.id === draftModel;
-                return (
-                  <button
-                    key={item.id || "__default__"}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    data-composer-model-option={item.id || "default"}
-                    disabled={saving}
-                    onClick={() => handleSelectModel(item.id)}
-                    className={classNames(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
-                      selected
-                        ? "bg-sky-500/12 font-medium text-sky-600 dark:bg-sky-400/15 dark:text-sky-300"
-                        : "text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg)]",
-                    )}
-                  >
-                    <span className="truncate">{item.label}</span>
-                    {selected ? <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} /> : null}
-                  </button>
-                );
-              })}
+              {modelChoices.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="option"
+                  aria-selected={item.selected}
+                  data-composer-model-option={item.id || "default"}
+                  disabled={saving}
+                  onClick={() => handleSelectModel(item)}
+                  className={classNames(
+                    "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                    item.selected
+                      ? "bg-sky-500/12 font-medium text-sky-600 dark:bg-sky-400/15 dark:text-sky-300"
+                      : "text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg)]",
+                  )}
+                >
+                  <span className="truncate">{item.label}</span>
+                  {item.selected ? (
+                    <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                  ) : null}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -605,7 +766,8 @@ export function ComposerModelQuickSwitch({
               </Button>
             </div>
           </div>
-        ) : changed ? (
+        ) : (
+          /* 底部操作栏常驻固定高度，避免拖动滑块时 side="top" 浮层突然增高导致滑块在手指下跳动 */
           <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-[var(--glass-border-subtle)] pt-2.5">
             <Button
               type="button"
@@ -624,7 +786,7 @@ export function ComposerModelQuickSwitch({
               type="button"
               size="sm"
               data-composer-model-apply
-              disabled={saving}
+              disabled={!changed || saving}
               onClick={() => void handleSave(false)}
             >
               {saving
@@ -632,7 +794,7 @@ export function ComposerModelQuickSwitch({
                 : t(running ? "runtimeModelSaveRestart" : "runtimeModelSave")}
             </Button>
           </div>
-        ) : null}
+        )}
       </PopoverContent>
     </Popover>
   );

@@ -79,7 +79,10 @@ import {
 import { ComposerRecipientsRow } from "./ComposerRecipientsRow";
 import { useComposerTextareaAutoResize } from "./useComposerTextareaAutoResize";
 import { ComposerModelQuickSwitch } from "../../components/modals/ComposerModelQuickSwitch";
-import { canSwitchActorModel } from "../../components/modals/runtimeModelCommand";
+import {
+  actorCommandIsCurrent,
+  canSwitchActorModel,
+} from "../../components/modals/runtimeModelCommand";
 import { commandOverrideForRuntime } from "../../components/modals/runtimeProfileControlsModel";
 import { restartActor, updateActor } from "../../services/api/actors";
 import { formatDaemonError } from "../../utils/daemonErrorText";
@@ -1104,6 +1107,7 @@ export function ChatComposer({
       actor: primaryTargetActor,
       runtime,
       runtimeMode: primaryTargetActor.effective_runtime_mode || primaryTargetActor.runtime_mode,
+      command: actorCommandIsCurrent(primaryTargetActor) ? primaryTargetActor.command : null,
       actorTitle,
       canSwitch,
       running: Boolean(primaryTargetActor.running),
@@ -1636,9 +1640,15 @@ export function ChatComposer({
               <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 @min-[480px]/composer:ml-0">
                 {composerRuntimeTarget ? (
                   <ComposerModelQuickSwitch
+                    key={JSON.stringify([
+                      selectedGroupId,
+                      composerRuntimeTarget.actor.id,
+                      composerRuntimeTarget.actor.generation,
+                      composerRuntimeTarget.runtime,
+                    ])}
                     runtime={composerRuntimeTarget.runtime}
                     runtimeMode={composerRuntimeTarget.runtimeMode}
-                    command={composerRuntimeTarget.actor.command}
+                    command={composerRuntimeTarget.command}
                     modelLabel={composerRuntimeTarget.actor.model_label}
                     subjectLabel={composerRuntimeTarget.actorTitle}
                     canSwitch={composerRuntimeTarget.canSwitch}

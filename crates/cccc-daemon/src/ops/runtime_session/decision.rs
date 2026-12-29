@@ -264,7 +264,7 @@ pub(crate) fn legacy_matches(
     command: &[String],
     (saved_model, current_model): (&str, &str),
     saved_fingerprint: &str,
-    fingerprint: impl FnOnce(&[String]) -> Option<String>,
+    matches: impl FnOnce(&[String], &str) -> bool,
 ) -> bool {
     let restored;
     let command = if saved_model == current_model {
@@ -278,7 +278,7 @@ pub(crate) fn legacy_matches(
             None => return false,
         }
     };
-    !saved_fingerprint.is_empty() && fingerprint(command).is_some_and(|f| f == saved_fingerprint)
+    !saved_fingerprint.is_empty() && matches(command, saved_fingerprint)
 }
 
 /// The configured command with its one explicit model option set back to
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn a_legacy_command_matches_as_is_or_with_the_saved_model_put_back() {
-        let print = |command: &[String]| Some(command.join(" "));
+        let print = |command: &[String], saved: &str| command.join(" ") == saved;
         let plain = argv(&["codex", "-c", "a=1"]);
         assert!(legacy_matches(
             ActorRuntime::Codex,

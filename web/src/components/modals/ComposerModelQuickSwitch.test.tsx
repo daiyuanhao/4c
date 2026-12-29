@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ComposerModelQuickSwitch } from "./ComposerModelQuickSwitch";
+import { resetComposerModelListingCache } from "./runtimeModelCommand";
 
 const { fetchRuntimeModels } = vi.hoisted(() => ({ fetchRuntimeModels: vi.fn() }));
 vi.mock("../../services/api/system", () => ({ fetchRuntimeModels }));
@@ -36,6 +37,7 @@ describe("ComposerModelQuickSwitch", () => {
 
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    resetComposerModelListingCache();
     fetchRuntimeModels.mockReset();
     fetchRuntimeModels.mockResolvedValue({
       ok: true,
@@ -51,13 +53,13 @@ describe("ComposerModelQuickSwitch", () => {
     host.remove();
   });
 
-  it("switches Codex reasoning effort via slider and model via list without changing runtime", async () => {
+  it("loads Codex models on open, caches defaults across mounts, and switches effort/model", async () => {
     const onSaveCommand = vi.fn(async () => ({ ok: true as const }));
     await act(async () =>
       root.render(
         <ComposerModelQuickSwitch
           runtime="codex"
-          command="codex -m gpt-5.4 -c model_reasoning_effort=medium"
+          command=""
           canSwitch
           running
           pillAttribute="data-composer-runtime-pill"
@@ -67,18 +69,30 @@ describe("ComposerModelQuickSwitch", () => {
     );
 
     const trigger = host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!;
-    expect(trigger.textContent).toBe("gpt-5.4Medium");
+    // 首次挂载不主动拉起 CLI，胶囊显示 Codex + 默认
+    expect(fetchRuntimeModels).not.toHaveBeenCalled();
+    expect(trigger.textContent).toBe("Codexcommon:default");
 
-    // 打开浮层，默认停在思考强度滑块视图
+    // 打开浮层才按需拉取模型列表，拿到真实默认模型与思考强度后胶囊同步升级
     await act(async () => trigger.click());
-    expect(document.querySelector('[data-composer-model-view="effort"]')).not.toBeNull();
     expect(fetchRuntimeModels).toHaveBeenCalledWith("codex", { refresh: false });
+    expect(trigger.textContent).toBe("GPT-5.4Medium");
+    expect(document.querySelector('[data-composer-model-view="effort"]')).not.toBeNull();
+
+    // 底部操作栏常驻占位防拖拽跳动，未改动时保存按钮禁用；刻度点不为 button，避免触屏 44px 规则撑爆轨道
+    const initialApplyBtn = document.querySelector<HTMLButtonElement>(
+      "[data-composer-model-apply]",
+    )!;
+    expect(initialApplyBtn).not.toBeNull();
+    expect(initialApplyBtn.disabled).toBe(true);
+    const stops = Array.from(document.querySelectorAll("[data-composer-effort-stop]"));
+    expect(stops.length).toBeGreaterThan(1);
+    expect(stops.every((el) => el.tagName !== "BUTTON")).toBe(true);
 
     // 点击 xhigh 档位圆点
-    const xhighStop = document.querySelector<HTMLButtonElement>(
-      '[data-composer-effort-stop="xhigh"]',
-    )!;
+    const xhighStop = document.querySelector<HTMLElement>('[data-composer-effort-stop="xhigh"]')!;
     await act(async () => xhighStop.click());
+    expect(initialApplyBtn.disabled).toBe(false);
 
     // 切进模型列表并选择 gpt-5.4-mini（该模型不含 xhigh，应自动回退为默认思考强度）
     const openListBtn = document.querySelector<HTMLButtonElement>(
@@ -91,7 +105,6 @@ describe("ComposerModelQuickSwitch", () => {
       '[data-composer-model-option="gpt-5.4-mini"]',
     )!;
     await act(async () => miniOption.click());
-    // 选完支持独立思考强度的模型后自动回到滑块视图
     expect(document.querySelector('[data-composer-model-view="effort"]')).not.toBeNull();
 
     // 在新模型上选 low
@@ -102,23 +115,30 @@ describe("ComposerModelQuickSwitch", () => {
     await act(async () => applyBtn.click());
 
     expect(onSaveCommand).toHaveBeenCalledWith(
-      "codex -m gpt-5.4-mini -c model_reasoning_effort=low",
+      expect.stringMatching(/-m gpt-5\.4-mini -c model_reasoning_effort=low$/),
       { allowDiscardBusy: false },
     );
   });
 
-  it("opens directly to model list for Antigravity which has no separate effort", async () => {
+  it("displays Antigravity family + effort on pill and supports effort slider across family variants", async () => {
     fetchRuntimeModels.mockResolvedValueOnce({
       ok: true,
       result: {
         models: [
+          { id: "gemini-4-neon-low", label: "Gemini Neon (Low)", is_default: false, efforts: [] },
+          { id: "gemini-4-neon-high", label: "Gemini Neon (High)", is_default: false, efforts: [] },
           {
-            id: "claude-opus-4-6-thinking",
-            label: "Claude Opus 4.6 (Thinking)",
+            id: "gemini-4-neon-xhigh",
+            label: "Gemini Neon (XHigh)",
             is_default: false,
             efforts: [],
           },
-          { id: "gemini-3-pro-high", label: "Gemini 3 Pro (High)", is_default: true, efforts: [] },
+          {
+            id: "claude-opus-5-5-high",
+            label: "Claude Opus 5.5 (High)",
+            is_default: false,
+            efforts: [],
+          },
         ],
         complete: true,
         fetched_at: "2026-12-29T00:00:00Z",
@@ -129,7 +149,7 @@ describe("ComposerModelQuickSwitch", () => {
       root.render(
         <ComposerModelQuickSwitch
           runtime="antigravity"
-          command="agy --dangerously-skip-permissions --model gemini-3-pro-high"
+          command="agy --dangerously-skip-permissions --model gemini-4-neon-high"
           canSwitch
           pillAttribute="data-chet-runtime-pill"
           onSaveCommand={onSaveCommand}
@@ -138,19 +158,24 @@ describe("ComposerModelQuickSwitch", () => {
     );
 
     const trigger = host.querySelector<HTMLButtonElement>("button[data-chet-runtime-pill]")!;
-    await act(async () => trigger.click());
-    expect(document.querySelector('[data-composer-model-view="models"]')).not.toBeNull();
-    expect(document.querySelector("[data-composer-effort-slider]")).toBeNull();
+    // 未拉列表前已能从 slug 拆出模型与思考强度
+    expect(trigger.textContent).toBe("gemini-4-neonHigh");
 
-    const opusOption = document.querySelector<HTMLButtonElement>(
-      '[data-composer-model-option="claude-opus-4-6-thinking"]',
-    )!;
-    await act(async () => opusOption.click());
-    const applyBtn = document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!;
-    await act(async () => applyBtn.click());
+    await act(async () => trigger.click());
+    // 拉取列表后胶囊自动升级为可读模型系列名 + 思考强度，且自动展示分档滑块
+    expect(trigger.textContent).toBe("Gemini NeonHigh");
+    expect(document.querySelector('[data-composer-model-view="effort"]')).not.toBeNull();
+    expect(document.querySelector("[data-composer-effort-slider]")).not.toBeNull();
+
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[data-composer-effort-stop="xhigh"]')!.click(),
+    );
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+    );
 
     expect(onSaveCommand).toHaveBeenCalledWith(
-      "agy --dangerously-skip-permissions --model claude-opus-4-6-thinking",
+      "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh",
       { allowDiscardBusy: false },
     );
   });

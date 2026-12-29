@@ -332,12 +332,19 @@ export function ChetWorkspace({
   const runningRuntimeLabel = runningRuntime
     ? structuredVoiceRuntimeLabel(runningRuntime, "chet")
     : "";
+  const configured =
+    settingsForm.mode === "profile" ? settingsForm.selectedProfile : settingsForm.settings;
   const composerRuntime =
-    runningRuntime || controller.readiness?.analyst_runtime || settingsForm.settings.runtime || "";
-  const composerCommand =
-    settingsForm.mode === "profile"
-      ? settingsForm.selectedProfile?.command
-      : settingsForm.settings.command;
+    runningRuntime ||
+    controller.readiness?.analyst_runtime ||
+    configured?.runtime ||
+    settingsForm.settings.runtime ||
+    "";
+  const commandIsCurrent =
+    configured?.runtime === composerRuntime &&
+    !settingsForm.loading &&
+    !settingsForm.hasChanges &&
+    !settingsForm.settingsLoadFailed;
   const chetRunning =
     chet.lifecycle === "running" ||
     Boolean(chet.status?.generation) ||
@@ -346,7 +353,7 @@ export function ChetWorkspace({
     !webReadOnly &&
     !controller.isEngaged &&
     settingsForm.mode === "custom" &&
-    !settingsForm.settingsLoadFailed &&
+    commandIsCurrent &&
     isModelRuntime(composerRuntime);
   const handleQuickSaveChetCommand = useCallback(
     async (
@@ -359,9 +366,10 @@ export function ChetWorkspace({
   );
   const composerModelControl = composerRuntime ? (
     <ComposerModelQuickSwitch
+      key={JSON.stringify([further?.id, chetSessions.activeSessionId, composerRuntime])}
       runtime={composerRuntime}
-      runtimeMode={settingsForm.settings.runtime_mode}
-      command={composerCommand}
+      runtimeMode={configured?.runtime_mode}
+      command={commandIsCurrent ? configured?.command : null}
       subjectLabel={name}
       canSwitch={canQuickSwitchChetModel}
       running={chetRunning}

@@ -285,6 +285,43 @@ pub(super) fn precheck(document: &Map<String, Value>, launch: &CodexLaunch) -> O
     (string(document, "identity_fingerprint") != current.storage).then_some(Conflict::Storage)
 }
 
+/// Before settings were recorded separately, the fingerprint included the
+/// whole app-server command. Verify both complete presets with the launcher's
+/// own defaults and the same executable. Custom commands must match exactly.
+fn legacy_server_matches(server: &[String], saved: &str) -> bool {
+    if app_thread_command_fingerprint(server) == saved {
+        return true;
+    }
+    let Some(program) = server.first() else {
+        return false;
+    };
+    let mut current_preset = false;
+    let mut saved_preset = false;
+    // Do not automatically treat future changes to recommended flags as
+    // equivalent to these historical defaults.
+    for preset in [
+        &["codex"][..],
+        &["codex", "--search"],
+        &[
+            "codex",
+            "-c",
+            "check_for_update_on_startup=false",
+            "--search",
+        ],
+    ] {
+        let Ok(candidate) = crate::ops::codex_voice_analyst::codex_app_server_command(
+            &preset.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            &NO_ENVIRONMENT,
+            Some(Path::new(program)),
+        ) else {
+            continue;
+        };
+        current_preset |= candidate == server;
+        saved_preset |= app_thread_command_fingerprint(&candidate) == saved;
+    }
+    current_preset && saved_preset
+}
+
 /// What resuming the saved thread needs: nothing, a change to apply and
 /// confirm, or a refusal before anything is sent.
 fn decide(document: &Map<String, Value>, launch: &CodexLaunch) -> Result<Option<Change>, Conflict> {
@@ -313,7 +350,7 @@ fn decide(document: &Map<String, Value>, launch: &CodexLaunch) -> Result<Option<
             server,
             (&saved_model, &current.model),
             &fingerprint,
-            |command| Some(app_thread_command_fingerprint(command)),
+            legacy_server_matches,
         )
     };
     if matches(launch.server) {
@@ -837,6 +874,59 @@ mod tests {
                 .expect("prepare")
                 .is_some()
         );
+    }
+
+    #[test]
+    fn legacy_managed_presets_resume_on_the_first_web_or_cli_model_selection() {
+        use crate::ops::codex_voice_analyst::{codex_app_server_command, codex_member_arguments};
+        let (_temp, home, group_id, cwd) = fixture();
+        let environment = storage("/tmp/codex-a");
+        let executable = std::env::current_exe().expect("test executable");
+        let command = |configured: &[String]| Command {
+            server: codex_app_server_command(configured, &environment, Some(&executable))
+                .expect("server"),
+            arguments: codex_member_arguments(configured).expect("arguments"),
+        };
+        let presets = [
+            vec!["codex".into()],
+            vec!["codex".into(), "--search".into()],
+            cccc_runtime::default_command(RUNTIME),
+        ];
+        for from in &presets {
+            record(&home, &group_id, &cwd, &command(from));
+            let mut saved = paths::read(&home, &group_id, "peer1", RUNTIME)
+                .expect("read")
+                .expect("record");
+            saved.remove(Parts::KEY);
+            for to in &presets {
+                let target = command(to);
+                assert_eq!(decide(&saved, &target.launch(&cwd, &environment)), Ok(None));
+                let with_selection = |extra: &[&str]| {
+                    let mut configured = to.clone();
+                    configured.extend(extra.iter().map(|s| s.to_string()));
+                    let target = command(&configured);
+                    decide(&saved, &target.launch(&cwd, &environment))
+                };
+                let selection = with_selection(&["-m", "new", "-c", "model_reasoning_effort=max"])
+                    .expect("verified preset")
+                    .expect("confirm new settings");
+                assert_eq!(selection.target_model, "new");
+                assert_eq!(selection.target_effort, "max");
+                assert_eq!(
+                    with_selection(&[
+                        "-c",
+                        "web_search=\"disabled\"",
+                        "-c",
+                        "model_reasoning_effort=max"
+                    ]),
+                    Err(Conflict::Settings)
+                );
+                assert_eq!(
+                    with_selection(&["--profile", "other"]),
+                    Err(Conflict::Settings)
+                );
+            }
+        }
     }
 
     #[test]

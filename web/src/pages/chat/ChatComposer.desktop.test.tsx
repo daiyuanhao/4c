@@ -204,6 +204,31 @@ describe("ChatComposer desktop slim layout", () => {
     expect(button.getAttribute("aria-label")).toBe("sendMessage");
   });
 
+  it("切换尚未生效时不拿已保存的另一套命令生成模型快切", async () => {
+    const pending: Actor = {
+      id: "worker",
+      role: "foreman",
+      runtime: "codex",
+      effective_runtime: "claude",
+      command: ["codex", "--model", "other-model"],
+      model_label: "other-model",
+      running: true,
+    };
+    await act(async () => root.render(<DesktopHarness actors={[pending]} />));
+    const pill = host.querySelector("[data-composer-runtime-pill]")!;
+    expect(pill.textContent).toBe("Claude Code");
+    expect(pill.tagName).toBe("SPAN");
+  });
+
+  it("切换到另一位成员时关闭上一位成员的模型草稿", async () => {
+    await act(async () => root.render(<DesktopHarness directRecipientId="claude-1" />));
+    const pill = host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!;
+    await act(async () => pill.click());
+    expect(document.querySelector("[data-composer-model-popover]")).not.toBeNull();
+    await act(async () => root.render(<DesktopHarness directRecipientId="design" />));
+    expect(document.querySelector("[data-composer-model-popover]")).toBeNull();
+  });
+
   it("工作组聊天输入框按唯一目标展示模型与思考强度，点击弹出快切浮层而非编辑 Runtime 弹窗，多目标时隐藏", async () => {
     const openActorEditor = vi.fn();
     const originalOpenActorEditor = useModalStore.getState().openActorEditor;
@@ -212,8 +237,8 @@ describe("ChatComposer desktop slim layout", () => {
       await act(async () => root.render(<DesktopHarness key="default" />));
       const defaultPill = host.querySelector<HTMLButtonElement>("[data-composer-runtime-pill]")!;
       expect(defaultPill).not.toBeNull();
-      expect(defaultPill.textContent).toBe("opusHigh");
-      expect(defaultPill.getAttribute("title")).toContain("Claude Code · opus · high");
+      expect(defaultPill.textContent).toBe("OpusHigh");
+      expect(defaultPill.getAttribute("title")).toContain("Claude Code · Opus · high");
       expect(defaultPill.textContent).not.toContain("ACP");
       expect(defaultPill.textContent).not.toContain("CLI");
       // 点击只打开模型/思考强度快切 Popover，绝不触发切换 Runtime 的成员编辑弹窗

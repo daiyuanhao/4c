@@ -303,6 +303,11 @@ the default removes the argument. A model already in the command stays
 selectable even when the CLI no longer lists it. Only administrators can read
 the listings.
 
+If a member or Chet is still running with a different runtime than the one
+saved in settings, the composer shows only the active runtime. Apply or
+restore the saved settings before switching models. Changing recipients
+closes the model picker and discards its unsaved selection.
+
 A new Codex thread is made durable through native metadata operations before
 the TUI attaches; an ID or planned rollout path alone is not a resumable history.
 Starting or restarting an idle agent does not submit a bootstrap prompt or run
@@ -692,8 +697,9 @@ You can resume the saved conversation with any of these presets. Custom
 settings, accounts and endpoints are still checked.
 
 For older Codex conversations saved before reasoning settings were tracked
-separately, you can set a reasoning effort on the first switch back if the
-previous command left it at the default. CCCC verifies the previous command
+separately, the same presets work when the executable path also matches.
+You can set a reasoning effort on the first switch back if the previous
+command left it at the default. CCCC verifies the previous command
 and checks that Codex resumed the same thread with the selected effort before
 delivering messages.
 
