@@ -186,4 +186,89 @@ describe("InternalChatterRow", () => {
     expect(badges).toHaveLength(1);
     expect(badges[0].textContent).toBe("核");
   });
+
+  it("renders a single fold header with distinct avatars when local chatter and external dispatch alternate", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "f1",
+        kind: "chat.message",
+        ts: "2026-12-29T11:30:00Z",
+        by: "developer",
+        group_id: "g_local",
+        data: { to: ["helper-2"], text: "Thank you for T-5548" },
+      },
+      {
+        id: "f2",
+        kind: "chat.message",
+        ts: "2026-12-29T11:31:00Z",
+        by: "dingtalk-bridge-949404",
+        group_id: "g_local",
+        data: { source_platform: "dispatch", to: ["@foreman"], text: "From: Orca · Dispatch" },
+      },
+      {
+        id: "f3",
+        kind: "chat.message",
+        ts: "2026-12-29T11:32:00Z",
+        by: "helper-2",
+        group_id: "g_local",
+        data: { to: ["developer"], text: "All three OK" },
+      },
+    ];
+    const choices = new Map<string, boolean>([["chatter:f1", true]]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+    const actorById = new Map<string, Actor>([
+      [
+        "developer",
+        {
+          id: "developer",
+          title: "developer",
+          runtime: "claude",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+      [
+        "helper-2",
+        {
+          id: "helper-2",
+          title: "助手-2",
+          runtime: "antigravity",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+    ]);
+    const displayNameMap = new Map([
+      ["developer", "developer"],
+      ["helper-2", "助手-2"],
+    ]);
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(1);
+    expect(host.querySelectorAll("[data-update-member]")).toHaveLength(3);
+    const header = host.querySelector('[data-update-fold="chatter:f1"]')!;
+    expect(header.textContent).toContain("3 timelineUpdates.send");
+    expect(header.textContent).toContain("All three OK");
+  });
 });

@@ -330,7 +330,7 @@ describe("chatInternalChatter", () => {
     );
   });
 
-  it("separates local, shared, cross-Group and Connect traffic in place", () => {
+  it("merges contiguous foldable traffic across local, shared, external, cross-Group and Connect sources", () => {
     const local = { message_mode: "send" };
     const remote = {
       dst_group_id: "other",
@@ -339,41 +339,69 @@ describe("chatInternalChatter", () => {
       dst_message_mode: "mail",
     };
     const connect = { ...remote, dst_instance_id: "host-1" };
+    const external = {
+      source_platform: "dispatch",
+      source_user_name: "Orca · Dispatch",
+      text: "From: Orca · Dispatch",
+    };
     const entries = [
       local,
       { sg: { wire_group: "room-1" } },
       { sg: { wire_group: "room-2" } },
+      external,
       remote,
       { ...remote, dst_group_id: "another" },
       connect,
       { ...connect, dst_instance_id: "host-2" },
-      connect,
     ].map((dataExtra, i) => msg(String(i), "agent", ["peer"], { dataExtra }));
-    expect(collapseInternalAgentChatter(entries, { enabled: true }).map((row) => row.id)).toEqual(
-      entries.map((entry) => `chatter:${entry.id}`),
-    );
-    const rows = collapseInternalAgentChatter(
-      [
-        msg("1", "dev", ["peer"], { dataExtra: remote }),
-        msg("2", "design", ["peer"], { dataExtra: remote }),
-      ],
-      { enabled: true },
-    );
-    expect(rows.map((row) => row.id)).toEqual(["chatter:1"]);
+
+    const rows = collapseInternalAgentChatter(entries, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:0"]);
+    expect(rows[0]._chatterGroup?.events).toHaveLength(entries.length);
+    expect(rows[0]._chatterGroup?.hasCrossGroup).toBe(true);
+    expect(rows[0]._chatterGroup?.hasSharedGroup).toBe(true);
   });
 
-  it("folds incomplete Connect sources separately without merging unverified origins", () => {
+  it("merges interleaved local chatter and external bridge/dispatch inputs into one fold row", () => {
+    const events = [
+      msg("m1", "developer", ["助手-2"], { dataExtra: { text: "Thank you for T-5548" } }),
+      msg("m2", "dingtalk-bridge-949404", ["@foreman"], {
+        dataExtra: { source_platform: "dispatch", text: "From: Orca · Dispatch" },
+      }),
+      msg("m3", "助手-2", ["developer"], { dataExtra: { text: "Started T-5764 follow-up" } }),
+      msg("m4", "dingtalk-bridge-949404", ["@foreman"], {
+        dataExtra: { source_platform: "dispatch", text: "From: Orca · Dispatch" },
+      }),
+      msg("m5", "developer", ["助手-2"], { dataExtra: { text: "PASS — 3/3 passed" } }),
+      msg("u1", "user", ["developer"], { dataExtra: { text: "Looks good" } }),
+      msg("m6", "dingtalk-bridge-949404", ["@foreman"], {
+        dataExtra: { source_platform: "dispatch", text: "From: Orca · Dispatch" },
+      }),
+      msg("m7", "助手-2", ["developer"], { dataExtra: { text: "All three OK" } }),
+    ];
+
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:m1", "u1", "chatter:m6"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
+    expect(rows[0]._chatterGroup?.senders).toEqual([
+      "developer",
+      "dingtalk-bridge-949404",
+      "助手-2",
+    ]);
+    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["m6", "m7"]);
+  });
+
+  it("folds incomplete Connect sources together with adjacent foldable chatter without leaving them expanded", () => {
     const foreign = { source_platform: "cccc_connect", source_user_id: "dev" };
     const messages = [
       msg("a", "dev", ["lead"]),
       msg("b", "dev", ["lead"], { dataExtra: foreign }),
       msg("c", "dev", ["lead"], { dataExtra: foreign }),
     ];
-    expect(collapseInternalAgentChatter(messages, { enabled: true }).map((row) => row.id)).toEqual([
-      "chatter:a",
-      "chatter:b",
-      "chatter:c",
-    ]);
+    const rows = collapseInternalAgentChatter(messages, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["a", "b", "c"]);
+    expect(rows[0]._chatterGroup?.hasCrossGroup).toBe(true);
   });
 
   it("folds external dispatch and bridge inputs by default with readable sender names", () => {
@@ -389,11 +417,19 @@ describe("chatInternalChatter", () => {
         },
       }),
       msg("x3", "user", ["@foreman"], { dataExtra: { text: "普通人工输入不应折叠" } }),
+      msg("x4", "user", ["@foreman"], {
+        dataExtra: {
+          source_platform: "dispatch",
+          source_user_name: "Orca · Dispatch",
+          text: "Solo external dispatch input",
+        },
+      }),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "chatter:x2", "x3"]);
-    expect(rows[1]._chatterGroup?.senders).toEqual(["Orca · Dispatch"]);
-    expect(formatInternalChatterParticipants(rows[1]._chatterGroup!, new Map())).toBe(
+    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "x3", "chatter:x4"]);
+    expect(rows[0]._chatterGroup?.senders).toEqual(["dingtalk-bridge-1febc5", "Orca · Dispatch"]);
+    expect(rows[2]._chatterGroup?.senders).toEqual(["Orca · Dispatch"]);
+    expect(formatInternalChatterParticipants(rows[2]._chatterGroup!, new Map())).toBe(
       "Orca · Dispatch → @foreman",
     );
   });

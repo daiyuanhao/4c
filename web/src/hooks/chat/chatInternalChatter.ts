@@ -255,44 +255,13 @@ export function chatterFoldKind(events: readonly LedgerEvent[]): UpdateKind {
 }
 
 /**
- * Adjacent updates from the same place share one row, whatever their kind or task:
- * parallel tasks and mixed mail would otherwise fill the page with single-message folds.
+ * All adjacent foldable updates in the same Group share one row, regardless of
+ * source (local, shared, external dispatch/bridge, cross-Group, or Connect):
+ * otherwise interleaved internal chatter and external/remote inputs fragment
+ * into alternating single-message folds.
  */
 function chatterKey(event: LedgerEvent): string {
-  const data = event.data as ChatMessageData;
-  const sender = String(event.by || "").trim();
-  if (!isCrossGroupAgentEvent(event, data)) {
-    if (hasExternalSourceMetadata(sender, data)) {
-      const platform = String(data.source_platform || "external").trim();
-      return JSON.stringify([event.group_id, "external", platform, formatEventSenderToken(event)]);
-    }
-    return JSON.stringify([event.group_id, data.sg ? "shared" : "local", data.sg?.wire_group]);
-  }
-  // A cross-Group exchange can change direction. Keep both sides together
-  // only for the same remote Group.
-  const inbound =
-    isInboundCopy(event) ||
-    isCrossInstanceInboundMessage(event.by, data) ||
-    !!event.by?.includes("::");
-  const route = data.connect_message;
-  const peer = inbound ? route?.source : route?.target;
-  const instance = data.src_instance_id || data.dst_instance_id || peer?.instance_id;
-  const remote =
-    data.src_group_id ||
-    data.dst_group_id ||
-    peer?.group_id ||
-    (event.by?.includes("::") ? event.by.split("::")[0] : undefined);
-  const connect =
-    instance ||
-    route ||
-    data.source_platform === "cccc_connect" ||
-    event.by?.startsWith("connect:");
-  // Incomplete legacy routes still fold individually so remote messages do not stay expanded,
-  // while never merging two messages whose remote origin cannot be confirmed identical.
-  if (!remote || (connect && !instance)) {
-    return JSON.stringify([event.group_id, "remote_solo", event.id]);
-  }
-  return JSON.stringify([event.group_id, connect ? "connect" : "cross", instance, remote]);
+  return String(event.group_id || "");
 }
 
 function deliveryProblem(state?: string) {
