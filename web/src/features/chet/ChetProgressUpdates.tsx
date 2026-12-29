@@ -64,7 +64,7 @@ export function GroupProgressLine({
                   <button
                     type="button"
                     onClick={openSource}
-                    className="text-[var(--color-text-secondary)] underline-offset-2 hover:underline"
+                    className="relative inline-flex !min-h-0 !min-w-0 items-center text-[var(--color-text-secondary)] underline-offset-2 after:absolute after:-inset-y-2.5 after:-inset-x-1 after:content-[''] hover:underline"
                   >
                     {t("chet.openInGroup")}
                   </button>
@@ -109,7 +109,7 @@ export function GroupProgressLine({
       data-chet-input-id={item.id}
       className={classNames(
         row,
-        "rounded-md py-1 transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]",
+        "!min-h-7 !min-w-0 rounded-md py-1 transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]",
       )}
       title={t("chet.openInGroup")}
       aria-label={[t("chet.groupProgress"), source, summary, t("chet.openInGroup")]

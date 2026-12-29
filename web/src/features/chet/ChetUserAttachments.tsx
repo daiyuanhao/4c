@@ -79,7 +79,7 @@ export function ChetRequestGroupChips({
               data-chet-group-chip={group.group_id}
               onClick={() => onOpenGroup?.(group.group_id)}
               title={accessibleName}
-              className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)]/80 px-2 py-0.5 text-[11px] font-medium leading-4 text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-focus)] hover:text-[var(--color-text-primary)]"
+              className="relative inline-flex h-6 !min-h-0 !min-w-0 max-w-full items-center gap-1 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)]/80 px-2 text-[11px] font-medium leading-none text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] hover:border-[var(--color-border-focus)] hover:text-[var(--color-text-primary)]"
             >
               {chipContent}
             </button>
@@ -90,7 +90,7 @@ export function ChetRequestGroupChips({
             key={group.group_id}
             data-chet-group-chip={group.group_id}
             title={accessibleName}
-            className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)]/50 px-2 py-0.5 text-[11px] leading-4 text-[var(--color-text-muted)]"
+            className="inline-flex h-6 max-w-full items-center gap-1 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)]/50 px-2 text-[11px] leading-none text-[var(--color-text-muted)]"
           >
             {chipContent}
           </span>
@@ -236,7 +236,7 @@ export function ChetRequestAttachments({
                 download={safeAttachmentFilename(title, "file")}
                 data-chet-attachment-file={attachment.sha256}
                 title={title}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)]/80 px-2.5 py-1 text-xs leading-4 text-[var(--color-text-secondary)] no-underline transition-colors hover:border-[var(--color-border-focus)] hover:text-[var(--color-text-primary)]"
+                className="relative inline-flex !min-h-7 !min-w-0 max-w-full items-center gap-1.5 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)]/80 px-2.5 py-1 text-xs leading-4 text-[var(--color-text-secondary)] no-underline transition-colors after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] hover:border-[var(--color-border-focus)] hover:text-[var(--color-text-primary)]"
               >
                 <FileIcon
                   size={13}

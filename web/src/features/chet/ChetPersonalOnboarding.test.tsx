@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { ChetPersonal, ChetReceipt } from "../../services/api/chetPersonal";
+import type { ChetBriefing, ChetPersonal, ChetReceipt } from "../../services/api/chetPersonal";
+import { ChetBriefingLines } from "./ChetBriefingLines";
 import { ChetPersonalSidePanel, type ChetDrafts } from "./ChetPersonalDialog";
 import { ChetReceiptList } from "./ChetReceiptLine";
 import { ChetTimeline, type ChetRequestActions } from "./ChetTimelineView";
@@ -328,4 +329,68 @@ it("hides English default templates via is_default and wires init suggestions in
   });
   expect(drafts.memory?.text).toBe("# Memory\n\n- Active group: Core");
   expect(drafts.memory?.base).toBe("rev-m");
+});
+
+it("keeps briefing group links and receipt actions compact under pointer:coarse touch rules", async () => {
+  const onOpenGroup = vi.fn();
+  const briefing: ChetBriefing = {
+    id: "brief-1",
+    created_at: "2026-12-29T13:01:00Z",
+    items: [
+      {
+        kind: "not_started",
+        group_id: "g_cccc",
+        group_title: "cccc",
+        task_id: "T1",
+        title: "iOS WKWebView anti-blank-screen snapshot",
+        member: "iOS",
+      },
+      {
+        kind: "done",
+        group_id: "g_cccc",
+        group_title: "cccc",
+        task_id: "T2",
+        title: "Mac 主机切换做成台前调度",
+        member: "",
+      },
+    ],
+    more: 25,
+  };
+  const receipt: ChetReceipt = {
+    result_id: "res-2",
+    file: "goals",
+    excerpt: "- 落实 CCCC 方案 B",
+    added: 1,
+    removed: 0,
+    change_id: "chg-goals",
+    undoable: true,
+  };
+
+  act(() =>
+    root.render(
+      <>
+        <ChetBriefingLines briefing={briefing} onOpenGroup={onOpenGroup} />
+        <ChetReceiptList receipts={[receipt]} onRestore={vi.fn(async () => "" as const)} />
+      </>,
+    ),
+  );
+
+  const groupButtons = Array.from(
+    host.querySelectorAll<HTMLButtonElement>("[data-chet-briefing-group]"),
+  );
+  expect(groupButtons).toHaveLength(2);
+  for (const btn of groupButtons) {
+    expect(btn.className).toContain("!min-h-0");
+    expect(btn.className).toContain("!min-w-0");
+  }
+  await act(async () => groupButtons[0].click());
+  expect(onOpenGroup).toHaveBeenCalledWith("g_cccc");
+  expect(host.querySelector("[data-chet-briefing-more]")?.textContent).toContain("25");
+
+  const viewBtn = host.querySelector<HTMLButtonElement>("[data-chet-receipt-view]")!;
+  const undoBtn = host.querySelector<HTMLButtonElement>("[data-chet-receipt-undo]")!;
+  for (const btn of [viewBtn, undoBtn]) {
+    expect(btn.className).toContain("!min-h-0");
+    expect(btn.className).toContain("!min-w-0");
+  }
 });

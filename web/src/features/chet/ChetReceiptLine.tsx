@@ -35,7 +35,7 @@ export function ChetReceiptList({
   if (receipts.length === 0) return null;
   return (
     <div
-      className="mt-2 space-y-1 border-t border-[var(--glass-border-subtle)]/60 pt-1.5"
+      className="mt-2.5 space-y-1.5 border-t border-[var(--glass-border-subtle)]/60 pt-2"
       data-chet-receipts
     >
       {receipts.map((receipt) => (
@@ -103,7 +103,7 @@ function ReceiptRow({
   };
 
   const actionClass =
-    "inline-flex items-center rounded px-1 py-0.5 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50";
+    "relative inline-flex h-6 !min-h-0 !min-w-0 items-center rounded-md px-1.5 text-[11px] font-medium leading-none text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-y-2 after:-inset-x-0.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-50";
 
   return (
     <div
@@ -111,24 +111,26 @@ function ReceiptRow({
       data-chet-receipt={receipt.change_id}
       data-chet-receipt-file={receipt.file}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <span className="shrink-0">
-          {t("modals:chet.personal.receiptUpdated", { file: fileLabel })}
-        </span>
-        {summary ? (
-          <span
-            className="min-w-0 max-w-[20rem] truncate text-[var(--color-text-secondary)]"
-            title={summary}
-          >
-            · {summary}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
+        <div className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
+          <span className="shrink-0 font-medium text-[var(--color-text-secondary)]">
+            {t("modals:chet.personal.receiptUpdated", { file: fileLabel })}
           </span>
-        ) : null}
+          {summary ? (
+            <span className="min-w-0 truncate text-[var(--color-text-tertiary)]" title={summary}>
+              · {summary}
+            </span>
+          ) : null}
+        </div>
         {undone ? (
-          <span className="text-[11px] text-[var(--color-text-muted)]" data-chet-receipt-undone>
-            · {t("modals:chet.personal.receiptUndone")}
+          <span
+            className="shrink-0 text-[11px] text-[var(--color-text-muted)]"
+            data-chet-receipt-undone
+          >
+            {t("modals:chet.personal.receiptUndone")}
           </span>
         ) : (
-          <span className="inline-flex shrink-0 items-center gap-0.5">
+          <span className="-mr-1 inline-flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               className={actionClass}
@@ -175,7 +177,7 @@ function ReceiptRow({
             {onOpenPersonalTab ? (
               <button
                 type="button"
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:underline"
+                className="relative inline-flex h-6 !min-h-0 !min-w-0 items-center text-[var(--color-text-secondary)] after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] hover:text-[var(--color-text-primary)] hover:underline"
                 onClick={() => onOpenPersonalTab(receipt.file)}
               >
                 {t("modals:chet.personal.receiptOpenFile", { file: fileLabel })}

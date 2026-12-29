@@ -294,7 +294,7 @@ function ActionButton({ children, ...props }: ComponentProps<typeof Button>) {
       variant="ghost"
       size="sm"
       data-lcd-key
-      className="!min-h-7 !px-2"
+      className="!min-h-7 !min-w-0 !px-2"
       {...props}
     >
       {children}
@@ -326,7 +326,7 @@ function MetaLink({ children, ...props }: ComponentProps<"button">) {
   return (
     <button
       type="button"
-      className="rounded-sm underline-offset-2 hover:text-[var(--color-text-secondary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+      className="relative inline-flex !min-h-0 !min-w-0 items-center rounded-sm underline-offset-2 after:absolute after:-inset-y-2.5 after:-inset-x-1 after:content-[''] hover:text-[var(--color-text-secondary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
       {...props}
     >
       {children}
@@ -965,7 +965,7 @@ export function RequestEntry({
                   aria-label={t("chet.voiceDelegation")}
                   title={t("chet.voiceDelegationHint")}
                   onClick={() => setDelegationShown((shown) => !shown)}
-                  className="-my-0.5 inline-flex h-6 min-w-6 items-center justify-center gap-0.5 self-center rounded-sm px-1 hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+                  className="relative -my-0.5 inline-flex h-6 !min-h-0 !min-w-6 items-center justify-center gap-0.5 self-center rounded-sm px-1 after:absolute after:-inset-2 after:content-[''] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
                 >
                   <Chevron expanded={delegationShown} />
                   <MessageSquareQuoteIcon size={12} aria-hidden="true" className="flex-none" />
@@ -1077,7 +1077,7 @@ export function VoiceRun({
         aria-expanded={expanded}
         title={t("chet.voiceRunHint")}
         onClick={onToggle}
-        className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 rounded-sm py-0.5 text-left text-xs leading-5 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+        className="relative flex w-full !min-h-7 !min-w-0 flex-wrap items-center gap-x-1.5 rounded-sm py-0.5 text-left text-xs leading-5 text-[var(--color-text-muted)] after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
       >
         <Chevron expanded={expanded} />
         <span className="font-semibold">{chetName}</span>
