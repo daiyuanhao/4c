@@ -361,5 +361,71 @@ describe("InternalChatterRow", () => {
     expect(expandedRow.querySelector("[data-solo-bubble]")?.textContent).toBe("完整消息体");
     const toggleBtn = expandedRow.querySelector("button")!;
     expect(toggleBtn.textContent?.trim()).toBe("");
+    // 展开态整行头部都可悬停高亮与点击收起，不再缩成右侧 32px 小按钮
+    expect(toggleBtn.className).toContain("inset-x-0");
+    expect(toggleBtn.className).toContain("w-full");
+    expect(toggleBtn.className).toContain("hover:bg-[var(--glass-tab-bg-hover)]");
+    expect(toggleBtn.className).not.toContain("max-w-8");
+  });
+
+  it("keeps the full header row hoverable and clickable to collapse on expanded multi-message member rows", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "n1",
+        kind: "chat.message",
+        ts: "2026-12-29T03:59:00Z",
+        by: "ethanai-developer",
+        group_id: "g_local",
+        data: { to: ["claude-1"], text: "第一条协作消息" },
+      },
+      {
+        id: "n2",
+        kind: "chat.message",
+        ts: "2026-12-29T04:00:00Z",
+        by: "claude-1",
+        group_id: "g_local",
+        data: { to: ["ethanai-developer"], text: "第二条协作消息" },
+      },
+    ];
+    const onToggle = vi.fn();
+    const choices = new Map<string, boolean>([
+      ["chatter:n1", true],
+      ["detail:n1", true],
+    ]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={new Map()}
+              displayNameMap={new Map([["ethanai-developer", "developer"]])}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={onToggle}
+            >
+              <div data-expanded-body>展开正文</div>
+            </InternalChatterRow>
+          ))}
+        </>,
+      ),
+    );
+
+    const expandedMember = host.querySelector('[data-update-member="detail:n1"]')!;
+    const toggleBtn = expandedMember.querySelector("button")!;
+    expect(toggleBtn.className).toContain("inset-x-0");
+    expect(toggleBtn.className).toContain("w-full");
+    expect(toggleBtn.className).toContain("hover:bg-[var(--glass-tab-bg-hover)]");
+    expect(toggleBtn.className).not.toContain("max-w-8");
+
+    await act(async () => {
+      toggleBtn.click();
+    });
+    expect(onToggle).toHaveBeenCalledWith("detail:n1", false);
   });
 });

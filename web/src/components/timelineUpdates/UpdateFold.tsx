@@ -201,42 +201,38 @@ export function UpdateMember({
         !standalone && "ml-3 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3",
       )}
     >
-      {onToggle ? (
-        <button
-          type="button"
-          className={classNames(
-            rowClass,
-            compact && "absolute top-1 right-0 z-10 max-w-8 justify-center",
-          )}
-          title={title}
-          aria-label={[sender, context, preview].filter(Boolean).join(" · ")}
-          aria-expanded={open}
-          onClick={() => onToggle(detailKey, !open)}
-        >
-          {!compact && label}
-          <Chevron open={open} />
-        </button>
-      ) : (
-        <div className="flex min-h-8 min-w-0 items-center gap-2 px-1 text-[13px] text-[var(--color-text-secondary)]">
-          {label}
-        </div>
-      )}
-      {open ? (
-        <div
-          className={classNames(
-            "min-w-0 motion-safe:animate-[fade-in_160ms_ease-out]",
-            standalone
-              ? compact
-                ? "pr-8"
-                : "py-1.5"
-              : compact
-                ? "pl-1 pr-8"
-                : "pl-1 py-1.5 sm:pl-7",
-          )}
-        >
-          {children}
-        </div>
-      ) : null}
+      <div className="relative min-w-0">
+        {onToggle ? (
+          <button
+            type="button"
+            className={classNames(
+              rowClass,
+              compact && "absolute inset-x-0 top-0 z-10 h-8 cursor-pointer justify-end",
+            )}
+            title={title}
+            aria-label={[sender, context, preview].filter(Boolean).join(" · ")}
+            aria-expanded={open}
+            onClick={() => onToggle(detailKey, !open)}
+          >
+            {!compact && label}
+            <Chevron open={open} />
+          </button>
+        ) : (
+          <div className="flex min-h-8 min-w-0 items-center gap-2 px-1 text-[13px] text-[var(--color-text-secondary)]">
+            {label}
+          </div>
+        )}
+        {open ? (
+          <div
+            className={classNames(
+              "min-w-0 motion-safe:animate-[fade-in_160ms_ease-out]",
+              compact ? "px-1 pr-8" : standalone ? "py-1.5" : "pl-1 py-1.5 sm:pl-7",
+            )}
+          >
+            {children}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
