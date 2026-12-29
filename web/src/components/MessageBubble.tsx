@@ -87,7 +87,7 @@ export interface MessageBubbleProps {
   actors: Actor[];
   displayNameMap: Map<string, string>;
   /** A member handle only identifies someone within one sharing session. */
-  sharedNames?: { wire: string; names: Map<string, string> };
+  sharedNames?: { wire: string; names: Map<string, string>; localUserHandle?: string };
   agentState: AgentState | null;
   taskById: Map<string, Task>;
   isDark: boolean;
@@ -781,7 +781,9 @@ export const MessageBubble = memo(
       ? externalSender.displayName || (fromReader ? t("messageAuthorYou") : t("senderUser"))
       : senderDisplayName;
     const isCrossGroupMessage = hasDestination || hasSource || isRemoteSource;
-    const isSharedSidebandMessage = Boolean(msgData?.sg) && isInternalAgentChatter(ev);
+    const isSharedSidebandMessage =
+      Boolean(msgData?.sg) &&
+      isInternalAgentChatter(ev, { localUserHandle: sharedNames?.localUserHandle });
     const isLongSubduedBody = useMemo(() => {
       if (
         (!isCrossGroupMessage && !isSharedSidebandMessage) ||

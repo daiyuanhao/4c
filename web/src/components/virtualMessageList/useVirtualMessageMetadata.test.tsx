@@ -73,6 +73,7 @@ it("resolves shared Group humans and remote agents cleanly, handles collisions, 
   const previous = useGroupStore.getState();
   const root = createRoot(document.createElement("div"));
   const maps: Map<string, string>[] = [];
+  const handles: (string | undefined)[] = [];
   function Probe({
     groupId,
     messages,
@@ -84,6 +85,7 @@ it("resolves shared Group humans and remote agents cleanly, handles collisions, 
   }) {
     const meta = useVirtualMessageMetadata(messages, actors, [], groupId);
     maps.push(meta.sharedNames?.names ?? meta.displayNameMap);
+    handles.push(meta.localUserHandle);
     return null;
   }
   try {
@@ -108,6 +110,7 @@ it("resolves shared Group humans and remote agents cleanly, handles collisions, 
         <Probe groupId="g_shared" messages={[message("m1", "user:alice")]} actors={localActors} />,
       ),
     );
+    expect(handles[0]).toBe("bob");
     expect(maps[0].get("user:alice")).toBe("alice");
     expect(maps[0].get("user:carol")).toBe("carol");
     expect(maps[0].get("user:old")).toBe("旧成员");

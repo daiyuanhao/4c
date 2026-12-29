@@ -689,4 +689,151 @@ describe("chatInternalChatter", () => {
       }),
     ).toBeNull();
   });
+
+  it("folds other shared-group humans directing AIs in Message view while keeping local user, @all, and group_chat expanded", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const viewer = { localUserHandle: "ethanai" };
+
+    // 本机本人（user / user:<localUserHandle> 大小写不敏感）发出或发给本机本人、@all、公屏均保持展开
+    expect(
+      isInternalAgentChatter(msg("v1", "user", ["claude-1"], { dataExtra: { sg } }), viewer),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v2", "user:ethanai", ["claude-1"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v3", "user:EthanAI", ["claude-1"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v4", "claude-1", ["user:ethanai"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v5", "user:waterbang", ["user:ethanai"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(msg("v6", "user:waterbang", ["@all"], { dataExtra: { sg } }), viewer),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v7", "user:waterbang", ["claude-1"], { dataExtra: { sg, group_chat: true } }),
+        viewer,
+      ),
+    ).toBe(false);
+
+    // 其他真人单点指挥 AI、AI 回复其他真人均默认折叠
+    expect(
+      isInternalAgentChatter(
+        msg("f1", "user:waterbang", ["claude-1"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("f2", "claude-1", ["user:waterbang"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("f3", "user:waterbang", ["ethanai-developer"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(true);
+    expect(chatterSender(msg("f1", "user:waterbang", ["claude-1"]), new Map())).toBe("waterbang");
+
+    // 通用不折白名单保持不变（question / request_reply / delivery failure / streaming）
+    expect(
+      isInternalAgentChatter(
+        msg("w1", "user:waterbang", ["claude-1"], {
+          dataExtra: { sg, question: { prompt: "Confirm?" } },
+        }),
+        viewer,
+      ),
+    ).toBe(false);
+    const reqReply = msg("w2", "user:waterbang", ["claude-1"], {
+      dataExtra: { sg, message_mode: "request_reply" },
+    });
+    const streaming = msg("w3", "user:waterbang", ["claude-1"], {
+      _streaming: true,
+      dataExtra: { sg },
+    });
+    const failed = msg("w4", "user:waterbang", ["claude-1"], {
+      _web_model_delivery_status: { state: "failed" },
+      dataExtra: { sg },
+    });
+    const rows = collapseInternalAgentChatter(
+      [
+        msg("m1", "user:waterbang", ["claude-1"], { dataExtra: { sg } }),
+        msg("m2", "claude-1", ["user:waterbang"], { dataExtra: { sg } }),
+        reqReply,
+        streaming,
+        failed,
+        msg("m3", "user:ethanai", ["ethanai-developer"], { dataExtra: { sg } }),
+      ],
+      { enabled: true, localUserHandle: "ethanai" },
+    );
+    expect(rows.map((r) => r.id)).toEqual(["chatter:m1", "w2", "w3", "w4", "m3"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m2"]);
+  });
+
+  it("folds non-viewer traffic in direct actor view while keeping local user <-> actor, @all, and group_chat expanded", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const events = [
+      msg("a1", "user", ["ethanai-developer"], { dataExtra: { sg, text: "看下这个问题" } }),
+      msg("a2", "ethanai-developer", ["user:ethanai"], { dataExtra: { sg, text: "好的马上查" } }),
+      msg("a3", "user:waterbang", ["ethanai-developer"], {
+        dataExtra: { sg, text: "顺手帮我看下" },
+      }),
+      msg("a4", "ethanai-developer", ["user:waterbang"], { dataExtra: { sg, text: "收到已看" } }),
+      msg("a5", "claude-1", ["ethanai-developer"], { dataExtra: { sg, text: "同步下接口" } }),
+      msg("a6", "connect:peer1", ["ethanai-developer"], {
+        dataExtra: {
+          source_platform: "cccc_connect",
+          connect_message: { sender: { id: "user" } },
+          text: "远程人工转达",
+        },
+      }),
+      msg("a7", "user:waterbang", ["@all"], { dataExtra: { sg, text: "全员同步一下" } }),
+      msg("a8", "user:waterbang", [], { dataExtra: { sg, text: "默认给领班的旁路消息" } }),
+      msg("a9", "user:waterbang", ["ethanai-developer"], {
+        dataExtra: { sg, group_chat: true, text: "公屏讨论" },
+      }),
+    ];
+
+    const rows = collapseInternalAgentChatter(events, {
+      enabled: true,
+      localUserHandle: "ethanai",
+      directActorId: "ethanai-developer",
+    });
+    expect(rows.map((r) => r.id)).toEqual(["a1", "a2", "chatter:a3", "a7", "a8", "a9"]);
+    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["a3", "a4", "a5", "a6"]);
+    // 单条旁路（a8）复用单条单层折叠
+    expect(rows[4]._chatterGroup).toBeUndefined();
+    expect(rows[4]._chatterMember).toEqual({ key: "detail:a8", open: false, solo: true });
+  });
+
+  it("falls back conservatively without folding user:* senders when localUserHandle is unavailable", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const otherHumanMsg = msg("u1", "user:waterbang", ["ethanai-developer"], { dataExtra: { sg } });
+    expect(isInternalAgentChatter(otherHumanMsg)).toBe(false);
+    expect(isInternalAgentChatter(otherHumanMsg, { localUserHandle: "" })).toBe(false);
+    expect(
+      isInternalAgentChatter(otherHumanMsg, {
+        localUserHandle: undefined,
+        directActorId: "ethanai-developer",
+      }),
+    ).toBe(false);
+  });
 });

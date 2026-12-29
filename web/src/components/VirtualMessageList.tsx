@@ -182,6 +182,14 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     }
     return ids;
   }, [highlightEventId, initialScrollAnchorId, initialScrollTargetId, pendingReplyRevealId]);
+  const {
+    messageTextById,
+    agentStateById,
+    actorById,
+    displayNameMap,
+    sharedNames,
+    localUserHandle,
+  } = useVirtualMessageMetadata(messages, actors, agentStates, groupId);
   // Message ordering is resolved upstream in useChatTab; internal agent chatter
   // folds in place while metadata reads raw messages so reply quotes never break.
   const displayMessages = useMemo(
@@ -191,11 +199,19 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         choices,
         deliveryById: webModelDeliveryStatusByEventId,
         keepVisibleIds,
+        localUserHandle,
+        directActorId: directMemberId,
       }),
-    [collapseInternalChatter, choices, keepVisibleIds, messages, webModelDeliveryStatusByEventId],
+    [
+      collapseInternalChatter,
+      choices,
+      directMemberId,
+      keepVisibleIds,
+      localUserHandle,
+      messages,
+      webModelDeliveryStatusByEventId,
+    ],
   );
-  const { messageTextById, agentStateById, actorById, displayNameMap, sharedNames } =
-    useVirtualMessageMetadata(messages, actors, agentStates, groupId);
   // Disclosure only changes the visible rows. Switching list implementations on
   // the same click would discard the reader's viewport and the focused header.
   const shouldVirtualize = shouldUseVirtualizedMessageList(messages.length);
