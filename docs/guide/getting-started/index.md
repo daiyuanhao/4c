@@ -1,19 +1,19 @@
 # Getting Started
 
-Choose the [Mac desktop app](#mac-desktop) for Apple Silicon or [install the CLI and Web UI](#website-installer-recommended) on macOS, Linux or Windows. Already using 4C? [Check for updates](#update-the-cli-and-web-ui) or [see what’s new in v0.5.4](/release/v0.5.4_release_notes).
+Choose the [Mac desktop app](#mac-desktop) for Apple Silicon or [install the CLI and Web UI](#website-installer-recommended) on macOS, Linux or Windows. Already using 4C? [Check for updates](#update-the-cli-and-web-ui) or [see what’s new in v0.5.5](/release/v0.5.5_release_notes).
 
 ## Mac desktop
 
-[Download 4C v0.5.4 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.4/4C_0.5.4_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. The desktop app has its own release schedule. This DMG is signed with Developer ID and notarized by Apple.
+[Download 4C v0.5.5 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. The desktop app has its own release schedule. This DMG is signed with Developer ID and notarized by Apple.
 
 1. Open the DMG and drag **4C.app** to **Applications**.
 2. Open **4C** and [create your first group](./web#_2-create-a-group). To add another server, choose **主机 → 添加主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts.
 
 ::: details Verify the Mac download
-Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.4/4C_0.5.4_aarch64.dmg.sha256) next to the DMG. Before opening it, run this command in that folder and check for `OK`.
+Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg.sha256) next to the DMG. Before opening it, run this command in that folder and check for `OK`.
 
 ```sh
-shasum -a 256 -c 4C_0.5.4_aarch64.dmg.sha256
+shasum -a 256 -c 4C_0.5.5_aarch64.dmg.sha256
 ```
 :::
 
@@ -157,13 +157,13 @@ shows which `cccc` your PATH selects and any conflicting commands.
 The installer skips prereleases. If it cannot determine the latest release, it stops.
 
 ::: details Install a specific version
-Check that the [v0.5.4 release](https://github.com/dweb-channel/4c/releases/tag/v0.5.4) lists your platform archive and `SHA256SUMS` before pinning that version. On macOS or Linux, set `CCCC_VERSION` for the installer process.
+Check that the [v0.5.5 release](https://github.com/dweb-channel/4c/releases/tag/v0.5.5) lists your platform archive and `SHA256SUMS` before pinning that version. On macOS or Linux, set `CCCC_VERSION` for the installer process.
 
 ```bash
-curl -fsSL https://dweb-channel.github.io/4c/install.sh | CCCC_VERSION=0.5.4 sh
+curl -fsSL https://dweb-channel.github.io/4c/install.sh | CCCC_VERSION=0.5.5 sh
 ```
 
-On Windows, set `$env:CCCC_VERSION` to `0.5.4` before running the installer. Remove it from the session with `Remove-Item Env:CCCC_VERSION` when you finish.
+On Windows, set `$env:CCCC_VERSION` to `0.5.5` before running the installer. Remove it from the session with `Remove-Item Env:CCCC_VERSION` when you finish.
 :::
 
 ### Update the CLI and Web UI
