@@ -259,6 +259,12 @@ messages. If sending scrolls you there, the count clears as usual.
 Each Group remembers its usual view and terminal page in this browser, including after a
 page reload. Switching views keeps the draft, recipients, attachments and message reading position.
 
+If a terminal panel fails to load after a connection interruption or host update,
+**Retry panel** makes one more request for the panel. If you have unsaved edits,
+drafts or an upload in progress, the page stays open. Choose **Back to messages**
+to finish your work, then reopen the terminal. If the host replaced the old page
+files, **Refresh Page** loads the current version.
+
 The terminal view shows up to four agents per page, in the Group's existing order: a 2×2 grid
 when the work area is at least 1121 pixels wide and 721 pixels tall, two side by side when it is
 wide enough but shorter, and one agent per page in narrow areas. On a desktop Group with at least

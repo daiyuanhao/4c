@@ -1,9 +1,17 @@
-import { lazy, memo, Suspense, type ReactNode } from "react";
+import { lazy, memo, Suspense, useContext, type ReactNode } from "react";
+import { retryTerminalImport, TerminalRetry } from "./chat/terminalRetry";
 import { useTranslation } from "react-i18next";
 import { Actor, AgentState } from "../types";
 
-const LazyAgentTab = lazy(() =>
+const AgentPanel = lazy(() =>
   import("../components/AgentTab").then((m) => ({ default: m.AgentTab })),
+);
+const retry = import.meta.glob<typeof import("../components/AgentTab")>(
+  "../components/AgentTab.tsx",
+  { query: "?retry" },
+);
+const RetryAgentPanel = lazy(() =>
+  retryTerminalImport(retry["../components/AgentTab.tsx"]).then((m) => ({ default: m.AgentTab })),
 );
 
 export interface ActorTabProps {
@@ -59,6 +67,7 @@ export const ActorTab = memo(function ActorTab({
   onStatusChange,
 }: ActorTabProps) {
   const { t } = useTranslation("actors");
+  const LazyAgentTab = useContext(TerminalRetry) ? RetryAgentPanel : AgentPanel;
 
   if (!actor) {
     return (

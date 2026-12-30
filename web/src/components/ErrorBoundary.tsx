@@ -2,10 +2,12 @@ import React, { Component, ErrorInfo, ReactNode } from "react";
 import i18n from "../i18n";
 import { buttonVariants } from "./ui/button-variants";
 import { reloadPage } from "../features/connect/reloadPage";
+import { isDynamicImportError } from "../utils/vitePreloadRecovery";
 
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  renderImportError?: (retry: () => void) => ReactNode;
   /** The child renders a modal outside normal page flow. */
   overlay?: boolean;
   /** Called before clearing the error so callers can reset cached lazy loaders. */
@@ -51,6 +53,9 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       if (this.props.fallback) {
         return this.props.fallback;
+      }
+      if (this.props.renderImportError && isDynamicImportError(this.state.error)) {
+        return this.props.renderImportError(this.handleReset);
       }
 
       // Theme tokens and the app's own keys, so the page reads in either theme.

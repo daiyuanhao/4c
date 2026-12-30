@@ -14,18 +14,17 @@ export function hasUnsavedPageWork(): boolean {
   );
 }
 
+export function hasWorkAtRiskOnReload(): boolean {
+  return hasUnsavedPageWork() || !!usePendingPageWork.getState().hasUnsentReply?.();
+}
+
 /**
  * The reload CCCC starts by itself to load a newer build after one of its modules failed to load,
  * at most once per cooldown. It waits while the page holds work a reload would discard: the part
  * that failed shows its own error, and the user reloads after saving. Returns whether it reloads.
  */
 export function reloadForNewBuild(storage?: Storage, now: number = Date.now()): boolean {
-  if (
-    hasUnsavedPageWork() ||
-    usePendingPageWork.getState().hasUnsentReply?.() ||
-    !claimVitePreloadReload(storage, now)
-  )
-    return false;
+  if (hasWorkAtRiskOnReload() || !claimVitePreloadReload(storage, now)) return false;
   reloadPage();
   return true;
 }

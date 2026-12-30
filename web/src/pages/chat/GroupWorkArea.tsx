@@ -3,11 +3,13 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -17,7 +19,8 @@ import type { Actor } from "../../types";
 import { useUIStore } from "../../stores";
 import { getChatSession } from "../../stores/useUIStore";
 import { getTaskView, useTaskViewStore } from "../../features/taskView/taskViewStore";
-import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { TerminalPaneBoundary } from "./TerminalPaneBoundary";
+import { retryTerminalImport, TerminalRetry } from "./terminalRetry";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../components/Icons";
 import { framedTouchIconKey, framedTouchTextKey } from "../../components/ui/toolbarKey";
 import {
@@ -41,17 +44,35 @@ import {
   getTerminalProgramReport,
   isUnmanagedTerminalRunning,
 } from "../../utils/terminalProgramStatus";
-const GroupTerminalPane = lazy(() =>
-  import("../../features/groupTerminal/GroupTerminalPane").then((module) => ({
-    default: module.GroupTerminalPane,
-  })),
-);
 import {
   GROUP_TERMINAL_TAB,
   useGroupTerminalAvailable,
 } from "../../features/groupTerminal/groupTerminalAccess";
 import { useGroupTerminal } from "../../features/groupTerminal/groupTerminalStore";
 export type { RuntimeActorView, RuntimeActorRenderer } from "./useRetainedRuntimeActors";
+
+const GroupPanel = lazy(() =>
+  import("../../features/groupTerminal/GroupTerminalPane").then((module) => ({
+    default: module.GroupTerminalPane,
+  })),
+);
+const retryGroup = import.meta.glob<
+  typeof import("../../features/groupTerminal/GroupTerminalPane")
+>("../../features/groupTerminal/GroupTerminalPane.tsx", { query: "?retry" });
+const RetryGroupPanel = lazy(() =>
+  retryTerminalImport(retryGroup["../../features/groupTerminal/GroupTerminalPane.tsx"]).then(
+    (module) => ({ default: module.GroupTerminalPane }),
+  ),
+);
+
+function GroupTerminalPane(props: ComponentProps<typeof GroupPanel>) {
+  const Pane = useContext(TerminalRetry) ? RetryGroupPanel : GroupPanel;
+  return (
+    <Suspense fallback={null}>
+      <Pane {...props} />
+    </Suspense>
+  );
+}
 // How long a revealed pane keeps its frame.
 const REVEAL_FRAME_MS = 1200;
 // Focus inside these stays where it is when a reveal arrives: someone typing, in a terminal
@@ -765,7 +786,7 @@ export function GroupWorkArea({
                 aria-hidden={!visible || undefined}
               >
                 <div className={`${PANE_BODY} ${visible ? "" : "hidden"}`}>
-                  <ErrorBoundary>
+                  <TerminalPaneBoundary groupId={entry.groupId} visible={visible}>
                     {cloneElement(entry.element, {
                       isVisible: visible,
                       density: shown && roomyPanes ? "full" : "compact",
@@ -776,7 +797,7 @@ export function GroupWorkArea({
                       onPage: shown ? pageBy : undefined,
                       ...layoutKeys(actorId, shown),
                     })}
-                  </ErrorBoundary>
+                  </TerminalPaneBoundary>
                   {framed && visible ? <RevealFrame key={revealed.nonce} /> : null}
                 </div>
               </div>
@@ -803,28 +824,26 @@ export function GroupWorkArea({
                     aria-hidden={!visible || undefined}
                   >
                     <div className={`${PANE_BODY} ${visible ? "" : "hidden"}`}>
-                      <ErrorBoundary>
-                        <Suspense fallback={null}>
-                          <GroupTerminalPane
-                            groupId={groupId}
-                            titleId={titleId}
-                            isVisible={visible}
-                            density={shown && roomyPanes ? "full" : "compact"}
-                            navigation={undefined}
-                            onPage={shown ? pageBy : undefined}
-                            onMaximize={keys.onMaximize}
-                            onRestoreLayout={keys.onRestoreLayout}
-                            restoreLayout={keys.restoreLayout}
-                            onDismissPane={
-                              terminalRequested && !terminalRunning
-                                ? () => forgetTerminalRequest(groupId)
-                                : undefined
-                            }
-                            members={actors}
-                            keyboardFocus={!isSmallScreen}
-                          />
-                        </Suspense>
-                      </ErrorBoundary>
+                      <TerminalPaneBoundary groupId={groupId} visible={visible}>
+                        <GroupTerminalPane
+                          groupId={groupId}
+                          titleId={titleId}
+                          isVisible={visible}
+                          density={shown && roomyPanes ? "full" : "compact"}
+                          navigation={undefined}
+                          onPage={shown ? pageBy : undefined}
+                          onMaximize={keys.onMaximize}
+                          onRestoreLayout={keys.onRestoreLayout}
+                          restoreLayout={keys.restoreLayout}
+                          onDismissPane={
+                            terminalRequested && !terminalRunning
+                              ? () => forgetTerminalRequest(groupId)
+                              : undefined
+                          }
+                          members={actors}
+                          keyboardFocus={!isSmallScreen}
+                        />
+                      </TerminalPaneBoundary>
                       {framed && visible ? <RevealFrame key={revealed.nonce} /> : null}
                     </div>
                   </div>
