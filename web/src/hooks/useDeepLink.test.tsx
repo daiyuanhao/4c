@@ -306,6 +306,64 @@ async function mountEditingPage() {
   return { click, selected: () => selected, select, groups, message, error, dialog };
 }
 
+function hostJump(groupId: string, eventId = "") {
+  return !window.dispatchEvent(
+    new CustomEvent("cccc:open-chat", { detail: { groupId, eventId }, cancelable: true }),
+  );
+}
+
+it("does not accept native links in a browser or through a page without the app bridge", async () => {
+  const page = await mountEditingPage();
+  expect(hostJump("b", "target")).toBe(false);
+  expect(page.selected()).toBe("a");
+  expect(page.message).not.toHaveBeenCalled();
+});
+
+it("opens native group and message links in the current workspace and keeps editor guards", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { ccccWorkspaceReady: { postMessage: vi.fn() } } });
+  const original = useUIStore.getState();
+  try {
+    const page = await mountEditingPage();
+    expect(hostJump("")).toBe(false);
+    const historyLength = window.history.length;
+    expect(hostJump("b", "invalid\n")).toBe(false);
+    useUIStore.setState({ isSmallScreen: true, sidebarOpen: true, activeTab: "settings" });
+    await act(async () => {
+      expect(hostJump("b")).toBe(true);
+    });
+    expect(page.selected()).toBe("b");
+    expect(location.search).toBe("?group=b");
+    expect(window.history.length).toBe(historyLength + 1);
+    expect(useUIStore.getState().activeTab).toBe("chat");
+    expect(useUIStore.getState().sidebarOpen).toBe(false);
+    expect(page.message).not.toHaveBeenCalled();
+    expect(apiJson).not.toHaveBeenCalled();
+    await act(async () => useModalStore.getState().openModal("settings"));
+    await act(async () => {
+      expect(hostJump("a", "old")).toBe(true);
+      expect(hostJump("a", "latest")).toBe(true);
+    });
+    expect(page.message).not.toHaveBeenCalled();
+    await act(async () => useModalStore.getState().closeModal("settings"));
+    expect(page.message).toHaveBeenCalledExactlyOnceWith("a", "latest", { mode: "go" });
+    const owner = Symbol("draft");
+    setWorkspaceDirty(owner, true);
+    await act(async () => {
+      expect(hostJump("b")).toBe(true);
+    });
+    expect(page.selected()).toBe("a");
+    expect(useWorkspaceNavigation.getState().pending).toBeTruthy();
+    await act(async () => finishWorkspaceNavigation(false));
+    expect(page.selected()).toBe("a");
+    expect(location.search).toBe("?group=a");
+    await act(async () => root.render(null));
+    expect(hostJump("b")).toBe(false);
+  } finally {
+    useUIStore.setState(original, true);
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(["settings", "groupEdit", "addActor", "editActor"] as const)(
   "keeps Save in its original Group until %s closes, then opens the notification",
   async (editor) => {

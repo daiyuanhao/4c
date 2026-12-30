@@ -231,7 +231,9 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                 instance.webView.isHidden = hostId != activeHost.hostId && !instance.isCapturing
             }
             if didSwitchHost { containerView?.bringSubviewToFront(activeInstance.webView) }
-            if didSwitchHost, UIApplication.shared.applicationState != .background {
+            let destination = view.target.flatMap { $0.hostId == activeHost.hostId ? $0 : nil }
+            let hasNewDestination = destination.map { $0.nonce != activeInstance.lastLoadedNonce } ?? false
+            if didSwitchHost, !hasNewDestination, UIApplication.shared.applicationState != .background {
                 reloadIfNeeded(activeInstance)
             }
 
@@ -244,7 +246,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             )
 
             // 5. 若有针对当前主机的新显式导航目标（群聊深链或一次性登录链接），则加载之
-            if let target = view.target, target.hostId == activeHost.hostId {
+            if let target = destination {
                 loadIfNeeded(target: target, in: activeInstance)
             }
 
@@ -452,7 +454,6 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                     guard !image.isBlank, let data = image.jpegData(compressionQuality: 0.7) else { return }
                     try? store.save(data, hostId: hostId, scheme: scheme)
                 }.value
-                WebWorkspaceCoverImage.release()
                 // 写入期间主机可能已被移除
                 if !self.parent.validHostIds.contains(hostId) {
                     store.remove(hostId: hostId)
@@ -571,13 +572,46 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         private func loadIfNeeded(target: WebWorkspaceTarget, in instance: HostedWebInstance) {
             guard instance.lastLoadedNonce != target.nonce else { return }
             instance.lastLoadedNonce = target.nonce
+            let ready = instance.paint.isReady && instance.lastErrorMessage == nil && !instance.needsReload
+            // A new target replaces any pending reload of the previous page.
+            instance.needsReload = false
             instance.lastErrorMessage = nil
             if currentActiveHostId == instance.hostId, parent.loadErrorMessage != nil {
                 Task { @MainActor [weak self] in
                     self?.parent.loadErrorMessage = nil
                 }
             }
-            instance.webView.load(URLRequest(url: target.url))
+            let webView = instance.webView
+            guard ready, !webView.isLoading, let current = webView.url, let workspace = instance.host.webWorkspaceURL(),
+                  let jump = instance.host.webWorkspaceJump(from: current, to: target.url)
+            else {
+                webView.load(URLRequest(url: target.url))
+                return
+            }
+            // The page acknowledges synchronously once it owns the navigation.
+            // Only pass opaque IDs. Check the top document again at execution time.
+            let navigation = instance.paint.navigation
+            webView.callAsyncJavaScript(
+                """
+                const destination = new URL(workspace);
+                if (window !== top || location.origin !== destination.origin ||
+                    location.pathname !== destination.pathname) return false;
+                return !window.dispatchEvent(new CustomEvent("cccc:open-chat", {
+                    detail: { groupId, eventId }, cancelable: true
+                }));
+                """,
+                arguments: ["workspace": workspace.absoluteString, "groupId": jump.group, "eventId": jump.event],
+                in: nil, in: .page
+            ) { [weak self, weak instance] result in
+                if case .success(let handled as Bool) = result, handled { return }
+                // Older hosts do not have the listener. Never let a late fallback
+                // replace a newer tap, another host, or a page the user just opened.
+                guard let self, let instance, self.instances[target.hostId] === instance,
+                      self.currentActiveHostId == target.hostId, self.parent.target?.nonce == target.nonce,
+                      instance.lastLoadedNonce == target.nonce, instance.paint.navigation == navigation,
+                      !instance.webView.isLoading, instance.webView.url == current else { return }
+                instance.webView.load(URLRequest(url: target.url))
+            }
         }
 
         private func handle(command: WebNavigationCommand, in instance: HostedWebInstance) {

@@ -13,6 +13,24 @@ function getWorkspaceReadyHandler(): WorkspaceReadyHandler | null {
   return handler && typeof handler.postMessage === "function" ? handler : null;
 }
 
+/** A live iOS workspace can take a chat link without reloading the document.
+ * Receipt means the normal navigation queue owns it, including any edit prompt. */
+export function onHostChatLink(open: (groupId: string, eventId: string) => void) {
+  if (!getWorkspaceReadyHandler() || window.top !== window) return;
+  const receive = (event: Event) => {
+    if (!(event instanceof CustomEvent) || !event.cancelable) return;
+    const { groupId, eventId } = event.detail ?? {};
+    if (typeof groupId !== "string" || typeof eventId !== "string" || !groupId.trim()) return;
+    if (groupId.length > 256 || eventId.length > 256) return;
+    if (Array.from(groupId + eventId).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
+      return;
+    open(groupId.trim(), eventId.trim());
+    event.preventDefault();
+  };
+  window.addEventListener("cccc:open-chat", receive);
+  return () => window.removeEventListener("cccc:open-chat", receive);
+}
+
 function dispatchHostWorkspaceReady(): void {
   if (workspaceReadyNotified) return;
   workspaceReadyNotified = true;

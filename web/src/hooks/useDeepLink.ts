@@ -7,7 +7,12 @@ import { useTranslation } from "react-i18next";
 import type { GroupMeta } from "../types";
 import { apiJson } from "../services/api/base";
 import { refreshGroupsInFlight, type ChatWindowOptions } from "../stores/groupStoreCore";
-import { selectMessageUrlGroup } from "../stores/chatMessageNavigation";
+import {
+  pushHostGroup,
+  revealMessageConversation,
+  selectMessageUrlGroup,
+} from "../stores/chatMessageNavigation";
+import { onHostChatLink } from "../utils/hostReady";
 import { isTransientApiFailure } from "../utils/transientApiFailure";
 import { hasGroupEditor, useModalStore } from "../stores/useModalStore";
 import { useUIStore } from "../stores/useUIStore";
@@ -23,7 +28,8 @@ import {
   startMessageWindowRequest,
 } from "../features/pushNotifications/messageJumpTrace";
 
-type PendingClick = PushMessageTarget & { heldIn?: string; version: number; recheck?: boolean };
+type ChatLink = PushMessageTarget & { fromHost?: boolean };
+type PendingClick = ChatLink & { heldIn?: string; version: number; recheck?: boolean };
 
 interface UseDeepLinkOptions {
   /** List of available groups */
@@ -192,9 +198,16 @@ export function useDeepLink({
   }, [startTrace]);
 
   const queueClick = useCallback(
-    (target: PushMessageTarget, retry = false) => {
+    (target: ChatLink, retry = false) => {
       clearJumpNotice();
-      startTrace(target.groupId, target.eventId, retry ? "retry" : "worker", target.startedAt);
+      if (target.eventId)
+        startTrace(
+          target.groupId,
+          target.eventId,
+          retry ? "retry" : target.fromHost ? "url" : "worker",
+          target.startedAt,
+        );
+      else cancelMessageJumpTrace();
       messageRequestRef.current += 1;
       deepLinkRef.current = null;
       setUrlLookupGroup(null);
@@ -214,6 +227,14 @@ export function useDeepLink({
   // that one can switch Groups or request the old message at once, which taking the
   // click afterwards could not undo.
   useEffect(() => onPushTarget(queueClick), [queueClick]);
+
+  useEffect(
+    () =>
+      onHostChatLink((groupId, eventId) =>
+        queueClick({ groupId, eventId, deadline: Date.now(), fromHost: true }),
+      ),
+    [queueClick],
+  );
 
   // Keep just the latest click while the user finishes editing. Never change
   // the destination of Save or apply an old click after a forced Group change.
@@ -404,7 +425,15 @@ export function useDeepLink({
         onAction: () => {
           if (lookupVersionRef.current !== version || useUIStore.getState().notice !== notice)
             return;
-          queueClick({ groupId, eventId: pushTarget.eventId, deadline: Date.now() }, true);
+          queueClick(
+            {
+              groupId,
+              eventId: pushTarget.eventId,
+              deadline: Date.now(),
+              fromHost: pushTarget.fromHost,
+            },
+            true,
+          );
         },
       };
       jumpNoticeRef.current = { groupId: null, notice };
@@ -508,7 +537,15 @@ export function useDeepLink({
         showError(t("notifications.groupNotFound", { groupId: pushTarget.groupId }));
         return;
       }
-      navigateToMessage(pushTarget.groupId, pushTarget.eventId);
+      if (pushTarget.fromHost) pushHostGroup(pushTarget.groupId);
+      if (pushTarget.eventId) {
+        navigateToMessage(pushTarget.groupId, pushTarget.eventId);
+      } else {
+        // Native group shortcuts have no message to fetch. Reveal chat even
+        // when the target is already selected behind a sheet or a mobile panel.
+        selectGroup(pushTarget.groupId);
+        revealMessageConversation(pushTarget.groupId, true);
+      }
     });
     // Another click may already be queued between rendering this target
     // and running its effect. Only consume the target we handled.
@@ -517,6 +554,7 @@ export function useDeepLink({
     getGroupsSnapshot,
     groups,
     navigateToMessage,
+    selectGroup,
     pendingNavigation,
     pushTarget,
     setGroups,

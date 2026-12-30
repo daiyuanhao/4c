@@ -64,7 +64,20 @@ export function showMessageWindowInUrl(groupId: string, eventId: string): void {
   setMessageUrl(new URL(window.location.href), groupId, eventId);
 }
 
-function setMessageUrl(url: URL, groupId: string, eventId?: string): void {
+/** A handoff from native UI used to load a new document. Keep its Back entry
+ * when moving between groups. Leaving Chet already creates one of its own. */
+export function pushHostGroup(groupId: string): void {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("chet") || url.searchParams.get("group") === groupId) return;
+  setMessageUrl(url, groupId, undefined, "push");
+}
+
+function setMessageUrl(
+  url: URL,
+  groupId: string,
+  eventId?: string,
+  mode: "replace" | "push" = "replace",
+): void {
   url.searchParams.set("group", groupId);
   if (eventId) {
     url.searchParams.set("event", eventId);
@@ -73,6 +86,8 @@ function setMessageUrl(url: URL, groupId: string, eventId?: string): void {
     url.searchParams.delete("event");
     url.searchParams.delete("tab");
   }
-  if (url.href !== window.location.href)
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  if (url.href === window.location.href) return;
+  const target = url.pathname + url.search + url.hash;
+  if (mode === "push") window.history.pushState(window.history.state, "", target);
+  else window.history.replaceState(window.history.state, "", target);
 }

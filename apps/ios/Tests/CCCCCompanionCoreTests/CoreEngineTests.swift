@@ -1098,6 +1098,30 @@ struct CoreEngineTests {
         #expect(!store.needsYouRows.contains(where: { $0.id == row.id }))
     }
 
+    @Test("A painted workspace accepts only its own canonical chat targets")
+    func webWorkspaceJumpBoundaries() throws {
+        let host = HostRecord(hostId: "studio", displayName: "Studio",
+            baseURL: URL(string: "https://example.test/team/")!, hostPublicKey: "fixture",
+            deviceId: "device", deviceName: "iPhone", scopes: [.read])
+        let current = try #require(host.webWorkspaceURL(groupId: "first"))
+        let group = try #require(host.webWorkspaceURL(groupId: "next"))
+        let message = try #require(host.webWorkspaceURL(groupId: "next", eventId: "item&3"))
+        let jump = try #require(host.webWorkspaceJump(from: current, to: message))
+        #expect(jump.group == "next")
+        #expect(jump.event == "item&3")
+        #expect(host.webWorkspaceJump(from: current, to: group)?.event == "")
+        for other in ["https://elsewhere.test/team/ui/", "https://example.test:444/team/ui/",
+                      "https://example.test/other/ui/", "https://example.test/team/login"] {
+            #expect(host.webWorkspaceJump(from: URL(string: other)!, to: message) == nil)
+        }
+        for other in ["https://example.test/team/ui/", "https://example.test/api/v1/web_access/exchange",
+                      "https://elsewhere.test/team/ui/?group=next&tab=chat",
+                      group.absoluteString + "&extra=1", group.absoluteString + "&group=another",
+                      message.absoluteString + "#ignored"] {
+            #expect(host.webWorkspaceJump(from: current, to: URL(string: other)!) == nil)
+        }
+    }
+
     @Test("HostRecord builds Web workspace deep links and enforces origin & relay-only boundaries")
     func hostWebWorkspaceURLAndOriginChecks() throws {
         let tunnelHost = HostRecord(

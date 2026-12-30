@@ -18,6 +18,7 @@ Strict companion boundary: no daemon, no local agent runtime, and no transcript 
   - The notification extension refreshes only the named host. It adds cached active counts from other paired hosts to the badge. If any required cache is unavailable, the app keeps its last badge until the next full refresh.
   - A confirmed five-hour usage limit shows its reset time in the phone's time zone. Members in the same Group with the same reset time share one notification, with a separate row for each member. Managed agents on an updated host hold new automatic deliveries until reset or session recovery. Already attempted turns are not replayed. Ambiguous errors and generic rate limits do not start a five-hour pause. If a legacy reset time occurs twice during a daylight saving change, the app shows the original alert instead of guessing a reset time.
   - Group shortcuts and filters follow each host’s archive list in the embedded web workspace on this iPhone. Restoring a group brings it back the next time the inbox opens. Pending actions and notifications remain available for archived groups.
+  - On an updated host, a Group shortcut or message link from the inbox or a Chet briefing uses the open workspace on that host. The page handles the switch, including any unsaved edits. First visits, one-time login links and older hosts still use normal page navigation. The app reads and decodes the saved cover image off the main thread.
   - One-tap Approve/Deny, quick choice chips, typed or dictated replies, and on-demand group context. Dictation may send audio to Apple for speech recognition.
   - AVFoundation QR pairing scanner (auto-reads reachable `base_url` from QR with optional override), host & scope management with isolated single-host revocation, Face ID/Touch ID lock (`LocalAuthentication`), APNs wake-only + interactive notifications (`NEEDS_YOU_APPROVAL` / `NEEDS_YOU_REPLY`) + badge count sync, WidgetKit & ActivityKit Live Activity views.
 - **`CCCCCompanion.xcodeproj`**:
@@ -116,6 +117,14 @@ xcodebuild -project apps/ios/CCCCCompanion.xcodeproj \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
+
+### Check workspace navigation on iPhone
+
+Open a Group once, then use inbox shortcuts to visit another Group and a
+specific message. In Web Inspector, confirm the same document stays loaded,
+the selected Group matches each link and Back returns to the previous Group.
+With an unsaved edit open, cancel the switch and verify the edit is intact.
+Repeat with an older host and check that the original link still opens.
 
 ### Check message layout on iPhone
 

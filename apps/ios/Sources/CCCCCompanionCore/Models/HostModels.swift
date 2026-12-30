@@ -159,6 +159,22 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
         return components.url
     }
 
+    /// Only the exact chat links this app generates may reuse the open workspace.
+    /// Login exchanges and other paths, including other installations on the same host,
+    /// must still go through WebKit navigation.
+    public func webWorkspaceJump(from current: URL, to target: URL) -> (group: String, event: String)? {
+        guard let home = webWorkspaceURL(),
+              isSameOrigin(as: current), current.user == nil, current.password == nil,
+              current.path == home.path,
+              let query = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems,
+              let group = query.first(where: { $0.name == "group" })?.value,
+              !group.isEmpty else { return nil }
+        let event = query.first(where: { $0.name == "event" })?.value ?? ""
+        guard let canonical = webWorkspaceURL(groupId: group, eventId: event),
+              canonical.absoluteString == target.absoluteString else { return nil }
+        return (group, event)
+    }
+
     /// 判断目标 URL 是否与当前主机同源（同 scheme + host + 有效端口），用于区分 WebView 内跳转与系统浏览器外链。
     public func isSameOrigin(as candidate: URL) -> Bool {
         guard let lhsScheme = baseURL.scheme?.lowercased(),

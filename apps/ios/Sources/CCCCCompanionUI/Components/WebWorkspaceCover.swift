@@ -4,24 +4,18 @@ import SwiftUI
 #if os(iOS)
 import UIKit
 
-/// 盖着网页期间使用的上次画面。只留最近一张在内存里，揭开后释放。
-@MainActor
-enum WebWorkspaceCoverImage {
-    private static var cached: (url: URL, image: UIImage)?
+private struct CoverSource: Equatable, Sendable {
+    let hostId: String
+    let scheme: SolarColorScheme
+    let scale: CGFloat
 
-    static func image(hostId: String, scheme: SolarColorScheme, scale: CGFloat) -> UIImage? {
-        let store = WebWorkspaceSnapshotStore()
-        let url = store.fileURL(hostId: hostId, scheme: scheme)
-        if let cached, cached.url == url { return cached.image }
-        guard let data = store.load(hostId: hostId, scheme: scheme),
-              let image = UIImage(data: data, scale: scale)
-        else { return nil }
-        cached = (url, image)
-        return image
-    }
-
-    static func release() {
-        cached = nil
+    // A missing snapshot is a normal cold start. Do not retry from every layout pass.
+    func load() async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let data = WebWorkspaceSnapshotStore().load(hostId: hostId, scheme: scheme),
+                  let image = UIImage(data: data, scale: scale) else { return nil }
+            return image.preparingForDisplay() ?? image
+        }.value
     }
 }
 
@@ -58,6 +52,12 @@ struct WebWorkspaceCover: View {
     @Environment(\.displayScale) private var displayScale
     @State private var isSlow = false
     @State private var attempt = 0
+    #if os(iOS)
+    @State private var cover: (source: CoverSource, image: UIImage)?
+    private var source: CoverSource {
+        CoverSource(hostId: host.hostId, scheme: colorScheme == .dark ? .dark : .light, scale: displayScale)
+    }
+    #endif
 
     var body: some View {
         GeometryReader { proxy in
@@ -93,20 +93,23 @@ struct WebWorkspaceCover: View {
             isSlow = true
         }
         #if os(iOS)
-        .onDisappear { WebWorkspaceCoverImage.release() }
+        .task(id: source) {
+            let request = source
+            let image = await request.load()
+            guard !Task.isCancelled else { return }
+            cover = image.map { (request, $0) }
+        }
+        .onDisappear { cover = nil }
         #endif
     }
 
     #if os(iOS)
     /// 转屏、分屏或折叠后宽度变了，旧画面会对不上，改用骨架。
     private func snapshot(fitting size: CGSize) -> UIImage? {
-        guard let image = WebWorkspaceCoverImage.image(
-            hostId: host.hostId,
-            scheme: colorScheme == .dark ? .dark : .light,
-            scale: displayScale
-        ), abs(image.size.width - size.width) < 1, abs(image.size.height - size.height) < 60
+        guard let cover, cover.source == source,
+              abs(cover.image.size.width - size.width) < 1, abs(cover.image.size.height - size.height) < 60
         else { return nil }
-        return image
+        return cover.image
     }
     #endif
 
