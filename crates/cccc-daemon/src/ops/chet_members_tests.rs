@@ -376,3 +376,27 @@ fn agent_message_deliver_counts_toward_chet_cap_and_blocks_without_claiming() {
     );
     assert!(waits(&f.home, &f.group_id, actor));
 }
+
+#[test]
+fn a_group_stays_unshared_when_its_chets_could_not_be_reset() {
+    let f = fixture();
+    let ops = f.chet("Ops");
+    f.call(
+        "chet_member_add",
+        json!({"by":"user","chet":ops,"title":"Ops"}),
+    )
+    .expect("add");
+    let records = f.home.root().join("state/chets/members.json");
+    let kept = std::fs::read(&records).expect("records");
+    std::fs::write(&records, "broken").expect("break");
+    let share = || f.call("shared_group_share", json!({"by":"user"}));
+    let shared = || {
+        cccc_core::shared_group::SharedGroupStore::for_local(&f.home, &f.group_id)
+            .expect("store")
+            .is_some()
+    };
+    assert!(share().is_err() && !shared());
+    std::fs::write(&records, kept).expect("repair");
+    share().expect("share");
+    assert!(shared());
+}
