@@ -157,15 +157,10 @@ it("renders sent image and file attachments, opens image lightbox, jumps to link
     ),
   );
 
-  // Local group chip is clickable and jumps to the group; deleted group is static.
-  const alphaChip = host.querySelector<HTMLButtonElement>('button[data-chet-group-chip="g_alpha"]');
-  expect(alphaChip).not.toBeNull();
-  await act(async () => alphaChip!.click());
-  expect(onOpenGroup).toHaveBeenCalledWith("g_alpha");
-  expect(host.querySelector('button[data-chet-group-chip="g_gone"]')).toBeNull();
-  expect(host.querySelector('span[data-chet-group-chip="g_gone"]')?.textContent).toContain(
-    "Deleted",
-  );
+  // User message bubbles no longer render redundant linked-group chips below the text.
+  expect(host.querySelector("[data-chet-request-groups]")).toBeNull();
+  expect(host.querySelector("[data-chet-group-chip]")).toBeNull();
+  expect(onOpenGroup).not.toHaveBeenCalled();
 
   // Legacy context still renders on older records.
   expect(host.textContent).toContain("older message");

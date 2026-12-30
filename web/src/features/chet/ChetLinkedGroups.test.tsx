@@ -8,7 +8,6 @@ import { voiceController } from "../codexVoice/voiceControllerTestSupport";
 import { mergeChetRequestGroups, resolveChetLinkedGroups } from "./chetDraftAttachments";
 import { ChetScopeContext } from "./chetScope";
 import { chetConversationStub, chetPanelSettingsProps } from "./chetTestSupport";
-import { ChetRequestGroupChips } from "./ChetUserAttachments";
 import { ChetWorkspace } from "./ChetWorkspace";
 import { useChetConversation } from "./useChetConversation";
 import { useChetLinkedGroups } from "./useChetLinkedGroups";
@@ -737,73 +736,6 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
     expect(document.querySelector('[data-chet-linked-open="g_u"]')?.getAttribute("title")).toBe(
       "modals:chet.linkedGroups.open:UniqueGroup",
     );
-  });
-
-  it("disambiguates message Group chips only within that message and leaves unknown historical duplicates unchanged", async () => {
-    useGroupStore.setState({
-      groupsLoaded: true,
-      groups: [
-        { group_id: "g_a", title: "TwinGroup", active_scope_url: "/tmp/dir-alpha" },
-        { group_id: "g_b", title: "TwinGroup", active_scope_url: "/tmp/dir-beta" },
-        { group_id: "g_c", title: "SameDir", active_scope_url: "/tmp/shared" },
-        { group_id: "g_d", title: "SameDir", active_scope_url: "/tmp/shared" },
-      ] as never,
-      groupOrder: ["g_a", "g_b", "g_c", "g_d"],
-      selectedGroupId: "",
-      groupDoc: null,
-    });
-
-    // Only one TwinGroup in this message -> no qualifier even though another TwinGroup exists locally.
-    await act(async () =>
-      root.render(
-        <ChetRequestGroupChips
-          groups={[{ group_id: "g_a", group_title: "TwinGroup", scope_key: null }]}
-          onOpenGroup={vi.fn()}
-        />,
-      ),
-    );
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_a"]')).toBeNull();
-
-    // Two TwinGroups + two SameDir Groups in one message -> dir names for TwinGroup, IDs for SameDir.
-    await act(async () =>
-      root.render(
-        <ChetRequestGroupChips
-          groups={[
-            { group_id: "g_a", group_title: "TwinGroup", scope_key: null },
-            { group_id: "g_b", group_title: "TwinGroup", scope_key: null },
-            { group_id: "g_c", group_title: "SameDir", scope_key: null },
-            { group_id: "g_d", group_title: "SameDir", scope_key: null },
-          ]}
-          onOpenGroup={vi.fn()}
-        />,
-      ),
-    );
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_a"]')?.textContent).toBe(
-      "dir-alpha",
-    );
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_b"]')?.textContent).toBe(
-      "dir-beta",
-    );
-    expect(host.querySelector('[data-chet-group-chip="g_a"]')?.getAttribute("title")).toBe(
-      "TwinGroup (dir-alpha)",
-    );
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_c"]')?.textContent).toBe("g_c");
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_d"]')?.textContent).toBe("g_d");
-
-    // Historical message with deleted duplicate Groups (directory unknown) -> leave unchanged.
-    await act(async () =>
-      root.render(
-        <ChetRequestGroupChips
-          groups={[
-            { group_id: "g_old_1", group_title: "OldTwin", scope_key: null },
-            { group_id: "g_old_2", group_title: "OldTwin", scope_key: null },
-          ]}
-          onOpenGroup={vi.fn()}
-        />,
-      ),
-    );
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_old_1"]')).toBeNull();
-    expect(host.querySelector('[data-chet-group-chip-qualifier="g_old_2"]')).toBeNull();
   });
 
   it("keeps the header linked-groups picker compact under pointer:coarse touch rules and surfaces retry on error", async () => {

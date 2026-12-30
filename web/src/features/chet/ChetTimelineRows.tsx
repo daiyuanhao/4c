@@ -28,7 +28,7 @@ import { ChetReceiptList } from "./ChetReceiptLine";
 import { useChetName } from "./chetScope";
 import { chetRefusalText, formatAttachmentSize, formatImPlatformLabel } from "./chetText";
 import type { ChetRequestItem, ChetRequestState, ChetTranscriptItem } from "./chetTimeline";
-import { ChetRequestAttachments, ChetRequestGroupChips } from "./ChetUserAttachments";
+import { ChetRequestAttachments } from "./ChetUserAttachments";
 import type { ChetSendProblem } from "./useChetConversation";
 import type { ChetSaveError } from "./useChetPersonal";
 
@@ -921,11 +921,7 @@ export function RequestEntry({
               />
             ) : undefined
           }
-        >
-          {requestGroups.length > 0 ? (
-            <ChetRequestGroupChips groups={requestGroups} onOpenGroup={onOpenGroup} />
-          ) : null}
-        </UserBlock>
+        />
       ) : item.source === "group" ? (
         <GroupMessageBlock item={item} onOpen={onOpenGroupMessage} />
       ) : item.source === "im" ? (
