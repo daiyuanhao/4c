@@ -47,10 +47,14 @@ struct ChetCallView: View {
                         Button(L10n.t("chet.settings")) { openURL(settings) }.buttonStyle(.bordered)
                     }
                 } else if !call.ended && call.connectedAt != nil {
-                    Text(call.caption.isEmpty ?
-                         L10n.t(call.muted ? "chet.muted" : call.speaking ? "chet.speaking" : "chet.listening")
-                         : call.caption)
-                        .lineLimit(compact ? 2 : 3).truncationMode(.head)
+                    if call.silentInput && !call.muted && !call.speaking {
+                        Text(L10n.t("chet.silentInput"))
+                    } else {
+                        Text(call.caption.isEmpty ?
+                             L10n.t(call.muted ? "chet.muted" : call.speaking ? "chet.speaking" : "chet.listening")
+                             : call.caption)
+                            .lineLimit(compact ? 2 : 3).truncationMode(.head)
+                    }
                 }
             }
             .multilineTextAlignment(.center)

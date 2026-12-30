@@ -16,6 +16,7 @@ final class ChetCall: Identifiable {
     private(set) var speaker = false
     private(set) var caption = ""
     private(set) var speaking = false
+    private(set) var silentInput = false
     private(set) var error: ChetProblem?
     private(set) var level = 0.0
     @ObservationIgnored private var events: URLSessionWebSocketTask?
@@ -26,6 +27,7 @@ final class ChetCall: Identifiable {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var savedTurns = Set<String>()
     @ObservationIgnored private var lastMeter = Date.distantPast
+    @ObservationIgnored private var inputWatch = ChetMicrophoneWatch(now: ProcessInfo.processInfo.systemUptime)
 
     init(profile: ChetProfile, client: ChetClient) {
         self.profile = profile
@@ -61,7 +63,7 @@ final class ChetCall: Identifiable {
             else { throw ChetProblem.update }
             timeout = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(24))
-                if !Task.isCancelled { self?.stop(.connection) }
+                if !Task.isCancelled { self?.stop(.voiceTimeout) }
             }
             let control = try await client.socket(path + "/events")
             guard !ended else { control.cancel(); return }
@@ -77,12 +79,20 @@ final class ChetCall: Identifiable {
             media = bridge
             bridge.resume()
             let connected = try await Self.readJSON(bridge)
-            guard connected["type"]?.stringValue == "cccc.bridge_ready" else { throw ChetProblem.voice }
+            guard connected["type"]?.stringValue == "cccc.bridge_ready" else { throw Self.bridgeError(connected) }
             guard !ended else { return }
             let input: AsyncStream<Data>
-            do { input = try audio.start() } catch { throw ChetProblem.audio }
+            do { input = try audio.start() } catch { throw (error as? ChetProblem) ?? .audio }
             timeout?.cancel()
             connectedAt = Date()
+            inputWatch = ChetMicrophoneWatch(now: ProcessInfo.processInfo.systemUptime)
+            run { [weak self] in
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .seconds(1))
+                    guard let self, !self.ended else { return }
+                    try self.checkInput()
+                }
+            }
             run {
                 while !Task.isCancelled {
                     try await Task.sleep(for: .seconds(15))
@@ -93,8 +103,10 @@ final class ChetCall: Identifiable {
                 for await frame in input {
                     guard let self, !self.ended, !Task.isCancelled else { break }
                     guard !self.muted else { continue }
+                    self.inputWatch.sending(frame, now: ProcessInfo.processInfo.systemUptime)
                     if !self.speaking { self.meter(frame) }
                     try await bridge.send(.data(frame))
+                    self.inputWatch.sent()
                 }
             }
             run { [weak self] in
@@ -111,7 +123,7 @@ final class ChetCall: Identifiable {
                     switch message {
                     case .data(let frame):
                         self.audio.play(frame)
-                        self.meter(frame)
+                        if self.speaking { self.meter(frame) }
                     case .string(let text):
                         let event = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
                         try await self.handleProvider(event, control: control)
@@ -119,6 +131,8 @@ final class ChetCall: Identifiable {
                     }
                 }
             }
+        } catch let error as URLError where error.code == .timedOut {
+            if !ended { stop(.voiceTimeout) }
         } catch {
             if !ended { stop((error as? ChetProblem) ?? .connection) }
         }
@@ -129,10 +143,25 @@ final class ChetCall: Identifiable {
             do { try await block() }
             catch {
                 guard let self, !Task.isCancelled, !self.ended else { return }
-                let normal = self.events?.closeCode == .normalClosure || self.media?.closeCode == .normalClosure
-                self.stop(normal ? nil : (error as? ChetProblem) ?? .connection)
+                self.stop((error as? ChetProblem) ?? .callDisconnected)
             }
         })
+    }
+
+    private static func bridgeError(_ event: JSONValue) -> ChetProblem {
+        event["code"]?.stringValue == "bridge_timeout" ? .voiceTimeout : .voiceBridge
+    }
+
+    private func checkInput() throws {
+        let action = inputWatch.check(now: ProcessInfo.processInfo.systemUptime, muted: muted)
+        if silentInput != (action == .silence) { silentInput = action == .silence }
+        switch action {
+        case .restart:
+            do { try audio.restartCapture() } catch { throw ChetProblem.noInput }
+        case .noInput: throw ChetProblem.noInput
+        case .blocked: throw ChetProblem.audioUpload
+        case .healthy, .silence: break
+        }
     }
 
     private static func readJSON(_ socket: URLSessionWebSocketTask) async throws -> JSONValue {
@@ -177,7 +206,8 @@ final class ChetCall: Identifiable {
 
     private func handleProvider(_ event: JSONValue, control: URLSessionWebSocketTask) async throws {
         switch event["type"]?.stringValue {
-        case "cccc.bridge_error", "error": throw ChetProblem.voice
+        case "cccc.bridge_error": throw Self.bridgeError(event)
+        case "error": throw ChetProblem.voice
         case "input_audio_buffer.speech_started":
             speaking = false
             audio.interrupt()
@@ -223,7 +253,10 @@ final class ChetCall: Identifiable {
 
     func toggleMute() {
         muted.toggle()
-        if muted { level = 0 }
+        if muted {
+            level = 0
+            silentInput = false
+        }
     }
 
     func toggleSpeaker() {

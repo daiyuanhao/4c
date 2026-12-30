@@ -6,6 +6,7 @@ import WebKit
 
 enum ChetProblem: String, LocalizedError {
     case login, unavailable, update, busy, stopped, microphone, voice, audio, missing, invalid, connection
+    case voiceTimeout, voiceBridge, voiceLogin, voiceLimit, noInput, audioUpload, callDisconnected
     var errorDescription: String? { L10n.t("chet.error." + rawValue) }
 
     static func describe(_ error: any Error) -> String {
@@ -85,6 +86,12 @@ final class ChetClient: ObservableObject, Sendable {
         if (200...299).contains(http.statusCode), payload?["ok"]?.boolValue == true,
            let result = payload?["result"] { return result }
         switch payload?["error"]?["code"]?.stringValue {
+        case "codex_voice_realtime_auth_failed": throw ChetProblem.voiceLogin
+        case "codex_voice_realtime_rate_limited": throw ChetProblem.voiceLimit
+        case "codex_voice_realtime_timeout", "codex_voice_analyst_start_timeout": throw ChetProblem.voiceTimeout
+        case "codex_voice_realtime_connection_failed": throw ChetProblem.voiceBridge
+        case "codex_voice_setup_failed", "codex_voice_realtime_rejected": throw ChetProblem.voice
+        case "codex_voice_recording_busy", "codex_voice_dictation_busy": throw ChetProblem.busy
         case "chet_stopped", "chet_manually_stopped": throw ChetProblem.stopped
         case "chet_not_found": throw ChetProblem.missing
         case "chet_name_taken", "chet_invalid", "codex_voice_settings_invalid", "invalid_args": throw ChetProblem.invalid

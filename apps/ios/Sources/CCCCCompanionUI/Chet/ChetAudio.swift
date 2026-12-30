@@ -5,46 +5,25 @@ import CCCCCompanionCore
 /// The input tap is serial. Its converter and framing buffer stay on the audio
 /// callback; only immutable 20 ms frames cross to the asynchronous sender.
 private final class ChetInput: @unchecked Sendable {
-    private let converter: AVAudioConverter
-    private let format: AVAudioFormat
-    private var framer = ChetPCMFrames()
+    private let converter: ChetMicrophoneConverter
     private let sender: AsyncStream<Data>.Continuation
 
     init(source: AVAudioFormat, sender: AsyncStream<Data>.Continuation) throws {
-        guard source.sampleRate > 0, source.channelCount > 0,
-              let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24000,
-                                         channels: 1, interleaved: false),
-              let converter = AVAudioConverter(from: source, to: target) else { throw ChetProblem.audio }
-        self.format = target
+        guard let converter = ChetMicrophoneConverter(source: source) else { throw ChetProblem.audio }
         self.converter = converter
         self.sender = sender
     }
 
     func capture(_ buffer: AVAudioPCMBuffer) {
-        let frames = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate)
-        guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames) + 32)
-        else { return }
-        var supplied = false
-        let result = converter.convert(to: converted, error: nil) { _, status in
-            if supplied {
-                status.pointee = .noDataNow
-                return nil
-            }
-            supplied = true
-            status.pointee = .haveData
-            return buffer
-        }
-        guard result != .error, let samples = converted.int16ChannelData?[0] else { return }
-        let bytes = Data(bytes: samples, count: Int(converted.frameLength) * 2)
-        for frame in framer.append(bytes) { sender.yield(frame) }
+        for frame in converter.convert(buffer) { sender.yield(frame) }
     }
 }
 
 @MainActor
 final class ChetAudio {
     private let session = AVAudioSession.sharedInstance()
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private var engine = AVAudioEngine()
+    private var player = AVAudioPlayerNode()
     private var playbackFormat: AVAudioFormat?
     private var stream: AsyncStream<Data>.Continuation?
     private var attached = false
@@ -62,14 +41,20 @@ final class ChetAudio {
         try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
         try session.setActive(true)
         active = true
+        let (frames, sender) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(10))
+        stream = sender
+        try attach(sender)
+        return frames
+    }
+
+    private func attach(_ sender: AsyncStream<Data>.Continuation) throws {
+        guard session.isInputAvailable else { throw ChetProblem.noInput }
         let input = engine.inputNode
         if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
         let source = input.outputFormat(forBus: 0)
         guard let target = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)
         else { throw ChetProblem.audio }
-        let (frames, sender) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(10))
         let sink = try ChetInput(source: source, sender: sender)
-        stream = sender
         playbackFormat = target
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: target)
@@ -78,7 +63,17 @@ final class ChetAudio {
         engine.prepare()
         try engine.start()
         player.play()
-        return frames
+    }
+
+    /// Rebuild the input format after a lost tap or a hardware route change.
+    /// Keep the existing media stream and call, and respect the current device route.
+    func restartCapture() throws {
+        guard active, let stream else { throw ChetProblem.noInput }
+        detach()
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        try session.setActive(true)
+        try attach(stream)
     }
 
     func setSpeaker(_ enabled: Bool) throws {
@@ -120,13 +115,19 @@ final class ChetAudio {
         active = false
         stream?.finish()
         stream = nil
+        detach()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func detach() {
+        epoch += 1
+        playbackCount = 0
         if attached {
             engine.inputNode.removeTap(onBus: 0)
             attached = false
             player.stop()
         }
         engine.stop()
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 #endif

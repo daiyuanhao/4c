@@ -84,6 +84,11 @@ black. See [the included license](App/Bloub/LICENSE.txt).
 3. Check microphone denial, an interrupted call, a host without named call support
    and loss of connectivity. A failed call must release the microphone and must
    never start a different Chet.
+4. Test a stereo input with sound on only the right channel and switch input
+   devices during a call. If capture stops delivering frames, the app tries to
+   reconnect the audio engine once. Quiet frames and intentional mute keep the
+   call connected. Check that a stalled upload and a failed microphone show
+   different messages.
 
 ## Building Rust `cccc-client-core` XCFramework (Optional)
 
