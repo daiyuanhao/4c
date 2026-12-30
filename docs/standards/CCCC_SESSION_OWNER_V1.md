@@ -303,7 +303,8 @@ daemon could find it again, so it stops its members and exits, forcing the stop
 if it takes over 10 seconds. A permission or I/O error is not a deletion.
 
 Finite synchronous list projections and the read phase of a lifecycle request
-may share one snapshot per owner instance. Outside that scope, observations
+may share one immutable snapshot per owner instance. A member lookup can borrow
+the shared list and copy only the selected member. Outside that scope, observations
 read the owner directly. Writes invalidate the current request's projection.
 Wait/follow loops and delivery decisions must not retain a scoped or time-based cache.
 

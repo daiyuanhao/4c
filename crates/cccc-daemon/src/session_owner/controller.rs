@@ -326,12 +326,12 @@ pub(super) fn require_available(
         .cloned()
         .collect::<Vec<_>>();
     for client in clients {
-        for snapshot in client.projected_snapshots()? {
+        for snapshot in client.projected_snapshots()?.iter() {
             if group.is_none_or(|group| snapshot.actor.group_id == group)
                 && actor.is_none_or(|actor| snapshot.actor.actor_id == actor)
-                && let Some(error) = snapshot.observation_error
+                && let Some(error) = &snapshot.observation_error
             {
-                return Err(io::Error::other(error));
+                return Err(io::Error::other(error.clone()));
             }
         }
     }
@@ -1418,7 +1418,7 @@ pub(crate) struct OwnedTarget {
     controller: Arc<Controller>,
     registration: Arc<MemberRegistration>,
     snapshot: ActorSnapshot,
-    observed: Vec<ActorSnapshot>,
+    observed: super::projection::Members,
 }
 
 impl OwnedTarget {
@@ -1427,7 +1427,7 @@ impl OwnedTarget {
             self.controller.home.root(),
             Arc::new(BTreeMap::from([(
                 self.registration.client.address.instance.clone(),
-                Ok(vec![self.snapshot.clone()]),
+                Ok(Arc::from([self.snapshot.clone()])),
             )])),
             read,
         )

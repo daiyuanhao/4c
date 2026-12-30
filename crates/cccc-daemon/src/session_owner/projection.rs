@@ -8,7 +8,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub(super) type Snapshot = Result<Vec<ActorSnapshot>, (io::ErrorKind, String)>;
+// A round reads many members from one owner. Clone only the handle to
+// that immutable observation, never every member's runtime details.
+pub(super) type Members = Arc<[ActorSnapshot]>;
+pub(super) type Snapshot = Result<Members, (io::ErrorKind, String)>;
 pub(super) type Snapshots = BTreeMap<String, Snapshot>;
 
 #[derive(Default)]
@@ -58,7 +61,7 @@ pub(super) fn captured_home() -> Option<PathBuf> {
     SCOPE.with(|scope| scope.borrow().as_ref()?.home.clone())
 }
 
-pub(super) fn get(instance: &str) -> Option<io::Result<Vec<ActorSnapshot>>> {
+pub(super) fn get(instance: &str) -> Option<io::Result<Members>> {
     SCOPE.with(|scope| {
         let scope = scope.borrow();
         let scope = scope.as_ref()?;
@@ -78,10 +81,12 @@ pub(super) fn get(instance: &str) -> Option<io::Result<Vec<ActorSnapshot>>> {
 }
 
 pub(super) fn capture(snapshot: io::Result<Vec<ActorSnapshot>>) -> Snapshot {
-    snapshot.map_err(|error| (error.kind(), error.to_string()))
+    snapshot
+        .map(Arc::from)
+        .map_err(|error| (error.kind(), error.to_string()))
 }
 
-pub(super) fn remember(instance: &str, snapshot: &io::Result<Vec<ActorSnapshot>>) {
+pub(super) fn remember(instance: &str, snapshot: &io::Result<Members>) {
     SCOPE.with(|scope| {
         if let Some(scope) = scope.borrow_mut().as_mut() {
             let value = match snapshot {
@@ -111,5 +116,31 @@ impl Drop for Scope {
                 scope.borrow_mut().take();
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observations_are_shared_only_until_the_scope_or_registration_changes() {
+        let members = Members::from(Vec::new());
+        let read = || get("owner").expect("observed").expect("available");
+        read_scope(|| {
+            remember("owner", &Ok(members.clone()));
+            assert!(Arc::ptr_eq(&members, &read()));
+            read_scope(|| assert!(Arc::ptr_eq(&members, &read())));
+            invalidate();
+            assert!(get("owner").is_none());
+            remember("owner", &Err(io::ErrorKind::TimedOut.into()));
+            assert!(matches!(get("owner"), Some(Err(e)) if e.kind() == io::ErrorKind::TimedOut));
+        });
+        assert!(get("owner").is_none());
+        captured(Path::new("isolated"), Arc::default(), || {
+            assert!(
+                matches!(get("owner"), Some(Err(e)) if e.kind() == io::ErrorKind::NotConnected)
+            );
+        });
     }
 }

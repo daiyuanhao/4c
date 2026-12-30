@@ -187,6 +187,28 @@ enum Launch {
     Fresh,
 }
 
+/// Adopt an old draft only once. A registered checkout takes precedence
+/// if a shutdown interrupted its retirement.
+async fn track_draft(group: &Group, actor: &Actor, dest: &Path) -> Result<bool> {
+    if shared_group_net::has_agent_folder(&group.home, &group.wire, &actor.id) {
+        return Ok(true);
+    }
+    if !dest.try_exists()?
+        || shared_group_net::draft_retired(&group.home, &group.wire, &actor.id, dest)?
+        || !holds_files(dest)?
+    {
+        return Ok(false);
+    }
+    let head = uploaded(group, &actor.id, dest)?;
+    let (home, wire, agent) = (group.home.clone(), group.wire.clone(), actor.id.clone());
+    let folder = dest.to_owned();
+    tokio::task::spawn_blocking(move || {
+        shared_group_net::continue_draft(&home, &wire, &agent, &folder, &head)
+    })
+    .await??;
+    Ok(true)
+}
+
 async fn watch(
     group: &Group,
     doc: &GroupDoc,
@@ -199,45 +221,27 @@ async fn watch(
     let mut own = !actor.default_scope_key.is_empty();
     let path = if shared_group_net::has_folder(&group.home, &group.wire) {
         let dest = draft(group, actor);
-        let known = shared_group_net::has_agent_folder(&group.home, &group.wire, &actor.id);
-        let earlier = !known && holds_files(&dest)?;
-        if earlier {
-            let head = uploaded(group, &actor.id, &dest)?;
-            let (home, wire, agent) = (group.home.clone(), group.wire.clone(), actor.id.clone());
-            let folder = dest.clone();
-            tokio::task::spawn_blocking(move || {
-                shared_group_net::continue_draft(&home, &wire, &agent, &folder, &head)
-            })
-            .await??;
-        }
+        let tracked = track_draft(group, actor, &dest).await?;
         // One person's agents work in one folder. An agent that has its own from an earlier
         // version keeps it as long as its conversation, which belongs to that folder.
         own &= !in_project(group, doc, actor) && launch != Launch::Fresh;
         if !own {
             open_project(group, id).await?;
-            let (home, wire, agent) = (group.home.clone(), group.wire.clone(), actor.id.clone());
             let project = upgrade::project(group)?;
-            let folder = project.clone();
-            let pinned = in_project(group, doc, actor);
-            tokio::task::spawn_blocking(move || -> Result<()> {
-                if launch != Launch::Background {
-                    shared_group_net::open_agent_folder(&home, &wire, "user", &folder)?;
-                } else if pinned
-                    && shared_group_net::has_agent_folder(&home, &wire, &agent)
-                    && shared_group_net::close_agent_folder(&home, &wire, &agent)?
-                {
-                    // Only an empty one goes away.
-                    let _ = fs::remove_dir(dest);
-                }
-                Ok(())
-            })
-            .await??;
+            if launch != Launch::Background {
+                let (home, wire, folder) =
+                    (group.home.clone(), group.wire.clone(), project.clone());
+                tokio::task::spawn_blocking(move || {
+                    shared_group_net::open_agent_folder(&home, &wire, "user", &folder)
+                })
+                .await??;
+            }
             let path = checkout_path(&project)?;
             pin(group, id, actor, &path)?;
             return Ok(path);
         }
         // Later updates run in the background.
-        if launch != Launch::Background || !known && !earlier {
+        if launch != Launch::Background || !tracked {
             let (home, wire, agent) = (group.home.clone(), group.wire.clone(), actor.id.clone());
             let folder = dest.clone();
             tokio::task::spawn_blocking(move || {
@@ -387,11 +391,31 @@ async fn maintain(group: &Group, id: &str, state: &mut Session) -> Result<()> {
         state.stop().await;
         let doc = GroupStore::new(group.home.clone())?.load(id)?;
         let mut failure = open_project(group, id).await.err();
+        let project_ready = failure.is_none();
+        let mut retiring = std::collections::BTreeSet::new();
         for actor in actors::visible(&doc).filter(|a| managed(group, &doc, a)) {
-            if let Err(error) = watch(group, &doc, actor, state, None, Launch::Background).await {
+            if in_project(group, &doc, actor) {
+                // The common project was opened once above for all these agents.
+                match track_draft(group, actor, &draft(group, actor)).await {
+                    Ok(true) if project_ready => {
+                        retiring.insert(actor.id.clone());
+                    }
+                    Ok(_) => {}
+                    Err(error) => failure = Some(error),
+                }
+            } else if let Err(error) =
+                watch(group, &doc, actor, state, None, Launch::Background).await
+            {
                 failure = Some(error);
             }
         }
+        // The shared store can be busy checking a large folder. Never wait
+        // for its lock on a Tokio executor thread.
+        let (home, wire) = (group.home.clone(), group.wire.clone());
+        tokio::task::spawn_blocking(move || {
+            shared_group_net::finish_agent_folders(&home, &wire, retiring);
+        })
+        .await?;
         return failure.map_or(Ok(()), Err);
     }
     if group.is_owner() && !root(group).join("layer").exists() {
@@ -699,6 +723,8 @@ mod tests {
                 || !project.join("draft.txt").is_file()
             {
                 reconcile(&home, &group.wire, false).await.unwrap();
+                // Drive the same single background updater as the daemon.
+                shared_group_net::round(&home).await;
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
         };
@@ -706,6 +732,53 @@ mod tests {
             .await
             .expect("the last edits are shared");
         assert!(old.join("draft.txt").is_file());
+
+        // A completed draft stays on disk. Neither a new reconciliation
+        // session nor an edit to this local archive may reopen it.
+        let checkouts = home
+            .root()
+            .join("state/shared_groups")
+            .join(&group.wire)
+            .join("folder/checkouts.json");
+        let before = fs::read(&checkouts).unwrap();
+        let modified = fs::metadata(&checkouts).unwrap().modified().unwrap();
+        for pass in 0..6 {
+            if pass == 3 {
+                fs::write(old.join("draft.txt"), "private after migration").unwrap();
+            }
+            maintain(&group, &id, &mut Session::default())
+                .await
+                .unwrap();
+            assert!(!shared_group_net::has_agent_folder(
+                &home,
+                &group.wire,
+                "owner-old"
+            ));
+            assert_eq!(fs::read(&checkouts).unwrap(), before);
+            assert_eq!(
+                fs::metadata(&checkouts).unwrap().modified().unwrap(),
+                modified
+            );
+        }
+        // A fresh agent with the same name must not adopt the archive either.
+        store
+            .mutate(&id, |doc| {
+                doc.actors
+                    .iter_mut()
+                    .find(|a| a.id == "owner-old")
+                    .unwrap()
+                    .default_scope_key
+                    .clear();
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(launch(&group, &id, "owner-old", true).await, project);
+        assert_eq!(fs::read(&checkouts).unwrap(), before);
+        assert_eq!(
+            fs::read(old.join("draft.txt")).unwrap(),
+            b"private after migration"
+        );
+        assert_eq!(fs::read(project.join("draft.txt")).unwrap(), b"work");
 
         // After sharing the agents work in the owner's own project again.
         detach(&home, &id, &group.wire, true, true).unwrap();

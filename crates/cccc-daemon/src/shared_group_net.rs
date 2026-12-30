@@ -37,10 +37,10 @@ pub(crate) use departures::prepare_delete;
 pub use tasks::{TaskReadError, read_tasks};
 pub(crate) use workspace::attend as attend_folder;
 pub use workspace::{
-    add_folder, close_agent_folder, compare_conflict, continue_draft, decide_deletions,
-    folder_change, folder_history, folder_restore, folder_status, has_agent_folder, has_folder,
-    members_to_update, open_agent_folder, ready as folder_ready, resolve_conflict, start_folder,
-    waiting_decisions,
+    add_folder, compare_conflict, continue_draft, decide_deletions, draft_retired,
+    finish_agent_folders, folder_change, folder_history, folder_restore, folder_status,
+    has_agent_folder, has_folder, members_to_update, open_agent_folder, ready as folder_ready,
+    resolve_conflict, start_folder, waiting_decisions,
 };
 
 #[cfg(test)]

@@ -114,10 +114,24 @@ pub fn strip_access_fields(fields: &mut Map<String, Value>) {
     });
 }
 
+/// Groups are visited in the same order every second. Clearing the whole
+/// cache or evicting the least recently read group makes every lookup miss
+/// in a round of 257 groups. Replace just one unrelated entry on overflow.
+fn cache_document<T>(documents: &mut BTreeMap<PathBuf, T>, path: &Path, value: T) {
+    use std::hash::{BuildHasher, RandomState};
+    const KEPT: usize = 256;
+    if documents.len() >= KEPT && !documents.contains_key(path) {
+        let index = RandomState::new().hash_one(path) % KEPT as u64;
+        if let Some(key) = documents.keys().nth(index as usize).cloned() {
+            documents.remove(&key);
+        }
+    }
+    documents.insert(path.to_owned(), value);
+}
+
 /// Background work reads the same documents many times a minute, and one with a long history of
 /// rules takes milliseconds to parse. An unchanged file is parsed once.
 fn read_document(path: &Path) -> io::Result<GroupDoc> {
-    const KEPT: usize = 256;
     static DOCUMENTS: Mutex<BTreeMap<PathBuf, ParsedYaml<GroupDoc>>> = Mutex::new(BTreeMap::new());
     let documents = || {
         DOCUMENTS
@@ -129,10 +143,7 @@ fn read_document(path: &Path) -> io::Result<GroupDoc> {
     let mut documents = documents();
     match &result {
         Ok((_, Some(parsed))) => {
-            if documents.len() >= KEPT && !documents.contains_key(path) {
-                documents.clear();
-            }
-            documents.insert(path.to_owned(), parsed.clone());
+            cache_document(&mut documents, path, parsed.clone());
         }
         _ => {
             documents.remove(path);
@@ -613,6 +624,20 @@ fn normalized_title(value: &str) -> String {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn overflowing_the_document_cache_replaces_only_one_entry() {
+        let mut cache = BTreeMap::new();
+        for i in 0..256 {
+            cache_document(&mut cache, Path::new(&i.to_string()), i);
+        }
+        cache_document(&mut cache, Path::new("1"), 300);
+        assert_eq!(cache.len(), 256);
+        assert_eq!(cache[Path::new("1")], 300);
+        cache_document(&mut cache, Path::new("extra"), 400);
+        assert_eq!(cache.len(), 256);
+        assert_eq!(cache[Path::new("extra")], 400);
+    }
 
     #[test]
     fn import_holds_the_ledger_lock_while_installing_contents() {

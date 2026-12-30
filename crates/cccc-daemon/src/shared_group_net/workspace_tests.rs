@@ -412,6 +412,23 @@ fn confirming_one_agents_deletions_leaves_another_agents_draft_alone() {
     fs::write(theirs.join("draft.rs"), "fn main() {").unwrap();
     assert!(!saved("draft.rs"));
     assert!(theirs.join("draft.rs").exists());
+
+    // A missing draft must stay registered until restored or confirmed.
+    let moved = temp.path().join("moved");
+    fs::rename(&theirs, &moved).unwrap();
+    finish_agent_folders(&home, &wire, BTreeSet::from(["agent".to_owned()]));
+    let held = update_folders(&home, &wire, Duration::ZERO, None).unwrap();
+    assert!(
+        held.iter().any(|(id, r)| id == "agent"
+            && matches!(r, Ok(report) if matches!(report.step, Step::Held(_))))
+    );
+    assert!(has_agent_folder(&home, &wire, "agent"));
+    assert!(retired_drafts(&home, &wire).unwrap().is_empty());
+    fs::rename(moved, &theirs).unwrap();
+    start().unwrap();
+    update_folders(&home, &wire, Duration::ZERO, None).unwrap();
+    assert!(saved("draft.rs"));
+    assert!(has_agent_folder(&home, &wire, "agent"));
 }
 
 #[test]
@@ -1590,4 +1607,82 @@ async fn a_member_that_went_offline_does_not_hold_a_conflict() {
     for member in &members {
         shutdown(&member.home).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finishing_drafts_reuses_the_next_scan_and_leaves_idle_folders_asleep() {
+    let temp = tempfile::tempdir().unwrap();
+    let (wire, members) = group_of(&temp, &["owner"]).await;
+    let owner = &members[0];
+    let home = &owner.home;
+    let id = SharedGroupStore::new(home, &wire)
+        .unwrap()
+        .local_id()
+        .unwrap();
+    let agents = ["owner-a", "owner-b"];
+    GroupStore::new(home.clone())
+        .unwrap()
+        .mutate(&id, |group| {
+            for agent in agents {
+                cccc_core::actors::add(group, cccc_contracts::Actor::new(agent))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    for agent in agents {
+        let path = temp.path().join(agent);
+        add_folder(home, &wire, agent, &path).unwrap();
+        fs::write(path.join(agent), agent).unwrap();
+    }
+    let closing = || agents.into_iter().map(str::to_owned).collect();
+    finish_agent_folders(home, &wire, closing());
+    let epoch = pace(home, &wire, |p| p.attended);
+    finish_agent_folders(home, &wire, closing());
+    assert_eq!(pace(home, &wire, |p| p.attended), epoch);
+    assert!(retired_drafts(home, &wire).unwrap().is_empty());
+    let pending = update_folders(home, &wire, QUIET, None).unwrap();
+    assert_eq!(pending.len(), 3);
+    for agent in agents {
+        assert!(
+            pending
+                .iter()
+                .any(|(id, r)| id == agent
+                    && matches!(r, Ok(report) if report.step == Step::Editing))
+        );
+        assert!(has_agent_folder(home, &wire, agent));
+    }
+    assert!(retired_drafts(home, &wire).unwrap().is_empty());
+    let completed = update_folders(home, &wire, Duration::ZERO, None).unwrap();
+    assert_eq!(completed.len(), 3);
+    close(home);
+    let remaining = update_folders(home, &wire, Duration::ZERO, None).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].0, "user");
+    for agent in agents {
+        let path = temp.path().join(agent);
+        assert!(!has_agent_folder(home, &wire, agent));
+        assert!(draft_retired(home, &wire, agent, &path).unwrap());
+        assert!(!draft_retired(home, &wire, agent, &owner.folder).unwrap());
+        assert!(path.join(agent).is_file());
+        assert!(
+            !lock(&slot(home, &wire))
+                .watches
+                .contains_key(&path.canonicalize().unwrap())
+        );
+        assert_eq!(owner.read(agent).as_deref(), Some(agent));
+    }
+    let now = Instant::now();
+    for _ in 0..3 {
+        assert!(background_pass(home, &wire));
+        pace(home, &wire, |p| p.finish(epoch, true, now));
+    }
+    finish_agent_folders(home, &wire, BTreeSet::new());
+    assert!(pace(home, &wire, |p| p.start(now + Duration::from_secs(29))).is_none());
+    assert!(pace(home, &wire, |p| p.start(now + Duration::from_secs(30))).is_some());
+    owner.write("live", "new edit");
+    attend(home, &wire);
+    assert!(pace(home, &wire, |p| p.start(now)).is_some());
+    assert!(!background_pass(home, &wire));
+    assert!(owner.update(&wire).saved.is_some());
+    shutdown(home).await;
 }

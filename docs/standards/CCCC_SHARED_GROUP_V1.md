@@ -730,12 +730,19 @@ Members exchange the folder over the same authenticated connection as the chat.
 - **One folder per person.** All agents of a person in a Group work in the same folder,
   `workspaces/<wire-group-id>/project` on that computer. An agent that got a folder of its
   own from an earlier version keeps it as long as its conversation, which belongs to that
-  folder. A new session moves it to the common one. The earlier folder syncs until its last
-  edits are shared; its files stay.
+  folder. A new session moves it to the common one. The normal background pass checks
+  all earlier folders together. Each stays active until its last edits are shared and
+  any pending deletion is resolved. This device records the completed migration for
+  that sharing generation, agent and folder before removing the active checkout.
+  If interrupted, an active checkout takes precedence. Files stay on disk. Restarting
+  or editing a retained copy does not start sharing it again.
 - **Local folders.** A folder is saved after five quiet seconds. A large deletion
   waits for confirmation. Files that `.gitignore` excludes, credentials, build output
   and new files under `vendor/` stay local. Files that the project already tracked
   at the first import are shared even if `.gitignore` or the `vendor/` rule matches them.
+  A rescan can skip a dependency subtree only when the baseline shows no tracked
+  entries there. Cached ignore rules apply only in their original directory while
+  the file contents match. Changing or removing the file affects the next scan.
 - **Upgrade.** The owner imports the published version of the earlier store and the
   version each draft started from, and signs that list. A member continues a draft
   only after all imported versions arrived. The earlier store is not changed.

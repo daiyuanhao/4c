@@ -130,6 +130,9 @@ struct Draft {
 struct Slot {
     store: Option<WorkspaceStore>,
     watches: BTreeMap<PathBuf, Watch>,
+    /// Drafts whose agents now work in the common project. They still need
+    /// a successful, current checkout before they can be detached.
+    retiring: BTreeSet<String>,
     /// The latest outcome per agent, for the status.
     last: BTreeMap<String, Result<Report, String>>,
 }
@@ -373,13 +376,13 @@ fn with_history<T>(
 fn with_store<T>(
     home: &HomeLayout,
     group_id: &str,
-    work: impl FnOnce(&mut WorkspaceStore, &mut BTreeMap<PathBuf, Watch>) -> io::Result<T>,
+    work: impl FnOnce(&mut WorkspaceStore, &mut Slot) -> io::Result<T>,
 ) -> io::Result<T> {
     let slot = slot(home, group_id);
     let mut slot = lock(&slot);
     let slot = open(home, group_id, &mut slot)?;
     let mut store = slot.store.take().expect("opened");
-    let result = work(&mut store, &mut slot.watches)?;
+    let result = work(&mut store, slot)?;
     store.persist()?;
     slot.store = Some(store);
     Ok(result)
@@ -441,27 +444,41 @@ pub fn has_agent_folder(home: &HomeLayout, group_id: &str, agent: &str) -> bool 
         .is_ok_and(|list| list.iter().any(|c| c.agent == agent))
 }
 
-/// Stop syncing the folder an agent had for itself, once everything in it is shared. The files
-/// stay. Returns whether it is closed.
-pub fn close_agent_folder(home: &HomeLayout, group_id: &str, agent: &str) -> io::Result<bool> {
-    if !has_agent_folder(home, group_id, agent) {
-        return Ok(true);
+/// Local to one sharing generation. An inactive draft is an archive, not
+/// evidence that migration has to start over.
+fn retired_drafts(home: &HomeLayout, group_id: &str) -> io::Result<BTreeMap<String, PathBuf>> {
+    validate_group_id(group_id)?;
+    match read_json(&root(home, group_id).join("retired_drafts.json")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        other => other,
     }
-    let reports = update_folders(home, group_id, QUIET, None)?;
-    let shared = reports
-        .iter()
-        .any(|(name, report)| name == agent && matches!(report, Ok(r) if r.step == Step::Current));
-    if !shared {
+}
+
+/// A registered checkout always takes precedence over this receipt, including
+/// after an interruption between the receipt and the checkout-list write.
+pub fn draft_retired(
+    home: &HomeLayout,
+    group_id: &str,
+    agent: &str,
+    folder: &Path,
+) -> io::Result<bool> {
+    let Some(saved) = retired_drafts(home, group_id)?.remove(agent) else {
         return Ok(false);
-    }
+    };
+    Ok(saved == folder.canonicalize()?)
+}
+
+/// All agents in this reconciliation use one normal background pass. Never
+/// scan the whole project synchronously for each draft.
+pub fn finish_agent_folders(home: &HomeLayout, group_id: &str, agents: BTreeSet<String>) {
     let slot = slot(home, group_id);
     let mut slot = lock(&slot);
-    let path = checkouts_path(home, group_id);
-    let mut list: Vec<Checkout> = read_json(&path)?;
-    list.retain(|c| c.agent != agent);
-    write_secret_json(&path, &list)?;
-    slot.last.remove(agent);
-    Ok(true)
+    if !agents.is_subset(&slot.retiring) {
+        attend(home, group_id);
+    }
+    slot.retiring = agents;
+    // sync_group already schedules a pass. If it ran before the request
+    // arrived, the wake above makes the next round pick it up.
 }
 
 /// Go on with an agent folder of the earlier version. `head` is the last version that was
@@ -518,6 +535,8 @@ pub fn open_agent_folder(
     if !active_agents(home, group_id)?.contains(agent) {
         return Err(other("this agent is not active"));
     }
+    // A conversation explicitly returning to its draft keeps it active.
+    lock(&slot(home, group_id)).retiring.remove(agent);
     let new = !has_agent_folder(home, group_id, agent);
     if new {
         ready(home, group_id)?;
@@ -607,12 +626,13 @@ pub(super) fn update_folders(
     }
     let identity = InstanceIdentity::load(home)?;
     let active = active_agents(home, group_id)?;
-    let reports = with_store(home, group_id, |store, watches| {
+    with_store(home, group_id, |store, slot| {
         let author = own_handle(store, &identity)?;
         let path = checkouts_path(home, group_id);
         let mut list: Vec<Checkout> = read_json(&path)?;
         let before = list.clone();
         let mut reports = Vec::new();
+        let mut finished = BTreeMap::new();
         for item in list.iter_mut().filter(|c| active.contains(&c.agent)) {
             let decision = decision.filter(|(agent, _)| *agent == item.agent);
             let options = Options {
@@ -620,20 +640,38 @@ pub(super) fn update_folders(
                 quiet: decision.map_or(quiet, |_| Duration::ZERO),
                 deletions: decision.map_or(Deletions::Hold, |(_, deletions)| deletions),
             };
-            let watch = watches.entry(item.root.clone()).or_default();
+            let watch = slot.watches.entry(item.root.clone()).or_default();
             // One unreadable folder must not stop the others.
             let report = checkout::step(store, &identity, &author, item, watch, &options);
+            if slot.retiring.contains(&item.agent)
+                && item.agent != "user"
+                && report.as_ref().is_ok_and(|r| r.step == Step::Current)
+            {
+                finished.insert(item.agent.clone(), item.root.clone());
+            }
             reports.push((item.agent.clone(), report.map_err(|e| e.to_string())));
         }
-        if list != before {
-            // The saves that the list names come first.
+        if list != before || !finished.is_empty() {
             store.persist()?;
+            if !finished.is_empty() {
+                let mut receipts = retired_drafts(home, group_id)?;
+                receipts.extend(finished.clone());
+                write_secret_json(&root(home, group_id).join("retired_drafts.json"), &receipts)?;
+                list.retain(|c| !finished.contains_key(&c.agent));
+            }
             write_secret_json(&path, &list)?;
+            for (agent, folder) in &finished {
+                slot.retiring.remove(agent);
+                slot.watches.remove(folder);
+            }
         }
+        slot.last = reports
+            .iter()
+            .filter(|(name, _)| !finished.contains_key(name))
+            .cloned()
+            .collect();
         Ok(reports)
-    })?;
-    lock(&slot(home, group_id)).last = reports.iter().cloned().collect();
-    Ok(reports)
+    })
 }
 
 /// What the person sees: each folder, why one is waiting, and open conflicts.

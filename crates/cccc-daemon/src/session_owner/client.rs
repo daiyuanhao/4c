@@ -262,11 +262,11 @@ impl Client {
             .map_err(|error| with_owner(&self.address, error))
     }
 
-    pub(super) fn projected_snapshots(&self) -> io::Result<Vec<ActorSnapshot>> {
+    pub(super) fn projected_snapshots(&self) -> io::Result<super::projection::Members> {
         if let Some(snapshot) = super::projection::get(&self.address.instance) {
             return snapshot;
         }
-        let snapshot = self.snapshots();
+        let snapshot = self.snapshots().map(super::projection::Members::from);
         super::projection::remember(&self.address.instance, &snapshot);
         snapshot
     }
