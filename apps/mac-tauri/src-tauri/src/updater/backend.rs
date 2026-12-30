@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use tokio::sync::mpsc;
 
+mod paired;
+pub(super) use paired::{Plan, plan};
+
 /// 程序文件没变时后台只比对文件信息，不会运行它，也不联网。
 const LOCAL_INTERVAL: Duration = Duration::from_secs(2 * 60);
 /// 已提醒过的新版只偶尔复查，避免反复检查智能体状态。
@@ -101,7 +104,10 @@ impl Page {
             return None;
         }
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        self.window.eval(call_script(id, method, path, body)).ok()?;
+        let origin = Url::parse(&self.base).ok()?.origin().ascii_serialization();
+        self.window
+            .eval(call_script(id, &origin, method, path, body))
+            .ok()?;
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -135,14 +141,15 @@ impl Page {
 }
 
 /// 参数全部按 JSON 写入脚本，不拼接裸文本。
-fn call_script(id: u64, method: &str, path: &str, body: Option<&Value>) -> String {
+fn call_script(id: u64, origin: &str, method: &str, path: &str, body: Option<&Value>) -> String {
+    let origin = json!(origin);
     let path = json!(path);
-    let mut init = json!({"method":method,"headers":{"Content-Type":"application/json"}});
+    let mut init = json!({"method":method,"mode":"same-origin","redirect":"error","headers":{"Content-Type":"application/json"}});
     if let Some(body) = body {
         init["body"] = json!(body.to_string());
     }
     format!(
-        "(() => {{ const all = (window.__ccccUpdateCalls ??= {{}}); \
+        "(() => {{ if (location.origin !== {origin}) return; const all = (window.__ccccUpdateCalls ??= {{}}); \
          fetch({path}, {init}).then((r) => r.json()).then((v) => {{ all[{id}] = v; }}) \
          .catch(() => {{ all[{id}] = {{ ok: false }}; }}); }})()"
     )
@@ -250,7 +257,7 @@ fn notify(app: &AppHandle, offer: &Offer) {
 }
 
 /// 有可更新的后台时确认并执行。返回 `false` 表示没有可更新的内容。
-pub(super) async fn update(app: &AppHandle, accepted: bool) -> bool {
+pub(super) async fn update(app: &AppHandle, accepted: Option<&str>) -> bool {
     let updates = app.state::<Updates>();
     updates.menu("正在检查更新…", false);
     // 令牌对应磁盘上的具体文件，更新前总是重新读取。
@@ -258,12 +265,16 @@ pub(super) async fn update(app: &AppHandle, accepted: bool) -> bool {
         updates.menu(CHECK, true);
         return false;
     };
+    if accepted.is_some_and(|key| key != offer.key) {
+        card::message(app, "后台版本已变化", "请重新检查更新。");
+        return true;
+    }
     if !offer.keep {
         card::message(app, "这次没有更新", KEEP_REFUSED);
         return true;
     }
     let title = format!("更新到 CCCC {}", offer.version);
-    if !accepted && !card::ask(app, title, DETAIL, "更新").await {
+    if accepted.is_none() && !card::ask(app, title, DETAIL, "更新").await {
         super::postpone(app, Offered::Backend(offer.key));
         return true;
     }
@@ -306,11 +317,23 @@ async fn apply(page: &Page, offer: &Offer) -> Result<(), &'static str> {
         let Some(status) = status else {
             continue;
         };
-        if let Some(outcome) = outcome(&status["status"]["last"], transaction) {
-            return outcome;
+        if let Some(result) = verified_outcome(&status["status"], transaction, &offer.version) {
+            return result;
         }
     }
     Err("还没有收到更新结果。请稍后在「全部设置 → 更新」中查看。")
+}
+
+fn verified_outcome(
+    status: &Value,
+    transaction: &str,
+    target: &str,
+) -> Option<Result<(), &'static str>> {
+    let result = outcome(&status["last"], transaction)?;
+    if result.is_ok() && status["current"] != target {
+        return Some(Err("后台版本尚未切换。请在「全部设置 → 更新」中核对。"));
+    }
+    Some(result)
 }
 
 /// `None` 表示这次更新还没有结果。
@@ -325,11 +348,12 @@ fn outcome(last: &Value, transaction: &str) -> Option<Result<(), &'static str>> 
     if agents["state"] == "observing" {
         return None;
     }
-    let lost = ["not_back", "unconfirmed"]
-        .iter()
-        .any(|key| agents[key].as_array().is_some_and(|list| !list.is_empty()));
+    let lost = agents["state"] != "observed"
+        || ["not_back", "unconfirmed"]
+            .iter()
+            .any(|key| agents[key].as_array().is_none_or(|list| !list.is_empty()));
     Some(if lost {
-        Err("CCCC 已更新，但有智能体没有接回。请在「全部设置 → 更新」中查看。")
+        Err("暂时无法确认全部智能体已接回。请在「全部设置 → 更新」中查看。")
     } else {
         Ok(())
     })
@@ -370,11 +394,14 @@ mod tests {
     fn page_call_quotes_every_value() {
         let script = call_script(
             7,
+            "http://127.0.0.1:8848",
             "POST",
             "/api/v1/update/start",
             Some(&json!({"token":"a\"`${x}</script>"})),
         );
         assert!(script.contains(r#"fetch("/api/v1/update/start", "#));
+        assert!(script.contains(r#"location.origin !== "http://127.0.0.1:8848""#));
+        assert!(script.contains(r#""redirect":"error""#));
         assert!(script.contains(r#"a\\\"`${x}"#));
     }
 
@@ -398,9 +425,19 @@ mod tests {
         );
         for bad in [
             last("restarted", "observed", json!([{"actor_id":"a"}])),
+            last("restarted", "unconfirmed", json!([])),
+            last("installed", "not_observed", json!([])),
             last("abandoned", "not_observed", json!([])),
         ] {
             assert!(matches!(outcome(&bad, "t"), Some(Err(_))));
         }
+        let mut status = json!({"current":"1.2.0","last":last("installed","observed",json!([]))});
+        assert!(matches!(
+            verified_outcome(&status, "t", "1.3.0"),
+            Some(Err(_))
+        ));
+        status["current"] = json!("1.3.0");
+        assert_eq!(verified_outcome(&status, "t", "1.3.0"), Some(Ok(())));
+        assert_eq!(verified_outcome(&status, "other", "1.3.0"), None);
     }
 }

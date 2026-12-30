@@ -1,6 +1,6 @@
 // Check a release or the program at CCCC's launch path, then hand the chosen
 // update or restart to the host.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import * as api from "../../../services/api";
@@ -32,6 +32,16 @@ import { primaryButtonClass, secondaryButtonClass } from "./types";
 // CCCC answers with this update's result.
 const RETURN_POLL_MS = 2000;
 const RETURN_PATIENCE_MS = 5 * 60 * 1000;
+
+// The local Mac window publishes only a display value, never an install command.
+function subscribeToMacVersion(listener: () => void) {
+  window.addEventListener("cccc-mac-version", listener);
+  return () => window.removeEventListener("cccc-mac-version", listener);
+}
+
+function readMacVersion() {
+  return document.documentElement.dataset.macAppVersion || "";
+}
 
 // Failures of the request itself. CCCC never answered them, so the update may
 // or may not have started; only CCCC's own error says it did not.
@@ -72,6 +82,7 @@ export function UpdateTab({
   onOpenMember?: (groupId: string, actorId: string) => void;
 }) {
   const { t, i18n } = useTranslation("settings");
+  const macVersion = useSyncExternalStore(subscribeToMacVersion, readMacVersion, () => "");
   const updateNotices = useUpdateNotices();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [inPlace, setInPlace] = useState(false);
@@ -280,12 +291,15 @@ export function UpdateTab({
   const candidate = local?.state === "current" || local?.state === "rebuilt" ? local : null;
 
   return (
-    <SettingsPage title={t("update.title")} description={t("update.description")}>
+    <SettingsPage
+      title={t("update.title")}
+      description={macVersion ? undefined : t("update.description")}
+    >
       {unavailable ? (
         <SettingsNotice tone="warning">{t("update.unavailable")}</SettingsNotice>
       ) : null}
       <SettingsCard
-        title={t("update.versionTitle")}
+        title={t(macVersion ? "update.macVersions" : "update.versionTitle")}
         actions={
           unavailable ? undefined : (
             <div className="flex flex-wrap items-center gap-2">
@@ -295,7 +309,9 @@ export function UpdateTab({
                 onClick={() => void runCheck()}
                 disabled={busy}
               >
-                {checking ? t("update.checking") : t("update.check")}
+                {checking
+                  ? t("update.checking")
+                  : t(macVersion ? "update.checkBackend" : "update.check")}
               </button>
               {localRestart ? (
                 <button
@@ -304,13 +320,35 @@ export function UpdateTab({
                   onClick={() => void checkRestart()}
                   disabled={busy}
                 >
-                  {checkingLocal ? t("update.checking") : t("update.restart")}
+                  {checkingLocal
+                    ? t("update.checking")
+                    : t(macVersion ? "update.restartBackend" : "update.restart")}
                 </button>
               ) : null}
             </div>
           )
         }
       >
+        {macVersion ? (
+          <SettingsRow label={t("update.macApp")}>
+            <span className="font-mono text-[13px] text-[var(--color-text-primary)]">
+              {macVersion}
+            </span>
+            <span className="text-xs leading-5 text-[var(--color-text-secondary)]">
+              {t("update.macMenu")}
+            </span>
+          </SettingsRow>
+        ) : null}
+        <SettingsRow label={t(macVersion ? "update.backend" : "update.installed")}>
+          <span className="font-mono text-[13px] text-[var(--color-text-primary)]">
+            {status?.current || "—"}
+          </span>
+          {macVersion && status?.current && status.current !== macVersion ? (
+            <span className="text-xs leading-5 text-[var(--color-text-secondary)]">
+              {t(inPlace ? "update.backendSeparate" : "update.backendExternal")}
+            </span>
+          ) : null}
+        </SettingsRow>
         {status?.automatic ? (
           <SettingsRow
             label={t("update.automaticCheck")}
@@ -335,7 +373,7 @@ export function UpdateTab({
             ) : null}
           </SettingsRow>
         ) : null}
-        {status && !status.automatic ? (
+        {status && !status.automatic && !macVersion ? (
           <p className="py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
             {t("update.automaticUnavailable")}
           </p>
@@ -350,11 +388,6 @@ export function UpdateTab({
             labelledBy="update-notices-label"
             onChange={setUpdateNotices}
           />
-        </SettingsRow>
-        <SettingsRow label={t("update.installed")}>
-          <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
-            {status?.current || "—"}
-          </span>
         </SettingsRow>
         {check?.latest ? (
           <SettingsRow label={t("update.latest")}>

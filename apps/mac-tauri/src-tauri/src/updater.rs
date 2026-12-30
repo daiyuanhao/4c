@@ -217,7 +217,7 @@ fn postpone(app: &AppHandle, what: Offered) {
     let state = app.state::<AppState>();
     let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
     match what {
-        Offered::App(version) => cfg.persisted.last_update_notice = Some(version),
+        Offered::App(version, _) => cfg.persisted.last_update_notice = Some(version),
         Offered::Backend(key) => cfg.persisted.last_backend_notice = Some(key),
     }
     let _ = cfg.save();
@@ -258,7 +258,7 @@ fn set_automatic(app: &AppHandle, enabled: bool) {
         return;
     }
     for window in app.webview_windows().values() {
-        let _ = window.eval(page_script(enabled, false));
+        let _ = window.eval(page_script(enabled, None));
     }
     if enabled {
         updates.wake.notify_waiters();
@@ -273,15 +273,16 @@ fn set_automatic(app: &AppHandle, enabled: bool) {
 }
 
 /// 让网页自己的更新卡片跟随这里的开关。本机后台的新版由 4C 提醒，网页不再重复。
-fn page_script(enabled: bool, local: bool) -> String {
+fn page_script(enabled: bool, mac_version: Option<&str>) -> String {
     let value = if enabled { "on" } else { "off" };
     let mut script = format!(
         "document.documentElement && (document.documentElement.dataset.updateNotices = '{value}');"
     );
-    if local {
-        script.push_str(
-            "document.documentElement && (document.documentElement.dataset.shellUpdates = '');",
-        );
+    if let Some(version) = mac_version {
+        script.push_str(&format!(
+            "if(document.documentElement){{ const d=document.documentElement.dataset; d.shellUpdates=''; d.macAppVersion={}; window.dispatchEvent(new Event('cccc-mac-version')); }}",
+            serde_json::json!(version)
+        ));
     }
     script
 }
@@ -292,7 +293,9 @@ pub fn sync_page(webview: &Webview, url: &Url) {
     }
     let local = webview.label() == crate::hosts::MAIN_WINDOW_LABEL
         && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-    let _ = webview.eval(page_script(automatic(webview.app_handle()), local));
+    let app = webview.app_handle();
+    let version = local.then(|| app.package_info().version.to_string());
+    let _ = webview.eval(page_script(automatic(app), version.as_deref()));
 }
 
 fn reset_menu(updates: &Updates, ready: Option<&Update>) {
@@ -316,19 +319,35 @@ fn should_notify(config: &PersistedShellConfig, version: &str) -> bool {
     config.update_notifications_enabled && config.last_update_notice.as_deref() != Some(version)
 }
 
-fn notify_ready(app: &AppHandle, state: &AppState, version: &str) {
+fn offer_text(paired: bool) -> (&'static str, &'static str) {
+    if paired {
+        (
+            "同时更新 4C 和本机后台。智能体继续运行，页面会短暂断开，终端可能关闭。",
+            "一起更新",
+        )
+    } else {
+        ("更新 4C 并重新打开。单独运行的后台保持不变。", "更新 4C")
+    }
+}
+
+async fn notify_ready(app: &AppHandle, state: &AppState, version: &str) {
     let wanted = {
         let cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
         should_notify(&cfg.persisted, version)
     };
     if wanted {
+        let pair = backend::plan(app, version).await;
+        if !automatic(app) || state.quitting.load(Ordering::SeqCst) {
+            return;
+        }
+        let (body, button) = offer_text(pair.is_some());
         let view = View {
             title: format!("4C {version} 可以更新"),
-            body: "4C 会重新打开，并回到当前工作组。".into(),
-            yes: Some("更新"),
+            body: body.into(),
+            yes: Some(button),
             ..Default::default()
         };
-        card::offer(app, view, Offered::App(version.to_owned()));
+        card::offer(app, view, Offered::App(version.to_owned(), pair));
     }
 }
 
@@ -352,17 +371,22 @@ async fn proceed(app: &AppHandle, updates: &Updates, ready: &mut Option<Update>,
     let state = app.state::<AppState>();
     let accepted = matches!(trigger, Trigger::Accepted(_));
     let manual = trigger != Trigger::Scheduled;
-    if let Trigger::Accepted(Offered::Backend(_)) = trigger {
-        if !backend::update(app, true).await {
-            card::message(app, "已经是最新版本", "");
+    if let Trigger::Accepted(Offered::Backend(key)) = &trigger {
+        if !backend::update(app, Some(key)).await {
+            card::message(app, "未找到这次后台更新", "请重新检查更新。");
         }
         return;
     }
     if manual && !accepted {
         card::busy(app, "正在检查更新…".into());
     }
-    // 应用本身的更新优先，重开后会再提醒后台更新。
-    if manual && ready.is_none() && updates.backend().is_some() && backend::update(app, false).await
+    if let Trigger::Accepted(Offered::App(version, _)) = &trigger
+        && ready.as_ref().is_none_or(|u| u.version != *version)
+    {
+        card::message(app, "更新版本已变化", "请重新检查更新。");
+        return;
+    }
+    if manual && ready.is_none() && updates.backend().is_some() && backend::update(app, None).await
     {
         return;
     }
@@ -388,17 +412,22 @@ async fn proceed(app: &AppHandle, updates: &Updates, ready: &mut Option<Update>,
                 if let Ok(path) = bundle_path(app) {
                     let _ = std::fs::remove_file(path);
                 }
-                if manual && !backend::update(app, false).await {
-                    card::brief(
-                        app,
-                        "已经是最新版本".into(),
-                        &format!("4C {}", app.package_info().version),
-                    );
+                if manual && !backend::update(app, None).await {
+                    let status = state.sidecar.status();
+                    let shell = app.package_info().version.to_string();
+                    let detail = match status.version {
+                        Some(version) if version != shell => {
+                            format!("当前后台为 {version}，请在「全部设置 → 更新」中单独检查。")
+                        }
+                        Some(_) => format!("4C 和当前后台均为 {shell}。"),
+                        None => format!("4C {shell}。未确认后台版本。"),
+                    };
+                    card::brief(app, "4C 应用已是最新版本".into(), &detail);
                 }
                 return;
             }
             Err(error) => {
-                if manual && !backend::update(app, false).await {
+                if manual && !backend::update(app, None).await {
                     card::message(app, "没有检查成功", error);
                 }
                 return;
@@ -411,19 +440,36 @@ async fn proceed(app: &AppHandle, updates: &Updates, ready: &mut Option<Update>,
     }
     if manual {
         updates.menu("更新已就绪", false);
-        if let Err(reason) = restart::confirm_install(app, &state, updates, update, accepted).await
+        let pair = match trigger {
+            Trigger::Accepted(Offered::App(_, pair)) => pair,
+            _ => backend::plan(app, &update.version).await,
+        };
+        if let Err(reason) =
+            restart::confirm_install(app, &state, updates, update, accepted, pair).await
         {
             card::message(app, "这次没有更新", reason);
             *ready = None;
         }
     } else if automatic(app) {
-        notify_ready(app, &state, &update.version);
+        notify_ready(app, &state, &update.version).await;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consent_names_the_update_scope_and_only_local_pages_receive_the_app_version() {
+        assert_eq!(offer_text(true).1, "一起更新");
+        assert!(offer_text(true).0.contains("本机后台"));
+        assert_eq!(offer_text(false).1, "更新 4C");
+        assert!(!page_script(true, None).contains("macAppVersion"));
+        let script = page_script(false, Some("1.2.3"));
+        assert!(script.contains(r#"macAppVersion="1.2.3""#));
+        assert!(script.contains("cccc-mac-version"));
+        assert!(script.contains("updateNotices = 'off'"));
+    }
 
     #[test]
     fn update_notices_are_independent_and_persisted() {

@@ -337,6 +337,13 @@ at the same address. A host that offers only a restart shows **Update and
 restart agents**. Where an in-place update is unavailable, the page shows the
 command for this installation or asks you to update CCCC the way it was installed.
 
+On Mac, **4C → Check for Updates** checks the desktop app. In automatic connection
+mode the update card can offer to update both the app and the local backend to
+the same version. This requires a verified local backend, a supported installation
+and a check that the agents can keep running. The app installs first. A change of
+host or target stops the backend step. Check **Settings → Update** for the running
+backend version and the result. Restarting the current program keeps its version.
+
 CCCC is no longer published to PyPI. A copy installed with pip receives no
 further releases and `cccc update` does not replace it: run `cccc daemon stop`,
 uninstall `cccc-pair` with pip from the environment that owns it, then install

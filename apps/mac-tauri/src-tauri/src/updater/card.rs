@@ -54,7 +54,7 @@ enum Reply {
 /// 用户决定以后再说时，记住是哪个版本。
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Offered {
-    App(String),
+    App(String, Option<super::backend::Plan>),
     Backend(String),
 }
 

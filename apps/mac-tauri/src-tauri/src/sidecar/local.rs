@@ -14,12 +14,30 @@ use super::{
     ConnectionState, DaemonStatus, STARTUP_POLL_INTERVAL, STARTUP_TIMEOUT, SidecarManager,
     login_path,
 };
-use crate::config::read_web_runtime;
+use crate::config::{DaemonMode, WebRuntime, read_web_runtime};
 
 impl SidecarManager {
     /// Only a positive readiness proof for this Home can select a local WebView origin.
     /// Port 8848 may belong to a different CCCC_HOME, another app or an old process.
     async fn probe_local(&self, home: &Path) -> Option<DaemonStatus> {
+        let runtime = self.verified_runtime(home).await?;
+        Some(self.connected(&runtime.endpoint, None))
+    }
+
+    /// A combined update must still reach the same verified local installation.
+    /// An explicit URL (even a loopback tunnel) has its own update policy.
+    pub(crate) async fn update_runtime(&self) -> Option<WebRuntime> {
+        if self.mode() != (DaemonMode::Auto, false) {
+            return None;
+        }
+        let home = self.lock_config().local_home.clone()?;
+        let runtime = self.verified_runtime(&home).await?;
+        (self.mode() == (DaemonMode::Auto, false)
+            && self.status().base_url.as_deref() == Some(runtime.endpoint.base_url.as_str()))
+        .then_some(runtime)
+    }
+
+    async fn verified_runtime(&self, home: &Path) -> Option<WebRuntime> {
         let runtime = read_web_runtime(home)?;
         if runtime.runtime_id.is_empty() || runtime.proof_key.is_empty() {
             return None;
@@ -45,7 +63,7 @@ impl SidecarManager {
         {
             return None;
         }
-        Some(self.connected(&runtime.endpoint, None))
+        Some(runtime)
     }
 
     pub(super) fn reap_local(&self) -> bool {

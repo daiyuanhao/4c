@@ -51,6 +51,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  delete document.documentElement.dataset.macAppVersion;
   host.remove();
   vi.useRealTimers();
 });
@@ -65,6 +66,39 @@ const click = (label: string) =>
     if (!target) throw new Error(`no button ${label}`);
     target.click();
   });
+
+it("distinguishes the Mac app from an older independent service when the shell loads late", async () => {
+  vi.mocked(api.fetchUpdateStatus).mockResolvedValue({
+    ok: true,
+    result: { ...status({ installation: "unmanaged" }, true).result, in_place: false },
+  });
+  await render();
+  expect(text()).toContain("update.installed");
+  expect(text()).not.toContain("update.macApp");
+  await act(async () => {
+    document.documentElement.dataset.macAppVersion = "0.4.59";
+    window.dispatchEvent(new Event("cccc-mac-version"));
+  });
+  expect(text()).toContain("update.macApp");
+  expect(text()).toContain("0.4.59");
+  expect(text()).toContain("update.backendExternal");
+  expect(text()).toContain("0.4.58");
+  expect(text()).not.toContain("update.automaticUnavailable");
+  expect(button("update.checkBackend")).toBeDefined();
+  expect(button("update.restartBackend")).toBeDefined();
+  expect(api.startUpdate).not.toHaveBeenCalled();
+});
+
+it.each(["0.4.58", "0.4.59"])(
+  "only explains a separate backend upgrade when versions differ (app %s)",
+  async (version) => {
+    document.documentElement.dataset.macAppVersion = version;
+    await render();
+    expect(text().includes("update.backendSeparate")).toBe(version !== "0.4.58");
+    expect(text()).not.toContain("update.backendExternal");
+    expect(api.checkForUpdate).not.toHaveBeenCalled();
+  },
+);
 
 it("checks from a notice once and waits for confirmation of the fresh version", async () => {
   const consumed = vi.fn();

@@ -1,5 +1,5 @@
-//! 只在用户确认后等待可重启时机。复用正常退出流程，不操作外部服务。
-use super::{Updates, bundle_path, card};
+//! 只在用户确认后安装，后台更新另需同一张卡片上明确同意。
+use super::{Updates, backend, bundle_path, card};
 use crate::AppState;
 use crate::sidecar::ConnectionState;
 use crate::workspace_switcher;
@@ -16,6 +16,9 @@ pub(crate) struct Workspace {
     version: String,
     host_id: String,
     group_id: Option<String>,
+    // Receipt only. No update request, proof or installation permission survives a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backend_updated: Option<bool>,
 }
 
 fn valid_group(id: &str) -> bool {
@@ -35,6 +38,7 @@ async fn current_workspace(app: &AppHandle, state: &AppState, version: &str) -> 
         version: version.to_owned(),
         host_id,
         group_id: None,
+        backend_updated: None,
     };
     let Some(window) = app.get_webview_window(&label) else {
         return workspace;
@@ -87,6 +91,22 @@ pub(crate) async fn restore_workspace(app: &AppHandle, state: &AppState) {
             saved.group_id.as_deref().filter(|id| valid_group(id)),
         )
         .await;
+        if let Some(updated) = saved.backend_updated {
+            let status = state.sidecar.status();
+            if updated && status.version.as_deref() == Some(&saved.version) {
+                card::brief(
+                    app,
+                    format!("4C 和本机后台已更新至 {}", saved.version),
+                    "智能体已全部接回。",
+                );
+            } else {
+                card::message(
+                    app,
+                    "4C 已更新，后台需要核对",
+                    "请在「全部设置 → 更新」中查看后台版本和智能体状态。",
+                );
+            }
+        }
     }
 }
 
@@ -167,6 +187,7 @@ pub(super) async fn confirm_install(
     updates: &Updates,
     update: &Update,
     accepted: bool,
+    pair: Option<backend::Plan>,
 ) -> Result<(), &'static str> {
     let title = format!("更新到 4C {}", update.version);
     let initially_idle = idle(state).await?;
@@ -178,7 +199,7 @@ pub(super) async fn confirm_install(
         }
     }
     let (body, button) = if initially_idle {
-        ("4C 会重新打开，并回到当前工作组。", "更新")
+        super::offer_text(pair.is_some())
     } else {
         (
             "还有智能体在工作。等它们空闲后会自动更新，可在「4C」菜单中取消。",
@@ -210,7 +231,7 @@ pub(super) async fn confirm_install(
     updates.menu("正在安装更新…", false);
     card::busy(app, "正在安装更新…".into());
     let path = bundle_path(app)?;
-    let workspace = current_workspace(app, state, &update.version).await;
+    let mut workspace = current_workspace(app, state, &update.version).await;
     let bytes = std::fs::read(&path).map_err(|_| "更新包已被清理，请重新检查更新。")?;
     if state.quitting.load(Ordering::SeqCst) {
         return Ok(());
@@ -218,7 +239,8 @@ pub(super) async fn confirm_install(
     if !idle(state).await? {
         return Err("有新的任务正在运行，本次更新已暂停。");
     }
-    save_workspace(state, Some(workspace))?;
+    workspace.backend_updated = pair.as_ref().map(|_| false);
+    save_workspace(state, Some(workspace.clone()))?;
     // Tauri install 会重新验证字节与版本签名。耗时的解压、替换必须离开主线程。
     let installer = update.clone();
     let installed = tokio::task::spawn_blocking(move || installer.install(bytes)).await;
@@ -227,6 +249,16 @@ pub(super) async fn confirm_install(
         return Err("未能安装更新。请确认 4C 已移到「应用程序」文件夹，再重试。");
     }
     let _ = std::fs::remove_file(path);
+    if let Some(plan) = pair {
+        card::busy(
+            app,
+            format!("4C 已安装，正在更新本机后台至 {}…", update.version),
+        );
+        if plan.finish(app).await.is_ok() {
+            workspace.backend_updated = Some(true);
+            let _ = save_workspace(state, Some(workspace));
+        }
+    }
     state.quitting.store(true, Ordering::SeqCst);
     app.request_restart();
     Ok(())
@@ -287,5 +319,23 @@ mod tests {
         ] {
             assert!(!valid_group(bad));
         }
+    }
+
+    #[test]
+    fn legacy_workspace_has_no_permission_to_start_a_backend_update() {
+        let previous: Workspace = serde_json::from_value(json!({
+            "version":"1.0.0","host_id":"local","group_id":"g_test"
+        }))
+        .expect("legacy receipt");
+        assert!(previous.backend_updated.is_none());
+        let data = serde_json::to_value(Workspace {
+            backend_updated: Some(true),
+            ..previous
+        })
+        .expect("receipt");
+        assert_eq!(
+            data,
+            json!({"version":"1.0.0","host_id":"local","group_id":"g_test","backend_updated":true})
+        );
     }
 }

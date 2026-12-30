@@ -289,6 +289,7 @@ fn resolve_macos_app_dirs() -> (PathBuf, PathBuf) {
 /// Local proof material must never be included in the shell status, logs or WebView.
 pub(crate) struct WebRuntime {
     pub endpoint: ExternalCandidate,
+    pub pid: Option<u32>,
     pub runtime_id: String,
     pub proof_key: String,
 }
@@ -301,6 +302,10 @@ pub(crate) fn read_web_runtime(home: &Path) -> Option<WebRuntime> {
         .filter(|p| *p > 0)?;
     let host = normalize_bind_host(runtime["host"].as_str()?)?;
     Some(WebRuntime {
+        pid: runtime["pid"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| *id > 0),
         endpoint: ExternalCandidate {
             base_url: format_http_origin(&host, port),
             version: runtime["version"].as_str().map(str::to_owned),
