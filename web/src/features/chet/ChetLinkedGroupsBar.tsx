@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Check, Link2, Plus, Search, X } from "lucide-react";
+import { ArrowUpRight, Check, Link2, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { useOrderedGroups } from "../../hooks/useOrderedGroups";
@@ -21,7 +21,7 @@ import { useGroupStore, useUIStore } from "../../stores";
 import { classNames } from "../../utils/classNames";
 import type { ChetLinkedGroupsError, ChetLinkedGroupsLoadState } from "./useChetLinkedGroups";
 
-function errorMessageKey(error: ChetLinkedGroupsError): string {
+function linkedGroupsErrorMessageKey(error: ChetLinkedGroupsError): string {
   switch (error) {
     case "invalid":
       return "modals:chet.linkedGroups.invalid";
@@ -42,26 +42,37 @@ function ChetLinkedGroupsPopover({
   open,
   onOpenChange,
   linkedGroups,
+  loadState = "ready",
   saving,
+  error = null,
   disabled = false,
   align = "end",
   onToggle,
+  onOpenGroup,
+  onRetryLoad,
+  onDismissError,
   trigger,
   returnFocusRef,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   linkedGroups: readonly ChetGroupContext[];
+  loadState?: ChetLinkedGroupsLoadState;
   saving: boolean;
+  error?: ChetLinkedGroupsError | null;
   disabled?: boolean;
   align?: "start" | "center" | "end";
   onToggle: (groupId: string) => void;
+  onOpenGroup?: (groupId: string) => void;
+  onRetryLoad?: () => void;
+  onDismissError?: () => void;
   trigger: ReactNode;
   returnFocusRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation(["modals", "common"]);
   const orderedGroups = useOrderedGroups();
   const selectedGroupId = useGroupStore((state) => state.selectedGroupId);
+  const webReadOnly = useUIStore((state) => state.webReadOnly);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -71,10 +82,24 @@ function ChetLinkedGroupsPopover({
     [linkedGroups],
   );
   const atLimit = linkedGroups.length >= CHET_MAX_GROUPS;
+  const loadFailed = loadState === "error";
+  const toggleDisabled = disabled || webReadOnly || loadState !== "ready";
 
   const suggestions = useMemo(
     () => buildChetGroupMentionSuggestions(orderedGroups, selectedGroupId, query),
     [orderedGroups, query, selectedGroupId],
+  );
+  const duplicateQualifiers = useMemo(
+    () =>
+      disambiguateGroupLabels(
+        orderedGroups.map((group) => ({
+          groupId: String(group.group_id || "").trim(),
+          label: getGroupRouteDisplayName(group),
+          scopeUrl: group.active_scope_url,
+        })),
+        { onlyWhenDuplicateName: true },
+      ),
+    [orderedGroups],
   );
 
   useEffect(() => {
@@ -93,11 +118,11 @@ function ChetLinkedGroupsPopover({
 
   const handleToggleItem = useCallback(
     (groupId: string) => {
-      if (disabled) return;
+      if (toggleDisabled) return;
       if (!linkedSet.has(groupId) && atLimit) return;
       onToggle(groupId);
     },
-    [atLimit, disabled, linkedSet, onToggle],
+    [atLimit, linkedSet, onToggle, toggleDisabled],
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -171,341 +196,11 @@ function ChetLinkedGroupsPopover({
           </div>
         </div>
 
-        <div
-          role="listbox"
-          aria-multiselectable="true"
-          aria-label={t("modals:chet.linkedGroups.title")}
-          className="max-h-64 overflow-y-auto p-1.5 scrollbar-subtle"
-        >
-          {orderedGroups.length === 0 ? (
-            <p className="px-2.5 py-5 text-center text-xs text-[var(--color-text-muted)]">
-              {t("modals:chet.linkedGroups.empty")}
-            </p>
-          ) : suggestions.length === 0 ? (
-            <p className="px-2.5 py-5 text-center text-xs text-[var(--color-text-muted)]">
-              {t("modals:chet.linkedGroups.noMatches")}
-            </p>
-          ) : (
-            suggestions.map((item, index) => {
-              const selected = linkedSet.has(item.value);
-              const itemDisabled = !selected && atLimit;
-              const highlighted = index === activeIndex;
-              return (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  disabled={itemDisabled}
-                  data-chet-linked-option={item.value}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => handleToggleItem(item.value)}
-                  className={classNames(
-                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
-                    highlighted && !itemDisabled && "bg-[var(--glass-tab-bg)]",
-                    selected && "text-[var(--color-text-primary)]",
-                    !selected && "text-[var(--color-text-secondary)]",
-                    itemDisabled && "cursor-not-allowed opacity-45",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={classNames(
-                      "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
-                      selected
-                        ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-bg-primary)]"
-                        : "border-black/20 bg-transparent dark:border-white/25",
-                    )}
-                  >
-                    {selected ? <Check size={11} strokeWidth={2.5} /> : null}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-[var(--color-text-primary)]">
-                      {item.label}
-                    </span>
-                    {item.meta && item.meta !== item.label ? (
-                      <span className="block truncate text-[11px] text-[var(--color-text-muted)]">
-                        {item.meta}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        {atLimit || saving ? (
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--glass-border-subtle)] px-3 py-1.5 text-[11px] text-[var(--color-text-muted)]">
-            <span>
-              {atLimit ? t("modals:chet.linkedGroups.limitReached", { max: CHET_MAX_GROUPS }) : ""}
-            </span>
-            <span className="tabular-nums">
-              {count}/{CHET_MAX_GROUPS}
-            </span>
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/**
- * Header trigger shown only when no Groups are pinned yet (or while opened from the header).
- * Once Groups are pinned, the inline "+" beside the last chip serves as the sole entry point.
- */
-export function ChetLinkedGroupsPicker({
-  open,
-  onOpenChange,
-  linkedGroups,
-  saving,
-  disabled = false,
-  compact = false,
-  onToggle,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  linkedGroups: readonly ChetGroupContext[];
-  saving: boolean;
-  disabled?: boolean;
-  compact?: boolean;
-  onToggle: (groupId: string) => void;
-}) {
-  const { t } = useTranslation(["modals"]);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const label = t("modals:chet.linkedGroups.button");
-
-  return (
-    <ChetLinkedGroupsPopover
-      open={open}
-      onOpenChange={onOpenChange}
-      linkedGroups={linkedGroups}
-      saving={saving}
-      disabled={disabled}
-      align="end"
-      onToggle={onToggle}
-      returnFocusRef={triggerRef}
-      trigger={
-        <button
-          ref={triggerRef}
-          type="button"
-          disabled={disabled}
-          data-chet-linked-groups-trigger
-          aria-label={label}
-          title={label}
-          className={classNames(
-            "relative inline-flex !min-h-0 !min-w-0 shrink-0 items-center justify-center gap-1.5 text-xs font-medium transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
-            compact ? "h-7 w-7 rounded-md px-0 after:-inset-1.5" : "h-7 rounded-full border px-2.5",
-            open
-              ? compact
-                ? "bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-                : "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-              : compact
-                ? "text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
-                : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
-          )}
-        >
-          <Link2
-            size={compact ? 15 : 14}
-            strokeWidth={1.6}
-            aria-hidden="true"
-            className="shrink-0"
-          />
-          {!compact ? <span className="whitespace-nowrap">{label}</span> : null}
-        </button>
-      }
-    />
-  );
-}
-
-/**
- * Single-row, horizontally scrollable strip pinned below the Chet header.
- * Collapses smoothly to 0px height when no Groups are linked and no load/save error is shown.
- * Places the "+" picker trigger directly after the last pinned Group chip.
- */
-export function ChetLinkedGroupsStrip({
-  linkedGroups,
-  loadState = "ready",
-  saving = false,
-  error,
-  pickerOpen = false,
-  onPickerOpenChange,
-  onToggleGroup,
-  onOpenGroup,
-  onRemove,
-  onRetryLoad,
-  onDismissError,
-}: {
-  linkedGroups: readonly ChetGroupContext[];
-  loadState?: ChetLinkedGroupsLoadState;
-  saving?: boolean;
-  error: ChetLinkedGroupsError | null;
-  pickerOpen?: boolean;
-  onPickerOpenChange?: (open: boolean) => void;
-  onToggleGroup: (groupId: string) => void;
-  onOpenGroup?: (groupId: string) => void;
-  onRemove: (groupId: string) => void;
-  onRetryLoad?: () => void;
-  onDismissError: () => void;
-}) {
-  const { t } = useTranslation(["modals", "common"]);
-  const orderedGroups = useOrderedGroups();
-  const webReadOnly = useUIStore((state) => state.webReadOnly);
-  const addRef = useRef<HTMLButtonElement | null>(null);
-  const loadFailed = loadState === "error";
-  const showChipsRow = linkedGroups.length > 0 || pickerOpen;
-  const shown = showChipsRow || loadFailed || error !== null;
-
-  const chipQualifiers = useMemo(() => {
-    const byId = new Map(
-      orderedGroups.map((group) => [String(group.group_id || "").trim(), group]),
-    );
-    const items = orderedGroups.map((group) => ({
-      groupId: String(group.group_id || "").trim(),
-      label: getGroupRouteDisplayName(group),
-      scopeUrl: group.active_scope_url,
-    }));
-    // Include any linked Group not yet in orderedGroups so early renders stay consistent.
-    for (const group of linkedGroups) {
-      if (byId.has(group.group_id)) continue;
-      items.push({
-        groupId: group.group_id,
-        label: group.group_title?.trim() || group.group_id,
-        scopeUrl: undefined,
-      });
-    }
-    return disambiguateGroupLabels(items, { onlyWhenDuplicateName: true });
-  }, [linkedGroups, orderedGroups]);
-
-  return (
-    <div
-      data-chet-linked-groups-strip={shown ? "open" : "closed"}
-      aria-hidden={!shown || undefined}
-      inert={!shown || undefined}
-      className={classNames(
-        "grid flex-none transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-        shown
-          ? "grid-rows-[1fr] border-b border-[var(--glass-border-subtle)] opacity-100"
-          : "pointer-events-none grid-rows-[0fr] border-b-0 opacity-0",
-      )}
-    >
-      <div className="min-h-0 overflow-hidden">
-        {showChipsRow ? (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 sm:px-4">
-            <Link2
-              size={13}
-              aria-hidden="true"
-              className="shrink-0 text-[var(--color-text-muted)]"
-            />
-            <div
-              role="list"
-              aria-label={t("modals:chet.linkedGroups.title")}
-              data-chet-linked-groups-scroll
-              className="-my-1.5 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1.5 pr-1 whitespace-nowrap scrollbar-hide"
-            >
-              {linkedGroups.map((group) => {
-                const label = group.group_title?.trim() || group.group_id;
-                const qualifier = chipQualifiers.get(group.group_id);
-                const accessibleName = qualifier ? `${label} (${qualifier})` : label;
-                const labelContent = (
-                  <>
-                    <span className="truncate">{label}</span>
-                    {qualifier ? (
-                      <span
-                        data-chet-linked-qualifier={group.group_id}
-                        className="ml-1 shrink-0 max-w-[7rem] truncate font-normal text-[var(--color-text-muted)]"
-                      >
-                        {qualifier}
-                      </span>
-                    ) : null}
-                  </>
-                );
-                return (
-                  <div
-                    key={group.group_id}
-                    role="listitem"
-                    data-chet-linked-chip={group.group_id}
-                    className="inline-flex h-6 shrink-0 items-center rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-xs leading-none text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-focus)]/60"
-                  >
-                    {onOpenGroup ? (
-                      <button
-                        type="button"
-                        data-chet-linked-open={group.group_id}
-                        onClick={() => onOpenGroup(group.group_id)}
-                        title={t("modals:chet.linkedGroups.open", { name: accessibleName })}
-                        className={classNames(
-                          // 压制全局 pointer:coarse 44px 最小宽高，改用透明伪元素保留舒适纵向触控热区。
-                          "relative inline-flex h-full !min-h-0 !min-w-0 max-w-[15rem] items-center pl-2.5 text-left font-medium leading-none text-[var(--color-text-primary)] transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--color-text-secondary)]",
-                          webReadOnly ? "pr-2.5 rounded-full" : "pr-1 rounded-l-full",
-                        )}
-                      >
-                        {labelContent}
-                      </button>
-                    ) : (
-                      <span
-                        title={accessibleName}
-                        className={classNames(
-                          "inline-flex h-full max-w-[15rem] items-center pl-2.5 font-medium leading-none text-[var(--color-text-primary)]",
-                          webReadOnly ? "pr-2.5" : "pr-1",
-                        )}
-                      >
-                        {labelContent}
-                      </span>
-                    )}
-                    {!webReadOnly ? (
-                      <button
-                        type="button"
-                        data-chet-linked-remove={group.group_id}
-                        aria-label={t("modals:chet.linkedGroups.remove", { name: accessibleName })}
-                        title={t("modals:chet.linkedGroups.remove", { name: accessibleName })}
-                        onClick={() => onRemove(group.group_id)}
-                        className="relative inline-flex h-full w-6 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-r-full pr-0.5 text-[var(--color-text-muted)] transition-colors after:absolute after:-inset-y-2 after:-right-1.5 after:left-0 after:content-[''] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--color-text-secondary)]"
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </div>
-                );
-              })}
-              {!webReadOnly && onPickerOpenChange ? (
-                <ChetLinkedGroupsPopover
-                  open={pickerOpen}
-                  onOpenChange={onPickerOpenChange}
-                  linkedGroups={linkedGroups}
-                  saving={saving}
-                  disabled={loadState !== "ready"}
-                  align="start"
-                  onToggle={onToggleGroup}
-                  returnFocusRef={addRef}
-                  trigger={
-                    <button
-                      ref={addRef}
-                      type="button"
-                      disabled={loadState !== "ready"}
-                      data-chet-linked-groups-add
-                      aria-label={t("modals:chet.linkedGroups.addMore")}
-                      title={t("modals:chet.linkedGroups.addMore")}
-                      className={classNames(
-                        "relative inline-flex h-6 w-6 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full border text-[var(--color-text-muted)] transition-colors after:absolute after:-inset-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
-                        pickerOpen
-                          ? "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-                          : "border-transparent hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
-                      )}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                    </button>
-                  }
-                />
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
         {loadFailed ? (
           <div
             role="status"
             data-chet-linked-groups-load-error
-            className="flex items-center justify-between gap-2 border-t border-[var(--glass-border-subtle)]/60 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 first:border-t-0 dark:text-amber-300 sm:px-4"
+            className="flex items-center justify-between gap-2 border-b border-[var(--glass-border-subtle)] bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
           >
             <span className="min-w-0 flex-1 break-words">
               {t("modals:chet.linkedGroups.loadFailed")}
@@ -527,21 +222,234 @@ export function ChetLinkedGroupsStrip({
           <div
             role="alert"
             data-chet-linked-groups-error
-            className="flex items-center justify-between gap-2 border-t border-[var(--glass-border-subtle)]/60 bg-rose-500/5 px-3 py-1.5 text-xs text-rose-600 first:border-t-0 dark:text-rose-300 sm:px-4"
+            className="flex items-center justify-between gap-2 border-b border-[var(--glass-border-subtle)] bg-rose-500/5 px-3 py-2 text-xs text-rose-600 dark:text-rose-300"
           >
             <span className="min-w-0 flex-1 break-words">
-              {t(errorMessageKey(error), { max: CHET_MAX_GROUPS })}
+              {t(linkedGroupsErrorMessageKey(error), { max: CHET_MAX_GROUPS })}
             </span>
-            <button
-              type="button"
-              onClick={onDismissError}
-              className="shrink-0 !min-h-0 !min-w-0 rounded px-2 py-1 text-[11px] font-medium hover:bg-rose-500/10"
-            >
-              {t("modals:codexVoiceDismissError")}
-            </button>
+            {onDismissError ? (
+              <button
+                type="button"
+                onClick={onDismissError}
+                className="shrink-0 !min-h-0 !min-w-0 rounded px-2 py-1 text-[11px] font-medium hover:bg-rose-500/10"
+              >
+                {t("modals:codexVoiceDismissError")}
+              </button>
+            ) : null}
           </div>
         ) : null}
-      </div>
-    </div>
+
+        <div
+          role="listbox"
+          aria-multiselectable="true"
+          aria-label={t("modals:chet.linkedGroups.title")}
+          className="max-h-64 overflow-y-auto p-1.5 scrollbar-subtle"
+        >
+          {orderedGroups.length === 0 ? (
+            <p className="px-2.5 py-5 text-center text-xs text-[var(--color-text-muted)]">
+              {t("modals:chet.linkedGroups.empty")}
+            </p>
+          ) : suggestions.length === 0 ? (
+            <p className="px-2.5 py-5 text-center text-xs text-[var(--color-text-muted)]">
+              {t("modals:chet.linkedGroups.noMatches")}
+            </p>
+          ) : (
+            suggestions.map((item, index) => {
+              const selected = linkedSet.has(item.value);
+              const itemDisabled = toggleDisabled || (!selected && atLimit);
+              const highlighted = index === activeIndex;
+              const qualifier = duplicateQualifiers.get(item.value);
+              const accessibleName = qualifier ? `${item.label} (${qualifier})` : item.label;
+              return (
+                <div
+                  key={item.value}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  className={classNames(
+                    "group/row flex items-center gap-1 rounded-lg transition-colors",
+                    highlighted && !itemDisabled && "bg-[var(--glass-tab-bg)]",
+                  )}
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={itemDisabled}
+                    data-chet-linked-option={item.value}
+                    onClick={() => handleToggleItem(item.value)}
+                    className={classNames(
+                      "flex min-w-0 flex-1 !min-h-9 !min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-text-secondary)]",
+                      selected && "text-[var(--color-text-primary)]",
+                      !selected && "text-[var(--color-text-secondary)]",
+                      itemDisabled && "cursor-not-allowed opacity-45",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={classNames(
+                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
+                        selected
+                          ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-bg-primary)]"
+                          : "border-black/20 bg-transparent dark:border-white/25",
+                      )}
+                    >
+                      {selected ? <Check size={11} strokeWidth={2.5} /> : null}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-[var(--color-text-primary)]">
+                        {item.label}
+                      </span>
+                      {item.meta && item.meta !== item.label ? (
+                        <span className="block truncate text-[11px] text-[var(--color-text-muted)]">
+                          {item.meta}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                  {onOpenGroup && selected ? (
+                    <button
+                      type="button"
+                      data-chet-linked-open={item.value}
+                      aria-label={t("modals:chet.linkedGroups.open", { name: accessibleName })}
+                      title={t("modals:chet.linkedGroups.open", { name: accessibleName })}
+                      onClick={() => {
+                        onOpenChange(false);
+                        onOpenGroup(item.value);
+                      }}
+                      className="relative mr-1 inline-flex h-6 w-6 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-text-secondary)]"
+                    >
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {count > 0 || atLimit || saving ? (
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--glass-border-subtle)] px-3 py-1.5 text-[11px] text-[var(--color-text-muted)]">
+            <span className="truncate">
+              {atLimit
+                ? t("modals:chet.linkedGroups.limitReached", { max: CHET_MAX_GROUPS })
+                : t("modals:chet.linkedGroups.title")}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              {count}/{CHET_MAX_GROUPS}
+            </span>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * 顶栏右上角常驻的关联工作组入口：
+ * 去掉顶栏下方的独立横条，统一收进轻量图标按钮；已关联时以极克制的计数数字提示，点开弹窗即可勾选/取消或直达工作组。
+ */
+export function ChetLinkedGroupsPicker({
+  open,
+  onOpenChange,
+  linkedGroups,
+  loadState = "ready",
+  saving,
+  error = null,
+  disabled = false,
+  compact = false,
+  onToggle,
+  onOpenGroup,
+  onRetryLoad,
+  onDismissError,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  linkedGroups: readonly ChetGroupContext[];
+  loadState?: ChetLinkedGroupsLoadState;
+  saving: boolean;
+  error?: ChetLinkedGroupsError | null;
+  disabled?: boolean;
+  compact?: boolean;
+  onToggle: (groupId: string) => void;
+  onOpenGroup?: (groupId: string) => void;
+  onRetryLoad?: () => void;
+  onDismissError?: () => void;
+}) {
+  const { t } = useTranslation(["modals"]);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const label = t("modals:chet.linkedGroups.button");
+  const count = linkedGroups.length;
+  const hasAttention = loadState === "error" || error !== null;
+  const linkedNames = linkedGroups
+    .map((group) => group.group_title?.trim() || group.group_id)
+    .join(", ");
+  const title = count > 0 ? `${label} · ${linkedNames}` : label;
+
+  return (
+    <ChetLinkedGroupsPopover
+      open={open}
+      onOpenChange={onOpenChange}
+      linkedGroups={linkedGroups}
+      loadState={loadState}
+      saving={saving}
+      error={error}
+      disabled={disabled}
+      align="end"
+      onToggle={onToggle}
+      onOpenGroup={onOpenGroup}
+      onRetryLoad={onRetryLoad}
+      onDismissError={onDismissError}
+      returnFocusRef={triggerRef}
+      trigger={
+        <button
+          ref={triggerRef}
+          type="button"
+          disabled={disabled && !hasAttention}
+          data-chet-linked-groups-trigger
+          data-chet-linked-count={count}
+          aria-label={title}
+          title={title}
+          className={classNames(
+            "relative inline-flex !min-h-0 !min-w-0 shrink-0 items-center justify-center text-xs font-medium transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:pointer-events-none disabled:opacity-45",
+            compact
+              ? count > 0
+                ? "h-7 gap-1 rounded-md px-1.5 after:-inset-1.5"
+                : "h-7 w-7 rounded-md px-0 after:-inset-1.5"
+              : "h-7 gap-1.5 rounded-full border px-2.5",
+            open
+              ? compact
+                ? "bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+                : "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
+              : compact
+                ? count > 0
+                  ? "text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                  : "text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
+                : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
+          )}
+        >
+          <Link2
+            size={compact ? 15 : 14}
+            strokeWidth={1.6}
+            aria-hidden="true"
+            className="shrink-0"
+          />
+          {compact && count > 0 ? (
+            <span
+              data-chet-linked-groups-count
+              className="text-[11px] font-medium leading-none tabular-nums"
+            >
+              {count}
+            </span>
+          ) : null}
+          {!compact ? <span className="whitespace-nowrap">{label}</span> : null}
+          {hasAttention && !open ? (
+            <span
+              aria-hidden="true"
+              data-status-dot="attention"
+              className="absolute top-1.5 right-1 h-1.5 w-1.5 rounded-full bg-amber-500"
+            />
+          ) : null}
+        </button>
+      }
+    />
   );
 }

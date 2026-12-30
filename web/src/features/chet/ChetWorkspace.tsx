@@ -48,7 +48,7 @@ import { MAIN_CHET_SESSION_ID } from "../../services/api/chetSessions";
 import { useChetSessions, type ChetSessionsActionResult } from "./useChetSessions";
 import { ChetUnattendedMenu } from "./ChetUnattendedMenu";
 import { ChetImChannelsBadge } from "./ChetImChannelsBadge";
-import { ChetLinkedGroupsPicker, ChetLinkedGroupsStrip } from "./ChetLinkedGroupsBar";
+import { ChetLinkedGroupsPicker } from "./ChetLinkedGroupsBar";
 import { chetConfirmationGeneration } from "./chetLifecycle";
 import { isChetNetworkError } from "./chetText";
 import { ChetReadinessRows } from "./ChetReadinessRows";
@@ -113,7 +113,7 @@ export function ChetWorkspace({
   const [editing, setEditing] = useState(false);
   const [personalTab, setPersonalTab] = useState<ChetPersonalTab>("goals");
   const [personalDrafts, setPersonalDrafts] = useState<ChetDrafts>({});
-  const [linkedPickerOrigin, setLinkedPickerOrigin] = useState<"header" | "strip" | null>(null);
+  const [linkedPickerOpen, setLinkedPickerOpen] = useState(false);
   const [sessionActionError, setSessionActionError] = useState("");
 
   const further = useChetScope();
@@ -131,7 +131,6 @@ export function ChetWorkspace({
       resolveChetLinkedGroups(chet.linkedGroups.groupIds, orderedGroups, groupDoc, groupsLoaded),
     [chet.linkedGroups.groupIds, groupDoc, groupsLoaded, orderedGroups],
   );
-  const showHeaderLinkedPicker = linkedGroups.length === 0 || linkedPickerOrigin === "header";
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const refreshUnattended = useUnattendedStore((state) => state.refresh);
   const setControls = useChetsStore((state) => state.setControls);
@@ -613,26 +612,29 @@ export function ChetWorkspace({
                     void refreshUnattended();
                     void chet.linkedGroups.refresh();
                   }}
-                  onLink={() => setLinkedPickerOrigin("header")}
+                  onLink={() => setLinkedPickerOpen(true)}
                 />
               )}
-              {!further && (splitLayout || showHeaderLinkedPicker) ? (
+              {!further ? (
                 <span
                   aria-hidden="true"
                   className="mx-1 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
                 />
               ) : null}
-              {showHeaderLinkedPicker ? (
-                <ChetLinkedGroupsPicker
-                  open={linkedPickerOrigin === "header"}
-                  onOpenChange={(nextOpen) => setLinkedPickerOrigin(nextOpen ? "header" : null)}
-                  linkedGroups={linkedGroups}
-                  saving={chet.linkedGroups.saving}
-                  disabled={webReadOnly || chet.linkedGroups.loadState !== "ready"}
-                  compact
-                  onToggle={chet.linkedGroups.toggleGroup}
-                />
-              ) : null}
+              <ChetLinkedGroupsPicker
+                open={linkedPickerOpen}
+                onOpenChange={setLinkedPickerOpen}
+                linkedGroups={linkedGroups}
+                loadState={chet.linkedGroups.loadState}
+                saving={chet.linkedGroups.saving}
+                error={chet.linkedGroups.error}
+                disabled={webReadOnly && linkedGroups.length === 0}
+                compact
+                onToggle={chet.linkedGroups.toggleGroup}
+                onOpenGroup={onOpenGroup}
+                onRetryLoad={() => void chet.linkedGroups.refresh()}
+                onDismissError={chet.linkedGroups.clearError}
+              />
               {splitLayout ? (
                 <>
                   <IconButton
@@ -707,20 +709,6 @@ export function ChetWorkspace({
           </header>
 
           {voiceStatusBar}
-
-          <ChetLinkedGroupsStrip
-            linkedGroups={linkedGroups}
-            loadState={chet.linkedGroups.loadState}
-            saving={chet.linkedGroups.saving}
-            error={chet.linkedGroups.error}
-            pickerOpen={linkedPickerOrigin === "strip"}
-            onPickerOpenChange={(nextOpen) => setLinkedPickerOrigin(nextOpen ? "strip" : null)}
-            onToggleGroup={chet.linkedGroups.toggleGroup}
-            onOpenGroup={onOpenGroup}
-            onRemove={chet.linkedGroups.removeGroup}
-            onRetryLoad={() => void chet.linkedGroups.refresh()}
-            onDismissError={chet.linkedGroups.clearError}
-          />
 
           <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
             {sessionActionError ? (

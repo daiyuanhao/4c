@@ -265,12 +265,13 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
       ),
     );
 
-    // No linked groups -> strip takes 0 space and stays closed.
-    const closedStrip = host.querySelector("[data-chet-linked-groups-strip]");
-    expect(closedStrip?.getAttribute("data-chet-linked-groups-strip")).toBe("closed");
+    // 顶栏下方不再渲染独立关联工作组横条；未关联时顶栏入口不展示计数。
+    expect(host.querySelector("[data-chet-linked-groups-strip]")).toBeNull();
+    const trigger = host.querySelector<HTMLButtonElement>("[data-chet-linked-groups-trigger]")!;
+    expect(trigger).not.toBeNull();
+    expect(trigger.querySelector("[data-chet-linked-groups-count]")).toBeNull();
 
     // Open picker from header trigger, verify duplicate-name directory subtitles, toggle via keyboard Enter.
-    const trigger = host.querySelector<HTMLButtonElement>("[data-chet-linked-groups-trigger]")!;
     await act(async () => trigger.click());
     const popover = document.querySelector("[data-chet-linked-groups-popover]")!;
     expect(popover).not.toBeNull();
@@ -306,27 +307,31 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
         />,
       ),
     );
-    const openStrip = host.querySelector("[data-chet-linked-groups-strip]");
-    expect(openStrip?.getAttribute("data-chet-linked-groups-strip")).toBe("open");
-    expect(host.querySelector('[data-chet-linked-chip="g_deleted"]')).toBeNull();
-    expect(host.querySelector('[data-chet-linked-chip="g_3"]')).not.toBeNull();
-    expect(host.querySelector('[data-chet-linked-chip="g_1"]')).not.toBeNull();
-    // Close the header picker before asserting the header trigger hides once pins exist.
+    expect(host.querySelector("[data-chet-linked-groups-strip]")).toBeNull();
+    // 顶栏触发器常驻且只计入仍然存在的 2 个工作组，自动过滤 g_deleted。
     expect(host.querySelector("[data-chet-linked-groups-trigger]")).not.toBeNull();
-    await act(async () => trigger.click());
-    // Header trigger hides once pinned Groups exist and picker is closed; inline "+" remains after the last chip.
-    expect(host.querySelector("[data-chet-linked-groups-trigger]")).toBeNull();
-    expect(host.querySelector("[data-chet-linked-groups-add]")).not.toBeNull();
+    expect(host.querySelector("[data-chet-linked-groups-count]")?.textContent).toBe("2");
+
+    // 弹窗中已关联工作组显示选中态与快捷跳转按钮，可点击跳转或取消关联。
+    expect(
+      document.querySelector('[data-chet-linked-option="g_3"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      document.querySelector('[data-chet-linked-option="g_1"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(document.querySelector('[data-chet-linked-option="g_deleted"]')).toBeNull();
 
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-chet-linked-open="g_3"]')!.click();
+      document.querySelector<HTMLButtonElement>('[data-chet-linked-option="g_3"]')!.click();
+    });
+    expect(toggleGroup).toHaveBeenCalledWith("g_3");
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-chet-linked-open="g_3"]')!.click();
     });
     expect(onOpenGroup).toHaveBeenCalledWith("g_3");
-
-    await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-chet-linked-remove="g_3"]')!.click();
-    });
-    expect(removeGroup).toHaveBeenCalledWith("g_3");
+    // 跳转后弹窗自动关闭，不再渲染独立横条，也不再调用旧横条移除逻辑。
+    expect(removeGroup).not.toHaveBeenCalled();
   });
 
   it("includes pinned groups on attachment-only sends, blocks >10 combined sends, and keeps resend on historical groups", async () => {
@@ -658,7 +663,7 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
     expect(earlySent.groups?.map((g) => g.group_id)).toEqual(["g_1"]);
   });
 
-  it("disambiguates duplicate Group names in the pinned strip (directory then ID) and keeps unique names clean", async () => {
+  it("disambiguates duplicate Group names in the header picker popover and keeps unique names clean", async () => {
     useGroupStore.setState({
       groupsLoaded: true,
       groups: [
@@ -705,24 +710,32 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
       ),
     );
 
-    // Duplicate names with different dirs -> show directory name in chip, tooltip, and unlink aria-label.
-    expect(host.querySelector('[data-chet-linked-qualifier="g_a"]')?.textContent).toBe("dir-alpha");
-    expect(host.querySelector('[data-chet-linked-qualifier="g_b"]')?.textContent).toBe("dir-beta");
-    expect(host.querySelector('[data-chet-linked-open="g_a"]')?.getAttribute("title")).toContain(
-      "TwinGroup (dir-alpha)",
+    const trigger = host.querySelector<HTMLButtonElement>("[data-chet-linked-groups-trigger]")!;
+    expect(trigger.querySelector("[data-chet-linked-groups-count]")?.textContent).toBe("5");
+    await act(async () => trigger.click());
+
+    // Duplicate names with different dirs -> show directory subtitle and disambiguated open title.
+    expect(document.querySelector('[data-chet-linked-option="g_a"]')?.textContent).toContain(
+      "dir-alpha",
+    );
+    expect(document.querySelector('[data-chet-linked-option="g_b"]')?.textContent).toContain(
+      "dir-beta",
     );
     expect(
-      host.querySelector('[data-chet-linked-remove="g_b"]')?.getAttribute("aria-label"),
-    ).toContain("TwinGroup (dir-beta)");
+      document.querySelector('[data-chet-linked-open="g_a"]')?.getAttribute("title"),
+    ).toContain("TwinGroup (dir-alpha)");
 
-    // Duplicate names with identical dirs -> fall back to Group ID.
-    expect(host.querySelector('[data-chet-linked-qualifier="g_c"]')?.textContent).toBe("g_c");
-    expect(host.querySelector('[data-chet-linked-qualifier="g_d"]')?.textContent).toBe("g_d");
+    // Duplicate names with identical dirs -> show path/ID metadata.
+    expect(document.querySelector('[data-chet-linked-option="g_c"]')?.textContent).toContain(
+      "SameDir",
+    );
+    expect(document.querySelector('[data-chet-linked-option="g_d"]')?.textContent).toContain(
+      "SameDir",
+    );
 
-    // Unique name -> no qualifier.
-    expect(host.querySelector('[data-chet-linked-qualifier="g_u"]')).toBeNull();
-    expect(host.querySelector('[data-chet-linked-remove="g_u"]')?.getAttribute("aria-label")).toBe(
-      "modals:chet.linkedGroups.remove:UniqueGroup",
+    // Unique name -> clean open title without duplicate qualifier.
+    expect(document.querySelector('[data-chet-linked-open="g_u"]')?.getAttribute("title")).toBe(
+      "modals:chet.linkedGroups.open:UniqueGroup",
     );
   });
 
@@ -793,32 +806,37 @@ describe("Chet linked groups UI, send merging, and resend isolation", () => {
     expect(host.querySelector('[data-chet-group-chip-qualifier="g_old_2"]')).toBeNull();
   });
 
-  it("keeps linked group strip buttons compact under pointer:coarse touch rules", async () => {
-    const { ChetLinkedGroupsStrip } = await import("./ChetLinkedGroupsBar");
+  it("keeps the header linked-groups picker compact under pointer:coarse touch rules and surfaces retry on error", async () => {
+    const { ChetLinkedGroupsPicker } = await import("./ChetLinkedGroupsBar");
+    const onRetry = vi.fn();
     await act(async () =>
       root.render(
-        <ChetLinkedGroupsStrip
+        <ChetLinkedGroupsPicker
+          open
+          onOpenChange={vi.fn()}
           linkedGroups={[{ group_id: "g_1", group_title: "ts-im", scope_key: "s1" }]}
-          error={null}
-          pickerOpen={false}
-          onPickerOpenChange={vi.fn()}
-          onToggleGroup={vi.fn()}
+          loadState="error"
+          saving={false}
+          error="save_failed"
+          compact
+          onToggle={vi.fn()}
           onOpenGroup={vi.fn()}
-          onRemove={vi.fn()}
+          onRetryLoad={onRetry}
           onDismissError={vi.fn()}
         />,
       ),
     );
-    const chip = host.querySelector<HTMLElement>('[data-chet-linked-chip="g_1"]')!;
-    const openBtn = host.querySelector<HTMLButtonElement>('[data-chet-linked-open="g_1"]')!;
-    const removeBtn = host.querySelector<HTMLButtonElement>('[data-chet-linked-remove="g_1"]')!;
-    const addBtn = host.querySelector<HTMLButtonElement>("[data-chet-linked-groups-add]")!;
+    const trigger = host.querySelector<HTMLButtonElement>("[data-chet-linked-groups-trigger]")!;
+    const openBtn = document.querySelector<HTMLButtonElement>('[data-chet-linked-open="g_1"]')!;
+    const retryBtn = document.querySelector<HTMLButtonElement>("[data-chet-linked-groups-retry]")!;
 
-    expect(chip.className).toContain("h-6");
-    for (const button of [openBtn, removeBtn, addBtn]) {
+    expect(trigger.querySelector("[data-chet-linked-groups-count]")?.textContent).toBe("1");
+    for (const button of [trigger, openBtn, retryBtn]) {
       expect(button.className).toContain("!min-h-0");
       expect(button.className).toContain("!min-w-0");
-      expect(button.className).toContain("items-center");
     }
+    expect(document.querySelector("[data-chet-linked-groups-error]")).not.toBeNull();
+    await act(async () => retryBtn.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
