@@ -54,7 +54,7 @@ function useUpdateHead(next: Head) {
 }
 
 const rowClass =
-  "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] motion-reduce:transition-none";
+  "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[0.8125rem] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] motion-reduce:transition-none";
 
 /** Top-level fold rows outdent their 4px hover padding so avatars align flush with x=0 normal messages. */
 const flushRowClass = "-mx-1 w-[calc(100%+0.5rem)]";
@@ -83,7 +83,7 @@ function SenderTile({ name, avatar }: { name: string; avatar?: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="lcd-tile inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-tertiary)] text-[10px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-[var(--color-bg-primary)]"
+      className="lcd-tile inline-flex size-[1.125rem] shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-tertiary)] text-[0.625rem] font-semibold text-[var(--color-text-secondary)] ring-1 ring-[var(--color-bg-primary)]"
     >
       {Array.from(name.trim())[0]?.toUpperCase() || "·"}
     </span>
@@ -194,7 +194,7 @@ export function UpdateMember({
         ) : null}
       </span>
       {route ? (
-        <span className="max-w-[35%] shrink-0 truncate font-normal text-[var(--color-text-secondary)]">
+        <span className="max-w-[35%] shrink-0 truncate font-normal text-[var(--color-text-tertiary)]">
           {route}
         </span>
       ) : null}
@@ -234,7 +234,7 @@ export function UpdateMember({
         ) : (
           <div
             className={classNames(
-              "flex min-h-8 min-w-0 items-center gap-2 text-[13px] text-[var(--color-text-secondary)]",
+              "flex min-h-8 min-w-0 items-center gap-2 text-[0.8125rem] text-[var(--color-text-secondary)]",
               !standalone && "px-1",
             )}
           >

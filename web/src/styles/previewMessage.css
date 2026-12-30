@@ -182,6 +182,11 @@
   color: var(--preview-actor, var(--color-text-primary));
 }
 
+/* 折叠行展开后保持与收起态一致的发件人字色，避免点击展开/收起时名字在主文字色与成员强调色间跳变。 */
+:root[data-ui-style="preview"] [data-update-member] .lcd-row .lcd-row-name {
+  color: var(--color-text-primary);
+}
+
 :root[data-ui-style="preview"] .lcd-row-route {
   display: inline-flex;
   min-width: 0;

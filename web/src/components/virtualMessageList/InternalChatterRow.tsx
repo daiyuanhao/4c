@@ -70,8 +70,8 @@ function renderChatterAvatar(
       title={senderName}
       isUser={senderId === "user" && !isExternalUser}
       isDark={options.isDark}
-      sizeClassName="size-[18px]"
-      textClassName="text-[10px]"
+      sizeClassName="size-[1.125rem]"
+      textClassName="text-[0.625rem]"
       className={options.stacked ? "ring-1 ring-[var(--color-bg-primary)]" : undefined}
     />
   );

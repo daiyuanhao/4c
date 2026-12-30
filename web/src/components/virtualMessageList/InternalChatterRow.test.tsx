@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -328,9 +330,9 @@ describe("InternalChatterRow", () => {
     expect(collapsedRow.textContent).toContain("→ waterbang");
     expect(collapsedRow.textContent).toContain("你好，在线的！");
     expect(collapsedRow.textContent).not.toContain("timelineUpdates.send");
-    expect(collapsedRow.querySelector("button")?.className).toContain("text-[13px]");
+    expect(collapsedRow.querySelector("button")?.className).toContain("text-[0.8125rem]");
     expect(collapsedRow.querySelector("button")?.className).toContain("-mx-1");
-    expect(collapsedRow.querySelector(".size-\\[18px\\]")).not.toBeNull();
+    expect(collapsedRow.querySelector(".size-\\[1\\.125rem\\]")).not.toBeNull();
 
     // 2. 展开态：原地替换成消息正文，不重复显示发件人/预览行，仅保留收起按钮
     const expandedRows = collapseInternalAgentChatter(events, {
@@ -430,5 +432,20 @@ describe("InternalChatterRow", () => {
       toggleBtn.click();
     });
     expect(onToggle).toHaveBeenCalledWith("detail:n1", false);
+  });
+
+  it("uses matching rem units and keeps expanded fold sender color stable across textScale", () => {
+    const previewMessageCss = readFileSync(
+      resolve(__dirname, "../../styles/previewMessage.css"),
+      "utf8",
+    );
+    // 展开态 .lcd-row-head 与 [data-update-member] 头像采用 rem（0.8125rem / 1.125rem），
+    // 收起态必须同样使用 rem 才能在默认 90% 等 textScale 下保持零缩放跳动，且展开后锁定发件人字色。
+    expect(previewMessageCss).toMatch(
+      /\[data-update-member\]\s+\.lcd-row-who\s*>\s*\.lcd-tile\s*\{[\s\S]*?width:\s*1\.125rem;[\s\S]*?height:\s*1\.125rem;/,
+    );
+    expect(previewMessageCss).toMatch(
+      /:root\[data-ui-style="preview"\]\s+\[data-update-member\]\s+\.lcd-row\s+\.lcd-row-name\s*\{\s*color:\s*var\(--color-text-primary\);\s*\}/,
+    );
   });
 });
