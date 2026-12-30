@@ -56,7 +56,7 @@ fn api_error(error: Error) -> ApiError {
         ),
         Error::Invalid(_) => ApiError::bad_code("group_clone_invalid", message, json!({})),
         Error::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            ApiError::not_found("This Group does not exist")
+            ApiError::not_found_code("group_not_found", "This Group does not exist")
         }
         _ => {
             tracing::warn!(%message, "the clones of a Group are unavailable");
@@ -93,7 +93,7 @@ async fn blocking<T: Send + 'static>(
 fn of_group(state: AppState, gid: &str) -> Result<AppState, ApiError> {
     require_interactive_web(&state)?;
     cccc_core::group::validate_group_id(gid)
-        .map_err(|_| ApiError::not_found("This Group does not exist"))?;
+        .map_err(|_| ApiError::not_found_code("group_not_found", "This Group does not exist"))?;
     let home = state.home.for_group_clones(gid);
     Ok(AppState { home, ..state })
 }

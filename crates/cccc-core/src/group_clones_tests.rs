@@ -52,6 +52,12 @@ fn fixture() -> Fixture {
 impl Fixture {
     fn say(&self, by: &str, to: &[&str], text: &str, reply_to: Option<&str>) -> String {
         let mut data = json!({"text":text,"to":to});
+        if !by.starts_with("user") {
+            // As the daemon records them.
+            data["sender_title"] = json!("Peer");
+            data["sender_runtime"] = json!("antigravity");
+            data["attachments"] = json!([{"title":"plan.pdf"}]);
+        }
         if let Some(event) = reply_to {
             data["reply_to"] = json!(event);
         }
@@ -126,10 +132,10 @@ fn it_starts_with_what_the_user_and_the_member_said_up_to_that_message() {
     assert_eq!(
         texts,
         [
-            "between others, quoted later",
+            "between others, quoted later\n[Attachment: plan.pdf]",
             "first question",
             OMITTED,
-            "the answer"
+            "the answer\n[Attachment: plan.pdf]"
         ]
     );
     assert_eq!(context[3].by_title, "Peer");

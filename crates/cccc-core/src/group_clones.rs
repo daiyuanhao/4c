@@ -8,9 +8,7 @@ use crate::chet_sessions::{self, Error, Session};
 use crate::fs::{read_json, write_json};
 use crate::group_scope::configured_scope;
 use crate::{GroupDoc, GroupStore, HomeLayout, actors, ledger};
-use cccc_contracts::{
-    Actor, ActorAvatarBadge, AgentRuntimeSettings, ChatMessageData, Event, RuntimeStateSource,
-};
+use cccc_contracts::{Actor, ActorAvatarBadge, AgentRuntimeSettings, Event, RuntimeStateSource};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -316,17 +314,17 @@ fn context(
         if event.kind != "chat.message" || !(quoted.contains(&event.id) || between(event)) {
             continue;
         }
-        let Ok(data) = serde_json::from_value::<ChatMessageData>(event.data.clone().into()) else {
-            continue;
-        };
-        let mut text = data.text;
-        for file in &data.attachments {
-            let name = |key| file.get(key).and_then(|value| value.as_str());
-            let title = name("title")
-                .or_else(|| name("name"))
-                .unwrap_or("file")
-                .trim();
-            text.push_str(&format!("\n[Attachment: {title}]"));
+        // Only what is needed: a message with anything unusual must not go missing.
+        let text = event.data.get("text").and_then(|text| text.as_str());
+        let mut text = text.unwrap_or_default().to_owned();
+        let files = event
+            .data
+            .get("attachments")
+            .and_then(|files| files.as_array());
+        for file in files.into_iter().flatten() {
+            let name = |key: &str| file[key].as_str().filter(|name| !name.trim().is_empty());
+            let title = name("title").or_else(|| name("name")).unwrap_or("file");
+            text.push_str(&format!("\n[Attachment: {}]", title.trim()));
         }
         let text = text.trim();
         if text.is_empty() {

@@ -179,6 +179,11 @@ async fn a_clone_is_made_talked_to_and_deleted_without_the_group_noticing() {
     let (status, body) = f.call("GET", &own, Value::Null).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], "group_clone_not_found");
+    // The page takes a plain `not_found` for a server without clones.
+    let (_, body) = f
+        .call("GET", "/api/v1/groups/g_absent/clones", Value::Null)
+        .await;
+    assert_eq!(body["error"]["code"], "group_not_found");
     assert!(!f.directory().join(id.to_string()).exists());
     assert_eq!(std::fs::read(&ledger).expect("ledger"), before);
     daemon.abort();
