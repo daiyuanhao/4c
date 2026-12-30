@@ -65,6 +65,7 @@ import type { ComposerMentionKind } from "./pages/chat/chatMentionSuggestions";
 import { dismissAppModals, shouldMountAppModals } from "./utils/appLazyMount";
 import { publishCapabilityChanged } from "./utils/capabilityEvents";
 import { filterVisibleRuntimeActors } from "./utils/runtimeVisibility";
+import { actorHasTerminalPane } from "./utils/headlessRuntimeSupport";
 import { getEffectiveComposerDestGroupId } from "./stores/useComposerStore";
 import { getChatSession } from "./stores/useUIStore";
 import { buildReplyComposerState } from "./utils/chatReply";
@@ -547,12 +548,15 @@ export default function App({
     const inTargetGroup = navigationGroupId === pendingMember.groupId;
     if (inTargetGroup && selectedGroupActorsHydrating) return;
     setPendingMember(null);
-    if (
-      inTargetGroup &&
-      !selectedGroupActorStatusProvisional &&
-      visibleRuntimeActors.some((actor) => actor.id === pendingMember.actorId)
-    ) {
-      useUIStore.getState().revealTerminal(pendingMember.groupId, pendingMember.actorId);
+    if (inTargetGroup && !selectedGroupActorStatusProvisional) {
+      const target = visibleRuntimeActors.find((actor) => actor.id === pendingMember.actorId);
+      if (target) {
+        if (actorHasTerminalPane(target)) {
+          useUIStore.getState().revealTerminal(pendingMember.groupId, pendingMember.actorId);
+        } else {
+          useUIStore.getState().selectGroupMemberChat(pendingMember.groupId, pendingMember.actorId);
+        }
+      }
     }
   }, [
     navigationGroupId,

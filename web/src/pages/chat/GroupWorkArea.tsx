@@ -35,6 +35,7 @@ import {
   type RuntimeActorView,
 } from "./useRetainedRuntimeActors";
 import { isRuntimeUnobservable } from "../../utils/terminalWorkingState";
+import { actorHasTerminalPane } from "../../utils/headlessRuntimeSupport";
 import {
   getTerminalProgramReport,
   isUnmanagedTerminalRunning,
@@ -218,9 +219,13 @@ export function GroupWorkArea({
     );
     return () => window.clearTimeout(timer);
   }, [revealed]);
+  const terminalActors = useMemo(() => actors.filter(actorHasTerminalPane), [actors]);
   const paneIds = useMemo(
-    () => [...actors.map((actor) => actor.id), ...(terminalInGrid ? [GROUP_TERMINAL_TAB] : [])],
-    [actors, terminalInGrid],
+    () => [
+      ...terminalActors.map((actor) => actor.id),
+      ...(terminalInGrid ? [GROUP_TERMINAL_TAB] : []),
+    ],
+    [terminalActors, terminalInGrid],
   );
   // While the message composer is expanded, the layout keeps the height it had before, so
   // the same panes stay on the same page and each pane shrinks instead of being re-paged.
@@ -421,7 +426,14 @@ export function GroupWorkArea({
     const index = paneIds.indexOf(reveal.actorId);
     if (index < 0 && loading) return;
     clearReveal(reveal.nonce);
-    if (index < 0) return;
+    if (index < 0) {
+      // 结构化 / ACP 成员不再有独立终端页，任何外部跳转请求直接落到其 1v1 成员对话。
+      const targetActor = actors.find((actor) => actor.id === reveal.actorId);
+      if (targetActor && !actorHasTerminalPane(targetActor)) {
+        selectMemberChat(groupId, targetActor.id);
+      }
+      return;
+    }
     lastFocused.current = { groupId, actorId: reveal.actorId };
     setActivePane({ groupId, actorId: reveal.actorId });
     setPage(groupId, Math.floor(index / pageSize));
@@ -442,6 +454,8 @@ export function GroupWorkArea({
     setPage,
     focusActor,
     isSmallScreen,
+    actors,
+    selectMemberChat,
   ]);
   // One way to change the layout for the menu and the panes' own keys: 「一屏 1 个」 on a member
   // is the menu's choice with that member kept in view, and its restore key the menu's choice
@@ -489,7 +503,9 @@ export function GroupWorkArea({
   const roomyPanes =
     size.width / gridColumns >= FULL_PANE_MIN_WIDTH &&
     size.height / gridRows >= FULL_PANE_MIN_HEIGHT;
-  const otherAttention = actors.filter((actor) => !pageIds.has(actor.id) && needsAttention(actor));
+  const otherAttention = terminalActors.filter(
+    (actor) => !pageIds.has(actor.id) && needsAttention(actor),
+  );
   const controlClass =
     "inline-flex h-7 shrink-0 items-center justify-center rounded-md hover:bg-[var(--glass-tab-bg)] disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-text-secondary)]";
   const buttonClass = `${controlClass} px-2 ${framedTouchTextKey}`;
@@ -582,9 +598,11 @@ export function GroupWorkArea({
           selectMessagesTab(groupId);
         }}
         onSelectActor={(actorId) => {
-          lastFocused.current = { groupId, actorId };
-          setActivePane({ groupId, actorId });
-          if (tiled) {
+          const targetActor = actors.find((actor) => actor.id === actorId);
+          const hasTerminal = targetActor ? actorHasTerminalPane(targetActor) : false;
+          if (tiled && hasTerminal) {
+            lastFocused.current = { groupId, actorId };
+            setActivePane({ groupId, actorId });
             revealTerminal(groupId, actorId);
           } else {
             if (getTaskView(groupId)) useTaskViewStore.getState().close();
@@ -602,10 +620,13 @@ export function GroupWorkArea({
             }
             return;
           }
-          if (activeMemberId) {
-            lastFocused.current = { groupId, actorId: activeMemberId };
-            setActivePane({ groupId, actorId: activeMemberId });
-            revealTerminal(groupId, activeMemberId);
+          const activeActor = activeMemberId
+            ? actors.find((actor) => actor.id === activeMemberId)
+            : null;
+          if (activeActor && actorHasTerminalPane(activeActor)) {
+            lastFocused.current = { groupId, actorId: activeActor.id };
+            setActivePane({ groupId, actorId: activeActor.id });
+            revealTerminal(groupId, activeActor.id);
           } else if (terminalAvailable) {
             lastFocused.current = { groupId, actorId: GROUP_TERMINAL_TAB };
             setActivePane({ groupId, actorId: GROUP_TERMINAL_TAB });

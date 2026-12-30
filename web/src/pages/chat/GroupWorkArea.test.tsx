@@ -817,4 +817,33 @@ describe("Terminal view with the message composer and member bar", () => {
     expect(visiblePanes()).toEqual(["actor-5"]);
     expect(host.querySelector('[data-maximize="actor-5"]')).toBeNull();
   });
+
+  it("excludes structured and ACP members from the terminal grid and routes their reveals back to 1v1 member chat", async () => {
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({
+      count: 3,
+      overrides: {
+        "actor-1": { runtime: "claude", runtime_mode: "structured", runner_effective: "headless" },
+        "actor-2": { runtime: "antigravity", runtime_mode: "acp", runner_effective: "headless" },
+        "actor-3": { runtime: "codex", runtime_mode: "default", runner_effective: "pty" },
+      },
+    });
+    // 终端网格里只放真正的 PTY 成员，结构化与 ACP 成员绝不占位。
+    expect(visiblePanes()).toEqual(["actor-3"]);
+
+    // 即使在终端视图中点击 ACP 成员 Tab，也直接回到该成员的 1v1 对话视图。
+    await click('[data-group-tab-member="actor-2"]');
+    expect(useUIStore.getState().chatSessions.g1).toMatchObject({
+      workView: "messages",
+      activeMemberId: "actor-2",
+    });
+
+    // 外部针对结构化成员触发 revealTerminal 时同样直接落回该成员 1v1 对话。
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-1"));
+    expect(useUIStore.getState().terminalReveal).toBeNull();
+    expect(useUIStore.getState().chatSessions.g1).toMatchObject({
+      workView: "messages",
+      activeMemberId: "actor-1",
+    });
+  });
 });

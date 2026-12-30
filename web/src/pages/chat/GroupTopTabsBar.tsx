@@ -27,7 +27,7 @@ import { useGroupStore } from "../../stores";
 import { usePublishLiveWorkPhases } from "../../stores/useLiveWorkPhaseStore";
 import { isRetiredRuntime, type Actor } from "../../types";
 import { classNames } from "../../utils/classNames";
-import { hasManagedRuntimeOutput } from "../../utils/headlessRuntimeSupport";
+import { actorHasTerminalPane, hasManagedRuntimeOutput } from "../../utils/headlessRuntimeSupport";
 import { manualStartHintShown } from "../../utils/manualStartHint";
 import { nativeSessionStatusKey } from "../../utils/nativeSessionStatus";
 import { runtimeConfirmationKeys } from "../../utils/runtimeConfirmationKeys";
@@ -604,7 +604,16 @@ export function GroupTopTabsBar({
   const shownSet = useMemo(() => new Set(shownPaneIds), [shownPaneIds]);
   const isTerminalView = !messagesActive;
   const isMessagesTabActive = messagesActive && !activeMemberId;
-  const isMemberTuiToggle = activeMemberId !== null;
+  const activeMemberActor = useMemo(
+    () => (activeMemberId ? (actors.find((actor) => actor.id === activeMemberId) ?? null) : null),
+    [activeMemberId, actors],
+  );
+  const activeMemberHasTerminal = activeMemberActor
+    ? actorHasTerminalPane(activeMemberActor)
+    : false;
+  // 仅当当前成员本身拥有终端窗格（或正处于终端视图需返回）时，`>_` 才作为成员「对话 ↔ 终端」切换键；
+  // 选中结构化 / ACP 成员时不再打开结构化输出页，有工作组终端则直达工作组共享终端。
+  const isMemberTuiToggle = activeMemberId !== null && (isTerminalView || activeMemberHasTerminal);
   const terminalActiveMode: "primary" | "visible" | "none" = isMemberTuiToggle
     ? isTerminalView
       ? "primary"
@@ -633,13 +642,8 @@ export function GroupTopTabsBar({
     tabs[next]?.focus();
   };
 
-  // The member switch opens the whole terminal grid. Keep its return path and
-  // the independent Group shell even when every member uses structured output.
-  const hasTuiMember = items.some(({ actor }) => {
-    const mode = actor.effective_runtime_mode ?? actor.runtime_mode;
-    return mode !== "structured" && mode !== "acp";
-  });
-  const showTuiToggle = isMemberTuiToggle ? isTerminalView || hasTuiMember : Boolean(terminal);
+  const hasTuiMember = items.some(({ actor }) => actorHasTerminalPane(actor));
+  const showTuiToggle = isMemberTuiToggle ? true : Boolean(terminal);
   const hasTrailingSection =
     items.length > 0 || showTuiToggle || (!readOnly && Boolean(onAddAgent));
   const terminalLabel = isMemberTuiToggle

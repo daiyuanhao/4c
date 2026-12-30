@@ -37,6 +37,8 @@ import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisib
 import { useLivePendingStatuses } from "../../features/pendingReplies/useLivePendingStatuses";
 import { reloadForNewBuild } from "../../features/connect/reloadPage";
 import { isDynamicImportError } from "../../utils/vitePreloadRecovery";
+import { actorHasTerminalPane } from "../../utils/headlessRuntimeSupport";
+import { GROUP_TERMINAL_TAB } from "../../features/groupTerminal/groupTerminalAccess";
 import { NotificationPrompt } from "../../features/pushNotifications/NotificationPrompt";
 import { useNotificationPromptOffer } from "../../features/pushNotifications/useNotificationPromptOffer";
 import { classNames } from "../../utils/classNames";
@@ -751,9 +753,16 @@ export function ChatTab({
   const handleOpenRuntimeActor = useCallback(
     (actorId: string) => {
       if (!selectedGroupId) return;
+      if (actorId !== GROUP_TERMINAL_TAB) {
+        const target = runtimeActors.find((item) => item.id === actorId);
+        if (target && !actorHasTerminalPane(target)) {
+          selectGroupMemberChat(selectedGroupId, actorId);
+          return;
+        }
+      }
       useUIStore.getState().revealTerminal(selectedGroupId, actorId);
     },
-    [selectedGroupId],
+    [runtimeActors, selectGroupMemberChat, selectedGroupId],
   );
   const liveTurnProps: InlineLiveTurnProps = useMemo(
     () => ({
