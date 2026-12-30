@@ -124,10 +124,14 @@ public final class NativeTasksBoardViewModel {
             await load(force: true)
             return true
         } catch {
-            let toolsError = WorkspaceToolsError.from(error)
-            errorMessage = toolsError.isConflict
-                ? WorkspaceToolsStrings.t("tasks.conflictError", language: language)
-                : toolsError.localizedDescription
+            let toolsError = WorkspaceToolsError.from(error, language: language)
+            if toolsError.isConflict {
+                errorMessage = WorkspaceToolsStrings.t("tasks.conflictError", language: language)
+            } else if toolsError.status == 400 && toolsError.code == "invalid_args" {
+                errorMessage = WorkspaceToolsStrings.t("tasks.archiveInsteadHint", language: language)
+            } else {
+                errorMessage = toolsError.localizedDescription
+            }
             return false
         }
     }

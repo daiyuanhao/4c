@@ -23,7 +23,7 @@ public struct WorkspaceToolsError: Error, LocalizedError, Sendable, Equatable {
         status == 409 || code == "task_conflict" || code == "version_conflict" || code == "task_changed"
     }
 
-    public static func from(_ error: any Error, language: CompanionLanguage = .zhHans) -> WorkspaceToolsError {
+    public static func from(_ error: any Error, language: CompanionLanguage = CompanionLanguagePreference.current()) -> WorkspaceToolsError {
         if let toolsError = error as? WorkspaceToolsError {
             return toolsError
         }
@@ -39,8 +39,6 @@ public struct WorkspaceToolsError: Error, LocalizedError, Sendable, Equatable {
                 localized = WorkspaceToolsStrings.t("common.authRequired", language: language)
             } else if wsError.status == 403 || wsError.code == "admin_required" {
                 localized = WorkspaceToolsStrings.t("common.adminRequired", language: language)
-            } else if wsError.status == 400 && wsError.code == "invalid_args" {
-                localized = WorkspaceToolsStrings.t("tasks.archiveInsteadHint", language: language)
             } else {
                 localized = WorkspaceToolsStrings.t("common.errorGeneric", language: language)
             }
