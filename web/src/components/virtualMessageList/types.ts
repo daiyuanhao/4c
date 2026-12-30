@@ -52,6 +52,8 @@ export interface VirtualMessageListProps {
   onTogglePin?: (eventId: string, pinned: boolean) => void;
   onViewContext?: (eventId: string) => void;
   onRelay?: (event: LedgerEvent) => void;
+  onBranch?: (event: LedgerEvent) => void;
+  getBranchDisabledReason?: (event: LedgerEvent) => string | null;
   onOpenSource?: (srcGroupId: string, srcEventId: string) => void;
   onOpenPresentationRef?: (
     ref: PresentationMessageRef,

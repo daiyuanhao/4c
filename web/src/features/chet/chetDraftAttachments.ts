@@ -221,6 +221,7 @@ export async function uploadChetAttachments(
   chet: string | undefined,
   onProgress: (progress: ChetUploadProgress) => void,
   signal?: AbortSignal,
+  sessionId?: string,
 ): Promise<
   | { ok: true; attachments: ChetAttachment[] }
   | { ok: false; aborted: true }
@@ -238,7 +239,9 @@ export async function uploadChetAttachments(
       continue;
     }
     onProgress({ completed: index, total, currentName: file.name });
-    const response = await uploadChetAttachment(file, chet, signal);
+    const response = sessionId
+      ? await uploadChetAttachment(file, chet, signal, sessionId)
+      : await uploadChetAttachment(file, chet, signal);
     if (signal?.aborted) return { ok: false, aborted: true };
     if (!response.ok) {
       return {

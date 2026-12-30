@@ -31,6 +31,8 @@ import { MemberUsagePopover } from "../../components/usage/MemberUsagePopover";
 import { useVoiceCallMarks } from "../../features/codexVoice/useVoiceCallTargetMarks";
 import { VoiceCallTargetBadge } from "../../features/codexVoice/voiceCallMark";
 import { GROUP_TERMINAL_TAB } from "../../features/groupTerminal/groupTerminalAccess";
+import { GroupCloneTopTab } from "../../features/groupClones/GroupCloneTopTab";
+import type { GroupCloneSummary } from "../../services/api/groupClones";
 import { useActorDisplayState } from "../../hooks/useActorDisplayState";
 import { useStartupInputWaiting } from "../../hooks/useStartupInputWaiting";
 import { useGroupStore } from "../../stores";
@@ -708,6 +710,13 @@ export interface GroupTopTabsBarProps {
   onToggleTuiMode: () => void;
   actorActions?: ActorTabActions;
   onAddAgent?: () => void;
+  /** 当前工作组下的独立分身 Tab 列表。 */
+  clones?: readonly GroupCloneSummary[];
+  activeCloneId?: string | null;
+  unreadCloneIds?: ReadonlySet<string>;
+  onSelectClone?: (cloneId: string) => void;
+  onRenameClone?: (cloneId: string, title: string) => void;
+  onRequestCloseClone?: (clone: GroupCloneSummary) => void;
 }
 
 /**
@@ -737,6 +746,12 @@ export function GroupTopTabsBar({
   onToggleTuiMode,
   actorActions,
   onAddAgent,
+  clones = [],
+  activeCloneId = null,
+  unreadCloneIds,
+  onSelectClone,
+  onRenameClone,
+  onRequestCloseClone,
 }: GroupTopTabsBarProps) {
   const { t } = useTranslation("chat");
   const tablistRef = useRef<HTMLDivElement | null>(null);
@@ -751,7 +766,8 @@ export function GroupTopTabsBar({
 
   const shownSet = useMemo(() => new Set(shownPaneIds), [shownPaneIds]);
   const isTerminalView = !messagesActive;
-  const isMessagesTabActive = messagesActive && !activeMemberId;
+  const isCloneView = Boolean(activeCloneId);
+  const isMessagesTabActive = messagesActive && !activeMemberId && !isCloneView;
   const activeMemberActor = useMemo(
     () => (activeMemberId ? (actors.find((actor) => actor.id === activeMemberId) ?? null) : null),
     [activeMemberId, actors],
@@ -875,15 +891,17 @@ export function GroupTopTabsBar({
         fadeWidth={28}
       >
         {items.map((item) => {
-          const activeMode: "primary" | "visible" | "none" = isTerminalView
-            ? shownSet.has(item.actorId)
-              ? primaryPaneId === item.actorId || shownPaneIds.length === 1
+          const activeMode: "primary" | "visible" | "none" = isCloneView
+            ? "none"
+            : isTerminalView
+              ? shownSet.has(item.actorId)
+                ? primaryPaneId === item.actorId || shownPaneIds.length === 1
+                  ? "primary"
+                  : "visible"
+                : "none"
+              : activeMemberId === item.actorId
                 ? "primary"
-                : "visible"
-              : "none"
-            : activeMemberId === item.actorId
-              ? "primary"
-              : "none";
+                : "none";
           return (
             <GroupTopMemberTab
               key={item.actorId}
@@ -902,6 +920,35 @@ export function GroupTopTabsBar({
             />
           );
         })}
+
+        {clones.length > 0 && onSelectClone && onRenameClone && onRequestCloseClone ? (
+          <>
+            {items.length > 0 ? (
+              <span
+                aria-hidden="true"
+                data-top-tabs-divider=""
+                className="mx-1 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
+              />
+            ) : null}
+            {clones.map((clone) => (
+              <GroupCloneTopTab
+                key={clone.id}
+                clone={clone}
+                sourceChetId={
+                  actors.find((actor) => actor.id === clone.source.actor_id)?.chet?.id ?? null
+                }
+                isActive={activeCloneId === clone.id}
+                unread={Boolean(unreadCloneIds?.has(clone.id))}
+                isDark={isDark}
+                readOnly={readOnly}
+                embedded={embedded}
+                onSelect={onSelectClone}
+                onRename={onRenameClone}
+                onRequestClose={onRequestCloseClone}
+              />
+            ))}
+          </>
+        ) : null}
       </ScrollFade>
 
       <div className={classNames("flex shrink-0 items-center gap-0.5", embedded && "h-full")}>

@@ -28,6 +28,13 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("../../services/api/groupClones", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/api/groupClones")>();
+  return {
+    ...actual,
+    fetchGroupClones: vi.fn().mockResolvedValue({ ok: true, result: { clones: [] } }),
+  };
+});
 vi.mock("../../components/VirtualMessageList", () => ({ VirtualMessageList: () => null }));
 vi.mock("../../components/messageBubble/AttachmentLightbox", () => ({
   AttachmentLightbox: () => null,

@@ -15,8 +15,11 @@ export interface MessageActionsProps {
   /** A filtered view's way into the whole conversation; first on the bar. */
   onShowInConversation?: (id: string) => void;
   onRelay?: (event: LedgerEvent) => void;
-  /** 仅 Chet 历史消息传入：从当前消息分叉出新的独立并发会话。 */
+  /** 从当前消息分叉出新的独立并发分身（Chet 或工作组消息均可传入）。 */
   onBranch?: () => void;
+  /** 不支持分叉（如远端成员或不支持结构化的 Runtime）时置灰并展示原因提示。 */
+  branchDisabled?: boolean;
+  branchDisabledReason?: string;
   /** Absent where Reply is not offered, as in a view without this Group's composer. */
   onReply?: () => void;
   canReply: boolean;
@@ -31,7 +34,14 @@ export interface MessageActionsProps {
   part: "bar" | "menu";
 }
 
-type MessageAction = { key: string; label: string; icon?: ReactNode; run: () => void };
+type MessageAction = {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  disabled?: boolean;
+  disabledReason?: string;
+  run: () => void;
+};
 type MenuSection = { key: string; actions: MessageAction[] };
 
 // The narrow-column fallback puts the inline actions first in the menu.
@@ -52,12 +62,16 @@ export function MessageActions(props: MessageActionsProps) {
   if (props.copyableMessageText)
     primary.push({ key: "copy", label: t("copyText"), run: props.onCopyMessageText });
   const overflow: MessageAction[] = [];
-  if (props.eventId && props.onBranch)
+  if (props.eventId && (props.onBranch || props.branchDisabled))
     overflow.push({
       key: "branch",
       label: t("branchInNewChat"),
       icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden="true" />,
-      run: props.onBranch,
+      disabled: Boolean(props.branchDisabled || !props.onBranch),
+      disabledReason: props.branchDisabledReason,
+      run: () => {
+        if (!props.branchDisabled) props.onBranch?.();
+      },
     });
   if (props.eventId && props.onRelay)
     overflow.push({ key: "relay", label: t("relay"), run: () => props.onRelay?.(props.event) });
@@ -199,15 +213,31 @@ function MessageActionMenu({
                 variant="ghost"
                 size="sm"
                 data-message-menu-action={action.key}
-                className="justify-start gap-2 rounded-lg px-3"
+                aria-disabled={action.disabled || undefined}
+                title={action.disabled ? action.disabledReason || action.label : undefined}
+                className={classNames(
+                  "h-auto min-h-8 justify-start gap-2 rounded-lg px-3 py-1.5 text-left",
+                  action.disabled &&
+                    "cursor-not-allowed opacity-55 hover:bg-transparent hover:text-[var(--color-text-secondary)]",
+                )}
                 onClick={() => {
+                  if (action.disabled) return;
                   replySelected.current = action.key === "reply";
                   setOpen(false);
                   action.run();
                 }}
               >
-                {action.icon ? <span className="shrink-0 opacity-75">{action.icon}</span> : null}
-                <span className="min-w-0 truncate">{action.label}</span>
+                {action.icon ? (
+                  <span className="mt-0.5 shrink-0 self-start opacity-75">{action.icon}</span>
+                ) : null}
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate">{action.label}</span>
+                  {action.disabled && action.disabledReason ? (
+                    <span className="whitespace-normal text-[11px] font-normal leading-4 text-[var(--color-text-tertiary)]">
+                      {action.disabledReason}
+                    </span>
+                  ) : null}
+                </span>
               </Button>
             ))}
           </div>

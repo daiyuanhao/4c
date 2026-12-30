@@ -1677,5 +1677,29 @@
     "text": "{{name}} はエージェントのメッセージが続いたため、あなたを待っています。",
     "separator": "、",
     "resume": "続ける"
+  },
+  "groupClones": {
+    "untitled": "新しい分身",
+    "fromMember": "{{name}} の分身",
+    "privateHint": "あなたのみ閲覧可能・グループ会話には入りません",
+    "viewSourceMessage": "元のメッセージへ",
+    "contextCount": "引き継いだ文脈 ({{count}})",
+    "rename": "分身名を変更",
+    "closeTab": "分身 {{title}} を削除",
+    "deleteConfirmTitle": "分身を削除しますか？",
+    "deleteConfirmBody": "「{{title}}」の分身と会話を削除します。",
+    "deleteConfirmAction": "削除",
+    "deleting": "削除中…",
+    "sourceRemovedNotice": "元のメンバー {{name}} は削除されました。履歴の閲覧と分身の削除のみ可能です。",
+    "disabledRemote": "リモートメンバーは別の端末にあるため、ここでは複製できません。",
+    "disabledUnsupported": "このメンバーのランタイムは独立分身に対応していません。",
+    "disabledMissing": "複製できるローカルメンバーが見つかりません。",
+    "errorRemote": "リモートメンバーのメッセージは複製できません。",
+    "errorUnsupported": "このメンバーは分身への分岐に対応していません。",
+    "errorLimit": "分身の上限に達しました。完了を待つか不要な分身を削除してください。",
+    "errorSourceGone": "元のメンバーはすでにグループにいないため、この分身には送信できません。",
+    "errorNotFound": "この分身はすでに削除されています。",
+    "errorDeleteFailed": "分身の削除がまだ完了していません。もう一度削除をお試しください。",
+    "errorActionFailed": "分身の操作に失敗しました。もう一度お試しください。"
   }
 }

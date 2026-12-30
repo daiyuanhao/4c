@@ -1,5 +1,5 @@
 import { apiForm, apiJson, withAuthToken, type ApiResponse } from "./base";
-import { chetRoute, chetSessionRoute } from "./chets";
+import { chetRoute, chetSessionRoute, isGroupCloneSessionScope } from "./chets";
 import type { CodexVoiceAnalystInfo } from "./codexVoice";
 import {
   type AcpAuthenticationCode,
@@ -824,13 +824,16 @@ export async function stopChet(
   );
 }
 
-/** Builds the authenticated URL for reading or downloading one Chet attachment by sha256. */
+/** Builds the authenticated URL for reading or downloading one Chet or Group clone attachment by sha256. */
 export function chetAttachmentUrl(
   sha256: string,
   chet?: string,
-  options?: { download?: boolean; filename?: string },
+  options?: { download?: boolean; filename?: string; sessionId?: string },
 ): string {
-  const base = chetRoute(`/chet/attachments/${encodeURIComponent(sha256)}`, chet);
+  const path = `/chet/attachments/${encodeURIComponent(sha256)}`;
+  const base = isGroupCloneSessionScope(options?.sessionId)
+    ? chetSessionRoute(path, chet, options?.sessionId)
+    : chetRoute(path, chet);
   const query = new URLSearchParams();
   if (options?.filename) query.set("filename", options.filename);
   if (options?.download) query.set("download", "true");
@@ -838,15 +841,19 @@ export function chetAttachmentUrl(
   return withAuthToken(`${base}${suffix}`);
 }
 
-/** Uploads one file to the specified Chet's private attachment directory. */
+/** Uploads one file to the specified Chet or Group clone's private attachment directory. */
 export async function uploadChetAttachment(
   file: File,
   chet?: string,
   signal?: AbortSignal,
+  sessionId?: string,
 ): Promise<ApiResponse<ChetAttachment>> {
   const form = new FormData();
   form.append("file", file, file.name);
-  const response = await apiForm<unknown>(chetRoute("/chet/attachments", chet), form, { signal });
+  const url = isGroupCloneSessionScope(sessionId)
+    ? chetSessionRoute("/chet/attachments", chet, sessionId)
+    : chetRoute("/chet/attachments", chet);
+  const response = await apiForm<unknown>(url, form, { signal });
   if (!response.ok) return response;
   const raw = response.result;
   const candidate = isObject(raw) && isObject(raw.attachment) ? raw.attachment : raw;
@@ -898,6 +905,8 @@ const REFUSED_BEFORE_REGISTRATION = new Set([
   "chet_session_not_found",
   "chet_session_archived",
   "chet_session_limit",
+  "group_clone_source_gone",
+  "group_clone_not_found",
 ]);
 
 export function chetSubmissionRefused(code: string): boolean {

@@ -62,6 +62,18 @@ import {
   type RuntimeActorRenderer,
 } from "./GroupWorkArea";
 import type { ActorTabActions } from "./GroupTopTabsBar";
+import { ProcessRecoveryDialog } from "../../components/modals/ProcessRecoveryDialog";
+import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
+import type { GroupCloneSummary } from "../../services/api/groupClones";
+import { GroupCloneDeleteDialog } from "../../features/groupClones/GroupCloneDeleteDialog";
+import { resolveGroupCloneEligibility } from "../../features/groupClones/groupCloneEligibility";
+import { useGroupClones } from "../../features/groupClones/useGroupClones";
+
+const GroupClonePane = lazy(() =>
+  import("../../features/groupClones/GroupClonePane").then((module) => ({
+    default: module.GroupClonePane,
+  })),
+);
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
 import {
   SubscribedInlineLiveTurn,
@@ -563,11 +575,21 @@ export function ChatTab({
   const searchOpen = useModalStore((state) => state.modals.search);
   const closeModal = useModalStore((state) => state.closeModal);
   const groupTerminalAvailable = useGroupTerminalAvailable() && !readOnly && !!selectedGroupId;
-  // 终端视图以及手机端展开搜索结果时隐藏底部聊天输入框，把垂直空间让给当前任务。
+  const groupClones = useGroupClones({
+    groupId: selectedGroupId,
+    enabled:
+      Boolean(selectedGroupId) && !readOnly && (!isSmallScreen || mobileSurface === "messages"),
+  });
+  const [pendingDeleteClone, setPendingDeleteClone] = useState<GroupCloneSummary | null>(null);
+  const [cloneRecoveryOwners, setCloneRecoveryOwners] = useState<ProcessRecoveryOwner[] | null>(
+    null,
+  );
+  // 终端视图、工作组独立分身视图以及手机端展开搜索结果时隐藏底部群聊输入框，把垂直空间让给当前任务。
   const [searchResultsShown, setSearchResultsShown] = useState(false);
   const searchCoversMobileComposer =
     isSmallScreen && searchOpen && !!selectedGroupId && searchResultsShown;
-  const composerHidden = displayedView === "terminals" || searchCoversMobileComposer;
+  const composerHidden =
+    displayedView === "terminals" || searchCoversMobileComposer || Boolean(groupClones.activeClone);
   // The composer reports whether it is the collapsed row; the work area reads it while it
   // measures, so typing keeps the terminal layout instead of re-paging it. A hidden composer
   // counts as collapsed: opening it is then the expansion that keeps the terminal page.
@@ -1562,6 +1584,92 @@ export function ChatTab({
   const currentSharedGroup = useGroupStore((state) =>
     state.groupDoc?.group_id === selectedGroupId ? state.groupDoc.shared_group : undefined,
   );
+  const remoteSharedActorIds = useMemo(() => {
+    const ids = new Set<string>();
+    const localHandle = currentSharedGroup?.handle;
+    for (const agent of currentSharedGroup?.agents ?? []) {
+      if (agent.id && agent.handle !== localHandle) ids.add(agent.id);
+    }
+    return ids;
+  }, [currentSharedGroup]);
+  const getBranchDisabledReason = useCallback(
+    (event: LedgerEvent): string | null => {
+      if (readOnly || !groupClones.supported) return null;
+      const eligibility = resolveGroupCloneEligibility(event, actors, remoteSharedActorIds);
+      if (!eligibility || eligibility.allowed) return null;
+      if (eligibility.code === "remote") return t("groupClones.disabledRemote");
+      if (eligibility.code === "unsupported") return t("groupClones.disabledUnsupported");
+      return t("groupClones.disabledMissing");
+    },
+    [actors, groupClones.supported, readOnly, remoteSharedActorIds, t],
+  );
+  const handleBranchMessage = useCallback(
+    (event: LedgerEvent) => {
+      const eventId = typeof event.id === "string" ? event.id.trim() : "";
+      if (!eventId || readOnly || !groupClones.supported) return;
+      void groupClones.createCloneFromEvent(eventId).then((result) => {
+        if (result.ok) return;
+        const code = result.code.toLowerCase();
+        if (code === "group_clone_source_remote") {
+          showError(t("groupClones.errorRemote"));
+        } else if (code === "group_clone_source_unsupported") {
+          showError(t("groupClones.errorUnsupported"));
+        } else if (code === "group_clone_limit" || code === "chet_session_limit") {
+          showError(t("groupClones.errorLimit"));
+        } else {
+          showError(result.message || t("groupClones.errorActionFailed"));
+        }
+      });
+    },
+    [groupClones, readOnly, showError, t],
+  );
+  const handleRequestCloseClone = useCallback(
+    (clone: GroupCloneSummary) => {
+      if (!clone.has_user_turns) {
+        void groupClones.destroyClone(clone.id).then((result) => {
+          if (!result.ok) {
+            const code = result.code.toLowerCase();
+            showError(
+              code === "group_clone_delete_failed"
+                ? t("groupClones.errorDeleteFailed")
+                : result.message || t("groupClones.errorActionFailed"),
+            );
+          }
+        });
+        return;
+      }
+      setPendingDeleteClone(clone);
+    },
+    [groupClones, showError, t],
+  );
+  const handleConfirmDeleteClone = useCallback(() => {
+    if (!pendingDeleteClone) return;
+    const targetId = pendingDeleteClone.id;
+    void groupClones.destroyClone(targetId).then((result) => {
+      setPendingDeleteClone(null);
+      if (!result.ok) {
+        const code = result.code.toLowerCase();
+        showError(
+          code === "group_clone_delete_failed"
+            ? t("groupClones.errorDeleteFailed")
+            : result.message || t("groupClones.errorActionFailed"),
+        );
+      }
+    });
+  }, [groupClones, pendingDeleteClone, showError, t]);
+  const handleRenameClone = useCallback(
+    (cloneId: string, title: string) => {
+      void groupClones.renameClone(cloneId, title).then((result) => {
+        if (!result.ok) showError(result.message || t("groupClones.errorActionFailed"));
+      });
+    },
+    [groupClones, showError, t],
+  );
+  const activeCloneSourceActor = useMemo(() => {
+    const active = groupClones.activeClone;
+    if (!active) return null;
+    return actors.find((actor) => actor.id === active.source.actor_id) ?? null;
+  }, [actors, groupClones.activeClone]);
   const showSetupNotice =
     !readOnly &&
     (!sharedChat || needsNativeResume) &&
@@ -1908,6 +2016,34 @@ export function ChatTab({
                   actorStatusProvisional={selectedGroupActorStatusProvisional}
                   actorActions={!readOnly ? actorTabActions : undefined}
                   onAddAgent={!readOnly ? addAgent : undefined}
+                  clones={groupClones.supported ? groupClones.clones : []}
+                  activeCloneId={groupClones.activeCloneId}
+                  unreadCloneIds={groupClones.unreadCloneIds}
+                  onSelectClone={groupClones.selectClone}
+                  onRenameClone={handleRenameClone}
+                  onRequestCloseClone={handleRequestCloseClone}
+                  clonePane={
+                    groupClones.activeClone && selectedGroupId ? (
+                      <Suspense fallback={<ChatLazyFallback className="flex-1" />}>
+                        <GroupClonePane
+                          key={`${selectedGroupId}:${groupClones.activeClone.id}`}
+                          groupId={selectedGroupId}
+                          clone={groupClones.activeClone}
+                          sourceActor={activeCloneSourceActor}
+                          isActive
+                          isDark={isDark}
+                          readOnly={readOnly}
+                          onJumpToSourceMessage={(eventId) => {
+                            groupClones.selectClone(null);
+                            showInConversation(eventId);
+                          }}
+                          onSetCloneModel={groupClones.setCloneModel}
+                          onReviewRecovery={setCloneRecoveryOwners}
+                          onStatusSync={() => void groupClones.refresh()}
+                        />
+                      </Suspense>
+                    ) : null
+                  }
                   sidePanelControls={
                     !selectedGroupId ? undefined : !isSmallScreen ? (
                       <>
@@ -2245,6 +2381,16 @@ export function ChatTab({
                                   hasChatFilter && !chatWindowProps ? showInConversation : undefined
                                 }
                                 onRelay={relayMessage}
+                                onBranch={
+                                  !readOnly && groupClones.supported
+                                    ? handleBranchMessage
+                                    : undefined
+                                }
+                                getBranchDisabledReason={
+                                  !readOnly && groupClones.supported
+                                    ? getBranchDisabledReason
+                                    : undefined
+                                }
                                 onOpenSource={openSourceMessage}
                                 onOpenPresentationRef={openPresentationRef}
                                 onOpenTaskRef={openTaskRef}
@@ -2771,6 +2917,21 @@ export function ChatTab({
               canOpenInPanel={!isSmallScreen}
             />
           ) : null}
+
+          <GroupCloneDeleteDialog
+            open={pendingDeleteClone !== null}
+            title={pendingDeleteClone?.title.trim() || t("groupClones.untitled")}
+            busy={groupClones.busyAction}
+            onCancel={() => setPendingDeleteClone(null)}
+            onConfirm={handleConfirmDeleteClone}
+          />
+
+          <ProcessRecoveryDialog
+            isOpen={cloneRecoveryOwners !== null}
+            owners={cloneRecoveryOwners ?? []}
+            isDark={isDark}
+            onClose={() => setCloneRecoveryOwners(null)}
+          />
         </div>
       </main>
     </div>

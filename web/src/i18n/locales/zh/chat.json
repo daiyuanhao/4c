@@ -1677,5 +1677,29 @@
     "text": "{{name}} 连续收到很多智能体消息，先停下来等你。",
     "separator": "、",
     "resume": "继续"
+  },
+  "groupClones": {
+    "untitled": "新分身",
+    "fromMember": "来自 {{name}}",
+    "privateHint": "仅你可见，不进群聊",
+    "viewSourceMessage": "查看原消息",
+    "contextCount": "带入上下文 ({{count}})",
+    "rename": "重命名分身",
+    "closeTab": "删除分身 {{title}}",
+    "deleteConfirmTitle": "删除分身？",
+    "deleteConfirmBody": "将删除「{{title}}」这个分身和对话。",
+    "deleteConfirmAction": "删除",
+    "deleting": "正在删除…",
+    "sourceRemovedNotice": "原成员 {{name}} 已移除，当前仅可查看历史或删除此分身。",
+    "disabledRemote": "远端成员的配置与登录不在本机，不支持克隆。",
+    "disabledUnsupported": "该成员当前运行方式不支持独立分身。",
+    "disabledMissing": "找不到可克隆的本机成员。",
+    "errorRemote": "消息来自远端成员，无法在本机克隆。",
+    "errorUnsupported": "该成员不支持分叉到独立分身。",
+    "errorLimit": "同时运行的分身已达上限，请先等一个结束或删除不需要的分身。",
+    "errorSourceGone": "原成员已不在工作组，无法继续给这个分身发消息。",
+    "errorNotFound": "这个分身已被删除。",
+    "errorDeleteFailed": "这个分身还没删完，请再点一次删除重试。",
+    "errorActionFailed": "分身操作失败，请稍后重试。"
   }
 }

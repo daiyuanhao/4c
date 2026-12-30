@@ -28,6 +28,7 @@ import {
 } from "../../stores/terminalPaneLimit";
 import { terminalCapacity, terminalPageLayout } from "./groupWorkLayout";
 import { GroupTopTabsBar, type ActorTabActions } from "./GroupTopTabsBar";
+import type { GroupCloneSummary } from "../../services/api/groupClones";
 import type { LiveWorkCard } from "./liveWorkCards";
 import {
   useRetainedRuntimeActors,
@@ -110,6 +111,14 @@ type Props = {
   actorActions?: ActorTabActions;
   onAddAgent?: () => void;
   showTopTabs?: boolean;
+  /** 当前工作组下的独立分身 Tab 列表与激活视图。 */
+  clones?: readonly GroupCloneSummary[];
+  activeCloneId?: string | null;
+  unreadCloneIds?: ReadonlySet<string>;
+  onSelectClone?: (cloneId: string | null) => void;
+  onRenameClone?: (cloneId: string, title: string) => void;
+  onRequestCloseClone?: (clone: GroupCloneSummary) => void;
+  clonePane?: ReactNode;
   renderActor: RuntimeActorRenderer;
   /** Read during measurement: an expanded composer keeps the terminal layout it found. */
   composerState?: RefObject<ComposerCompactState>;
@@ -154,6 +163,13 @@ export function GroupWorkArea({
   actorActions,
   onAddAgent,
   showTopTabs = true,
+  clones = [],
+  activeCloneId = null,
+  unreadCloneIds,
+  onSelectClone,
+  onRenameClone,
+  onRequestCloseClone,
+  clonePane,
   renderActor,
   composerState,
   children,
@@ -588,6 +604,8 @@ export function GroupWorkArea({
   const topBarActiveMemberId =
     tiled && primaryPaneId && primaryPaneId !== GROUP_TERMINAL_TAB ? primaryPaneId : activeMemberId;
 
+  const cloneViewActive = Boolean(activeCloneId && clonePane);
+
   const topTabsBar =
     showTopTabs && groupId ? (
       <GroupTopTabsBar
@@ -598,19 +616,27 @@ export function GroupWorkArea({
         isDark={isDark}
         readOnly={readOnly}
         actorStatusProvisional={actorStatusProvisional}
-        messagesActive={!tiled}
-        activeMemberId={topBarActiveMemberId}
+        messagesActive={!tiled && !cloneViewActive}
+        activeMemberId={cloneViewActive ? null : topBarActiveMemberId}
         shownPaneIds={shownPaneIds}
         primaryPaneId={primaryPaneId}
         unreadCount={session.chatUnreadCount}
         terminal={terminalAvailable ? { running: terminalRunning } : null}
-        pager={!isSmallScreen && paneLimit > 1 ? pager : null}
+        pager={!isSmallScreen && paneLimit > 1 && !cloneViewActive ? pager : null}
         embedded={Boolean(workControlsHost)}
+        clones={clones}
+        activeCloneId={activeCloneId}
+        unreadCloneIds={unreadCloneIds}
+        onSelectClone={onSelectClone ? (id) => onSelectClone(id) : undefined}
+        onRenameClone={onRenameClone}
+        onRequestCloseClone={onRequestCloseClone}
         onSelectMessages={() => {
+          onSelectClone?.(null);
           if (getTaskView(groupId)) useTaskViewStore.getState().close();
           selectMessagesTab(groupId);
         }}
         onSelectActor={(actorId) => {
+          onSelectClone?.(null);
           const targetActor = actors.find((actor) => actor.id === actorId);
           const hasTerminal = targetActor ? actorHasTerminalPane(targetActor) : false;
           if (tiled && hasTerminal) {
@@ -623,6 +649,7 @@ export function GroupWorkArea({
           }
         }}
         onToggleTuiMode={() => {
+          onSelectClone?.(null);
           if (tiled) {
             if (primaryPaneId && primaryPaneId !== GROUP_TERMINAL_TAB) {
               selectMemberChat(groupId, primaryPaneId);
@@ -686,34 +713,44 @@ export function GroupWorkArea({
         <div
           key={groupId}
           className={
-            tiled
+            tiled || cloneViewActive
               ? "hidden"
               : "relative flex min-h-0 flex-1 flex-col animate-[fade-in_180ms_ease-out]"
           }
-          inert={tiled ? true : undefined}
-          aria-hidden={tiled ? true : undefined}
+          inert={tiled || cloneViewActive ? true : undefined}
+          aria-hidden={tiled || cloneViewActive ? true : undefined}
           data-group-message-view
         >
           {children}
         </div>
+        {cloneViewActive ? (
+          <div
+            data-group-clone-view=""
+            className="relative flex min-h-0 flex-1 flex-col animate-[fade-in_180ms_ease-out]"
+          >
+            {clonePane}
+          </div>
+        ) : null}
         <div
           className={
-            tiled ? "grid min-h-0 min-w-0 flex-1 animate-[fade-in_180ms_ease-out]" : "contents"
+            tiled && !cloneViewActive
+              ? "grid min-h-0 min-w-0 flex-1 animate-[fade-in_180ms_ease-out]"
+              : "contents"
           }
           style={
-            tiled
+            tiled && !cloneViewActive
               ? {
                   gridTemplateColumns: `repeat(${gridColumns},minmax(0,1fr))`,
                   gridTemplateRows: gridRows > 1 ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)",
                 }
               : undefined
           }
-          data-group-terminal-view={tiled ? "visible" : "hidden"}
+          data-group-terminal-view={tiled && !cloneViewActive ? "visible" : "hidden"}
         >
           {orderedEntries.map((entry) => {
             const { actorId } = entry;
             const currentGroup = entry.groupId === groupId;
-            const shown = currentGroup && tiled && pageIds.has(actorId);
+            const shown = currentGroup && tiled && !cloneViewActive && pageIds.has(actorId);
             const visible = isVisible && !covered && shown;
             const framed =
               currentGroup && revealed?.groupId === groupId && revealed.actorId === actorId;

@@ -94,7 +94,7 @@ export function useChetDraftState(keys: ChetStorageKeys, onStorageUnavailable: (
   }, []);
 
   const uploadPendingFiles = useCallback(
-    async (pendingFiles: readonly File[], chet: string | undefined) => {
+    async (pendingFiles: readonly File[], chet: string | undefined, sessionId?: string) => {
       const abortController = new AbortController();
       uploadAbortRef.current = abortController;
       uploadingRef.current = true;
@@ -108,6 +108,7 @@ export function useChetDraftState(keys: ChetStorageKeys, onStorageUnavailable: (
             if (mountedRef.current) setUploading(progress);
           },
           abortController.signal,
+          sessionId,
         );
       } finally {
         if (uploadAbortRef.current === abortController) uploadAbortRef.current = null;

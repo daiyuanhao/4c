@@ -22,6 +22,8 @@ export function chetRefusalText(
   if (code === "chet_session_limit") return t("chat:chetSessions.limitReached");
   if (code === "chet_session_archived") return t("chat:chetSessions.sessionArchived");
   if (code === "chet_session_not_found") return t("chat:chetSessions.sessionNotFound");
+  if (code === "group_clone_source_gone") return t("chat:groupClones.errorSourceGone");
+  if (code === "group_clone_not_found") return t("chat:groupClones.errorNotFound");
   if (code === "chet_restart_required") return t("chet.restartRequired.composer");
   if (code === "read_only") return t("chet.errors.readOnly");
   if (["unauthorized", "auth_required", "admin_required", "permission_denied"].includes(code)) {

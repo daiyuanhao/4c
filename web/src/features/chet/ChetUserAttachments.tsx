@@ -8,7 +8,7 @@ import {
 import { classNames } from "../../utils/classNames";
 import { safeAttachmentFilename } from "../../utils/messageAttachmentLinks";
 import { chetPreviewPanelGroupId } from "./chetDraftAttachments";
-import { useChetScope } from "./chetScope";
+import { useChetScope, useChetSessionId } from "./chetScope";
 import { formatAttachmentSize } from "./chetText";
 
 /** Raster MIME types that the backend serves inline; all other types are served as downloads. */
@@ -42,6 +42,7 @@ export function ChetRequestAttachments({
   hasText: boolean;
 }) {
   const further = useChetScope();
+  const sessionId = useChetSessionId();
   const chetId = further?.id;
   const previewGroupId = chetPreviewPanelGroupId(chetId);
   const messageKey = `chet-request:${requestId}`;
@@ -62,10 +63,14 @@ export function ChetRequestAttachments({
     attachments.forEach((attachment, index) => {
       if (!canRenderInline(attachment, index)) return;
       const title = attachment.title?.trim() || attachment.path.split("/").pop() || "image";
-      const directUrl = chetAttachmentUrl(attachment.sha256, chetId, { filename: title });
+      const directUrl = chetAttachmentUrl(attachment.sha256, chetId, {
+        filename: title,
+        sessionId,
+      });
       const downloadUrl = chetAttachmentUrl(attachment.sha256, chetId, {
         download: true,
         filename: title,
+        sessionId,
       });
       list.push({
         title,
@@ -84,7 +89,7 @@ export function ChetRequestAttachments({
       });
     });
     return list;
-  }, [attachments, canRenderInline, chetId, messageKey, previewGroupId, requestId]);
+  }, [attachments, canRenderInline, chetId, messageKey, previewGroupId, requestId, sessionId]);
 
   if (!attachments.length) return null;
 
@@ -104,7 +109,10 @@ export function ChetRequestAttachments({
         <div className="flex flex-wrap gap-2">
           {images.map(({ attachment, index }) => {
             const title = attachment.title?.trim() || attachment.path.split("/").pop() || "image";
-            const src = chetAttachmentUrl(attachment.sha256, chetId, { filename: title });
+            const src = chetAttachmentUrl(attachment.sha256, chetId, {
+              filename: title,
+              sessionId,
+            });
             const failureKey = attachmentFailureKey(attachment, index);
             return (
               <button
@@ -138,6 +146,7 @@ export function ChetRequestAttachments({
             const downloadHref = chetAttachmentUrl(attachment.sha256, chetId, {
               download: true,
               filename: title,
+              sessionId,
             });
             const sizeLabel = formatAttachmentSize(attachment.bytes);
             return (

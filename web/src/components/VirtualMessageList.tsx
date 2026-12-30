@@ -134,6 +134,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   onTogglePin,
   onViewContext,
   onRelay,
+  onBranch,
+  getBranchDisabledReason,
   onOpenSource,
   onOpenPresentationRef,
   onOpenTaskRef,
@@ -2063,6 +2065,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
               onCopyLink={onCopyLink}
               onTogglePin={onTogglePin}
               onRelay={onRelay}
+              onBranch={onBranch}
+              getBranchDisabledReason={getBranchDisabledReason}
               onOpenSource={onOpenSource}
               onOpenPresentationRef={onOpenPresentationRef}
               onOpenTaskRef={onOpenTaskRef}

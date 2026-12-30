@@ -43,6 +43,8 @@ type VirtualMessageRowProps = {
   onCopyLink?: (eventId: string) => void;
   onTogglePin?: (eventId: string, pinned: boolean) => void;
   onRelay?: (event: LedgerEvent) => void;
+  onBranch?: (event: LedgerEvent) => void;
+  getBranchDisabledReason?: (event: LedgerEvent) => string | null;
   onOpenSource?: (srcGroupId: string, srcEventId: string) => void;
   onOpenPresentationRef?: (
     ref: PresentationMessageRef,

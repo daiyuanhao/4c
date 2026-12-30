@@ -116,6 +116,8 @@ export interface MessageBubbleProps {
   onTogglePin?: (eventId: string, pinned: boolean) => void;
   onViewContext?: (eventId: string) => void;
   onRelay?: (ev: LedgerEvent) => void;
+  onBranch?: (ev: LedgerEvent) => void;
+  getBranchDisabledReason?: (ev: LedgerEvent) => string | null;
   onOpenSource?: (srcGroupId: string, srcEventId: string) => void;
   onOpenPresentationRef?: (
     ref: PresentationMessageRef,
@@ -153,6 +155,8 @@ export const MessageBubble = memo(
     onTogglePin,
     onViewContext,
     onRelay,
+    onBranch,
+    getBranchDisabledReason,
     onOpenSource,
     onOpenPresentationRef,
     onOpenTaskRef,
@@ -989,6 +993,7 @@ export const MessageBubble = memo(
       !isCrossGroupMessage &&
       !isStreaming,
     );
+    const branchDisabledReason = onBranch ? (getBranchDisabledReason?.(ev) ?? null) : null;
     const messageActionProps = {
       readOnly,
       copyableMessageText,
@@ -996,6 +1001,9 @@ export const MessageBubble = memo(
       onShowInConversation: showInConversation,
       onCopyLink,
       onRelay,
+      onBranch: onBranch && !branchDisabledReason ? () => onBranch(ev) : undefined,
+      branchDisabled: Boolean(onBranch && branchDisabledReason),
+      branchDisabledReason: branchDisabledReason ?? undefined,
       onReply,
       canReply,
       eventId: typeof ev.id === "string" ? String(ev.id) : undefined,
@@ -1179,6 +1187,8 @@ export const MessageBubble = memo(
       prevProps.onViewContext === nextProps.onViewContext &&
       prevProps.onTogglePin === nextProps.onTogglePin &&
       prevProps.onRelay === nextProps.onRelay &&
+      prevProps.onBranch === nextProps.onBranch &&
+      prevProps.getBranchDisabledReason === nextProps.getBranchDisabledReason &&
       prevProps.onOpenSource === nextProps.onOpenSource &&
       prevProps.onOpenPresentationRef === nextProps.onOpenPresentationRef &&
       prevProps.onOpenTaskRef === nextProps.onOpenTaskRef &&

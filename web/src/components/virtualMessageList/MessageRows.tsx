@@ -34,6 +34,8 @@ type MessageRowsProps = Pick<
   | "onCopyLink"
   | "onTogglePin"
   | "onRelay"
+  | "onBranch"
+  | "getBranchDisabledReason"
   | "onOpenSource"
   | "onOpenPresentationRef"
   | "onOpenTaskRef"
@@ -85,6 +87,8 @@ export function MessageRows({
   onTogglePin,
   onViewContext,
   onRelay,
+  onBranch,
+  getBranchDisabledReason,
   onOpenSource,
   onOpenPresentationRef,
   onOpenTaskRef,
@@ -107,6 +111,8 @@ export function MessageRows({
     onTogglePin,
     onViewContext,
     onRelay,
+    onBranch,
+    getBranchDisabledReason,
     onOpenSource,
     onOpenPresentationRef,
     onOpenTaskRef,

@@ -55,6 +55,7 @@ export function ChetConversationPane({
   runtimeLabel,
   scrollKey,
   branchHeader,
+  sendBlockedReason,
   onBranch,
   opened,
 }: {
@@ -88,6 +89,8 @@ export function ChetConversationPane({
   scrollKey?: string;
   /** 分叉会话顶部轻来源提示行。 */
   branchHeader?: ReactNode;
+  /** 外部注入的禁止发送提示（例如工作组分身源成员已被移除）。 */
+  sendBlockedReason?: string;
   /** 从某条已结束记录分叉出新会话。 */
   onBranch?: (recordId: string) => void;
 }) {
@@ -358,11 +361,13 @@ export function ChetConversationPane({
                 : undefined
             }
             sendBlocked={
-              pause
-                ? t(chetDimTipKey(pause))
-                : chet.status?.restart_required
-                  ? t("chet.restartRequired.composer")
-                  : ""
+              sendBlockedReason
+                ? sendBlockedReason
+                : pause
+                  ? t(chetDimTipKey(pause))
+                  : chet.status?.restart_required
+                    ? t("chet.restartRequired.composer")
+                    : ""
             }
           />
         </div>

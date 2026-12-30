@@ -57,6 +57,7 @@ import {
   type ChetSendProblem,
 } from "./chetDraftAttachments";
 export type { ChetComposerProblem, ChetLifecycleAction, ChetLifecycleFailure, ChetSendProblem };
+import { isGroupCloneSessionScope } from "../../services/api/chets";
 import { scopedChetSessionId } from "./chetScope";
 import { useChetDraftState } from "./useChetDraftState";
 import { useChetLinkedGroups } from "./useChetLinkedGroups";
@@ -865,7 +866,11 @@ export function useChetConversation({
       let attachments: ChetAttachment[] = [];
       if (currentFiles.length > 0) {
         setComposerProblem(null);
-        const result = await uploadPendingFiles(currentFiles, chet);
+        const result = await uploadPendingFiles(
+          currentFiles,
+          chet,
+          isGroupCloneSessionScope(scopedSessionId) ? scopedSessionId : undefined,
+        );
         if (!mountedRef.current) return;
         if (!result.ok) {
           if (!result.aborted) {
@@ -902,6 +907,7 @@ export function useChetConversation({
       groupTokensRef,
       replaceFiles,
       replyRef,
+      scopedSessionId,
       setReply,
       submit,
       updateDraft,

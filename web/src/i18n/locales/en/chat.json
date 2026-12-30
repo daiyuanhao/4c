@@ -1677,5 +1677,29 @@
     "text": "Waiting for you after many agent messages in a row: {{name}}.",
     "separator": ", ",
     "resume": "Continue"
+  },
+  "groupClones": {
+    "untitled": "New clone",
+    "fromMember": "Clone of {{name}}",
+    "privateHint": "Private to you · excluded from group chat",
+    "viewSourceMessage": "View source",
+    "contextCount": "Carried context ({{count}})",
+    "rename": "Rename clone",
+    "closeTab": "Delete clone {{title}}",
+    "deleteConfirmTitle": "Delete clone?",
+    "deleteConfirmBody": "Delete \"{{title}}\" and its conversation?",
+    "deleteConfirmAction": "Delete",
+    "deleting": "Deleting…",
+    "sourceRemovedNotice": "{{name}} was removed from this Group. You can still read or delete this clone.",
+    "disabledRemote": "Remote members run on another computer and cannot be cloned here.",
+    "disabledUnsupported": "This member's runtime does not support independent clones.",
+    "disabledMissing": "No local member available to clone.",
+    "errorRemote": "Remote messages cannot be cloned on this computer.",
+    "errorUnsupported": "This member does not support branching into a clone.",
+    "errorLimit": "Clone limit reached. Wait for an active clone or delete one first.",
+    "errorSourceGone": "The original member is no longer in this Group, so this clone cannot take new messages.",
+    "errorNotFound": "This clone has already been deleted.",
+    "errorDeleteFailed": "This clone was not deleted yet. Try deleting it again.",
+    "errorActionFailed": "Clone action failed. Try again."
   }
 }
