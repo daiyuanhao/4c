@@ -175,7 +175,9 @@ struct NativeMessageTimeline: UIViewRepresentable {
             if next.loadingEarlier || (topChanged && anchor != nil && old.last == ids.last) {
                 following = false
             }
-            let follow = command == nil && following && !topChanged && !list.isTracking
+            // At the window limit an append also evicts the first row. That
+            // rotation must still follow the new tail when the user is at it.
+            let follow = command == nil && following && !list.isTracking
             items = newItems
             opened = nowOpen
             lastScroll = next.scroll?.id
