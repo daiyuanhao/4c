@@ -103,6 +103,7 @@ struct ThreadChatView: View {
     @State private var choosingPhoto = false
     @State private var requestedGroup: String?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
     @FocusState private var composing: Bool
 
     init(client: ChetClient, thread: NativeThread, draft: ThreadDraft, profile: ChetProfile?,
@@ -119,7 +120,7 @@ struct ThreadChatView: View {
     }
 
     private var canPoll: Bool {
-        visible && phase == .active && requestedGroup == nil && !previewingImage && !choosingPhoto
+        hostVisible && visible && phase == .active && requestedGroup == nil && !previewingImage && !choosingPhoto
     }
 
     var body: some View {

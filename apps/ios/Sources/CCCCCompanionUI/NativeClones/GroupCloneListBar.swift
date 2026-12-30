@@ -16,13 +16,37 @@ enum ThreadReadState {
     }
 }
 
+/// Report only presentations owned by the strip. The host must keep the
+/// strip mounted while pausing its own ledger and headless subscriptions.
+struct GroupClonePresentedKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+/// An outer cover (login, management or lock) is independent of any sheet
+/// that the thread itself presents. This value also propagates into sheets.
+private struct ThreadHostVisibility: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var threadHostVisible: Bool {
+        get { self[ThreadHostVisibility.self] }
+        set { self[ThreadHostVisibility.self] = newValue }
+    }
+}
+
 struct GroupCloneListBar: View {
     let client: NativeWorkspaceClient
     let groupID: String
     @Binding var branchEventID: String?
+    var isVisible: Bool = true
 
     var body: some View {
         CloneStrip(client: ChetClient(client: client), groupID: groupID, branchEventID: $branchEventID)
+            .environment(\.threadHostVisible, isVisible)
             .id(client.hostID + "|" + client.host.deviceId + "|" + client.host.baseURL.absoluteString + "|" + groupID)
     }
 }
@@ -37,6 +61,7 @@ private struct CloneStrip: View {
     let groupID: String
     @Binding var branchEventID: String?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
     @State private var rows: [NativeThreadSummary] = []
     @State private var selected: NativeThreadSummary?
     @State private var editing: NativeThreadSummary?
@@ -48,9 +73,9 @@ private struct CloneStrip: View {
     @State private var changing = false
     @State private var refresh = UUID()
 
-    private var canRefresh: Bool {
-        phase == .active && selected == nil && editing == nil && confirming == nil && !changing && request == nil
-    }
+    private var active: Bool { hostVisible && phase == .active }
+    private var presented: Bool { selected != nil || editing != nil || confirming != nil }
+    private var canRefresh: Bool { active && !presented && !changing && request == nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -89,7 +114,8 @@ private struct CloneStrip: View {
             // Keep the branch listener alive even with no clones and zero visible height.
             Color.clear.frame(height: 0).accessibilityHidden(true)
         }
-        .onChange(of: branchEventID, initial: true) { _, event in
+        .preference(key: GroupClonePresentedKey.self, value: presented)
+        .onChange(of: active ? branchEventID : nil, initial: true) { _, event in
             guard let event, !event.isEmpty else { return }
             branchEventID = nil
             guard request == nil, !changing else { issue = .busy; return }
@@ -97,8 +123,8 @@ private struct CloneStrip: View {
             failedRequest = nil
             issue = nil
         }
-        .task(id: request?.id) {
-            guard let request else { return }
+        .task(id: active ? request?.id : nil) {
+            guard active, let request else { return }
             do {
                 let row = try await client.branch(group: groupID, event: request.source, id: request.id)
                 try Task.checkCancellation()
@@ -112,7 +138,8 @@ private struct CloneStrip: View {
                     issue = (error as? ChetProblem) ?? .connection
                 }
             }
-            if self.request?.id == request.id { self.request = nil }
+            // On a cover, resume with the same idempotency ID.
+            if !Task.isCancelled && self.request?.id == request.id { self.request = nil }
         }
         .task(id: canRefresh ? refresh : nil) {
             guard canRefresh else { return }
@@ -211,6 +238,7 @@ struct CloneAvatar: View {
     let size: CGFloat
     var working: Bool? = nil
     @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
     @State private var avatar: UIImage?
 
     private var badge: NativeAvatarBadge? {
@@ -237,9 +265,9 @@ struct CloneAvatar: View {
             }
         }
         .onDisappear { avatar = nil }
-        .task(id: phase == .active ? summary.source.threadString("avatar_url") : nil) {
+        .task(id: hostVisible && phase == .active ? summary.source.threadString("avatar_url") : nil) {
             avatar = nil
-            guard phase == .active else { return }
+            guard hostVisible, phase == .active else { return }
             let path = summary.source.threadString("avatar_url")
             guard let groupID = summary.thread.groupID, client.hostID == summary.thread.hostID else { return }
             let prefix = "/api/v1/groups/\(groupID)/blobs/"

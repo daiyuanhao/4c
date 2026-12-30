@@ -156,6 +156,7 @@ struct ThreadImage: View {
     let file: ThreadAttachment
     @Binding var previewing: Bool
     @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
     @State private var preview: UIImage?
     @State private var fullImage: UIImage?
     @State private var opening = false
@@ -173,8 +174,8 @@ struct ThreadImage: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(file.title)
-        .task(id: phase == .active ? file.id : nil) {
-            guard phase == .active else { preview = nil; return }
+        .task(id: hostVisible && phase == .active ? file.id : nil) {
+            guard hostVisible, phase == .active else { preview = nil; return }
             let thumbnail = await fetch(500)
             if !Task.isCancelled { preview = thumbnail }
         }
@@ -193,8 +194,8 @@ struct ThreadImage: View {
                         .background(.black.opacity(0.65), in: Circle())
                 }.padding().accessibilityLabel(L10n.t("chet.close"))
             }
-            .task(id: phase) {
-                guard phase == .active else { fullImage = nil; return }
+            .task(id: hostVisible && phase == .active) {
+                guard hostVisible, phase == .active else { fullImage = nil; return }
                 let loaded = await fetch(3072)
                 if !Task.isCancelled { fullImage = loaded }
             }

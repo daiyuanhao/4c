@@ -19,6 +19,7 @@ struct GroupCloneChatView: View {
     @State private var working = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
 
     init(client: ChetClient, summary: NativeThreadSummary, drafts: ThreadDrafts,
          onChange: @escaping (NativeThreadSummary) -> Void, onDelete: @escaping (NativeThreadSummary) -> Void) {
@@ -80,8 +81,8 @@ struct GroupCloneChatView: View {
                 }
             }
         }
-        .task(id: phase == .active ? refresh : nil) {
-            guard phase == .active else { return }
+        .task(id: hostVisible && phase == .active ? refresh : nil) {
+            guard hostVisible, phase == .active else { return }
             do {
                 let (current, lines) = try await client.detail(row.thread)
                 try Task.checkCancellation()

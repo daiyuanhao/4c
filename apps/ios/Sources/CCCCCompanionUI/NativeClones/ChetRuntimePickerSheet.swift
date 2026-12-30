@@ -78,6 +78,8 @@ struct ChetRuntimePickerSheet: View {
     @State private var row: NativeThreadSummary
     let onChange: (NativeThreadSummary) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
     @State private var choices: [LaunchChoice] = []
     @State private var launch: JSONValue
     @State private var models: [ModelChoice] = []
@@ -139,8 +141,8 @@ struct ChetRuntimePickerSheet: View {
             }
         }
         .interactiveDismissDisabled(changing)
-        .task(id: reload) {
-            guard client.hostID == row.thread.hostID else { return }
+        .task(id: hostVisible && phase == .active ? reload : nil) {
+            guard hostVisible, phase == .active, client.hostID == row.thread.hostID else { return }
             problem = nil
             loading = true
             defer { if !Task.isCancelled { loading = false } }

@@ -11,6 +11,7 @@ struct ChetHome: View {
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
     let presented: Bool
+    var isVisible: Bool = true
 
     private var host: HostRecord? {
         if let hostID { return hosts.first { $0.hostId == hostID } }
@@ -54,6 +55,7 @@ struct ChetHome: View {
                     .disabled(hosts.count < 2)
                 }
             }
+            .environment(\.threadHostVisible, isVisible)
             .id(host.hostId + "|" + host.deviceId + "|" + host.baseURL.absoluteString)
         } else {
             ContentUnavailableView {
@@ -87,6 +89,7 @@ private struct ChetDirectory<Header: View>: View {
     let openGroup: (ChetAddress, String) -> Void
     let header: Header
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.threadHostVisible) private var hostVisible
 
     init(host: HostRecord, query: Binding<String>, inConversation: Binding<Bool>,
          openWorkspace: @escaping () -> Void, openGroup: @escaping (ChetAddress, String) -> Void,
@@ -111,7 +114,7 @@ private struct ChetDirectory<Header: View>: View {
     var body: some View {
         // Read the capability here so rows already mounted by LazyVStack also update.
         let canCall = voiceAvailable && problem == nil
-        let directoryVisible = scenePhase == .active && selected == nil && call == nil && !showCreate && editingCoat == nil
+        let directoryVisible = hostVisible && scenePhase == .active && selected == nil && call == nil && !showCreate && editingCoat == nil
         let visiblePreviews = directoryVisible ? previewID : nil
         NavigationStack {
             VStack(spacing: 0) {
@@ -215,9 +218,9 @@ private struct ChetDirectory<Header: View>: View {
             await load()
         }
         // One host-wide check per refresh/foreground, never one per visible contact.
-        .task(id: scenePhase == .active && call == nil && problem == nil ? refreshID : nil) {
+        .task(id: hostVisible && scenePhase == .active && call == nil && problem == nil ? refreshID : nil) {
             // Opening a contact must not cancel its in-flight host capability check.
-            guard scenePhase == .active, call == nil, problem == nil else { return }
+            guard hostVisible, scenePhase == .active, call == nil, problem == nil else { return }
             await checkVoice()
         }
         .onAppear { inConversation = selected != nil }

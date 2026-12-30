@@ -65,6 +65,7 @@ struct ChetSessionTabsSheet: View {
     let activate: (NativeThreadSummary) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.threadHostVisible) private var hostVisible
     @State private var rows: [NativeThreadSummary] = []
     @State private var editing: NativeThreadSummary?
     @State private var archiving: NativeThreadSummary?
@@ -113,8 +114,8 @@ struct ChetSessionTabsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .task(id: phase) {
-            guard phase == .active else { return }
+        .task(id: hostVisible && phase == .active) {
+            guard hostVisible, phase == .active else { return }
             await load()
         }
         .sheet(isPresented: $creating, onDismiss: {
