@@ -355,7 +355,11 @@ describe("ChatComposer desktop slim layout", () => {
     expect(useComposerStore.getState().composerText).toBe("@design ");
     expect(toggleRecipient).not.toHaveBeenCalled();
 
-    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员同样作为正文提及插入，不改收件人栏
+    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员在正文保留提及并同步勾选真实 ID 到收件人栏
+    const remoteSuggestions: ComposerMentionSuggestion[] = [
+      ...suggestions,
+      { kind: "agent", value: "xuhaihui-codex-1", label: "codex-1", description: "xuhaihui" },
+    ];
     await act(async () => {
       useComposerStore.setState({ composerText: "", composerAgentMentionTokens: [] });
       root.render(
@@ -363,22 +367,34 @@ describe("ChatComposer desktop slim layout", () => {
           key="shared-group"
           sharedChat
           directRecipientId={null}
-          mentionSuggestions={suggestions}
+          mentionSuggestions={remoteSuggestions}
           onToggleRecipient={toggleRecipient}
         />,
       );
     });
     const groupTextarea = host.querySelector("textarea")!;
     await typeText(groupTextarea, "@");
-    const groupDesignOption = [
+    const remoteCodexOption = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ].find((el) => el.textContent?.includes("design"));
-    expect(groupDesignOption).toBeTruthy();
+    ].find((el) => el.textContent?.includes("codex-1"));
+    expect(remoteCodexOption).toBeTruthy();
     await act(async () => {
-      groupDesignOption!.click();
+      remoteCodexOption!.click();
     });
-    expect(useComposerStore.getState().composerText).toBe("@design ");
-    expect(toggleRecipient).not.toHaveBeenCalled();
+    expect(useComposerStore.getState().composerText).toBe("@codex-1 ");
+    expect(toggleRecipient).toHaveBeenCalledTimes(1);
+    expect(toggleRecipient).toHaveBeenCalledWith("xuhaihui-codex-1");
+
+    // 同一草稿里再次 @ 已选中的同一成员不会把它反向取消
+    await typeText(groupTextarea, "@codex-1 @");
+    const remoteCodexOptionAgain = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((el) => el.textContent?.includes("codex-1"));
+    await act(async () => {
+      remoteCodexOptionAgain!.click();
+    });
+    expect(useComposerStore.getState().composerText).toBe("@codex-1 @codex-1 ");
+    expect(toggleRecipient).toHaveBeenCalledTimes(1);
   });
 
   it("运行中 Antigravity 在线热切返回 applied_live=true 时跳过 restartActor，未热切则回退重启，model_rejected 不重启", async () => {

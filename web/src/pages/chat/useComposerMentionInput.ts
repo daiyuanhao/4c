@@ -48,6 +48,7 @@ type Options = {
   maxUniqueGroups?: number;
   reservedGroupIds?: readonly string[];
   onGroupLimitReached?: () => void;
+  onSelectAgentMention?: (actorId: string, scope: "selected" | "destination") => void;
 };
 
 export function useComposerMentionInput({
@@ -70,6 +71,7 @@ export function useComposerMentionInput({
   maxUniqueGroups,
   reservedGroupIds,
   onGroupLimitReached,
+  onSelectAgentMention,
 }: Options) {
   const selectionRef = useRef<ComposerInputSelection | null>(null);
   const pendingCaretRef = useRef<{ text: string; caret: number } | null>(null);
@@ -232,6 +234,7 @@ export function useComposerMentionInput({
         scope: context.scope,
       });
       if (token) agents = [...agents, token];
+      onSelectAgentMention?.(selected.value, context.scope);
     } else if (selected.kind === "group") {
       const token = createComposerGroupMentionToken({
         groupId: selected.value,
