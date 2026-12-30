@@ -102,7 +102,7 @@ function ChetEditPanel({
         modalRef={modalRef}
       >
         <div
-          className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4 sm:px-6 sm:pt-6"
+          className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4 sm:px-6 sm:pt-6 [&_[data-settings-save-bar]]:-mx-4 [&_[data-settings-save-bar]]:px-4 sm:[&_[data-settings-save-bar]]:-mx-6 sm:[&_[data-settings-save-bar]]:px-6"
           data-chet-edit
         >
           {status?.restart_required ? (

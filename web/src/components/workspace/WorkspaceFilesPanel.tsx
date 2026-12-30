@@ -184,7 +184,7 @@ function FilesPanel({
             />
             {scopePath && (
               <p
-                className="flex min-w-0 px-1 font-mono text-xs leading-5 text-[var(--color-text-secondary)]"
+                className="mt-1.5 flex min-w-0 px-1 pb-0.5 font-mono text-xs leading-5 text-[var(--color-text-secondary)]"
                 title={scopePath}
                 data-workspace-path
               >

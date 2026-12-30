@@ -122,7 +122,7 @@ export function RuntimeModelPicker({
             options={modelOptions}
             disabled={disabled}
             align="start"
-            className="min-h-[44px] pointer-fine:min-h-9 w-full text-sm"
+            className="glass-input min-h-[44px] pointer-fine:min-h-9 w-full text-sm"
             contentClassName={menuClassName}
             contentProps={menuProps}
             onOpenChange={loadOnOpen}
@@ -147,7 +147,7 @@ export function RuntimeModelPicker({
               options={effortOptions}
               disabled={disabled}
               align="start"
-              className="min-h-[44px] pointer-fine:min-h-9 w-full text-sm"
+              className="glass-input min-h-[44px] pointer-fine:min-h-9 w-full text-sm"
               contentClassName={menuClassName}
               contentProps={menuProps}
               onOpenChange={loadOnOpen}

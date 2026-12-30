@@ -416,7 +416,9 @@ export function NotificationsTab() {
       </section>
       {status === "enabled" && browser && (
         <fieldset className="space-y-2 border-t border-[var(--glass-border-subtle)] pt-4">
-          <legend className="text-sm font-medium">{t("notifications.level.label")}</legend>
+          <legend className="float-left w-full text-sm font-medium [&+*]:clear-both">
+            {t("notifications.level.label")}
+          </legend>
           {levelOptions.map((option) => (
             <label
               key={option.value}

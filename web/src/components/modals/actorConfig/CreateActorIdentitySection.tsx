@@ -74,7 +74,9 @@ export function CreateActorIdentitySection({
                 <label className="mb-1.5 block text-xs font-medium text-[var(--color-text-muted)]">
                   {t("agentRole", { defaultValue: "Agent role" })}
                 </label>
-                <div className={`${MODE_CHOICE_GROUP_CLASS} grid-cols-2`}>
+                <div
+                  className={`${MODE_CHOICE_GROUP_CLASS} grid-cols-2 sm:[&>button]:h-[26px] sm:[&>button]:min-h-[26px]`}
+                >
                   <Button
                     type="button"
                     variant="outline"

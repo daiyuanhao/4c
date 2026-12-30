@@ -185,6 +185,7 @@ export function GroupWorkArea({
   const [requestedTerminals, setRequestedTerminals] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const terminalKnown = useGroupTerminal(groupId).loaded;
   const terminalRequested = requestedTerminals.has(groupId);
   const terminalInGrid = terminalAvailable && (terminalRunning || terminalRequested);
   const forgetTerminalRequest = useCallback(
@@ -457,6 +458,18 @@ export function GroupWorkArea({
     actors,
     selectMemberChat,
   ]);
+  // With members but no terminal left to show, after a reload or once the last one is put
+  // away, the terminal view would be blank: go back to the messages.
+  const nothingTiled =
+    tiled &&
+    !loading &&
+    actors.length > 0 &&
+    paneIds.length === 0 &&
+    (!terminalAvailable || terminalKnown) &&
+    reveal?.groupId !== groupId;
+  useEffect(() => {
+    if (nothingTiled) setView(groupId, "messages");
+  }, [nothingTiled, setView, groupId]);
   // One way to change the layout for the menu and the panes' own keys: 「一屏 1 个」 on a member
   // is the menu's choice with that member kept in view, and its restore key the menu's choice
   // of the layout it replaced.

@@ -432,6 +432,28 @@ describe("Group terminal in the work area", () => {
     expect(stub()?.dataset.visible).toBe("true");
   });
 
+  it("returns to the messages when no member has a terminal and the Group's is closed", async () => {
+    useUIStore.setState({ isWebAdmin: true });
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    const view = () => useUIStore.getState().chatSessions.g1.workView;
+    const overrides = { "actor-1": { runtime: "claude", runtime_mode: "structured" } } as const;
+    // Until its status is read, the Group's terminal may still turn out to be running.
+    await render({ count: 1, overrides });
+    expect(view()).toBe("terminals");
+    await act(async () =>
+      useGroupTerminalStore.setState({
+        byGroup: { g1: { ...EMPTY_GROUP_TERMINAL, loaded: true } },
+      }),
+    );
+    expect(view()).toBe("messages");
+    // Asking for the terminal still opens its panel; putting it away goes back.
+    await act(async () => useUIStore.getState().revealTerminal("g1", GROUP_TERMINAL_TAB));
+    expect(view()).toBe("terminals");
+    expect(stub()?.dataset.visible).toBe("true");
+    await click("[data-dismiss-pane]");
+    expect(view()).toBe("messages");
+  });
+
   it("joins the grid when its key asks while closed, can be put away, and leaves once it stops", async () => {
     useUIStore.setState({ isWebAdmin: true });
     useUIStore.getState().setGroupWorkView("g1", "terminals");

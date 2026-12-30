@@ -208,6 +208,11 @@
 
 /* Inputs inside a dialog sit one step off its surface: lifted in dark, inset in light,
    with a single soft focus halo instead of a harsh double-outline ring. */
+/* The save bar stays over the scrolling form, so it needs the dialog's own face. */
+:root[data-ui-style="preview"] [data-chet-edit] [data-settings-save-bar] {
+  background: var(--preview-modal-bg);
+}
+
 :root[data-ui-style="preview"] :is(.glass-modal, [role="dialog"]) .glass-input {
   background: var(--preview-field-bg);
   border-color: var(--color-border-primary);
@@ -568,6 +573,24 @@
   --preview-name-5: #72c2b2;
   --preview-name-6: #92c48a;
   --preview-name-7: #d4b06a;
+}
+
+/* 深色气泡里的代码块也是深底，代码文字不能沿用浅色模式的近黑色。 */
+:root[data-ui-style="preview"]:not(.dark)
+  .lcd-row[data-lcd-user]
+  .lcd-row-content
+  .markdown-body
+  pre
+  code {
+  color: var(--color-text-primary);
+}
+
+:root[data-ui-style="preview"]:not(.dark)
+  .lcd-row[data-lcd-user]
+  .lcd-row-content
+  .code-block-header
+  > .copy-button {
+  color: var(--color-text-secondary);
 }
 
 :root[data-ui-style="preview"] .lcd-row-highlighted[data-lcd-user] .lcd-row-content {

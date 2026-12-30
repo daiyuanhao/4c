@@ -26,6 +26,18 @@
     pointer-events: none;
   }
 
+  /* The files take the left of that edge, so the live status moves to its right. */
+  :root[data-ui-style="preview"]:has([data-composer-surface] [data-composer-file-tray])
+    [data-inline-live-waiting-pill] {
+    align-self: flex-end;
+  }
+
+  :root[data-ui-style="preview"]:has([data-composer-surface] [data-composer-file-tray])
+    [data-inline-live-waiting-popover] {
+    right: 0;
+    left: auto;
+  }
+
   :root[data-ui-style="preview"] [data-composer-file-tray] > li {
     flex: none;
     max-width: 14rem;

@@ -92,7 +92,7 @@ export function SecretaryRuntimeEditor({
             className="space-y-2 border-t border-[var(--glass-border-subtle)] pt-4"
             disabled={form.preferencesDisabled}
           >
-            <legend className="text-sm font-medium">
+            <legend className="float-left w-full text-sm font-medium [&+*]:clear-both">
               {t("voiceSettings.backlogTitle", { count: form.state?.backlog_sources })}
             </legend>
             <p className="text-xs leading-5 text-[var(--color-text-muted)]">

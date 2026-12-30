@@ -41,7 +41,9 @@ export function PageSoundSection() {
 
   return (
     <fieldset className="space-y-2 border-t border-[var(--glass-border-subtle)] pt-4">
-      <legend className="text-sm font-medium">{t("notifications.pageSound.label")}</legend>
+      <legend className="float-left w-full text-sm font-medium [&+*]:clear-both">
+        {t("notifications.pageSound.label")}
+      </legend>
       <p className="text-xs leading-5 text-[var(--color-text-secondary)]">
         {t("notifications.pageSound.description")}
       </p>
