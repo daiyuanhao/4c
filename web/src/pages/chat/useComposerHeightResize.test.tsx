@@ -65,7 +65,7 @@ describe("composer height interaction", () => {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    useUIStore.setState({ composerHeight: 64 });
+    useUIStore.setState({ composerHeight: 44 });
     updates.mockClear();
     stopListening = useUIStore.subscribe(updates);
     vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(
@@ -75,7 +75,7 @@ describe("composer height interaction", () => {
     );
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
-        const height = parseFloat(host.querySelector("textarea")?.style.height || "64");
+        const height = parseFloat(host.querySelector("textarea")?.style.height || "44");
         const h = this.hasAttribute("data-panel")
           ? panelHeight
           : this.hasAttribute("data-chat-work-surface")
@@ -131,10 +131,10 @@ describe("composer height interaction", () => {
       );
     };
     await key("ArrowUp");
-    expect(useUIStore.getState().composerHeight).toBe(80);
-    expect(handle.getAttribute("aria-valuenow")).toBe("100");
+    expect(useUIStore.getState().composerHeight).toBe(60);
+    expect(handle.getAttribute("aria-valuenow")).toBe("75");
     await key("ArrowDown");
-    expect(useUIStore.getState().composerHeight).toBe(64);
+    expect(useUIStore.getState().composerHeight).toBe(44);
     await key("End");
     expect(useUIStore.getState().composerHeight).toBe(384);
     panelHeight = 350;
@@ -142,7 +142,7 @@ describe("composer height interaction", () => {
     expect(handle.getAttribute("aria-valuenow")).toBe("150");
     expect(host.querySelector("textarea")!.style.height).toBe("150px");
     await key("Home");
-    expect(useUIStore.getState().composerHeight).toBe(64);
+    expect(useUIStore.getState().composerHeight).toBe(44);
     await key("End");
     await act(async () => handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     expect(useUIStore.getState().composerHeight).toBeNull();
@@ -156,7 +156,7 @@ describe("composer height interaction", () => {
     await pointer("pointermove", 300);
     await pointer("pointercancel", 300);
     expect(updates).not.toHaveBeenCalled();
-    expect(host.querySelector("textarea")!.style.height).toBe("64px");
+    expect(host.querySelector("textarea")!.style.height).toBe("44px");
     expect(document.body.style.cursor).toBe("crosshair");
     expect(document.body.style.userSelect).toBe("text");
     document.body.style.cursor = "";
@@ -169,9 +169,9 @@ describe("composer height interaction", () => {
     const handle = host.querySelector('[role="separator"]')!;
     await pointer("pointerdown", 600, handle);
     await pointer("pointermove", 400);
-    expect(host.querySelector("textarea")!.style.height).toBe("264px");
+    expect(host.querySelector("textarea")!.style.height).toBe("244px");
     await pointer("pointerup", 400);
-    expect(useUIStore.getState().composerHeight).toBe(264);
+    expect(useUIStore.getState().composerHeight).toBe(244);
     await act(async () =>
       handle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
     );

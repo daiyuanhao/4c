@@ -215,7 +215,7 @@
 :root[data-ui-style="preview"] .lcd-row-body {
   position: relative;
   width: fit-content;
-  max-width: min(100%, 54rem);
+  max-width: min(100%, 68rem);
   min-width: 0;
   margin-inline-start: 0;
 }
@@ -223,7 +223,7 @@
 /* AI 纯白圆角卡片与上方头像共享同一左基准线，最大伸展至阅读栏 ~88% 处，与右侧用户气泡形成舒展呼应；短句自然贴合文字。 */
 :root[data-ui-style="preview"] .lcd-row:not([data-lcd-user]) .lcd-row-body {
   width: fit-content;
-  max-width: min(100%, 51rem);
+  max-width: min(100%, 64rem);
 }
 
 :root[data-ui-style="preview"] .lcd-row[data-inline-live-actor] .lcd-row-body {
@@ -234,7 +234,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  max-width: min(74%, 40rem);
+  max-width: min(74%, 46rem);
   margin-inline: 0;
 }
 
