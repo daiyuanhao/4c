@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.6]
+
+Changes since [4C v0.5.5](https://github.com/dweb-channel/4c/releases/tag/v0.5.5).
+
+### Added
+
+- Add **Branch in new clone** for Group messages: fork any eligible Group message into an isolated 1v1 clone tab inheriting the target member's configuration, workspace, and prior conversation context without writing to the Group ledger or syncing to shared Groups; closing a clone stops its process and deletes 4C's local clone records (instant delete when empty, lightweight confirmation once new turns exist), with cascade cleanup on Group delete/clear/reset.
+- Add per-clone Runtime and Profile switching for Chet sessions (`PATCH /api/v1/chet/sessions/{sid}`) alongside a `⋮` overflow menu on Chet session tabs (rename, switch runtime/profile, close; `main` opens Chet settings), isolating private environment secrets across runtimes, carrying recent text context (up to 48 KB), and syncing the composer model picker to each clone's `effective_runtime`.
+- Dynamically list installed Claude Code models and exact supported effort levels via `stream-json` `initialize` (zero-token probe with 15-minute cache and preset fallback).
+- Add topic-based folded chatter aggregation with 15-minute run breaks, progressive expansion for large folds (latest 12 messages, +30 per step), inline rename on Group member top tabs, text-selection quoting into the composer, collapsible historical tasks in the tasks panel, and multi-pool usage quota display modes.
+- Coordinate Mac desktop app updates with the local daemon using `--keep-agents` restart, and add `NSMicrophoneUsageDescription` + `audio-input` entitlement with per-origin WebKit permission prompting so Realtime voice microphone access works in the signed Mac app.
+
+### Changed
+
+- Upgrade the light theme to crisp architectural white (`#FFFFFF` reading canvas, `#F7F7F8` chrome rails with 1px hairlines, unified white-lift selections across all three rails, tactile elevated composer, neutral light-grey user bubbles, and high-contrast links/code/selection across light and dark modes).
+- Render Bloub plush avatars for Chet Group members across top tabs, messages, folded chatter, live turns, and member drawers, remove circular frames around Chet chat/live-turn avatars, use responsive wide reading widths with a compact default composer, and update all 6 README headers to the full multicolor Bloub palette.
+- Reduce background daemon CPU and disk churn by preventing repeated legacy draft adoption, sharing rescan and stat caches, bounding group document cache eviction, and reducing Direct config/state writes; speed up Web Group switching via warm-up intent, opening veil, tail reconciliation, and pausing idle Web polling when hidden.
+
+### Fixed
+
+- Improve long-turn reliability and observability (#36): add turn-bound Antigravity ACP cancellation timeout recovery, live turn heartbeats and active-step visibility, active relay badges on folded chatter, complementary peer-relay fallback (#40) and unpublished-reply notices without duplicates, and unsent draft preservation when timer-blocked turns are cancelled (#46).
+- Fix WebKit terminal dynamic module script load failures (`Importing a module script failed`) with draft-safe recovery and dedicated retry entrypoints, fix folded vs. expanded header `rem` sizing and sender-color drift under non-100% text scale, fix optimistic thinking lighting up local foreman for remote/group-chat messages, fix scoped-token cross-group reply authorization (#42), fix `@mention` recipient scoping (#45), fix quote-popover reopening on `Esc` `keyup`, fix multi-window pool reset time selection, and allow deselecting selected chat members.
+- Ship iOS companion performance and voice fixes (TestFlight `0.1.1` build 17): isolate composer draft state, gate realtime voice entrypoints by capability, use opaque cursor incremental history, reuse active WKWebView via the Web navigation queue, add native recent-message chat on iPhone inbox, and fix stereo-to-mono microphone capture and call lifecycle handling.
+
 ## [0.5.5]
 
 Changes since [4C v0.5.4](https://github.com/dweb-channel/4c/releases/tag/v0.5.4).
