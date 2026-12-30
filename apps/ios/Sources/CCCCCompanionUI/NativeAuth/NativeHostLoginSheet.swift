@@ -627,6 +627,17 @@ public struct NativeHostLoginSheet: View {
         }
     }
 
+    private func signInError(_ error: any Error) -> String {
+        guard let failure = error as? WorkspaceError else {
+            return L10n.t((error as NSError).domain == NSOSStatusErrorDomain ? "auth.keychain" : "auth.failed")
+        }
+        if failure.code == "admin_required" { return L10n.t("auth.adminRequired") }
+        if failure.status == 401 || failure.status == 403 || failure.code == "invalid_request" {
+            return L10n.t(session.role.isSignedIn ? "auth.switchFailed" : "auth.failed")
+        }
+        return failure.localizedDescription
+    }
+
     @MainActor
     private func performSubmit(_ credential: NativeHostAuthCredential, resumeScannerOnFailure: Bool) async {
         guard !Task.isCancelled, !isSigningOut else { return }
@@ -650,7 +661,7 @@ public struct NativeHostLoginSheet: View {
             guard !Task.isCancelled else { return }
             CompanionHaptics.warning()
             withAnimation(NativeDesign.Motion.resolve(NativeDesign.Motion.snappy, reduceMotion: reduceMotion)) {
-                feedbackBanner = FeedbackBanner(tone: .danger, message: error.localizedDescription)
+                feedbackBanner = FeedbackBanner(tone: .danger, message: signInError(error))
             }
             if resumeScannerOnFailure && mode == .scan {
                 try? await Task.sleep(for: .seconds(1.0))

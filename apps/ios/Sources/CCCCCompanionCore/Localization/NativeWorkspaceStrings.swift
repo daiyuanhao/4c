@@ -40,6 +40,9 @@ public enum NativeWorkspaceStrings {
         "auth.signOut": ("退出登录", "Sign out", "ログアウト"),
         "auth.expired": ("登录已过期，请重新登录。", "Your session expired. Sign in again.", "セッションが切れました。もう一度ログインしてください。"),
         "auth.wrongHost": ("请使用这台主机的登录链接。", "Use a sign-in link for this host.", "このホストのログインリンクを使ってください。"),
+        "auth.switchFailed": ("新登录未通过验证，已保留原登录。", "Couldn’t verify the new login. Your current sign-in is unchanged.", "新しい認証情報を確認できませんでした。現在のログインは維持されます。"),
+        "auth.adminRequired": ("请使用有管理员权限的令牌。", "Use a token with administrator access.", "管理者権限のあるトークンを使用してください。"),
+        "auth.keychain": ("暂时无法访问钥匙串，请解锁设备后重试。", "Keychain is unavailable. Unlock your device and try again.", "キーチェーンにアクセスできません。端末のロックを解除して再試行してください。"),
         "auth.failed": ("登录失败，请检查凭据。", "Sign-in failed. Check your credentials.", "ログインできません。認証情報を確認してください。"),
 
         "groups.title": ("工作组", "Groups", "グループ"),
