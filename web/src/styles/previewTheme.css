@@ -1202,11 +1202,6 @@
   line-height: 1.7;
 }
 
-:root[data-ui-style="preview"] [data-chet-group-message] {
-  border-color: transparent;
-  background: var(--glass-tab-bg);
-}
-
 /* 暗色下柔化侧栏左下角 Chet 头像亮度，避免大块纯白圆盘抢镜。 */
 :root[data-ui-style="preview"].dark [data-chet-dock-entry] [data-chet-mark] {
   background: rgba(255, 255, 255, 0.04);

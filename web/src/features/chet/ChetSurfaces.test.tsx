@@ -364,8 +364,11 @@ it("quotes a Group message where it was sent and opens it, or its reply, there",
   expect(entry.textContent).toContain("Design");
   expect(entry.textContent).toContain("Can you check the release notes?");
   expect(entry.textContent).toContain("chet.groupMessageTruncated · chet.groupMessageAttachments");
-  expect(host.textContent).toContain("Checked and replied.");
-  expect(host.textContent).toContain("chet.repliedInGroup");
+  const answer = host.querySelector("[data-chet-answer]")!;
+  expect(answer.textContent).toContain("Checked and replied.");
+  const replyLine = answer.querySelector("[data-chet-group-reply-line]");
+  expect(replyLine).not.toBeNull();
+  expect(replyLine?.textContent).toContain("chet.repliedInGroup");
   act(() => buttonByText("chet.openInGroup")!.click());
   act(() => buttonByText("chet.openReply")!.click());
   expect(open.mock.calls).toEqual([
