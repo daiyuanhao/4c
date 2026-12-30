@@ -124,6 +124,11 @@ describe("ChatComposer desktop slim layout", () => {
 
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    resetComposerModelListingCache();
+    vi.spyOn(systemApi, "fetchRuntimeModels").mockResolvedValue({
+      ok: true,
+      result: { models: [], complete: true, fetched_at: "2026-12-30T00:00:00Z" },
+    });
     useGroupStore.setState({ refreshSettings: async () => {} });
     useComposerStore.setState({ composerText: "" });
     host = document.createElement("div");
@@ -134,6 +139,7 @@ describe("ChatComposer desktop slim layout", () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    vi.restoreAllMocks();
     useGroupStore.setState({ refreshSettings: originalRefreshSettings });
   });
 

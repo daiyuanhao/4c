@@ -293,9 +293,11 @@ takes its model from the Profile, so its toolbar has no model key.
   choice is written as `-m <model>` and `-c model_reasoning_effort=<effort>`.
 - **Antigravity:** the Web runs `agy models`. Each model ID already includes its
   reasoning level, so only `--model <model>` is written, in TUI and ACP mode.
-- **Claude Code:** the picker offers the `fable`, `opus`, `sonnet` and `haiku`
-  aliases, which always point to the newest model of each family, and the
-  `low` to `max` efforts. It writes `--model <alias>` and `--effort <effort>`.
+- **Claude Code:** when either menu first opens, the Web asks the installed
+  Claude Code CLI for its models through a short-lived `stream-json`
+  `initialize` control handshake (matching `/model` and each model's supported
+  reasoning efforts, with `fable`/`opus`/`sonnet`/`haiku` as offline fallback).
+  It writes `--model <model>` and `--effort <effort>`.
 
 Only administrators can read the installed model lists. The composer and agent
 editor share the list for each runtime. A complete list stays available in

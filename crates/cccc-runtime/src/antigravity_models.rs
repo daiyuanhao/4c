@@ -44,6 +44,7 @@ fn read_listing(stdout: &str) -> CodexModelListing {
         models.push(CodexModel {
             id: id.to_owned(),
             label: if label.is_empty() { id } else { label }.to_owned(),
+            resolved_model: String::new(),
             description: String::new(),
             is_default: false,
             default_effort: String::new(),

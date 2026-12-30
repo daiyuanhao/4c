@@ -274,10 +274,12 @@ const RUNTIME_MODELS_TTL: std::time::Duration = std::time::Duration::from_secs(1
 
 type ModelCache = tokio::sync::Mutex<Option<(std::time::Instant, Value)>>;
 static CODEX_MODELS: ModelCache = tokio::sync::Mutex::const_new(None);
+static CLAUDE_MODELS: ModelCache = tokio::sync::Mutex::const_new(None);
 static ANTIGRAVITY_MODELS: ModelCache = tokio::sync::Mutex::const_new(None);
 
 /// The models an installed Runtime CLI offers: Codex through `model/list`,
-/// Antigravity through `agy models`. Other Runtimes have no listing.
+/// Claude Code through `stream-json` `initialize`, and Antigravity through
+/// `agy models`. Other Runtimes have no listing.
 async fn runtime_models(
     principal: Option<Extension<Principal>>,
     Path(runtime): Path<String>,
@@ -288,6 +290,7 @@ async fn runtime_models(
     }
     let (actor_runtime, program_name, cache) = match runtime.as_str() {
         "codex" => (ActorRuntime::Codex, "codex", &CODEX_MODELS),
+        "claude" => (ActorRuntime::Claude, "claude", &CLAUDE_MODELS),
         "antigravity" => (ActorRuntime::Antigravity, "agy", &ANTIGRAVITY_MODELS),
         _ => {
             return Err(ApiError::not_found_code(
@@ -314,6 +317,7 @@ async fn runtime_models(
             })?;
     let listing = match actor_runtime {
         ActorRuntime::Codex => cccc_runtime::list_codex_models(&program, &cwd).await,
+        ActorRuntime::Claude => cccc_runtime::list_claude_models(&program, &cwd).await,
         _ => cccc_runtime::list_antigravity_models(&program, &cwd).await,
     }
     .map_err(|_| {

@@ -204,15 +204,67 @@ it("refreshes past the cache and explains a missing CLI", async () => {
   expect(host.querySelector('[role="status"]')).toBeNull();
 });
 
-it("offers Claude's aliases and efforts without starting a CLI", async () => {
+it("lists Claude models from the installed CLI and falls back to presets when unavailable", async () => {
+  fetchRuntimeModels.mockResolvedValueOnce({
+    ok: true,
+    result: {
+      complete: true,
+      fetched_at: "",
+      models: [
+        {
+          id: "opus",
+          label: "Opus 5.5",
+          resolved_model: "claude-opus-5-5",
+          is_default: true,
+          efforts: [
+            { value: "low" },
+            { value: "medium" },
+            { value: "high" },
+            { value: "xhigh" },
+            { value: "max" },
+          ],
+        },
+        {
+          id: "claude-opus-4-6",
+          label: "Opus 4.6",
+          resolved_model: "claude-opus-4-6",
+          is_default: false,
+          efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "max" }],
+        },
+        {
+          id: "haiku",
+          label: "Haiku 4.5",
+          resolved_model: "claude-haiku-4-5-20251001",
+          is_default: false,
+          efforts: [],
+        },
+      ],
+    },
+  });
   const onChange = await render("claude", "");
   expect(host.querySelector('[role="status"]')).toBeNull();
   expect(host.querySelector('[aria-label="runtimeEffort"]')).not.toBeNull();
-  await openModels();
   expect(fetchRuntimeModels).not.toHaveBeenCalled();
-  await choose("Opus");
+  await openModels();
+  expect(fetchRuntimeModels).toHaveBeenCalledWith("claude", { refresh: false });
+  expect(host.textContent).toContain("runtimeModelDefaultNamed:Opus 5.5");
+  expect(document.body.textContent).toContain("Opus 4.6");
+  await choose("Opus 4.6");
   // An empty command is the default Claude command, so the choice is added to it.
-  expect(onChange).toHaveBeenCalledWith("claude --dangerously-skip-permissions --model opus");
+  expect(onChange).toHaveBeenCalledWith(
+    "claude --dangerously-skip-permissions --model claude-opus-4-6",
+  );
+
+  // Unavailable CLI falls back to built-in aliases instead of wiping the menu.
+  await act(async () => resetComposerModelListingCache());
+  fetchRuntimeModels.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "runtime_models_unavailable", message: "" },
+  });
+  await render("claude", "");
+  await openModels();
+  expect(document.body.textContent).toContain("Opus");
+  expect(host.textContent).toContain("runtimeModelsFailed");
 });
 
 it("lists Antigravity models and writes only --model", async () => {

@@ -192,6 +192,7 @@ export type RuntimeModelEffort = { value: string; description?: string };
 export type RuntimeModel = {
   id: string;
   label: string;
+  resolved_model?: string;
   description?: string;
   is_default: boolean;
   default_effort?: string;
@@ -205,6 +206,7 @@ export function isRuntimeModel(value: unknown): value is RuntimeModel {
     !!model &&
     typeof model.id === "string" &&
     typeof model.label === "string" &&
+    (model.resolved_model === undefined || typeof model.resolved_model === "string") &&
     typeof model.is_default === "boolean" &&
     Array.isArray(model.efforts) &&
     model.efforts.every((effort) => typeof asRecord(effort)?.value === "string")
@@ -212,7 +214,7 @@ export function isRuntimeModel(value: unknown): value is RuntimeModel {
 }
 
 /** Runtimes whose installed CLI lists its models. */
-export type ListedModelRuntime = "codex" | "antigravity";
+export type ListedModelRuntime = "codex" | "claude" | "antigravity";
 
 /** The models an installed Runtime CLI offers; the Web keeps a listing for 15 minutes. */
 export async function fetchRuntimeModels(

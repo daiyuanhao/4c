@@ -31,6 +31,49 @@ const codexModels = [
   },
 ];
 
+const claudeModels = [
+  {
+    id: "opus",
+    label: "Opus 5.5",
+    resolved_model: "claude-opus-5-5",
+    is_default: true,
+    efforts: [
+      { value: "low" },
+      { value: "medium" },
+      { value: "high" },
+      { value: "xhigh" },
+      { value: "max" },
+    ],
+  },
+  {
+    id: "sonnet",
+    label: "Sonnet 5.5",
+    resolved_model: "claude-sonnet-5-5",
+    is_default: false,
+    efforts: [
+      { value: "low" },
+      { value: "medium" },
+      { value: "high" },
+      { value: "xhigh" },
+      { value: "max" },
+    ],
+  },
+  {
+    id: "claude-opus-4-6",
+    label: "Opus 4.6",
+    resolved_model: "claude-opus-4-6",
+    is_default: false,
+    efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "max" }],
+  },
+  {
+    id: "haiku",
+    label: "Haiku 4.5",
+    resolved_model: "claude-haiku-4-5-20251001",
+    is_default: false,
+    efforts: [],
+  },
+];
+
 describe("ComposerModelQuickSwitch", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -39,10 +82,14 @@ describe("ComposerModelQuickSwitch", () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     resetComposerModelListingCache();
     fetchRuntimeModels.mockReset();
-    fetchRuntimeModels.mockResolvedValue({
+    fetchRuntimeModels.mockImplementation(async (runtime: string) => ({
       ok: true,
-      result: { models: codexModels, complete: true, fetched_at: "2026-12-29T00:00:00Z" },
-    });
+      result: {
+        models: runtime === "claude" ? claudeModels : codexModels,
+        complete: true,
+        fetched_at: "2026-12-29T00:00:00Z",
+      },
+    }));
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -380,6 +427,53 @@ describe("ComposerModelQuickSwitch", () => {
     await act(async () => applyBtn.click());
     expect(onSaveCommand).toHaveBeenCalledWith(
       "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh",
+      { allowDiscardBusy: false },
+    );
+  });
+
+  it("loads Claude models dynamically, maps live resolvedModel to displayName, and drops unsupported efforts on switch", async () => {
+    const onSaveCommand = vi.fn(async () => ({ ok: true as const }));
+    await act(async () =>
+      root.render(
+        <ComposerModelQuickSwitch
+          runtime="claude"
+          command="claude --dangerously-skip-permissions --effort xhigh"
+          effectiveModel="claude-opus-5-5"
+          effectiveEffort="xhigh"
+          canSwitch
+          running
+          pillAttribute="data-chet-runtime-pill"
+          onSaveCommand={onSaveCommand}
+        />,
+      ),
+    );
+
+    const trigger = host.querySelector<HTMLButtonElement>("button[data-chet-runtime-pill]")!;
+    expect(fetchRuntimeModels).not.toHaveBeenCalled();
+
+    await act(async () => trigger.click());
+    expect(fetchRuntimeModels).toHaveBeenCalledWith("claude", { refresh: false });
+    // 后端回报的完整模型 ID `claude-opus-5-5` 自动映射为展示名 `Opus 5.5`
+    expect(trigger.textContent).toBe("Opus 5.5XHigh");
+    expect(document.querySelector('[data-composer-effort-stop="xhigh"]')).not.toBeNull();
+
+    // 切进模型列表并选择不支持 xhigh 的 Opus 4.6，应自动清除 xhigh 回到默认思考强度
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-composer-model-open-list]")!.click(),
+    );
+    expect(document.querySelector("[data-composer-model-refresh]")).not.toBeNull();
+    const opus46 = document.querySelector<HTMLButtonElement>(
+      '[data-composer-model-option="claude-opus-4-6"]',
+    )!;
+    expect(opus46.textContent).toContain("Opus 4.6");
+    await act(async () => opus46.click());
+    expect(document.querySelector('[data-composer-effort-stop="xhigh"]')).toBeNull();
+
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-composer-model-apply]")!.click(),
+    );
+    expect(onSaveCommand).toHaveBeenCalledWith(
+      "claude --dangerously-skip-permissions --model claude-opus-4-6",
       { allowDiscardBusy: false },
     );
   });

@@ -26,6 +26,8 @@ pub struct CodexModel {
     pub id: String,
     pub label: String,
     #[serde(skip_serializing_if = "String::is_empty")]
+    pub resolved_model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
     pub is_default: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -271,6 +273,7 @@ fn read_model(row: &Value) -> Option<CodexModel> {
     Some(CodexModel {
         id,
         label,
+        resolved_model: String::new(),
         description: text(row.get("description")),
         is_default: row.get("isDefault").and_then(Value::as_bool) == Some(true),
         default_effort: text(row.get("defaultReasoningEffort")),

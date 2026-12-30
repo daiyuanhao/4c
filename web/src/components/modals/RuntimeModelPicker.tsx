@@ -5,6 +5,7 @@ import { RUNTIME_INFO } from "../../types";
 import { defaultCommandForRuntime } from "./runtimeProfileControlsModel";
 import {
   CLAUDE_EFFORT_OPTIONS,
+  findRuntimeModel,
   hasSeparateEffort,
   modelFlag,
   readEffort,
@@ -19,9 +20,9 @@ const DEFAULT = "__runtime_default__";
 export const MODEL_PICKER_MENU_ATTRIBUTE = "data-runtime-model-menu";
 
 /**
- * Model and reasoning effort for a Codex, Claude Code or Antigravity member. Codex and
- * Antigravity are listed from the installed CLI, so a newly released model appears
- * without a CCCC update. The choice is written to the launch command.
+ * Model and reasoning effort for a Codex, Claude Code or Antigravity member. Models
+ * are listed from the installed CLI, so newly released or account-specific models
+ * appear without a CCCC update. The choice is written to the launch command.
  */
 export function RuntimeModelPicker({
   runtime,
@@ -47,7 +48,8 @@ export function RuntimeModelPicker({
   const model = readModel(command);
   const effort = readEffort(runtime, command);
   const fallback = models.find((item) => item.is_default);
-  const current = models.find((item) => item.id === model) || (model ? undefined : fallback);
+  const current =
+    (model ? findRuntimeModel(models, model) : undefined) || (model ? undefined : fallback);
   const modelOptions = [
     {
       value: DEFAULT,

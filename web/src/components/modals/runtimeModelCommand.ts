@@ -110,8 +110,8 @@ export function groupAntigravityModelFamilies(
 }
 
 /**
- * Claude Code has no listing command. Its aliases follow the newest model of each
- * family, so this list does not go stale when a model is released.
+ * Fallback Claude Code aliases used before the live CLI listing loads or when
+ * the installed CLI cannot be queried.
  */
 export const CLAUDE_PRESET_MODELS: RuntimeModel[] = [
   { id: "fable", label: "Fable", is_default: false, efforts: CLAUDE_EFFORT_OPTIONS },
@@ -119,6 +119,24 @@ export const CLAUDE_PRESET_MODELS: RuntimeModel[] = [
   { id: "sonnet", label: "Sonnet", is_default: false, efforts: CLAUDE_EFFORT_OPTIONS },
   { id: "haiku", label: "Haiku", is_default: false, efforts: [] },
 ];
+
+/**
+ * Matches a configured or live-reported model string against the fetched catalog:
+ * prefers exact `id`, then `resolved_model` (e.g. `claude-opus-5-5` -> `opus`),
+ * and finally display `label`.
+ */
+export function findRuntimeModel(
+  models: readonly RuntimeModel[],
+  query: string,
+): RuntimeModel | undefined {
+  const target = query.trim().toLowerCase();
+  if (!target) return undefined;
+  return (
+    models.find((item) => item.id.toLowerCase() === target) ||
+    models.find((item) => item.resolved_model?.toLowerCase() === target) ||
+    models.find((item) => item.label.toLowerCase() === target)
+  );
+}
 
 export function isModelRuntime(runtime: string): runtime is ModelRuntime {
   return runtime === "codex" || runtime === "claude" || runtime === "antigravity";
@@ -270,11 +288,7 @@ export function parseComposerRuntimeDisplay(args: {
         ? matchAntigravityModel(models, rawModel, rawEffort)
         : defaultModelEntry
       : rawModel
-        ? models.find(
-            (item) =>
-              item.id.toLowerCase() === rawModel.toLowerCase() ||
-              item.label.toLowerCase() === rawModel.toLowerCase(),
-          )
+        ? findRuntimeModel(models, rawModel)
         : defaultModelEntry;
 
   const fallbackModel = !rawModel

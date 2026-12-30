@@ -10,6 +10,7 @@ import { classNames } from "../../utils/classNames";
 import { defaultCommandForRuntime, formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import {
   CLAUDE_EFFORT_OPTIONS,
+  findRuntimeModel,
   formatEffortDisplay,
   groupAntigravityModelFamilies,
   hasSeparateEffort,
@@ -128,8 +129,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
   const selectedAgyId = effectiveAgyEntry?.id || draftModel;
   const currentModelEntry = isAntigravity
     ? effectiveAgyEntry
-    : models.find((item) => item.id.toLowerCase() === (draftModel || liveModel).toLowerCase()) ||
-      (draftModel ? undefined : defaultModel);
+    : findRuntimeModel(models, draftModel || liveModel) || (draftModel ? undefined : defaultModel);
 
   // Antigravity 按模型系列聚合（如 Gemini Neon -> Low / Medium / High / XHigh）
   const agyFamilies = useMemo(
