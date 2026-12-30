@@ -697,14 +697,6 @@
   line-height: 1.58;
 }
 
-/* 正文段落与列表收口至舒适阅读栏宽（~672px / ~44 汉字），代码块与宽表格仍可舒展至容器宽。 */
-:root[data-ui-style="preview"]
-  .lcd-row:not([data-lcd-user])
-  .markdown-body
-  > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
-  max-width: min(100%, 42rem);
-}
-
 :root[data-ui-style="preview"] .markdown-body :is(h1, h2, h3, h4),
 :root[data-ui-style="preview"] :is(.glass-modal, [role="dialog"]) :is(h1, h2) {
   text-wrap: balance;
