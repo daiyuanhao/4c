@@ -116,10 +116,14 @@ export function SelectionQuotePopover({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setAnchor(null);
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Escape") return;
+      syncSelection();
+    };
 
     doc.addEventListener("selectionchange", syncSelection);
     doc.addEventListener("mouseup", syncSelection);
-    doc.addEventListener("keyup", syncSelection);
+    doc.addEventListener("keyup", onKeyUp);
     doc.addEventListener("keydown", onKeyDown);
     container.addEventListener("scroll", clear, { passive: true });
     win?.addEventListener("resize", clear);
@@ -127,7 +131,7 @@ export function SelectionQuotePopover({
     return () => {
       doc.removeEventListener("selectionchange", syncSelection);
       doc.removeEventListener("mouseup", syncSelection);
-      doc.removeEventListener("keyup", syncSelection);
+      doc.removeEventListener("keyup", onKeyUp);
       doc.removeEventListener("keydown", onKeyDown);
       container.removeEventListener("scroll", clear);
       win?.removeEventListener("resize", clear);

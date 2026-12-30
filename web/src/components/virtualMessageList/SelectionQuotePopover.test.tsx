@@ -172,6 +172,18 @@ describe("SelectionQuotePopover", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
     expect(document.querySelector("[data-selection-quote-popover]")).toBeNull();
+
+    // 松开 Escape 时选区仍在，按钮必须保持隐藏而不能重新弹出
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape" }));
+    });
+    expect(document.querySelector("[data-selection-quote-popover]")).toBeNull();
+
+    // 之后用非 Escape 键调整选区时仍可正常重新同步显示
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+    });
+    expect(document.querySelector("[data-selection-quote-popover]")).not.toBeNull();
   });
 
   it("ignores selections outside message rows, inside inputs, or when disabled", async () => {
