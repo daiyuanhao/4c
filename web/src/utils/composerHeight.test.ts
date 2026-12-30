@@ -4,11 +4,11 @@ import { clampComposerHeight, loadComposerHeight, saveComposerHeight } from "./c
 afterEach(() => vi.unstubAllGlobals());
 describe("composer height limits", () => {
   it("clamps invalid and out-of-range preferences", () => {
-    expect(clampComposerHeight(NaN, 300)).toBe(64);
-    expect(clampComposerHeight(10, 300)).toBe(64);
+    expect(clampComposerHeight(NaN, 300)).toBe(44);
+    expect(clampComposerHeight(10, 300)).toBe(44);
     expect(clampComposerHeight(999, 300)).toBe(300);
     expect(clampComposerHeight(201.6, 300)).toBe(202);
-    expect(clampComposerHeight(200, 20)).toBe(64);
+    expect(clampComposerHeight(200, 20)).toBe(44);
   });
   it("survives storage read and write failures", () => {
     vi.stubGlobal("localStorage", {
