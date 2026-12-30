@@ -207,14 +207,14 @@ fn collect_unreached_paths(
     out: &mut Vec<UnsyncedItem>,
 ) {
     let mut paths = BTreeSet::<String>::new();
-    let mut prev_tree: Option<&Tree> = from_seq
+    let mut prev_tree = from_seq
         .checked_sub(1)
         .filter(|&seq| seq > 0)
         .and_then(|seq| engine.author_save(author, seq))
-        .and_then(|id| engine.record(id))
-        .map(|rec| &rec.tree);
-    for rec in engine.author_records(author, from_seq) {
-        if let Some(prev) = prev_tree {
+        .and_then(|id| engine.export_record(id))
+        .map(|rec| rec.tree);
+    for rec in engine.export_author_records(author, from_seq) {
+        if let Some(prev) = &prev_tree {
             for (path, entry) in &rec.tree {
                 if prev.get(path) != Some(entry) {
                     paths.insert(path.clone());
@@ -230,7 +230,7 @@ fn collect_unreached_paths(
                 paths.insert(path.clone());
             }
         }
-        prev_tree = Some(&rec.tree);
+        prev_tree = Some(rec.tree);
     }
     if paths.is_empty() {
         out.push(UnsyncedItem {

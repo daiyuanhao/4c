@@ -14,7 +14,7 @@ pub const RECORD_FORMAT_V1: u8 = 1;
 pub const MERGE_ALGO_V1: u32 = 1;
 
 /// One file entry inside a workspace snapshot tree.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileEntry {
     /// Lowercase 64-char SHA-256 hex digest of the raw file bytes.
@@ -28,7 +28,7 @@ pub struct FileEntry {
 pub type Tree = BTreeMap<String, FileEntry>;
 
 /// Provenance of a file entry or conflict side.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EntryOrigin {
     pub record_id: String,

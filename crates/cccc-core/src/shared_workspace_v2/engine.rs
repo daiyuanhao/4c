@@ -2,6 +2,7 @@
 //! causal DAG (`parents`) indexing, portable equivocation proofs, owner-signed workspace
 //! cutoffs, portable signed voided headers (tombstones for ancestor bridging), and snapshot
 //! persistence.
+use super::compact::{Annotations, RowPool, Version};
 use super::dag::{BitSet, ResolvedState};
 use super::guard::{
     DeleteGuardConfig, SaveDecision, SkippedEntry, check_delete_guard, scan_dir, scan_tracked,
@@ -17,7 +18,7 @@ use super::types::{
 use crate::instance_identity::InstanceIdentity;
 use crate::shared_group::Roster;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -104,7 +105,9 @@ pub struct WorkspaceEngine {
     pub(super) blobs: BlobStore,
     pub(super) guard_config: DeleteGuardConfig,
 
-    pub(super) records: BTreeMap<String, SaveRecord>,
+    pub(super) records: BTreeMap<String, Version>,
+    pub(super) pool: RowPool,
+    pub(super) annotations: BTreeMap<String, Annotations>,
     pub(super) by_author_seq: BTreeMap<(String, u64), String>,
     pub(super) author_heads: BTreeMap<String, (u64, String)>,
     pub(super) waiting: BTreeMap<String, SaveRecord>,
@@ -118,7 +121,7 @@ pub struct WorkspaceEngine {
     pub(super) idx_to_id: Vec<String>,
     pub(super) ancestors: BTreeMap<String, BitSet>,
     pub(super) heads: Vec<String>,
-    pub(super) merge_cache: BTreeMap<Vec<String>, Arc<ResolvedState>>,
+    pub(super) merge_cache: VecDeque<(Vec<String>, Arc<ResolvedState>)>,
     pub(super) historical_conflicts: BTreeMap<String, Arc<Vec<ConflictRecord>>>,
     pub(super) resolved_ids: BTreeSet<String>,
     pub(super) stats: MergeStats,
@@ -145,7 +148,9 @@ impl WorkspaceEngine {
             idx_to_id: Vec::new(),
             ancestors: BTreeMap::new(),
             heads: Vec::new(),
-            merge_cache: BTreeMap::new(),
+            pool: RowPool::default(),
+            annotations: BTreeMap::new(),
+            merge_cache: VecDeque::new(),
             historical_conflicts: BTreeMap::new(),
             resolved_ids: BTreeSet::new(),
             stats: MergeStats::default(),
@@ -168,7 +173,7 @@ impl WorkspaceEngine {
         &self.heads
     }
 
-    pub(super) fn active(&self) -> impl Iterator<Item = (&String, &SaveRecord)> {
+    pub(super) fn active(&self) -> impl Iterator<Item = (&String, &Version)> {
         self.records.iter()
     }
 
@@ -206,7 +211,19 @@ impl WorkspaceEngine {
     pub fn author_records(&self, author: &str, from: u64) -> impl Iterator<Item = &SaveRecord> {
         self.by_author_seq
             .range((author.to_owned(), from)..=(author.to_owned(), u64::MAX))
-            .filter_map(|(_, id)| self.records.get(id))
+            .filter_map(|(_, id)| self.record(id))
+    }
+
+    /// One owned record at a time. Replication does not keep decoded views
+    /// for every record it has ever sent.
+    pub fn export_author_records(
+        &self,
+        author: &str,
+        from: u64,
+    ) -> impl Iterator<Item = SaveRecord> {
+        self.by_author_seq
+            .range((author.to_owned(), from)..=(author.to_owned(), u64::MAX))
+            .filter_map(|(_, id)| self.export_record(id))
     }
 
     #[must_use]
@@ -230,7 +247,12 @@ impl WorkspaceEngine {
 
     #[must_use]
     pub fn record(&self, id: &str) -> Option<&SaveRecord> {
-        self.records.get(id)
+        self.records.get(id).map(Version::borrow_record)
+    }
+
+    #[must_use]
+    pub fn export_record(&self, id: &str) -> Option<SaveRecord> {
+        self.records.get(id).map(Version::export)
     }
 
     /// All active verified records in deterministic `(author, seq)` order.
@@ -238,7 +260,7 @@ impl WorkspaceEngine {
     pub fn active_records(&self) -> Vec<SaveRecord> {
         self.by_author_seq
             .values()
-            .filter_map(|id| self.records.get(id).cloned())
+            .filter_map(|id| self.export_record(id))
             .collect()
     }
 
@@ -346,9 +368,7 @@ impl WorkspaceEngine {
             truncated = true;
             for id in active_drop {
                 if let Some(rec) = self.records.remove(&id) {
-                    self.voided_headers
-                        .entry(id)
-                        .or_insert_with(|| header_of(&rec));
+                    self.voided_headers.entry(id).or_insert(rec.header);
                 }
             }
         }
@@ -771,7 +791,7 @@ impl WorkspaceEngine {
         Ok(self
             .records
             .values()
-            .any(|rec| rec.tree.values().any(|e| e.blob == blob_hash)))
+            .any(|rec| rec.files.iter().any(|row| row.1.blob == blob_hash)))
     }
 
     pub(super) fn ensure_record_blobs(&self, record: &SaveRecord) -> Result<(), WorkspaceError> {
@@ -849,7 +869,7 @@ impl WorkspaceEngine {
             && existing_id != incoming_id
             && let Some(rec) = self.records.get(existing_id)
         {
-            return Some((existing_id.clone(), rec.clone()));
+            return Some((existing_id.clone(), rec.export()));
         }
         for (wait_id, wait_rec) in &self.waiting {
             if wait_rec.author == author && wait_rec.seq == seq && wait_id != incoming_id {
@@ -871,9 +891,7 @@ impl WorkspaceEngine {
             dropped_active = true;
             for id in active_drop {
                 if let Some(rec) = self.records.remove(&id) {
-                    self.voided_headers
-                        .entry(id)
-                        .or_insert_with(|| header_of(&rec));
+                    self.voided_headers.entry(id).or_insert(rec.header);
                 }
             }
         }

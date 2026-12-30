@@ -1,12 +1,13 @@
 //! Compact BitSet ancestor index, transparent ancestor bridging across voided headers,
 //! and deterministic causal DAG folding / LCA resolution.
+use super::compact::Version;
 use super::engine::{EngineSnapshot, WorkspaceEngine};
 use super::guard::DeleteGuardConfig;
 use super::merge::{
     MergeSide, PathProvenance, merge_trees, singleton_provenance, store_provenance, union_sorted,
 };
 use super::record::{
-    authenticate_header_base, authenticate_record_base, header_of, verify_equivocation_proof,
+    authenticate_header_base, authenticate_record_base, verify_equivocation_proof,
 };
 use super::types::{
     BlobStore, ConflictRecord, EntryOrigin, SaveRecord, Tree, WorkspaceError, tree_hash,
@@ -77,7 +78,7 @@ impl BitSet {
     }
 }
 
-type Settled = BTreeMap<String, Vec<String>>;
+pub(super) type Settled = BTreeMap<String, Vec<String>>;
 type Provenance = Arc<BTreeMap<String, PathProvenance>>;
 
 /// Two people settled a conflict about the same path at once, with different results. Keeping
@@ -194,17 +195,17 @@ impl WorkspaceEngine {
         self.ancestors.clear();
         self.heads.clear();
         self.merge_cache.clear();
+        self.annotations.clear();
+        self.pool.prune();
         self.historical_conflicts.clear();
         self.resolved_ids.clear();
 
-        let mut by_author: BTreeMap<String, BTreeMap<u64, (String, SaveRecord)>> = BTreeMap::new();
+        let mut by_author: BTreeMap<String, BTreeMap<u64, (String, Version)>> = BTreeMap::new();
         for (id, rec) in all {
             if let Some(ev) = self.equivocations.get(&rec.author)
                 && rec.seq >= ev.seq
             {
-                self.voided_headers
-                    .entry(id)
-                    .or_insert_with(|| header_of(&rec));
+                self.voided_headers.entry(id).or_insert(rec.header);
                 continue;
             }
             if let Some(cutoff) = self
@@ -213,9 +214,7 @@ impl WorkspaceEngine {
                 .and_then(|c| c.cutoff_for(&rec.author))
                 && rec.seq > cutoff
             {
-                self.voided_headers
-                    .entry(id)
-                    .or_insert_with(|| header_of(&rec));
+                self.voided_headers.entry(id).or_insert(rec.header);
                 continue;
             }
             by_author
@@ -224,14 +223,14 @@ impl WorkspaceEngine {
                 .insert(rec.seq, (id, rec));
         }
 
-        let mut valid_pool: BTreeMap<String, SaveRecord> = BTreeMap::new();
+        let mut valid_pool: BTreeMap<String, Version> = BTreeMap::new();
         for (_, seq_map) in by_author {
             let mut expected_seq = 1u64;
             let mut expected_prev = String::new();
             for (seq, (id, rec)) in seq_map {
                 if seq != expected_seq || rec.prev != expected_prev {
                     if seq > expected_seq {
-                        self.waiting.insert(id, rec);
+                        self.waiting.insert(id, rec.export());
                     }
                     break;
                 }
@@ -259,14 +258,66 @@ impl WorkspaceEngine {
             let Some(id) = ready_id else {
                 // Any remaining record depends on an unknown non-voided parent: park in waiting.
                 for (rem_id, rem_rec) in valid_pool {
-                    self.waiting.insert(rem_id, rem_rec);
+                    self.waiting.insert(rem_id, rem_rec.export());
                 }
                 break;
             };
             let rec = valid_pool.remove(&id).expect("ready_id exists");
-            self.accept_ready_record(id, rec)?;
+            self.index_version(id, rec)?;
         }
         Ok(())
+    }
+
+    // Keep only a small working set of expanded trees. The compact records
+    // retain every single-save origin, including independent mode changes.
+    fn remember(&mut self, heads: Vec<String>, state: Arc<ResolvedState>) {
+        const MAX_STATES: usize = 8;
+        const MAX_FILES: usize = 48 * 1024;
+        self.merge_cache.push_back((heads, state));
+        while self.merge_cache.len() > 1
+            && (self.merge_cache.len() > MAX_STATES
+                || self
+                    .merge_cache
+                    .iter()
+                    .map(|(_, s)| s.tree.len())
+                    .sum::<usize>()
+                    > MAX_FILES)
+        {
+            self.merge_cache.pop_front();
+        }
+    }
+
+    /// Reuse the longest resident prefix. Rehydrate a missing single save
+    /// directly, never by recursively replaying the entire parent chain.
+    fn cached_prefix(
+        &mut self,
+        heads: &[String],
+    ) -> Result<(usize, Arc<ResolvedState>), WorkspaceError> {
+        let hit = self
+            .merge_cache
+            .iter()
+            .enumerate()
+            .filter(|(_, (keys, _))| heads.starts_with(keys))
+            .max_by_key(|(_, (keys, _))| keys.len())
+            .map(|(index, _)| index);
+        if let Some(index) = hit {
+            let (keys, state) = self.merge_cache.remove(index).expect("index in cache");
+            let len = keys.len();
+            self.merge_cache.push_back((keys, Arc::clone(&state)));
+            self.stats.cache_hits += 1;
+            return Ok((len, state));
+        }
+        let id = &heads[0];
+        let (Some(record), Some(facts), Some(ancestors)) = (
+            self.records.get(id),
+            self.annotations.get(id),
+            self.ancestors.get(id),
+        ) else {
+            return Err(WorkspaceError::Malformed("missing single-record state"));
+        };
+        let state = Arc::new(facts.expand(id, record, ancestors));
+        self.remember(vec![id.clone()], Arc::clone(&state));
+        Ok((1, state))
     }
 
     /// Deterministically resolve a canonical sorted list of head `record_id`s into a single
@@ -298,33 +349,9 @@ impl WorkspaceEngine {
             }));
         }
 
-        if let Some(cached) = self.merge_cache.get(&canonical) {
-            self.stats.cache_hits += 1;
-            return Ok(Arc::clone(cached));
-        }
-
-        let mut prefix_len = canonical.len() - 1;
-        while prefix_len > 1 && !self.merge_cache.contains_key(&canonical[..prefix_len]) {
-            prefix_len -= 1;
-        }
-        let mut acc = self
-            .merge_cache
-            .get(&canonical[..prefix_len])
-            .cloned()
-            .ok_or(WorkspaceError::Malformed(
-                "missing cached single-record state",
-            ))?;
-        self.stats.cache_hits += 1;
-
+        let (prefix_len, mut acc) = self.cached_prefix(&canonical)?;
         for idx in prefix_len..canonical.len() {
-            let right_id = &canonical[idx];
-            let right_state = self
-                .merge_cache
-                .get(&vec![right_id.clone()])
-                .cloned()
-                .ok_or(WorkspaceError::Malformed(
-                    "missing cached single-record state",
-                ))?;
+            let (_, right_state) = self.cached_prefix(std::slice::from_ref(&canonical[idx]))?;
 
             let lca_heads = self.lca_heads(&acc.ancestors, &right_state.ancestors);
             let base_state = self.resolve_heads(&lca_heads)?;
@@ -390,8 +417,7 @@ impl WorkspaceEngine {
                 tip_origin,
                 direct_conflicts: Arc::new(direct_conflicts),
             });
-            self.merge_cache
-                .insert(canonical[..=idx].to_vec(), Arc::clone(&acc));
+            self.remember(canonical[..=idx].to_vec(), Arc::clone(&acc));
         }
 
         Ok(acc)
@@ -455,7 +481,7 @@ impl WorkspaceEngine {
             roster: self.roster.clone(),
             cutoffs: self.cutoffs.clone(),
             blobs,
-            records: self.records.values().cloned().collect(),
+            records: self.records.values().map(Version::export).collect(),
             waiting: self.waiting.values().cloned().collect(),
             equivocations: self.equivocations.clone(),
             voided_headers: self.voided_headers.clone(),
@@ -472,6 +498,14 @@ impl WorkspaceEngine {
 
     /// Rebuild from saved records whose content is already in `blobs`.
     pub(super) fn restore(
+        snapshot: EngineSnapshot,
+        guard_config: DeleteGuardConfig,
+        blobs: BlobStore,
+    ) -> Result<Self, WorkspaceError> {
+        Self::begin_restore(snapshot, guard_config, blobs)?.finish_restore()
+    }
+
+    pub(super) fn begin_restore(
         snapshot: EngineSnapshot,
         guard_config: DeleteGuardConfig,
         blobs: BlobStore,
@@ -496,18 +530,27 @@ impl WorkspaceEngine {
             engine.voided_headers.entry(id).or_insert(header);
         }
         for rec in snapshot.records {
-            let id = authenticate_record_base(&engine.roster, &rec)?;
-            engine.ensure_record_blobs(&rec)?;
-            engine.records.insert(id, rec);
+            engine.restore_record(rec)?;
         }
         for rec in snapshot.waiting {
             let id = authenticate_record_base(&engine.roster, &rec)?;
             engine.ensure_record_blobs(&rec)?;
             engine.waiting.insert(id, rec);
         }
-        engine.rebuild_active_dag()?;
-        engine.drain_waiting()?;
         Ok(engine)
+    }
+
+    pub(super) fn restore_record(&mut self, rec: SaveRecord) -> Result<(), WorkspaceError> {
+        let id = authenticate_record_base(&self.roster, &rec)?;
+        self.ensure_record_blobs(&rec)?;
+        self.records.insert(id, self.pool.pack(rec));
+        Ok(())
+    }
+
+    pub(super) fn finish_restore(mut self) -> Result<Self, WorkspaceError> {
+        self.rebuild_active_dag()?;
+        self.drain_waiting()?;
+        Ok(self)
     }
 
     pub(super) fn accept_ready_record(
@@ -515,6 +558,11 @@ impl WorkspaceEngine {
         id: String,
         record: SaveRecord,
     ) -> Result<(), WorkspaceError> {
+        let version = self.pool.pack(record);
+        self.index_version(id, version)
+    }
+
+    fn index_version(&mut self, id: String, record: Version) -> Result<(), WorkspaceError> {
         let parent_heads = self
             .resolve_effective_parents(&record.parents)
             .unwrap_or_else(|| self.minimal_heads_from_ids(&record.parents));
@@ -549,8 +597,21 @@ impl WorkspaceEngine {
         };
         let mut origins = BTreeMap::new();
         let mut provenance = BTreeMap::new();
-        for (path, entry) in &record.tree {
+        for row in record.files.iter() {
+            let (path, entry) = row.as_ref();
             let parent_entry = parent_state.as_ref().and_then(|ps| ps.tree.get(path));
+            // Unchanged files already have the exact origin and sparse
+            // attribute history. Avoid allocating two throwaway ID lists.
+            if parent_entry == Some(entry)
+                && let Some(parent) = &parent_state
+                && let Some(origin) = parent.origins.get(path)
+            {
+                origins.insert(path.clone(), origin.clone());
+                if let Some(previous) = parent.provenance.get(path) {
+                    provenance.insert(path.clone(), previous.clone());
+                }
+                continue;
+            }
             let parent_prov = parent_state.as_ref().and_then(|ps| {
                 ps.provenance.get(path).cloned().or_else(|| {
                     ps.origins
@@ -559,16 +620,7 @@ impl WorkspaceEngine {
                 })
             });
 
-            let origin = if parent_entry == Some(entry) {
-                parent_state
-                    .as_ref()
-                    .and_then(|ps| ps.origins.get(path))
-                    .cloned()
-                    .unwrap_or_else(|| self_origin.clone())
-            } else {
-                self_origin.clone()
-            };
-
+            let origin = self_origin.clone();
             let blob_prov = if parent_entry.is_some_and(|pe| pe.blob == entry.blob) {
                 parent_prov
                     .as_ref()
@@ -599,7 +651,7 @@ impl WorkspaceEngine {
         }
         let mut settled = parent_state
             .as_ref()
-            .map(|state| (*state.settled).clone())
+            .map(|state| Arc::clone(&state.settled))
             .unwrap_or_default();
         for cid in &record.resolved_conflicts {
             // Only what this save could know, so that every member finds the same.
@@ -612,20 +664,22 @@ impl WorkspaceEngine {
                 }))
                 .find_map(|list| list.iter().find(|c| c.id == *cid));
             if let Some(conflict) = known {
-                settled.insert(conflict.chosen.path.clone(), vec![id.clone()]);
+                Arc::make_mut(&mut settled).insert(conflict.chosen.path.clone(), vec![id.clone()]);
             }
         }
         let single_state = Arc::new(ResolvedState {
-            tree: Arc::new(record.tree.clone()),
+            tree: Arc::new(record.tree()),
             tree_hash: record.tree_hash.clone(),
             origins: Arc::new(origins),
             provenance: Arc::new(provenance),
-            settled: Arc::new(settled),
+            settled,
             ancestors: anc.clone(),
             tip_origin: self_origin,
             direct_conflicts: Arc::new(Vec::new()),
         });
-        self.merge_cache.insert(vec![id.clone()], single_state);
+        self.annotations
+            .insert(id.clone(), self.pool.annotations(&single_state));
+        self.remember(vec![id.clone()], single_state);
 
         for cid in &record.resolved_conflicts {
             self.resolved_ids.insert(cid.clone());

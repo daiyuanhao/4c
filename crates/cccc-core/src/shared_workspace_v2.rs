@@ -15,6 +15,7 @@
 //!   mass deletions relative to the directory's explicit base version.
 
 pub mod checkout;
+mod compact;
 mod dag;
 pub mod engine;
 pub mod guard;
