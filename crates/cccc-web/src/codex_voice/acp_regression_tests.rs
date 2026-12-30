@@ -5045,3 +5045,93 @@ async fn a_groups_clones_stop_with_it_and_leave_no_process_when_it_is_deleted() 
     assert!(left.stdout.is_empty(), "its process outlived the Group");
     fixture.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_moves_to_another_runtime_only_with_consent_and_keeps_its_conversation() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::a_session_moves_to_another_runtime_only_with_consent_and_keeps_its_conversation",
+    ) {
+        return;
+    }
+    let f = ChetHttpFixture::new().await;
+    let settings = cccc_core::codex_voice_settings::load(&f.home).expect("settings");
+    let env = cccc_core::codex_voice_settings::private_environment(&f.home).expect("env");
+    let profiles = cccc_core::profiles::ProfileStore::new(f.home.clone()).expect("profiles");
+    let program = f._temp.path().join("kimi");
+    std::fs::copy(&settings.command[0], &program).expect("second Runtime");
+    let profile = json!({"id":"other","name":"Other","runtime":"kimi","runtime_mode":"acp",
+        "command":[program]});
+    let profile = profile.as_object().expect("object").clone();
+    profiles.upsert(profile, None).expect("profile");
+    profiles.replace_secrets("other", env).expect("environment");
+
+    let id = uuid::Uuid::new_v4();
+    let sessions = "/api/v1/chet/sessions";
+    f.request("POST", sessions, json!({"id":id})).await;
+    let own = format!("{sessions}/{id}");
+    let status = async || {
+        let path = format!("{own}/chet/status");
+        f.request("GET", &path, Value::Null).await.1["result"].clone()
+    };
+    let say = async |text: &str, kind: &str| {
+        let input = uuid::Uuid::new_v4();
+        let path = format!("{own}/chet/inputs");
+        let body = json!({"id":input,"request":{"text":text,"context":null}});
+        let (code, body) = f.request("POST", &path, body).await;
+        assert_eq!(code, 200, "{body}");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let (_, body) = f
+                    .request("GET", &format!("{path}/{input}"), Value::Null)
+                    .await;
+                let records = body["result"]["records"].as_array().cloned();
+                if records.is_some_and(|all| all.iter().any(|record| record["kind"] == kind)) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("recorded");
+    };
+    say("the first words", "result").await;
+    say("HOLD this work", "receipt").await;
+    let working = status().await;
+    assert_eq!(working["runtime"], "devin");
+
+    let choice = json!({"runtime":{"profile_id":"other"}});
+    let (code, body) = f.request("PATCH", &own, choice.clone()).await;
+    assert_eq!(code, 409, "{body}");
+    assert_eq!(body["error"]["code"], "codex_voice_settings_busy");
+    assert_eq!(status().await["generation"], working["generation"]);
+    let (_, body) = f.request("GET", sessions, Value::Null).await;
+    assert!(body["result"]["sessions"][1]["runtime"].is_null());
+
+    let mut confirmed = choice;
+    confirmed["discard_current_work"] = json!(true);
+    let (code, body) = f.request("PATCH", &own, confirmed).await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["result"]["session"]["effective_runtime"], "kimi");
+    assert!(
+        status().await["generation"].is_null(),
+        "it sleeps until used"
+    );
+
+    // The fixture also holds this turn: it is told the earlier message.
+    say("the later words", "receipt").await;
+    assert_eq!(status().await["runtime"], "kimi");
+    let requests = cccc_core::codex_voice_settings::workdir(&f.home)
+        .expect("workdir")
+        .join("fixture_requests.jsonl");
+    let requests = std::fs::read_to_string(requests).expect("fixture requests");
+    let last = requests
+        .lines()
+        .rfind(|line| line.contains("the later words"))
+        .expect("prompt");
+    assert!(last.contains("the first words"), "{last}");
+    assert_eq!(
+        cccc_core::codex_voice_settings::load(&f.home).expect("settings"),
+        settings
+    );
+    f.stop().await;
+}

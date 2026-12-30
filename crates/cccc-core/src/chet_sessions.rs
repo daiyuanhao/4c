@@ -8,6 +8,7 @@ use crate::HomeLayout;
 use crate::chet_history::{self, Store};
 use crate::chet_session_model::SessionModel;
 use crate::fs::{read_json, with_exclusive_lock, write_json};
+use cccc_contracts::AgentRuntimeSettings;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::PathBuf;
@@ -47,6 +48,9 @@ pub struct Session {
     /// `None` follows the Chet's settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<SessionModel>,
+    /// `None` follows the Chet's settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<AgentRuntimeSettings>,
     /// Only for a clone of a Group member: whom it was made from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone_of: Option<crate::group_clones::Source>,
@@ -89,6 +93,8 @@ pub struct Update {
     pub archived: Option<bool>,
     /// `Some(None)` follows the Chet's settings again.
     pub model: Option<Option<SessionModel>>,
+    /// `Some(None)` follows the Chet's settings again.
+    pub runtime: Option<Option<AgentRuntimeSettings>>,
 }
 
 pub(crate) fn sessions_root(home: &HomeLayout) -> PathBuf {
@@ -244,14 +250,17 @@ pub fn create(
                     other => Error::History(other),
                 })?;
         }
-        // A branch goes on with the model its conversation had.
-        let model = branched_from.as_ref().and_then(|source| {
-            let from = registry
-                .sessions
-                .iter()
-                .find(|session| session.id.to_string() == source.session_id)?;
-            from.model.clone()
-        });
+        // A branch goes on with the Runtime and model its conversation had.
+        let (runtime, model) = branched_from
+            .as_ref()
+            .and_then(|source| {
+                registry
+                    .sessions
+                    .iter()
+                    .find(|session| session.id.to_string() == source.session_id)
+            })
+            .map(|from| (from.runtime.clone(), from.model.clone()))
+            .unwrap_or_default();
         let session = Session {
             id,
             titled_by_user: !title.is_empty(),
@@ -260,6 +269,7 @@ pub fn create(
             archived: false,
             branched_from,
             model,
+            runtime,
             clone_of: None,
             deleting: false,
         };
@@ -276,9 +286,9 @@ pub fn change(home: &HomeLayout, id: Option<Uuid>, next: Update) -> Result<(), E
             if next.archived.is_some() {
                 return Err(Error::Invalid("the main session cannot be archived"));
             }
-            if next.model.is_some() {
+            if next.model.is_some() || next.runtime.is_some() {
                 return Err(Error::Invalid(
-                    "the main session uses the model in the Chet's settings",
+                    "the main session uses the Runtime and model in the Chet's settings",
                 ));
             }
             if let Some(title) = title {
@@ -300,6 +310,9 @@ pub fn change(home: &HomeLayout, id: Option<Uuid>, next: Update) -> Result<(), E
         }
         if let Some(model) = next.model {
             session.model = model;
+        }
+        if let Some(runtime) = next.runtime {
+            session.runtime = runtime;
         }
         Ok(())
     })

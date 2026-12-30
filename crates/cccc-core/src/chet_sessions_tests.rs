@@ -123,7 +123,7 @@ fn the_first_message_names_a_session_until_the_user_does() {
             Update {
                 title: Some(title.into()),
                 archived: None,
-                model: None,
+                ..Update::default()
             },
         )
         .expect("rename");
@@ -138,7 +138,7 @@ fn the_first_message_names_a_session_until_the_user_does() {
     let archive_main = Update {
         title: None,
         archived: Some(true),
-        model: None,
+        ..Update::default()
     };
     assert!(matches!(
         change(&home, None, archive_main),

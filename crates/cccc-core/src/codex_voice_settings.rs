@@ -1,4 +1,5 @@
 use crate::HomeLayout;
+use crate::chet_session_runtime;
 use crate::fs::{read_json, with_exclusive_lock, write_secret_json};
 use crate::profiles::ProfileStore;
 use cccc_contracts::{ActorRuntime, AgentRuntimeSettings, RuntimeMode};
@@ -292,6 +293,9 @@ fn load_with_auto_default_in_path(
     home: &HomeLayout,
     path_override: Option<&str>,
 ) -> io::Result<AgentRuntimeSettings> {
+    if let Some(own) = chet_session_runtime::chosen(home)? {
+        return Ok(own);
+    }
     if let Some(chet) = crate::chets::scoped(home)? {
         return Ok(chet.settings);
     }
@@ -308,6 +312,9 @@ fn ensure_initial_runtime_in_path(
     home: &HomeLayout,
     path_override: Option<&str>,
 ) -> io::Result<AgentRuntimeSettings> {
+    if let Some(own) = chet_session_runtime::chosen(home)? {
+        return Ok(own);
+    }
     if let Some(chet) = crate::chets::scoped(home)? {
         return Ok(chet.settings);
     }
@@ -327,7 +334,15 @@ fn ensure_initial_runtime_in_path(
     })
 }
 
+/// What the session `home` is scoped to runs: its own choice, or the Chet's settings.
 pub fn load(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
+    match chet_session_runtime::chosen(home)? {
+        Some(own) => Ok(own),
+        None => load_chet(home),
+    }
+}
+
+fn load_chet(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
     match crate::chets::scoped(home)? {
         Some(chet) => Ok(chet.settings),
         None => Ok(crate::settings::load(home)?.codex_voice.analyst),
@@ -464,26 +479,12 @@ fn resolve_runtime(
     if matches!(resolved.runtime, ActorRuntime::Claude | ActorRuntime::Codex) {
         resolved.runtime_mode = RuntimeMode::Structured;
     }
-    if let Some(choice) = session_model(home)?
+    if let Some(choice) = chet_session_runtime::session(home)?.and_then(|session| session.model)
         && choice.runtime == resolved.runtime
     {
         resolved.command = choice.applied_to(&resolved.command, resolved.runtime_mode);
     }
     Ok(resolved)
-}
-
-/// The model of the session `home` is scoped to, if it has its own.
-fn session_model(home: &HomeLayout) -> io::Result<Option<crate::chet_session_model::SessionModel>> {
-    use crate::chet_sessions::{Error, get};
-    let Some(id) = home.session() else {
-        return Ok(None);
-    };
-    match get(home, id) {
-        Ok(session) => Ok(session.model),
-        Err(Error::NotFound) => Ok(None),
-        Err(Error::Io(error)) => Err(error),
-        Err(error) => Err(io::Error::other(error)),
-    }
 }
 
 /// A clone's settings are those of the member it was made from.
@@ -500,6 +501,11 @@ fn refuse_clone(home: &HomeLayout) -> io::Result<()> {
 pub fn private_environment(home: &HomeLayout) -> io::Result<BTreeMap<String, String>> {
     if home.clone_group().is_some() {
         return crate::group_clones::environment(home);
+    }
+    if let Some(own) = chet_session_runtime::chosen(home)?
+        && !chet_session_runtime::shares_environment(&load_chet(home)?, &own)
+    {
+        return Ok(BTreeMap::new());
     }
     let path = secret_path(home);
     match read_json(&path) {

@@ -7,10 +7,12 @@ use axum::{
     response::Response,
     routing::{any, get, patch},
 };
+use cccc_contracts::{ActorRuntime, AgentRuntimeSettings};
 use cccc_core::{
     HomeLayout,
     chet_history::Store,
     chet_session_model::SessionModel,
+    chet_session_runtime::{self, Refused},
     chet_sessions::{self, BranchSource, Error, MAIN, Session, Update},
     codex_voice_settings,
 };
@@ -94,6 +96,8 @@ fn view(state: &AppState, session: &Session) -> Result<Value, ApiError> {
         "archived":session.archived,
         "branched_from":session.branched_from,
         "model":session.model,
+        "runtime":session.runtime.as_ref().map(runtime_view),
+        "effective_runtime":effective_runtime(&home),
         "latest_result_id":latest_result(&home),
         "status":status(state, &home)?,
     }))
@@ -106,10 +110,32 @@ fn main_view(state: &AppState, title: &str) -> Result<Value, ApiError> {
         "created_at":null,
         "archived":false,
         "branched_from":null,
+        "runtime":null,
+        "effective_runtime":effective_runtime(&state.home),
         "latest_result_id":latest_result(&state.home),
         "opened":super::chet_children::cards(&state.home),
         "status":status(state, &state.home)?,
     }))
+}
+
+/// The choice as `PATCH` takes it.
+fn runtime_view(own: &AgentRuntimeSettings) -> Value {
+    if own.uses_profile() {
+        json!({
+            "profile_id":own.profile_id,
+            "profile_scope":own.profile_scope,
+            "profile_owner":own.profile_owner,
+        })
+    } else {
+        json!({"runtime":own.runtime})
+    }
+}
+
+/// What the next message runs, or null if that cannot be told, as after its Profile was
+/// deleted.
+fn effective_runtime(home: &HomeLayout) -> Option<ActorRuntime> {
+    let settings = codex_voice_settings::load_with_auto_default(home).ok()?;
+    codex_voice_settings::configured_runtime(home, &settings).ok()
 }
 
 /// Only a hint that there is something new; the conversation itself reports its errors.
@@ -169,6 +195,9 @@ struct Change {
     /// `null` follows the Chet's settings again.
     #[serde(default, deserialize_with = "given")]
     model: Option<Option<ModelChoice>>,
+    /// `null` follows the Chet's settings again.
+    #[serde(default, deserialize_with = "given")]
+    runtime: Option<Option<Value>>,
     /// Stop unfinished work of this session if the model needs it to start again.
     #[serde(default)]
     discard_current_work: bool,
@@ -206,12 +235,14 @@ async fn change(
                 Update {
                     title,
                     archived,
-                    model: None,
+                    ..Update::default()
                 },
             )
         })
     };
-    if let Some(choice) = body.model {
+    if let Some(choice) = body.runtime {
+        change_runtime(&state, &home, choice, body.model, body.discard_current_work).await?;
+    } else if let Some(choice) = body.model {
         change_model(&state, &home, choice, body.discard_current_work).await?;
     }
     update(body.title, body.archived).await?;
@@ -245,27 +276,178 @@ async fn change(
     Ok(success(json!({"session":session})))
 }
 
-/// Saved first, since that is what the session starts with; put back if it cannot be used.
+/// One Runtime started the default way, or one Runtime Profile.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeChoice {
+    runtime: Option<ActorRuntime>,
+    profile_id: Option<String>,
+    profile_scope: Option<String>,
+    profile_owner: Option<String>,
+}
+
+fn invalid_runtime(message: impl Into<String>) -> ApiError {
+    ApiError::bad_code("chet_session_runtime_invalid", message, json!({}))
+}
+
+fn chosen_runtime(value: Value) -> Result<AgentRuntimeSettings, ApiError> {
+    let choice: RuntimeChoice =
+        serde_json::from_value(value).map_err(|error| invalid_runtime(error.to_string()))?;
+    match (choice.runtime, choice.profile_id) {
+        (Some(runtime), None)
+            if choice.profile_scope.is_none() && choice.profile_owner.is_none() =>
+        {
+            Ok(chet_session_runtime::plain(runtime))
+        }
+        (None, Some(id)) if !id.trim().is_empty() => {
+            let mut settings = AgentRuntimeSettings {
+                profile_id: id,
+                ..Default::default()
+            };
+            if let Some(scope) = choice.profile_scope {
+                settings.profile_scope = scope;
+            }
+            settings.profile_owner = choice.profile_owner.unwrap_or_default();
+            codex_voice_settings::normalize(settings)
+                .map_err(|error| invalid_runtime(error.to_string()))
+        }
+        _ => Err(invalid_runtime(
+            "choose either a Runtime or a Runtime Profile",
+        )),
+    }
+}
+
+/// Give a session its own Runtime, or that of its Chet again. Its conversation stays; a
+/// different Runtime is told what was said when it starts with the next message.
+async fn change_runtime(
+    state: &AppState,
+    home: &HomeLayout,
+    choice: Option<Value>,
+    model: Option<Option<ModelChoice>>,
+    discard_current_work: bool,
+) -> Result<(), ApiError> {
+    if home.session().is_none() {
+        return Err(ApiError::bad_code(
+            "chet_session_runtime_main",
+            "The main session uses the Runtime in the Chet's settings.",
+            json!({}),
+        ));
+    }
+    let next = choice.map(chosen_runtime).transpose()?;
+    let current = {
+        let home = home.clone();
+        stored(&state.home, move |_| saved_launch(&home))
+            .await?
+            .runtime
+    };
+    // Neither the new Profile nor the one a refused change returns to may be deleted now.
+    let linked = |own: &Option<AgentRuntimeSettings>| {
+        own.as_ref().is_some_and(AgentRuntimeSettings::uses_profile)
+    };
+    let _binding = (linked(&next) || linked(&current))
+        .then(|| cccc_core::profiles::try_chet_binding_lock(&state.home))
+        .transpose()
+        .map_err(|_| {
+            ApiError::conflict(
+                "chet_profile_busy",
+                "The Runtime Profile is being changed. Try again.",
+                json!({}),
+            )
+        })?;
+    if let Some(own) = next.clone() {
+        let home = home.clone();
+        tokio::task::spawn_blocking(move || chet_session_runtime::check(&home, &own))
+            .await
+            .map_err(|_| {
+                ApiError::unavailable("chet_sessions_unavailable", "The request did not finish.")
+            })?
+            .map_err(|refused| {
+                let message = refused.to_string();
+                match refused {
+                    Refused::Invalid(_) => invalid_runtime(message),
+                    Refused::ProfileMissing => {
+                        ApiError::not_found_code("chet_session_profile_missing", message)
+                    }
+                    Refused::NotInstalled => {
+                        ApiError::conflict("chet_session_runtime_unavailable", message, json!({}))
+                    }
+                }
+            })?;
+    }
+    // A model belongs to the Runtime it was chosen for.
+    let model = match model {
+        None if next != current => Some(None),
+        given => given,
+    };
+    change_launch(state, home, Some(next), model, discard_current_work).await
+}
+
 pub(super) async fn change_model(
     state: &AppState,
     home: &HomeLayout,
     choice: Option<ModelChoice>,
     discard_current_work: bool,
 ) -> Result<(), ApiError> {
+    change_launch(state, home, None, Some(choice), discard_current_work).await
+}
+
+struct SavedLaunch {
+    runtime: Option<AgentRuntimeSettings>,
+    model: Option<SessionModel>,
+}
+
+fn saved_launch(home: &HomeLayout) -> Result<SavedLaunch, Error> {
+    let session = home
+        .session()
+        .map(|id| chet_sessions::get(home, id))
+        .transpose()?;
+    Ok(session.map_or(
+        SavedLaunch {
+            runtime: None,
+            model: None,
+        },
+        |session| SavedLaunch {
+            runtime: session.runtime,
+            model: session.model,
+        },
+    ))
+}
+
+/// Saved first, since that is what the session starts with; put back if it cannot be used.
+/// A `None` stays as it is.
+async fn change_launch(
+    state: &AppState,
+    home: &HomeLayout,
+    runtime: Option<Option<AgentRuntimeSettings>>,
+    model: Option<Option<ModelChoice>>,
+    discard_current_work: bool,
+) -> Result<(), ApiError> {
     let id = home.session();
+    let own = home.clone();
     let previous = stored(&state.home, move |home| {
-        let model = choice
+        let model = model
             .map(|choice| {
-                let settings = codex_voice_settings::load_with_auto_default(home)?;
-                let runtime = codex_voice_settings::configured_runtime(home, &settings)?;
-                SessionModel::new(runtime, &choice.model, &choice.effort).map_err(Error::Invalid)
+                choice
+                    .map(|choice| {
+                        let settings = match &runtime {
+                            Some(Some(own)) => own.clone(),
+                            Some(None) => codex_voice_settings::load_with_auto_default(home)?,
+                            None => codex_voice_settings::load_with_auto_default(&own)?,
+                        };
+                        let runtime = codex_voice_settings::configured_runtime(home, &settings)?;
+                        SessionModel::new(runtime, &choice.model, &choice.effort)
+                            .map_err(Error::Invalid)
+                    })
+                    .transpose()
             })
             .transpose()?;
-        let previous = id
-            .map(|id| chet_sessions::get(home, id))
-            .transpose()?
-            .and_then(|session| session.model);
-        set_model(home, id, model)?;
+        let previous = saved_launch(&own)?;
+        let next = Update {
+            model,
+            runtime,
+            ..Update::default()
+        };
+        chet_sessions::change(home, id, next)?;
         Ok(previous)
     })
     .await?;
@@ -283,7 +465,7 @@ pub(super) async fn change_model(
         Err(error) => match error.downcast_ref::<ModelRejected>() {
             Some(rejected) => ApiError::bad_code("model_rejected", rejected.0.clone(), json!({})),
             None => {
-                tracing::warn!(%error, "a Chet session could not change its model");
+                tracing::warn!(%error, "a Chet session could not change what it runs");
                 ApiError::unavailable(
                     "chet_stop_failed",
                     "This session has not finished stopping. Please try again.",
@@ -291,20 +473,16 @@ pub(super) async fn change_model(
             }
         },
     };
-    stored(&state.home, move |home| set_model(home, id, previous)).await?;
-    Err(refused)
-}
-
-fn set_model(
-    home: &HomeLayout,
-    id: Option<Uuid>,
-    model: Option<SessionModel>,
-) -> Result<(), Error> {
-    let next = Update {
-        model: Some(model),
+    let previous = Update {
+        model: Some(previous.model),
+        runtime: Some(previous.runtime),
         ..Update::default()
     };
-    chet_sessions::change(home, id, next)
+    stored(&state.home, move |home| {
+        chet_sessions::change(home, id, previous)
+    })
+    .await?;
+    Err(refused)
 }
 
 async fn scope(state: &AppState, sid: &str) -> Result<HomeLayout, ApiError> {

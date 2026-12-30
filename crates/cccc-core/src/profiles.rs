@@ -444,11 +444,24 @@ impl ProfileStore {
         }
         let settings = crate::settings::load(&self.home)?;
         let further = crate::chets::list(&self.home)?;
-        let chets = std::iter::once(("Chet", &settings.codex_voice.analyst)).chain(
-            further
-                .iter()
-                .map(|chet| (chet.name.as_str(), &chet.settings)),
-        );
+        let mut sessions = Vec::new();
+        for home in std::iter::once(self.home.main_session())
+            .chain(further.iter().map(|chet| self.home.for_chet(&chet.id)))
+        {
+            let (_, own) = crate::chet_sessions::list(&home).map_err(io::Error::other)?;
+            // A closed one does not hold a Profile back: reopened, it asks for another.
+            sessions.extend(own.into_iter().filter(|session| !session.archived));
+        }
+        let chets =
+            std::iter::once(("Chet", &settings.codex_voice.analyst))
+                .chain(
+                    further
+                        .iter()
+                        .map(|chet| (chet.name.as_str(), &chet.settings)),
+                )
+                .chain(sessions.iter().filter_map(|session| {
+                    Some((session.title.as_str(), session.runtime.as_ref()?))
+                }));
         for (name, chet) in chets {
             if chet.uses_profile()
                 && chet.profile_id == profile_id

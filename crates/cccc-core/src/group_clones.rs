@@ -456,6 +456,7 @@ pub fn create(
             archived: false,
             branched_from: None,
             model: None,
+            runtime: None,
             clone_of: Some(source),
             deleting: false,
         };
