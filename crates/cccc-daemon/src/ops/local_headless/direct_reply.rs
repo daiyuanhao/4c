@@ -57,11 +57,7 @@ pub(super) fn append_text(buffer: &mut String, delta: &str) {
     }
 }
 
-/// Identifies internal working-memory and coordination tools (`cccc_agent_state`,
-/// `cccc_actor_notes`, `cccc_task`, `cccc_backlog`, `cccc_coordination`, etc.)
-/// that agents routinely invoke *after* writing their substantive user answer.
-#[must_use]
-pub(super) fn is_housekeeping_memory_tool(tool_title: &str) -> bool {
+fn first_tool_word(tool_title: &str) -> &str {
     let mut name = tool_title.trim();
     if let Some(rest) = name
         .strip_prefix("Failed:")
@@ -75,8 +71,19 @@ pub(super) fn is_housekeeping_memory_tool(tool_title: &str) -> bool {
     {
         name = rest.trim();
     }
-    // Strip trailing arguments if a tool title includes parameters (e.g. `cccc_task update`).
-    let token = name.split_whitespace().next().unwrap_or(name);
+    name.split_whitespace().next().unwrap_or_default()
+}
+
+pub(super) fn is_long_wait_schedule_tool(tool_title: &str) -> bool {
+    first_tool_word(tool_title).eq_ignore_ascii_case("schedule")
+}
+
+/// Identifies internal working-memory and coordination tools (`cccc_agent_state`,
+/// `cccc_actor_notes`, `cccc_task`, `cccc_backlog`, `cccc_coordination`, etc.)
+/// that agents routinely invoke *after* writing their substantive user answer.
+#[must_use]
+pub(super) fn is_housekeeping_memory_tool(tool_title: &str) -> bool {
+    let token = first_tool_word(tool_title);
     let lower = token.to_ascii_lowercase();
     let base = lower
         .strip_prefix("mcp__cccc__")
@@ -250,6 +257,34 @@ pub(super) fn select_final_reply_text(segments: &TurnTextSegments) -> Cow<'_, st
     } else {
         pre
     }
+}
+
+/// A pending timer says nothing about whether the text is finished. Keep
+/// recovery local to a single unresolved user input, never a peer relay,
+/// shared user or a turn with multiple possible addressees.
+pub(super) fn cancelled_schedule_draft(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    sources: &[String],
+    segments: &TurnTextSegments,
+) -> Option<(String, String)> {
+    let [source] = sources else { return None };
+    let draft = select_cancelled_schedule_reply_text(segments)?;
+    let store = GroupStore::new(home.clone()).ok()?;
+    let group = store.load(group_id).ok()?;
+    let path = store.ledger_path(group_id).ok()?;
+    match resolve_route(&group, &path, actor_id, source)? {
+        ReplyRoute::Human(recipient, parent) if recipient == "user" => Some((parent, draft)),
+        _ => None,
+    }
+}
+
+fn select_cancelled_schedule_reply_text(segments: &TurnTextSegments) -> Option<String> {
+    let selected = select_final_reply_text(segments);
+    let draft = selected.trim();
+    (!is_silent_or_housekeeping(draft) && is_substantive_pre_tool_body(draft))
+        .then(|| draft.to_owned())
 }
 
 fn is_silent_token(token: &str) -> bool {
@@ -800,6 +835,15 @@ mod tests {
         let publish = |ids: &[String], text| {
             maybe_publish_reply(&home, &group.group_id, "lead", "gen", "turn", ids, text)
         };
+        let interrupted = TurnTextSegments {
+            current_segment: report.clone(),
+            ..Default::default()
+        };
+        let draft = |ids: &[String]| {
+            cancelled_schedule_draft(&home, &group.group_id, "lead", ids, &interrupted)
+        };
+        assert!(draft(std::slice::from_ref(&peer)).is_none());
+        assert!(draft(&[user.clone(), peer.clone()]).is_none());
         assert_eq!(publish(&[user, peer.clone()], &report), Some(peer.clone()));
         let sources = std::slice::from_ref(&peer);
         assert_eq!(publish(sources, &report), Some(peer.clone()));
@@ -814,6 +858,7 @@ mod tests {
         );
         assert_eq!(publish(&[append("peer", "lead", "mail")], &report), None);
         append("lead", "user", "send");
+        assert!(draft(sources).is_none());
         assert_eq!(publish(sources, &report), None);
         assert_eq!(cccc_core::ledger::read_all(&path).unwrap().len(), 5);
     }
@@ -1505,5 +1550,43 @@ mod tests {
             resolve_peer_relay_target(&group, &ledger3, "secretary-a", "p1"),
             None
         );
+    }
+
+    #[test]
+    fn schedule_tool_detection_and_cancelled_reply_selection_protect_substantive_reports() {
+        assert!(is_long_wait_schedule_tool("schedule"));
+        assert!(is_long_wait_schedule_tool("Run schedule"));
+        assert!(is_long_wait_schedule_tool("Failed: Run schedule"));
+        assert!(!is_long_wait_schedule_tool("cccc_task"));
+        assert!(!is_long_wait_schedule_tool("Run bash"));
+
+        // Substantive answer streamed after starting a long-wait schedule timer is preserved.
+        let mut after_schedule = TurnTextSegments::default();
+        on_tool_started(&mut after_schedule, "Run schedule");
+        append_text(
+            &mut after_schedule.current_segment,
+            "半场复盘已完成：前 10 分钟转化稳定，发现 2 处口误需要立刻在提词器中修正。",
+        );
+        assert!(select_cancelled_schedule_reply_text(&after_schedule).is_some());
+
+        // Substantive answer written right before starting a trailing schedule timer is preserved.
+        let mut before_schedule = TurnTextSegments::default();
+        append_text(
+            &mut before_schedule.current_segment,
+            "已完成初验报告并核对全部重点指标，后续将按既定计划继续跟进复盘结果。",
+        );
+        on_tool_started(&mut before_schedule, "Run schedule");
+        assert!(select_cancelled_schedule_reply_text(&before_schedule).is_some());
+
+        // Transitional preambles, short fragments, and silent markers are never published on cancel.
+        let mut preamble = TurnTextSegments::default();
+        append_text(&mut preamble.current_segment, "我先查一下实时数据，稍等...");
+        on_tool_started(&mut preamble, "Run schedule");
+        assert_eq!(select_cancelled_schedule_reply_text(&preamble), None);
+
+        let mut silent = TurnTextSegments::default();
+        on_tool_started(&mut silent, "Run schedule");
+        append_text(&mut silent.current_segment, "[NO_REPLY]");
+        assert_eq!(select_cancelled_schedule_reply_text(&silent), None);
     }
 }

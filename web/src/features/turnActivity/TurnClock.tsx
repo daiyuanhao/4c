@@ -16,5 +16,10 @@ export function TurnClock({
   ...props
 }: LiveElapsedTimerProps & { turn: InlineLiveActorTurn }) {
   const activityAtMs = useLastActivity(turn);
-  return <LiveElapsedTimer {...props} activityAtMs={activityAtMs} />;
+  const tool = turn.activeTool;
+  const waitingOnTimer =
+    !!tool && /^(?:run\s+)?schedule(?:\s|$)/i.test((tool.toolName || tool.summary).trim());
+  return (
+    <LiveElapsedTimer {...props} activityAtMs={activityAtMs} waitingOnTimer={waitingOnTimer} />
+  );
 }

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { X } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../../components/ui/dialog";
 import { sendMessage } from "../../services/api/context";
 import { useGroupStore, useUIStore } from "../../stores";
 import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
@@ -36,6 +37,7 @@ export function UnpublishedReport({
     }),
   );
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [preview, setPreview] = useState("");
   const [pending, setPending] = useState("");
   const submitting = useRef(false);
   const report = markers.find(
@@ -56,6 +58,9 @@ export function UnpublishedReport({
   const actor = report && actors.find((a) => a.id === report.actor_id);
   if (!actor || !report?.id) return null;
   const id = report.id;
+  const candidate = report.data?.cancelled_schedule_draft;
+  const draft = typeof candidate === "string" && candidate.trim() ? candidate : null;
+  const name = actor.title || actor.id;
   const dismiss = () => setDismissed((old) => new Set(old).add(id));
   const request = async () => {
     const state = useGroupStore.getState();
@@ -76,7 +81,7 @@ export function UnpublishedReport({
     try {
       const response = await sendMessage(
         groupId,
-        t("turnActivity.requestText"),
+        draft ? t("turnActivity.resumeText") : t("turnActivity.requestText"),
         [actor.id],
         undefined,
         "send",
@@ -94,28 +99,66 @@ export function UnpublishedReport({
   };
   return (
     <div
-      className="chat-reading-width flex min-w-0 flex-wrap items-center justify-end gap-2 px-3 pb-2 text-xs text-[var(--color-text-secondary)]"
+      className="chat-reading-width flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5 px-3 pb-2 text-xs text-[var(--color-text-secondary)]"
       data-unpublished-report={actor.id}
     >
-      <span className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]" role="status">
-        {t("turnActivity.unpublished", { actor: actor.title || actor.id })}
+      <span className="min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere]" role="status">
+        {draft
+          ? t("turnActivity.unsentDraft", { actor: name })
+          : t("turnActivity.unpublished", { actor: name })}
       </span>
-      <button
-        type="button"
-        disabled={!!pending}
-        onClick={() => void request()}
-        className="shrink-0 rounded-md bg-[var(--glass-tab-bg)] px-2 py-1.5 font-medium text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg-hover)]"
-      >
-        {t(pending === id ? "common:loading" : "turnActivity.request")}
-      </button>
-      <button
-        type="button"
-        aria-label={t("common:close")}
-        onClick={dismiss}
-        className="inline-flex shrink-0 items-center justify-center p-1"
-      >
-        <X size={14} />
-      </button>
+      <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
+        {draft && (
+          <>
+            <button
+              type="button"
+              className="touch-target-sm shrink-0 rounded px-1 py-1.5 font-medium text-[var(--color-text-primary)] hover:underline"
+              onClick={() => setPreview(id)}
+            >
+              {t("turnActivity.viewDraft")}
+            </button>
+            {preview === id && (
+              <Dialog
+                open
+                onOpenChange={(open) => {
+                  if (!open) setPreview("");
+                }}
+              >
+                <DialogContent className="max-h-[90dvh] max-w-xl gap-3 overflow-y-auto p-5">
+                  <DialogTitle className="pr-8 [overflow-wrap:anywhere]">
+                    {t("turnActivity.draftTitle", { actor: name })}
+                  </DialogTitle>
+                  <DialogDescription className="text-[var(--color-text-secondary)]">
+                    {t("turnActivity.draftHint")}
+                  </DialogDescription>
+                  <div
+                    data-schedule-draft
+                    className="max-h-[55dvh] min-w-0 select-text overflow-y-auto overscroll-contain text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {draft}
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
+          </>
+        )}
+        <button
+          type="button"
+          disabled={!!pending}
+          onClick={() => void request()}
+          className="shrink-0 rounded-md bg-[var(--glass-tab-bg)] px-2 py-1.5 font-medium text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg-hover)]"
+        >
+          {t(pending === id ? "common:loading" : "turnActivity.request")}
+        </button>
+        <button
+          type="button"
+          aria-label={t("common:close")}
+          onClick={dismiss}
+          className="inline-flex shrink-0 items-center justify-center p-1"
+        >
+          <X size={14} />
+        </button>
+      </div>
     </div>
   );
 }

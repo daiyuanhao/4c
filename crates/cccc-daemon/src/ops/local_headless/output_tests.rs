@@ -954,3 +954,166 @@ async fn codex_structured_bridges_submitted_turn_and_never_bridges_unsolicited_t
     managed.stop(managed.generation()).await.expect("stop");
     server.await.expect("server");
 }
+
+#[tokio::test]
+async fn only_a_cancelled_pending_schedule_offers_a_draft_without_publishing() {
+    let fixture = Fixture::new(true, "local-fixture-value");
+    let session = &fixture.session;
+    let store = GroupStore::new(session.home.clone()).expect("store");
+    let mut group = store.load(&session.group_id).expect("group");
+    let mut actor = cccc_contracts::Actor::new(&session.actor_id);
+    actor.runtime = cccc_contracts::ActorRuntime::Antigravity;
+    actor.runtime_mode = cccc_contracts::RuntimeMode::Acp;
+    actor.runner = cccc_contracts::RunnerKind::Headless;
+    cccc_core::actors::add(&mut group, actor).expect("add actor");
+    store.save(&group).expect("save group");
+    let ledger_path = store.ledger_path(&session.group_id).expect("ledger");
+
+    let append_user_msg = |text: &str| {
+        let mut msg = cccc_contracts::Event::new("chat.message", &session.group_id);
+        msg.by = "user".into();
+        msg.data.insert("text".into(), json!(text));
+        msg.data.insert("to".into(), json!([session.actor_id]));
+        cccc_core::ledger::append(&ledger_path, &msg).expect("append user msg");
+        msg.id
+    };
+
+    let tool_frame = |turn_id: &str, item: &str, title: &str, phase: &str| {
+        ProtocolEvent::Tool(ToolActivity {
+            title,
+            item: Some(item),
+            phase: Some(phase),
+            item_type: Some("toolCall"),
+            detail: None,
+            facts: Default::default(),
+        })
+        .frame("abcdef01", turn_id)
+    };
+
+    // Case 1: Ordinary cancellation (no pending schedule timer) must NOT publish partial output.
+    let user_1 = append_user_msg("先帮我检查一下今天的数据");
+    handle_message(
+        session,
+        json!({"method":"turn/started","params":{"threadId":"abcdef01","turn":{"id":"turn-ordinary"},"event_id":user_1}}),
+    );
+    handle_message(
+        session,
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"abcdef01","turnId":"turn-ordinary","itemId":"m1","delta":"这是一段写到一半被用户主动取消的正文，长度超过六十字节但不应被自动落盘发布。"}}),
+    );
+    fixture.complete("turn-ordinary", "cancelled", Value::Null);
+
+    // Case 2: Schedule timer already completed before ordinary cancellation -> must NOT publish.
+    let user_2 = append_user_msg("跑完定时后继续查一下");
+    handle_message(
+        session,
+        json!({"method":"turn/started","params":{"threadId":"abcdef01","turn":{"id":"turn-done-schedule"},"event_id":user_2}}),
+    );
+    handle_message(
+        session,
+        tool_frame(
+            "turn-done-schedule",
+            "sched-done",
+            "Run schedule",
+            "started",
+        ),
+    );
+    handle_message(
+        session,
+        tool_frame(
+            "turn-done-schedule",
+            "sched-done",
+            "Run schedule",
+            "completed",
+        ),
+    );
+    handle_message(
+        session,
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"abcdef01","turnId":"turn-done-schedule","itemId":"m2","delta":"定时器其实已经结束了，这段是在后续普通计算中途被取消的正文，不应误发。"}}),
+    );
+    fixture.complete("turn-done-schedule", "cancelled", Value::Null);
+
+    // The second timer remains open. Even long output can be incomplete.
+    let user_3 = append_user_msg("帮我盯盘并汇报半场结果");
+    let expected_report =
+        "半场验收报告已完成：开播前 10 分钟和半场指标整体达标，已梳理 2 处口误供立刻调整。";
+    handle_message(
+        session,
+        json!({"method":"turn/started","params":{"threadId":"abcdef01","turn":{"id":"turn-scheduled"},"event_id":user_3}}),
+    );
+    handle_message(
+        session,
+        tool_frame("turn-scheduled", "sched-1", "Run schedule", "started"),
+    );
+    handle_message(
+        session,
+        tool_frame("turn-scheduled", "sched-2", "Run schedule", "started"),
+    );
+    handle_message(
+        session,
+        tool_frame("turn-scheduled", "sched-1", "Run schedule", "completed"),
+    );
+    handle_message(
+        session,
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"abcdef01","turnId":"turn-scheduled","itemId":"m3","delta":expected_report}}),
+    );
+    fixture.complete("turn-scheduled", "cancelled", Value::Null);
+
+    let user_4 = append_user_msg("核验后再汇报");
+    handle_message(
+        session,
+        json!({"method":"turn/started","params":{"threadId":"abcdef01","turn":{"id":"cut"},"event_id":user_4}}),
+    );
+    handle_message(session, tool_frame("cut", "timer", "schedule", "started"));
+    let fragment = "已经检查了全部三项数据，其中两项结果正常，第三项还需确认，最终建议是";
+    handle_message(
+        session,
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"abcdef01","turnId":"cut","itemId":"m4","delta":fragment}}),
+    );
+    fixture.complete("cut", "cancelled", Value::Null);
+
+    let user_5 = append_user_msg("请先核对");
+    handle_message(
+        session,
+        json!({"method":"turn/started","params":{"threadId":"abcdef01","turn":{"id":"private"},"event_id":user_5}}),
+    );
+    handle_message(
+        session,
+        tool_frame("private", "timer", "schedule", "started"),
+    );
+    handle_message(
+        session,
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"abcdef01","turnId":"private","itemId":"m5","delta":format!("{fragment} local-fixture-value")}}),
+    );
+    fixture.complete("private", "cancelled", Value::Null);
+
+    let notices: Vec<_> = fixture
+        .events()
+        .into_iter()
+        .filter(|ev| ev["type"] == "headless.reply.unpublished")
+        .collect();
+    assert_eq!(notices.len(), 3);
+    assert!(!notices[2].to_string().contains("local-fixture-value"));
+    assert_eq!(notices[0]["data"]["event_id"], user_3);
+    assert_eq!(
+        notices[0]["data"]["cancelled_schedule_draft"],
+        expected_report
+    );
+    assert_eq!(notices[1]["data"]["event_id"], user_4);
+    assert_eq!(notices[1]["data"]["cancelled_schedule_draft"], fragment);
+
+    assert!(
+        cccc_core::ledger::tail(&ledger_path, 20)
+            .expect("tail ledger")
+            .iter()
+            .all(|ev| ev.kind != "chat.message" || ev.by != session.actor_id),
+        "cancelling must never publish the draft to chat"
+    );
+    assert!(
+        fixture
+            .terminals()
+            .iter()
+            .any(|ev| ev["type"] == "headless.turn.cancelled"
+                && ev["data"]["turn_id"] == "turn-scheduled"),
+        "turn must still settle as cancelled to release the delivery queue"
+    );
+}

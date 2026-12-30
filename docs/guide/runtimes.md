@@ -905,6 +905,17 @@ The existing native TUI remains the default. Choose **ACP** in agent or Runtime 
 
 In a TUI agent command, you can pass `--remote-control-name <name>` alongside `--remote-control`. Antigravity CLI 1.6.0 accepts this flag, although `agy --help` doesn't list it, and CCCC passes it through unchanged. ACP mode rejects both flags. Check the flag again after upgrading agy. Version 1.6.0 refuses to start on a flag it doesn't define.
 
+Use Group automation for scheduled follow-ups. Waiting on an in-turn timer
+keeps the current turn open and can hold up new messages. After three quiet
+minutes, a live timer shows a waiting indicator. The warning alone never
+interrupts work.
+
+If you stop a turn while its timer is pending, an unfinished answer stays
+out of Group chat. For a single unanswered local user message, an administrator
+can open **View draft** while the last turn is available. The draft may be
+incomplete. **Request report** asks the member for confirmed results without
+sending the draft. A new turn replaces this preview.
+
 ACP mode runs the Antigravity CLI you installed. Install `agy` on the computer that runs CCCC and put it on the `PATH` the agent uses. Setup checks that your terminal's `PATH` finds it, without starting it:
 
 ```sh
