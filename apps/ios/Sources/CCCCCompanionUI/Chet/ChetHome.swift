@@ -114,10 +114,11 @@ private struct ChetDirectory<Header: View>: View {
         let canCall = voiceAvailable && problem == nil
         let directoryVisible = hostVisible && scenePhase == .active && selected == nil && call == nil && !showCreate && editingCoat == nil
         let visiblePreviews = directoryVisible ? previewID : nil
+        let results = matches
         NavigationStack {
-            ScrollView {
+            let contacts = ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(matches) { profile in
+                    ForEach(results) { profile in
                         HStack(spacing: 6) {
                             Button { searching = false; selected = profile } label: {
                                 ChetContact(profile: profile, client: client, refresh: visiblePreviews)
@@ -146,6 +147,12 @@ private struct ChetDirectory<Header: View>: View {
                 }
                 .padding(.bottom, 16)
             }
+            ScrollViewReader { proxy in
+                // Filtering a long list can leave its old offset beyond the last match.
+                contacts.onChange(of: query) {
+                    if let first = results.first { proxy.scrollTo(first.id, anchor: .top) }
+                }
+            }
             .scrollDismissesKeyboard(.immediately)
             .refreshable {
                 await load()
@@ -163,7 +170,7 @@ private struct ChetDirectory<Header: View>: View {
                             else { refreshID = UUID() }
                         }
                     }
-                } else if matches.isEmpty {
+                } else if results.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
             }

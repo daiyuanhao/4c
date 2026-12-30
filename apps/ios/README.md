@@ -157,6 +157,14 @@ After a new login, reopen the same Group. Switch tabs and background the app
 while watching the test host for leftover event streams. Repeat on iPad with
 the inbox alongside the conversation. Verify the inbox still works offline.
 
+### Check Chet search on iPhone
+
+With enough contacts to scroll, go to the last row. Search for a name that
+leaves a single match. The result should appear directly below the search field
+with the keyboard still open. Clear the query, scroll to the last row and check
+that the call button is reachable above the bottom control. Open a conversation
+and return to the directory. Repeat in dark mode.
+
 ### Check message layout on iPhone
 
 With the software keyboard open, send a short message and a multiline message
