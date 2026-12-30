@@ -77,6 +77,7 @@ describe("Save and restart errors in the Agent editor", () => {
     actorProfilesBusy: false,
     onSaveAsProfile: vi.fn(),
     onSave: vi.fn().mockResolvedValue(undefined),
+    confirmSave: vi.fn().mockResolvedValue(true),
     onSaveAndRestart: vi.fn().mockRejectedValue(new Error(failure)),
     onCancel: vi.fn(),
   });

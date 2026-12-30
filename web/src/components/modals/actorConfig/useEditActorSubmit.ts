@@ -21,12 +21,14 @@ import {
 } from "../actorSecretManagerModel";
 import { normalizeDeepSeekSettings } from "../deepseekSettingsModel";
 import type { ConfigMode, EditActorSavePayload, SaveActorProfileResult } from "./types";
+import type { ConfirmActorSave } from "./useActorSaveConfirmation";
 
 /**
  * 编辑弹窗提交、运行时切换校验与「存为 Profile」操作封装：
  * 集中处理普通保存、保存并重启、运行时热切换（`actor_runtime_switch`）、密钥提交与 Profile 绑定。
  */
 export function useEditActorSubmit({
+  confirmSave,
   groupId,
   actorId,
   identity,
@@ -83,6 +85,7 @@ export function useEditActorSubmit({
   onAttachSavedProfile,
   onMarkSecretsSaved,
 }: {
+  confirmSave: ConfirmActorSave;
   groupId: string;
   actorId: string;
   identity: string;
@@ -287,7 +290,7 @@ export function useEditActorSubmit({
             : keys.length
               ? t("runtimeSwitch.deletesSecrets", { keys: keys.join(", ") })
               : "";
-          if (warning && !window.confirm(warning)) return;
+          if (warning && !(await confirmSave(warning, "saveAndRestart"))) return;
         }
         try {
           await onSaveAndRestart({ ...payload, runtimeSwitch: { start: true } });
@@ -310,14 +313,14 @@ export function useEditActorSubmit({
         isWebModelRuntime(nextRuntime) &&
         !linked &&
         baselineCommand.trim() &&
-        !window.confirm(t("runtimeSwitch.managedToWebSaveConfirm"))
+        !(await confirmSave(t("runtimeSwitch.managedToWebSaveConfirm"), "common:save"))
       )
         return;
       if (
         !restart &&
         currentCategory === "web" &&
         nextRuntime !== savedRuntime &&
-        !window.confirm(t("runtimeSwitch.oldWebSaveConfirm"))
+        !(await confirmSave(t("runtimeSwitch.oldWebSaveConfirm"), "common:save"))
       )
         return;
       await callback(payload);
@@ -331,7 +334,7 @@ export function useEditActorSubmit({
       applyRunningTarget &&
       !stagingGrok &&
       !restart &&
-      !window.confirm(t("applyWebModelTargetConfirm", { label: actorId }))
+      !(await confirmSave(t("applyWebModelTargetConfirm", { label: actorId }), "saveAndApply"))
     )
       return;
 

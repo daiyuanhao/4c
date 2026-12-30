@@ -1,16 +1,10 @@
-import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SelectMenu } from "../ui/select-menu";
-import {
-  fetchRuntimeModels,
-  type ListedModelRuntime,
-  type RuntimeModel,
-} from "../../services/api/system";
+import { useRuntimeModelListing } from "./useRuntimeModelListing";
 import { RUNTIME_INFO } from "../../types";
 import { defaultCommandForRuntime } from "./runtimeProfileControlsModel";
 import {
   CLAUDE_EFFORT_OPTIONS,
-  CLAUDE_PRESET_MODELS,
   hasSeparateEffort,
   modelFlag,
   readEffort,
@@ -23,12 +17,6 @@ const DEFAULT = "__runtime_default__";
 
 /** Marks the picker's menus, so a surrounding popover can tell them from an outside click. */
 export const MODEL_PICKER_MENU_ATTRIBUTE = "data-runtime-model-menu";
-
-type Listing =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "ready"; models: RuntimeModel[] }
-  | { status: "failed"; notInstalled: boolean };
 
 /**
  * Model and reasoning effort for a Codex, Claude Code or Antigravity member. Codex and
@@ -50,30 +38,12 @@ export function RuntimeModelPicker({
   menuClassName?: string;
 }) {
   const { t } = useTranslation("actors");
-  const listed: ListedModelRuntime | null = runtime === "claude" ? null : runtime;
-  // Listed when a menu first opens, so opening the editor never starts the CLI.
-  const [listing, setListing] = useState<Listing>(
-    listed ? { status: "idle" } : { status: "ready", models: CLAUDE_PRESET_MODELS },
-  );
-  const load = useCallback(
-    async (refresh: boolean) => {
-      if (!listed) return;
-      setListing({ status: "loading" });
-      const response = await fetchRuntimeModels(listed, { refresh });
-      setListing(
-        response.ok
-          ? { status: "ready", models: response.result.models }
-          : { status: "failed", notInstalled: response.error.code === "runtime_not_installed" },
-      );
-    },
-    [listed],
-  );
+  const { listed, listing, load } = useRuntimeModelListing(runtime);
   const loadOnOpen = (open: boolean) => {
-    if (open && listing.status === "idle") void load(false);
+    if (open) void load(false);
   };
-
+  const { models } = listing;
   const runtimeLabel = RUNTIME_INFO[runtime]?.label || runtime;
-  const models = listing.status === "ready" ? listing.models : [];
   const model = readModel(command);
   const effort = readEffort(runtime, command);
   const fallback = models.find((item) => item.is_default);
@@ -112,14 +82,14 @@ export function RuntimeModelPicker({
   const menuProps = { [MODEL_PICKER_MENU_ATTRIBUTE]: "" };
 
   const status =
-    listing.status === "loading"
+    listing.loading && !models.length
       ? t("runtimeModelsLoading", { runtime: runtimeLabel })
-      : listing.status === "failed"
-        ? listing.notInstalled
+      : listing.error
+        ? listing.error === "missing"
           ? t("runtimeModelsNotInstalled", { runtime: runtimeLabel })
           : t("runtimeModelsFailed", { runtime: runtimeLabel, flag: modelFlag(runtime) })
         : "";
-  const canRefresh = Boolean(listed && (listing.status === "ready" || listing.status === "failed"));
+  const canRefresh = Boolean(listed && (models.length || listing.error));
 
   return (
     <div className="mt-3 space-y-1.5" data-runtime-model-picker={runtime}>
@@ -139,7 +109,7 @@ export function RuntimeModelPicker({
               <button
                 type="button"
                 className="text-[11px] font-medium text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text-primary)] disabled:opacity-50"
-                disabled={disabled}
+                disabled={disabled || listing.loading}
                 onClick={() => void load(true)}
               >
                 {t("runtimeModelsRefresh")}

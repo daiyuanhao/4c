@@ -42,6 +42,7 @@ import { useEditActorSecrets } from "./useEditActorSecrets";
 import { useEditActorSubmit } from "./useEditActorSubmit";
 
 export function EditActorConfigModal({
+  confirmSave,
   isOpen,
   initialSection,
   isDark,
@@ -93,6 +94,7 @@ export function EditActorConfigModal({
 }: EditActorConfigProps) {
   const { t } = useTranslation("actors");
   const conversationRef = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
   const sharedSettingsTriggerRef = useRef<HTMLElement | null>(null);
   const settingsOpen = useModalStore((state) => state.modals.settings);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
@@ -426,6 +428,7 @@ export function EditActorConfigModal({
       : "";
 
   const { saveAsProfile, submit } = useEditActorSubmit({
+    confirmSave,
     groupId,
     actorId,
     identity,
@@ -588,9 +591,15 @@ export function EditActorConfigModal({
 
   /** Footer saves: settle pending initials, then save the form (or restart) or close. */
   const saveFromFooter = async (restart: boolean) => {
-    if (!(await applyPendingBadge(formChanges || restart))) return;
-    if (formChanges || restart) await submit(restart);
-    else closeEdit();
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      if (!(await applyPendingBadge(formChanges || restart))) return;
+      if (formChanges || restart) await submit(restart);
+      else closeEdit();
+    } finally {
+      submitting.current = false;
+    }
   };
 
   const saveDisabled =
@@ -715,6 +724,7 @@ export function EditActorConfigModal({
           switchPending={switchPending}
           managedSwitchBlocked={managedSwitchBlocked}
           saveDisabled={saveDisabled}
+          saving={busy === "actor-update"}
           closeDisabled={closeDisabled}
           cancelNativeDisabled={busy === "actor-update" || secretsBusy || avatarBusy !== ""}
           onOpenSwitchedWebSetup={openSwitchedWebSetup}

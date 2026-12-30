@@ -50,6 +50,7 @@ import { runtimeDetectionKey } from "../../utils/runtimeDetection";
 import { canonicalGrokBotUrl, isGrokBotUrl } from "../../utils/webModelTargetDraft";
 import type { CreatedNativeActorNavigation } from "../../hooks/useAppTabState";
 import type { EditActorSavePayload, SaveActorProfileResult } from "./ActorConfigModal";
+import type { ConfirmActorSave } from "./actorConfig/useActorSaveConfirmation";
 import { resolveNewActorId, suggestActorId } from "./actorCreateModel";
 import {
   applyActorSecretSaveChanges,
@@ -61,6 +62,7 @@ import { isCurrentWorkAreaPosition, readWorkAreaPosition } from "../../hooks/wor
 import { noticeRuntimeSessionReplaced } from "../../hooks/runtimeSessionReplacedNotice";
 
 export function useAppModalActorActions(args: {
+  confirmSave: ConfirmActorSave;
   selectedGroupId: string;
   memberHandle?: string;
   actors: Actor[];
@@ -517,11 +519,17 @@ export function useAppModalActorActions(args: {
       const confirmText = confirmProfileSecretsForWeb
         ? joinRuntimeSentences([msg, t("profileToWebSecretsConfirm")])
         : msg;
-      if (!window.confirm(confirmText)) return;
+      if (
+        !(await args.confirmSave(
+          confirmText,
+          grokBotUrl !== undefined ? "saveAndApply" : "saveAndRestart",
+        ))
+      )
+        return;
     } else if (
       !payload.runtimeSwitch &&
       confirmProfileSecretsForWeb &&
-      !window.confirm(t("profileToWebSecretsConfirm"))
+      !(await args.confirmSave(t("profileToWebSecretsConfirm"), "common:save"))
     ) {
       return;
     }

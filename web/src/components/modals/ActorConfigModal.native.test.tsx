@@ -163,6 +163,7 @@ beforeEach(() => {
     onChangeActorNotes: vi.fn(),
     onChangeCapabilityAutoloadText: vi.fn(),
     onSave: vi.fn(),
+    confirmSave: vi.fn().mockResolvedValue(true),
     onSaveAndRestart: vi.fn(),
     onSaveBasics: vi.fn().mockResolvedValue(undefined),
     onSaveAsProfile: vi.fn(),

@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ComposerModelQuickSwitch } from "./ComposerModelQuickSwitch";
-import { resetComposerModelListingCache } from "./runtimeModelCommand";
+import { resetComposerModelListingCache } from "./useRuntimeModelListing";
 
 const { fetchRuntimeModels } = vi.hoisted(() => ({ fetchRuntimeModels: vi.fn() }));
 vi.mock("../../services/api/system", () => ({ fetchRuntimeModels }));

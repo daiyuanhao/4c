@@ -105,6 +105,7 @@ const baseProps = (overrides: Partial<EditActorConfigProps> = {}): EditActorConf
   actorProfilesBusy: false,
   onSaveAsProfile: vi.fn(),
   onSave: vi.fn().mockResolvedValue(undefined),
+  confirmSave: vi.fn().mockResolvedValue(true),
   onSaveAndRestart: vi.fn().mockResolvedValue(undefined),
   onAvatarChanged: vi.fn().mockResolvedValue(true),
   onCancel: vi.fn(),

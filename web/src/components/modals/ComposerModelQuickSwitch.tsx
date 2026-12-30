@@ -1,17 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronLeft, ChevronRight, RotateCw, Zap } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { ModelSwitchConfirmation } from "./ModelSwitchConfirmation";
-import type { ListedModelRuntime, RuntimeModel } from "../../services/api/system";
+import { useRuntimeModelListing } from "./useRuntimeModelListing";
 import type { RuntimeMode } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { defaultCommandForRuntime, formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import {
   CLAUDE_EFFORT_OPTIONS,
-  CLAUDE_PRESET_MODELS,
-  fetchCachedRuntimeModels,
   formatEffortDisplay,
   groupAntigravityModelFamilies,
   hasSeparateEffort,
@@ -19,7 +17,6 @@ import {
   matchAntigravityModel,
   modelFlag,
   parseComposerRuntimeDisplay,
-  readCachedRuntimeModels,
   readEffort,
   readModel,
   splitAntigravityModelLabel,
@@ -55,19 +52,12 @@ export type ComposerModelQuickSwitchProps = {
   ) => Promise<ComposerQuickSaveResult>;
 };
 
-type Listing =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "ready"; models: RuntimeModel[] }
-  | { status: "failed"; notInstalled: boolean };
-
 const CODEX_FALLBACK_EFFORTS = ["low", "medium", "high", "xhigh"].map((value) => ({ value }));
-const EMPTY_MODELS: RuntimeModel[] = [];
 
 /**
  * Chet 与 Group 输入栏共用的「模型 & 思考强度」快切浮层：
  * - 严格只改当前 Runtime 的模型与思考强度，不切换 Runtime；
- * - 挂载后静默预热模块级模型列表缓存，使默认配置成员也能在胶囊直接展示真实默认模型与思考强度；
+ * - 与编辑器共享模型列表，首次打开菜单才请求本机 CLI；
  * - Codex / Claude 及带多档思考强度的 Antigravity 模型系列均支持同款离散分档滑块与简洁模型选择列表。
  */
 export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
@@ -97,41 +87,8 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
     return modelRuntime ? defaultCommandForRuntime(modelRuntime, runtimeMode) : "";
   }, [command, modelRuntime, runtimeMode]);
 
-  const listedRuntime: ListedModelRuntime | null =
-    modelRuntime && modelRuntime !== "claude" ? modelRuntime : null;
-  const [listing, setListing] = useState<Listing>(() => {
-    if (!listedRuntime) return { status: "ready", models: CLAUDE_PRESET_MODELS };
-    const cached = readCachedRuntimeModels(listedRuntime);
-    return cached ? { status: "ready", models: cached } : { status: "idle" };
-  });
-
-  const loadModels = useCallback(
-    async (refresh: boolean) => {
-      if (!listedRuntime) return;
-      if (refresh || !readCachedRuntimeModels(listedRuntime)) {
-        setListing({ status: "loading" });
-      }
-      const outcome = await fetchCachedRuntimeModels(listedRuntime, refresh);
-      setListing(
-        outcome.ok
-          ? { status: "ready", models: outcome.models }
-          : { status: "failed", notInstalled: outcome.notInstalled },
-      );
-    },
-    [listedRuntime],
-  );
-
-  // Runtime 切换时优先复用已拉取过的模块级缓存，不在普通挂载时偷偷启动本机 CLI。
-  useEffect(() => {
-    if (!listedRuntime) {
-      setListing({ status: "ready", models: CLAUDE_PRESET_MODELS });
-      return;
-    }
-    const cached = readCachedRuntimeModels(listedRuntime);
-    setListing(cached ? { status: "ready", models: cached } : { status: "idle" });
-  }, [listedRuntime]);
-
-  const models = listing.status === "ready" ? listing.models : EMPTY_MODELS;
+  const { listed: listedRuntime, listing, load: loadModels } = useRuntimeModelListing(modelRuntime);
+  const { models } = listing;
   const defaultWord = t("runtimeEffortDefault");
   const display = useMemo(
     () =>
@@ -293,9 +250,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
       // 优先以 "effort" 打开：无可用滑块时 effectiveView 自动回落为 "models"，
       // 一旦 Antigravity/Codex 列表就绪且该模型含多档思考强度即可无缝呈现滑块。
       setView("effort");
-      if (listedRuntime && listing.status !== "ready") {
-        void loadModels(false);
-      }
+      void loadModels(false);
     }
     setOpen(nextOpen);
   };
@@ -558,7 +513,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
               <button
                 type="button"
                 data-composer-model-refresh
-                disabled={saving || listing.status === "loading"}
+                disabled={saving || listing.loading}
                 title={
                   listedRuntime
                     ? t("runtimeModelsRefresh")
@@ -579,7 +534,7 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
                 className="relative flex h-8 w-8 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
               >
                 <RotateCw
-                  className={classNames("h-4 w-4", listing.status === "loading" && "animate-spin")}
+                  className={classNames("h-4 w-4", listing.loading && "animate-spin")}
                   strokeWidth={1.8}
                 />
               </button>
@@ -713,31 +668,28 @@ export const ComposerModelQuickSwitch = memo(function ComposerModelQuickSwitch({
                 <button
                   type="button"
                   data-composer-model-refresh
-                  disabled={saving || listing.status === "loading"}
+                  disabled={saving || listing.loading}
                   title={t("runtimeModelsRefresh")}
                   aria-label={t("runtimeModelsRefresh")}
                   onClick={() => void loadModels(true)}
                   className="relative flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
                 >
                   <RotateCw
-                    className={classNames(
-                      "h-3.5 w-3.5",
-                      listing.status === "loading" && "animate-spin",
-                    )}
+                    className={classNames("h-3.5 w-3.5", listing.loading && "animate-spin")}
                     strokeWidth={1.8}
                   />
                 </button>
               ) : null}
             </div>
 
-            {listing.status === "loading" ? (
+            {listing.loading && !models.length ? (
               <p className="px-2 py-2 text-xs text-[var(--color-text-tertiary)]">
                 {t("runtimeModelsLoading", { runtime: display.runtimeLabel })}
               </p>
             ) : null}
-            {listing.status === "failed" ? (
+            {listing.error ? (
               <p className="px-2 py-1 text-xs text-[var(--color-text-tertiary)]">
-                {listing.notInstalled
+                {listing.error === "missing"
                   ? t("runtimeModelsNotInstalled", { runtime: display.runtimeLabel })
                   : t("runtimeModelsFailed", {
                       runtime: display.runtimeLabel,

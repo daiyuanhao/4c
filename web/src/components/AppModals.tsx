@@ -11,6 +11,7 @@ import { CreateGroupModal } from "./modals/CreateGroupModal";
 import { useCreateGroupDirectoryBrowser } from "./modals/useCreateGroupDirectoryBrowser";
 import { ActorConfigModal } from "./modals/ActorConfigModal";
 import { useAppModalActorActions } from "./modals/useAppModalActorActions";
+import { useActorSaveConfirmation } from "./modals/actorConfig/useActorSaveConfirmation";
 import { useScrimEntry } from "./ui/useScrimEntry";
 import { ClearGroupDataDialog } from "./modals/ClearGroupDataDialog";
 import { GroupEditModal } from "./modals/GroupEditModal";
@@ -454,6 +455,7 @@ export function AppModals({
   const memberHandle = sharedGroup?.owner === false ? sharedGroup.handle : undefined;
   // Only the owner's instance supplies the shared Group's foreman.
   const creationRole = memberHandle ? "peer" : newActorRole;
+  const { confirmSave, saveDialog } = useActorSaveConfirmation(selectedGroupId, editingActor);
   const {
     actorProfiles,
     actorProfilesBusy,
@@ -476,6 +478,7 @@ export function AppModals({
     handleCloseAddActor,
     handleCancelEditActor,
   } = useAppModalActorActions({
+    confirmSave,
     selectedGroupId,
     memberHandle,
     actors,
@@ -1813,8 +1816,10 @@ export function AppModals({
         />
       ) : null}
 
+      {saveDialog}
       <ActorConfigModal
         mode="edit"
+        confirmSave={confirmSave}
         initialSection={editingActorSection}
         isOpen={!!editingActor}
         isDark={isDark}

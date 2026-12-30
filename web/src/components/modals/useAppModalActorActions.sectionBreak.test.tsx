@@ -27,7 +27,6 @@ async function withActions(
   run: (actions: ReturnType<typeof useAppModalActorActions>) => Promise<void>,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("confirm", () => true);
   await i18nReady;
   const originalGroup = useGroupStore.getState();
   const originalUI = useUIStore.getState();
@@ -68,6 +67,7 @@ async function withActions(
     newActorUseDefaultCommand: true,
     newActorSecretsSetText: "",
     newActorCapabilityAutoloadText: "",
+    confirmSave: vi.fn().mockResolvedValue(true),
     newActorNotes: "",
     newActorUseProfile: false,
     newActorProfileId: "",

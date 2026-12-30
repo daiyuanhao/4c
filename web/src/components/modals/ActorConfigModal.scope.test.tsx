@@ -289,6 +289,13 @@ const button = (label: string) =>
     (node) => node.textContent === label && !node.closest("[hidden],.hidden"),
   );
 
+const savePrompt = () => document.querySelector<HTMLElement>("[data-actor-save-confirm]");
+function decision(label: "cancel" | "confirm") {
+  return Array.from(savePrompt()!.querySelectorAll("button")).find(
+    (node) => node.textContent === `common:${label}`,
+  )!;
+}
+
 async function stageFixtureSecret() {
   await revealFolded();
   await act(async () => button("secretManager.addVariable")!.click());
@@ -665,17 +672,38 @@ it("keeps the directory draft across Profile switches, cancels it, and saves Fol
   await revealFolded();
   expect(directorySelect()?.value).toBe("s_b");
   await choose("");
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const confirm = vi.fn().mockReturnValue(false);
   vi.stubGlobal("confirm", confirm);
   await act(async () => button("saveAndRestart")!.click());
+  expect(savePrompt()?.textContent).toContain("saveAndRestartConfirm");
+  expect(mutations).toEqual([]);
+  await act(async () => decision("cancel").click());
+  expect(savePrompt()).toBeNull();
+  expect(directorySelect()?.value).toBe("");
   expect(mutations).toEqual([]);
   await act(async () => button("saveAndRestart")!.click());
-  expect(confirm).toHaveBeenCalledTimes(2);
+  const accept = decision("confirm");
+  await act(async () => {
+    accept.click();
+    accept.click();
+  });
+  expect(confirm).not.toHaveBeenCalled();
   expect(mutations.map(({ path, body }) => [path, body.default_scope_key])).toEqual([
     ["/api/v1/groups/g_a/actors/managed", ""],
     ["/api/v1/groups/g_a/actors/managed/restart?by=user", undefined],
   ]);
   expect(useGroupStore.getState().groupDoc).toBe(groupDoc);
+});
+
+it("discards a pending restart when leaving the edited member", async () => {
+  const { mutations } = await editActor();
+  await choose("s_b");
+  await act(async () => button("saveAndRestart")!.click());
+  const accept = decision("confirm");
+  await act(async () => useGroupStore.setState({ selectedGroupId: "g_b" }));
+  expect(savePrompt()).toBeNull();
+  await act(async () => accept.click());
+  expect(mutations).toEqual([]);
 });
 
 it("retains the saved directory after a later notes failure and retries only unfinished work", async () => {
@@ -1271,8 +1299,9 @@ it("distinguishes Profile secret handling when moves to a Web Model", async () =
       await act(async () => button("runtimeSwitch.web")!.click());
       await act(async () => button(saveLabel)!.click());
       if (saveLabel === "common:save") {
-        expect(confirm).toHaveBeenCalledOnce();
-        expect(confirm.mock.calls[0][0]).toContain("profileToWebSecretsConfirm");
+        expect(savePrompt()?.textContent).toContain("profileToWebSecretsConfirm");
+        await act(async () => decision("cancel").click());
+        expect(confirm).not.toHaveBeenCalled();
         expect(mutations.some((item) => item.path.endsWith("/runtime_switch"))).toBe(false);
       } else {
         expect(confirm).not.toHaveBeenCalled();

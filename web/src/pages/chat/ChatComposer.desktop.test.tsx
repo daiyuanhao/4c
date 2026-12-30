@@ -10,7 +10,7 @@ import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
 import { ChatComposer } from "./ChatComposer";
 import * as actorsApi from "../../services/api/actors";
 import * as systemApi from "../../services/api/system";
-import { resetComposerModelListingCache } from "../../components/modals/runtimeModelCommand";
+import { resetComposerModelListingCache } from "../../components/modals/useRuntimeModelListing";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("./LazyVoiceSecretaryComposerControl", () => ({

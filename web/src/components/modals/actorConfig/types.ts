@@ -9,6 +9,7 @@ import type {
   SupportedRuntime,
 } from "../../../types";
 import type { ActorSecretSaveChanges } from "../actorSecretManagerModel";
+import type { ConfirmActorSave } from "./useActorSaveConfirmation";
 
 // Centered with equal breathing room above and below: the frame already pads
 // the viewport by 1rem on each side, so this leaves clear margin top and bottom.
@@ -71,6 +72,7 @@ export interface ActorConfigBaseProps {
 }
 
 export interface EditActorConfigProps extends ActorConfigBaseProps {
+  confirmSave: ConfirmActorSave;
   mode: "edit";
   initialSection?: "chatgpt" | "fallback_replace" | null;
   groupId: string;
