@@ -196,9 +196,15 @@ export function usagePoolReadings(
     const reached = windows.some((window) => window.reached) || usedPercent >= 100;
     const tone = reached ? "reached" : usedPercent >= 80 ? "high" : "ok";
     const reachedResets = windows
-      .filter((window) => window.reached && window.resets_at)
+      .filter(
+        (window) =>
+          (window.reached || usageDisplayPercent(window.used_percent, "used") >= 100) &&
+          typeof window.resets_at === "string" &&
+          Number.isFinite(Date.parse(window.resets_at)),
+      )
       .map((window) => window.resets_at as string)
-      .sort((a, b) => Date.parse(a) - Date.parse(b));
+      .sort((a, b) => Date.parse(b) - Date.parse(a));
+    // 同池内多个时间窗为串联约束，必须等已用完窗口全部重置才可恢复，因此取最晚的重置时间。
     const resetsAt = reachedResets[0] ?? top.resets_at ?? null;
     readings.push({
       id,
