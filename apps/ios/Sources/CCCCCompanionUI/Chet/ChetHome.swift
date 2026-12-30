@@ -111,7 +111,8 @@ private struct ChetDirectory<Header: View>: View {
     var body: some View {
         // Read the capability here so rows already mounted by LazyVStack also update.
         let canCall = voiceAvailable && problem == nil
-        let visiblePreviews = scenePhase == .active && selected == nil && call == nil ? previewID : nil
+        let directoryVisible = scenePhase == .active && selected == nil && call == nil && !showCreate && editingCoat == nil
+        let visiblePreviews = directoryVisible ? previewID : nil
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -198,30 +199,33 @@ private struct ChetDirectory<Header: View>: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $selected) { profile in
                 ChetConversation(client: client, profile: profile, dial: canCall ? { dial(profile) } : nil,
-                                 openGroup: { openGroup(profile.id, $0) })
+                                 callPresented: call != nil, openGroup: { openGroup(profile.id, $0) })
                     .id(profile.id)
             }
             .sheet(item: $editingCoat) { ChetCoatPicker(profile: $0) }
             .sheet(isPresented: $showCreate) {
                 ChetCreation(client: client) {
                     query = ""
-                    refreshID = UUID()
+                    previewID = nil
                 }
             }
         }
-        .task(id: scenePhase == .active ? refreshID : nil) {
-            guard scenePhase == .active, selected == nil, call == nil else { return }
+        .task(id: directoryVisible ? refreshID : nil) {
+            guard directoryVisible else { return }
             await load()
         }
         // One host-wide check per refresh/foreground, never one per visible contact.
-        .task(id: scenePhase == .active && problem == nil ? refreshID : nil) { await checkVoice() }
+        .task(id: scenePhase == .active && call == nil && problem == nil ? refreshID : nil) {
+            // Opening a contact must not cancel its in-flight host capability check.
+            guard scenePhase == .active, call == nil, problem == nil else { return }
+            await checkVoice()
+        }
         .onAppear { inConversation = selected != nil }
         .onChange(of: selected) {
             inConversation = selected != nil
-            if selected == nil { refreshID = UUID() }
-            else { previewID = nil }
+            if selected != nil { previewID = nil }
         }
-        .fullScreenCover(item: $call, onDismiss: { refreshID = UUID() }) { current in
+        .fullScreenCover(item: $call) { current in
             ChetCallView(call: current)
         }
     }

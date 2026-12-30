@@ -17,7 +17,7 @@ struct ThreadPhoto: Identifiable, Sendable {
 
     nonisolated static func prepare(_ data: Data) async throws -> ThreadPhoto {
         try Task.checkCancellation()
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = thumbnail(source, pixels: 3072) else { throw ChetProblem.invalid }
         let encoded = NSMutableData()
         guard let writer = CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil)
@@ -37,18 +37,6 @@ struct ThreadPhoto: Identifiable, Sendable {
             kCGImageSourceShouldCacheImmediately: true
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    }
-
-    nonisolated static func read(_ url: URL, pixels: Int) async -> UIImage? {
-        guard url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = thumbnail(source, pixels: pixels) else { return nil }
-        return UIImage(cgImage: image)
-    }
-
-    nonisolated func preview() async -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(upload.data as CFData, nil),
-              let image = Self.thumbnail(source, pixels: 150) else { return nil }
-        return UIImage(cgImage: image)
     }
 }
 
@@ -83,12 +71,12 @@ final class ThreadDraft {
 
 struct ChetAttachmentPicker: View {
     let draft: ThreadDraft
+    @Binding var presented: Bool
     @State private var selection: [PhotosPickerItem] = []
 
     var body: some View {
         let preparing = draft.preparing
-        PhotosPicker(selection: $selection, maxSelectionCount: max(1, 10 - draft.photos.count),
-                     selectionBehavior: .ordered, matching: .images) {
+        Button { presented = true } label: {
             Group {
                 if preparing { ProgressView() }
                 else { Image(systemName: "photo.on.rectangle").font(.body.weight(.medium)) }
@@ -96,6 +84,9 @@ struct ChetAttachmentPicker: View {
         }
         .accessibilityLabel(chetString("image"))
         .accessibilityIdentifier("chet.attach")
+        .photosPicker(isPresented: $presented, selection: $selection,
+                      maxSelectionCount: max(1, 10 - draft.photos.count),
+                      selectionBehavior: .ordered, matching: .images)
         .disabled(draft.preparing || draft.photos.count >= 10)
         .task(id: selection) {
             guard !selection.isEmpty else { return }
@@ -150,7 +141,11 @@ struct ThreadPhotoStrip: View {
             }
             .frame(width: 76, height: 76)
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .task(id: photo.id) { image = await photo.preview() }
+            .task(id: photo.id) {
+                let value = await ThreadImageCache.shared.preview(photo)
+                if !Task.isCancelled { image = value }
+            }
+            .onDisappear { image = nil }
         }
     }
 }
@@ -159,13 +154,15 @@ struct ThreadImage: View {
     let client: ChetClient
     let thread: NativeThread
     let file: ThreadAttachment
+    @Binding var previewing: Bool
+    @Environment(\.scenePhase) private var phase
     @State private var preview: UIImage?
     @State private var fullImage: UIImage?
     @State private var opening = false
     @State private var failed = false
 
     var body: some View {
-        Button { opening = true } label: {
+        Button { previewing = true; opening = true } label: {
             Group {
                 if let preview { Image(uiImage: preview).resizable().scaledToFit() }
                 else if failed { Label(L10n.t("chet.retry"), systemImage: "arrow.clockwise") }
@@ -176,8 +173,13 @@ struct ThreadImage: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(file.title)
-        .task(id: file.id) { preview = await fetch(500) }
-        .fullScreenCover(isPresented: $opening, onDismiss: { fullImage = nil }) {
+        .task(id: phase == .active ? file.id : nil) {
+            guard phase == .active else { preview = nil; return }
+            let thumbnail = await fetch(500)
+            if !Task.isCancelled { preview = thumbnail }
+        }
+        .onDisappear { preview = nil }
+        .fullScreenCover(isPresented: $opening, onDismiss: { fullImage = nil; previewing = false }) {
             ZStack(alignment: .topTrailing) {
                 Color.black.ignoresSafeArea()
                 Group {
@@ -190,7 +192,12 @@ struct ThreadImage: View {
                     Image(systemName: "xmark").foregroundStyle(.white).frame(width: 44, height: 44)
                         .background(.black.opacity(0.65), in: Circle())
                 }.padding().accessibilityLabel(L10n.t("chet.close"))
-            }.task { fullImage = await fetch(3072) }
+            }
+            .task(id: phase) {
+                guard phase == .active else { fullImage = nil; return }
+                let loaded = await fetch(3072)
+                if !Task.isCancelled { fullImage = loaded }
+            }
         }
     }
 
@@ -198,7 +205,7 @@ struct ThreadImage: View {
         guard client.hostID == thread.hostID else { return nil }
         do {
             let url = try await client.workspace.download(thread.attachmentRoot + "/" + file.id)
-            let image = await ThreadPhoto.read(url, pixels: pixels)
+            let image = await ThreadImageCache.shared.read(url, pixels: pixels)
             try Task.checkCancellation()
             failed = image == nil
             return image

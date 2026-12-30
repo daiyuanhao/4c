@@ -6,6 +6,7 @@ struct ChetConversation: View {
     let client: ChetClient
     let profile: ChetProfile
     let dial: (() -> Void)?
+    let callPresented: Bool
     let openGroup: (String) -> Void
     @State private var sessions = ThreadDrafts()
     @State private var selection: NativeThreadSummary?
@@ -25,7 +26,8 @@ struct ChetConversation: View {
         let address = thread
         ThreadChatView(client: client, thread: address, draft: sessions.draft(for: address),
                        profile: profile, context: [], dial: address.isMain ? dial : nil,
-                       openGroup: openGroup, refresh: refresh, onStatus: { current in
+                       openGroup: openGroup, refresh: refresh,
+                       visible: !callPresented && !showTabs && !editingCoat && settings == nil, onStatus: { current in
             if address == thread { working = current.busy }
         })
         .id(address)
@@ -93,27 +95,44 @@ struct ThreadChatView: View {
     let dial: (() -> Void)?
     let openGroup: ((String) -> Void)?
     let refresh: UUID
+    let visible: Bool
     let onStatus: (NativeThreadStatus) -> Void
     @State private var briefings: [ChetBriefing] = []
+    @State private var requestedPage: String?
+    @State private var previewingImage = false
+    @State private var choosingPhoto = false
     @State private var requestedGroup: String?
     @Environment(\.scenePhase) private var phase
     @FocusState private var composing: Bool
 
     init(client: ChetClient, thread: NativeThread, draft: ThreadDraft, profile: ChetProfile?,
          context: [ThreadContextLine], dial: (() -> Void)?, openGroup: ((String) -> Void)?,
-         refresh: UUID, onStatus: @escaping (NativeThreadStatus) -> Void) {
+         refresh: UUID, visible: Bool, onStatus: @escaping (NativeThreadStatus) -> Void) {
         _model = State(initialValue: ThreadChatModel(client: client, key: thread, draft: draft))
         self.profile = profile
         self.context = context
         self.dial = dial
         self.openGroup = openGroup
         self.refresh = refresh
+        self.visible = visible
         self.onStatus = onStatus
+    }
+
+    private var canPoll: Bool {
+        visible && phase == .active && requestedGroup == nil && !previewingImage && !choosingPhoto
     }
 
     var body: some View {
         VStack(spacing: 0) {
             timeline
+            if model.hasNewer {
+                Button(NativeWorkspaceStrings.t("chat.latest"), systemImage: "arrow.down") {
+                    model.jumpToLatest()
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("thread.latest")
+            }
             if let issue = model.issue ?? model.outgoingProblem {
                 HStack {
                     Text(issue.localizedDescription)
@@ -126,14 +145,14 @@ struct ThreadChatView: View {
                 }
                 .font(.footnote).padding(.horizontal).padding(.vertical, 5)
             }
-            if let approval = model.approvals.first {
+            if !model.hasNewer, let approval = model.approvals.first {
                 ThreadApproval(request: approval, disabled: model.controlling) { response in
                     model.respond(approval, with: response)
                 }.id(approval.id)
             }
             if model.issue != .login && model.issue != .missing {
-                ChetComposer(draft: model.draft, composing: $composing, dial: dial, send: model.send,
-                             stop: model.generation.isEmpty || model.controlling ? nil : { model.respond() })
+                ChetComposer(draft: model.draft, composing: $composing, choosingPhoto: $choosingPhoto, dial: dial, send: model.send,
+                             stop: model.hasNewer || model.generation.isEmpty || model.controlling ? nil : { model.respond() })
                     .disabled(model.status.stopped)
             }
         }
@@ -145,16 +164,20 @@ struct ThreadChatView: View {
             Button(L10n.t("chet.briefing.discard"), role: .destructive) { openGroup?(group) }
             Button(L10n.t("common.cancel"), role: .cancel) {}
         }
-        .task(id: phase == .active && model.issue != .login && model.issue != .missing) {
-            guard phase == .active, model.thread.isMain, let profile,
-                  model.issue != .login, model.issue != .missing else { briefings = []; return }
+        .task(id: canPoll && model.issue != .login && model.issue != .missing) {
+            guard canPoll, model.thread.isMain, let profile else { return }
+            guard model.issue != .login, model.issue != .missing else { briefings = []; return }
             let reports = try? await model.client.briefings(profile.id)
             guard !Task.isCancelled else { return }
             briefings = reports ?? []
         }
-        .task(id: phase == .active ? model.revision : nil) {
-            guard phase == .active else { return }
+        .task(id: canPoll ? model.revision : nil) {
+            guard canPoll else { return }
             await model.observe()
+        }
+        .onChange(of: canPoll) { if !canPoll { requestedPage = nil } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            Task { await ThreadImageCache.shared.clear() }
         }
         .onChange(of: refresh) { model.revision = UUID() }
         .onChange(of: model.status.busy) { onStatus(model.status) }
@@ -171,10 +194,8 @@ struct ThreadChatView: View {
                 LazyVStack(spacing: 18) {
                     if let cursor = model.earlier {
                         Button(L10n.t("chet.older")) {
-                            Task {
-                                if let anchor = await model.loadEarlier() { proxy.scrollTo(anchor, anchor: .top) }
-                            }
-                        }.font(.footnote).disabled(model.loadingEarlier).id(cursor)
+                            requestedPage = cursor
+                        }.font(.footnote).disabled(model.loadingEarlier || requestedPage != nil).id(cursor)
                     } else if !context.isEmpty && model.issue != .login && model.issue != .missing {
                         contextSection
                     }
@@ -192,7 +213,7 @@ struct ThreadChatView: View {
                     if model.issue != .login && model.issue != .missing {
                         ForEach(model.draft.outbox.items) { item in pending(item) }
                     }
-                    if model.status.busy {
+                    if model.status.busy && !model.hasNewer {
                         VStack(alignment: .leading, spacing: 8) {
                             Label(model.status.activity.isEmpty ? L10n.t("chet.working") : model.status.activity,
                                   systemImage: "waveform").font(.footnote).foregroundStyle(.secondary)
@@ -207,6 +228,14 @@ struct ThreadChatView: View {
                 .frame(maxWidth: NativeDesign.Layout.readableColumnMaxWidth)
                 .padding(.horizontal, 18).padding(.top, 14)
                 .frame(maxWidth: .infinity)
+            }
+            .task(id: canPoll ? requestedPage : nil) {
+                guard canPoll, let requestedPage else { return }
+                guard requestedPage == model.earlier else { self.requestedPage = nil; return }
+                let anchor = await model.loadEarlier()
+                guard !Task.isCancelled else { return }
+                self.requestedPage = nil
+                if let anchor { proxy.scrollTo(anchor, anchor: .top) }
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -276,7 +305,7 @@ struct ThreadChatView: View {
             if let files = model.files[line.id] {
                 ForEach(files.indices, id: \.self) { index in
                     let file = files[index]
-                    if file.isImage { ThreadImage(client: model.client, thread: model.thread, file: file) }
+                    if file.isImage { ThreadImage(client: model.client, thread: model.thread, file: file, previewing: $previewingImage) }
                     else { Label(file.title, systemImage: "doc").font(.callout) }
                 }
             }
@@ -306,6 +335,7 @@ struct ThreadChatView: View {
 private struct ChetComposer: View {
     let draft: ThreadDraft
     let composing: FocusState<Bool>.Binding
+    @Binding var choosingPhoto: Bool
     let dial: (() -> Void)?
     let send: () -> Void
     let stop: (() -> Void)?
@@ -321,7 +351,7 @@ private struct ChetComposer: View {
                     .padding(.horizontal, 6)
             }
             HStack(alignment: .bottom, spacing: 5) {
-                ChetAttachmentPicker(draft: draft)
+                ChetAttachmentPicker(draft: draft, presented: $choosingPhoto)
                 TextField(L10n.t("chet.input"), text: $text.value, axis: .vertical)
                     .lineLimit(1...6).focused(composing)
                     .accessibilityIdentifier("chet.input").padding(.vertical, 11)

@@ -48,6 +48,10 @@ private struct CloneStrip: View {
     @State private var changing = false
     @State private var refresh = UUID()
 
+    private var canRefresh: Bool {
+        phase == .active && selected == nil && editing == nil && confirming == nil && !changing && request == nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !rows.isEmpty || request != nil {
@@ -110,8 +114,8 @@ private struct CloneStrip: View {
             }
             if self.request?.id == request.id { self.request = nil }
         }
-        .task(id: phase == .active && selected == nil && !changing && request == nil ? refresh : nil) {
-            guard phase == .active, selected == nil, !changing, request == nil else { return }
+        .task(id: canRefresh ? refresh : nil) {
+            guard canRefresh else { return }
             while !Task.isCancelled {
                 do {
                     let result = try await client.clones(in: groupID)
@@ -122,6 +126,7 @@ private struct CloneStrip: View {
                     return
                 } catch ChetProblem.update { return }
                 catch { if Task.isCancelled { return } }
+                if Task.isCancelled { return }
                 try? await Task.sleep(for: .seconds(rows.contains(where: { $0.status.busy }) ? 3 : 12))
             }
         }
@@ -205,6 +210,7 @@ struct CloneAvatar: View {
     let summary: NativeThreadSummary
     let size: CGFloat
     var working: Bool? = nil
+    @Environment(\.scenePhase) private var phase
     @State private var avatar: UIImage?
 
     private var badge: NativeAvatarBadge? {
@@ -230,8 +236,10 @@ struct CloneAvatar: View {
                     .accessibilityLabel(L10n.t("chet.working"))
             }
         }
-        .task(id: summary.source.threadString("avatar_url")) {
+        .onDisappear { avatar = nil }
+        .task(id: phase == .active ? summary.source.threadString("avatar_url") : nil) {
             avatar = nil
+            guard phase == .active else { return }
             let path = summary.source.threadString("avatar_url")
             guard let groupID = summary.thread.groupID, client.hostID == summary.thread.hostID else { return }
             let prefix = "/api/v1/groups/\(groupID)/blobs/"
@@ -239,7 +247,7 @@ struct CloneAvatar: View {
             let name = path.dropFirst(prefix.count)
             guard !name.isEmpty, !name.contains(".."), name.allSatisfy({ $0.isLetter || $0.isNumber || "._-".contains($0) }),
                   let url = try? await client.workspace.download(path) else { return }
-            let result = await ThreadPhoto.read(url, pixels: 120)
+            let result = await ThreadImageCache.shared.read(url, pixels: 120)
             if !Task.isCancelled { avatar = result }
         }
     }

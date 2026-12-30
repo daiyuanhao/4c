@@ -50,6 +50,8 @@ final class ThreadChatModel {
     var follows = true
     var latestResult: String?
     private var after: String?
+    private(set) var hasNewer = false
+    private var reloadTail = false
 
     init(client: ChetClient, key: NativeThread, draft: ThreadDraft) {
         self.client = client
@@ -59,6 +61,7 @@ final class ThreadChatModel {
 
     func observe() async {
         while !Task.isCancelled {
+            if hasNewer && !reloadTail { return }
             do {
                 try await refresh()
                 try Task.checkCancellation()
@@ -79,7 +82,7 @@ final class ThreadChatModel {
                     return
                 }
             }
-            loading = false
+            if loading { loading = false }
             let active = status.busy || !approvals.isEmpty || draft.outbox.sending != nil
             try? await Task.sleep(for: .milliseconds(active ? 1500 : 5000))
         }
@@ -94,10 +97,26 @@ final class ThreadChatModel {
             try Task.checkCancellation()
             guard earlier == cursor else { return nil }
             let existing = Set(lines.map(\.id))
+            let fresh = result.page.lines.filter { !existing.contains($0.id) }
+            let formatted = await Self.prepare(fresh)
+            try Task.checkCancellation()
+            guard earlier == cursor, !reloadTail else { return nil }
             let anchor = lines.first?.id
-            lines.insert(contentsOf: result.page.lines.filter { !existing.contains($0.id) }, at: 0)
+            lines.insert(contentsOf: fresh, at: 0)
+            prepared.merge(formatted) { current, _ in current }
             files.merge(result.attachments) { existing, _ in existing }
             earlier = result.page.before == cursor ? nil : result.page.before
+            let retained = ThreadHistoryWindow.keepCount(lines)
+            if retained < lines.count {
+                // Continue reading in the selected direction. The server still
+                // has the complete history, including the dropped newer pages.
+                lines.removeLast(lines.count - retained)
+                let ids = Set(lines.map(\.id))
+                files = files.filter { ids.contains($0.key) }
+                prepared = prepared.filter { ids.contains($0.key) }
+                hasNewer = true
+                revision = UUID()
+            }
             return anchor
         } catch {
             if !Task.isCancelled { issue = (error as? ChetProblem) ?? .connection }
@@ -105,13 +124,19 @@ final class ThreadChatModel {
         }
     }
 
+    func jumpToLatest() {
+        guard hasNewer else { return }
+        reloadTail = true
+        revision = UUID()
+    }
+
     private func refresh() async throws {
-        var cursor = after
+        var cursor = reloadTail ? nil : after
         var pending: [ChetLine] = []
         var images: [String: [ThreadAttachment]] = [:]
         var firstBefore: String?
         var latest: String?
-        var reset = false
+        var reset = reloadTail
         // Offsets are opaque. Do not advance the committed boundary until every
         // fetched page has succeeded. Drain at most four pages per visible tick.
         for offset in 0..<4 {
@@ -133,22 +158,49 @@ final class ThreadChatModel {
             cursor = history.page.after
             if !history.page.hasMore || reset { break }
         }
+        if !reset && after != nil && !pending.isEmpty && !ThreadHistoryWindow.canAppend(lines, pending) {
+            if !follows || loadingEarlier {
+                // Do not replace the scroll anchor underneath a reader.
+                hasNewer = true
+                return
+            }
+            // Forward pages have no before cursor. Re-anchor on a real tail
+            // page so the user can still scroll back across the evicted data.
+            let tail = try await client.page(thread, limit: 100)
+            try Task.checkCancellation()
+            pending = tail.page.lines
+            cursor = tail.page.after
+            firstBefore = tail.page.before
+            latest = tail.latestResult
+            images = tail.attachments
+            reset = true
+        }
         let initial = reset || (after == nil && (loading || lines.isEmpty))
         if initial || !pending.isEmpty {
             var seen = Set((initial ? [] : lines).map(\.id))
             let incoming = pending.filter { seen.insert($0.id).inserted }
             if initial || !incoming.isEmpty {
-                let tail = initial ? incoming : Array(lines.suffix(12)) + incoming
-                let ready = await Self.prepareTail(tail, reusing: initial ? [:] : prepared)
+                let ready = await Self.prepare(incoming)
                 try Task.checkCancellation()
-                prepared = ready
+                // An older page may have landed during off-main formatting.
+                if !initial && !ThreadHistoryWindow.canAppend(lines, incoming) {
+                    hasNewer = true
+                    return
+                }
                 if initial {
                     lines = incoming + (reset ? [] : lines.filter { !seen.contains($0.id) })
                     earlier = firstBefore
-                    if reset { files = [:] }
+                    if reset {
+                        files = [:]
+                        hasNewer = false
+                        reloadTail = false
+                        resetScroll = UUID()
+                    }
+                    prepared = ready
                 } else {
                     if incoming.count >= 60 && follows { resetScroll = UUID() }
                     lines.append(contentsOf: incoming)
+                    prepared.merge(ready) { current, _ in current }
                 }
             }
             if !images.isEmpty { files.merge(images) { _, new in new } }
@@ -162,13 +214,13 @@ final class ThreadChatModel {
             }
         }
         if let latest, latest != latestResult { latestResult = latest }
-        if let cursor, cursor != after { after = cursor }
+        if (reset || cursor != nil) && cursor != after { after = cursor }
         let next = try await client.status(thread)
         try Task.checkCancellation()
         if status != next { status = next }
         var requests: [ThreadInteraction] = []
         var current = ""
-        if next.busy || !next.generation.isEmpty && !approvals.isEmpty {
+        if !next.generation.isEmpty && (next.busy || !approvals.isEmpty) {
             let analyst = try await client.analyst(thread)
             try Task.checkCancellation()
             if let analyst, !next.generation.isEmpty, analyst.threadString("generation") == next.generation {
@@ -180,13 +232,12 @@ final class ThreadChatModel {
         if approvals != requests { approvals = requests }
     }
 
-    private nonisolated static func prepareTail(
-        _ rows: [ChetLine], reusing previous: [String: AttributedString]
-    ) async -> [String: AttributedString] {
+    // Parse only new messages, once per retained window and off the UI actor.
+    private nonisolated static func prepare(_ rows: [ChetLine]) async -> [String: AttributedString] {
         var result: [String: AttributedString] = [:]
-        for row in rows.suffix(12) where row.text.utf8.count >= 512 {
+        for row in rows {
             guard !Task.isCancelled else { break }
-            result[row.id] = previous[row.id] ?? CompanionMarkdownText.renderAttributed(row.text)
+            result[row.id] = CompanionMarkdownText.renderAttributed(row.text) ?? AttributedString(row.text)
         }
         return result
     }
@@ -198,6 +249,7 @@ final class ThreadChatModel {
         draft.pending[item.id] = draft.photos
         draft.photos.removeAll()
         draft.text.value = ""
+        jumpToLatest()
         forceBottom += 1
         deliver(item)
     }
@@ -222,8 +274,12 @@ final class ThreadChatModel {
                 try await client.send(item.line.text, id: item.id, files: uploaded, to: thread)
                 guard draft.outbox.finish(item.id, accepted: true) else { return }
                 draft.forget(item.id)
-                if !uploaded.isEmpty { files[item.line.id] = uploaded }
-                if !lines.contains(where: { $0.id == item.line.id }) { lines.append(item.line) }
+                if !hasNewer && !lines.contains(where: { $0.id == item.line.id }) {
+                    if ThreadHistoryWindow.canAppend(lines, [item.line]) {
+                        if !uploaded.isEmpty { files[item.line.id] = uploaded }
+                        lines.append(item.line)
+                    } else { reloadTail = true }
+                }
                 revision = UUID()
             } catch {
                 guard draft.outbox.finish(item.id, accepted: false) else { return }

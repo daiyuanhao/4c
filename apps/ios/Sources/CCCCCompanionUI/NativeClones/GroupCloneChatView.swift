@@ -18,6 +18,7 @@ struct GroupCloneChatView: View {
     @State private var issue: ChetProblem?
     @State private var working = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
 
     init(client: ChetClient, summary: NativeThreadSummary, drafts: ThreadDrafts,
          onChange: @escaping (NativeThreadSummary) -> Void, onDelete: @escaping (NativeThreadSummary) -> Void) {
@@ -43,7 +44,8 @@ struct GroupCloneChatView: View {
                         Text(chetString("sourceUnavailable")).font(.footnote).foregroundStyle(.secondary)
                     }
                     ThreadChatView(client: client, thread: row.thread, draft: drafts.draft(for: row.thread),
-                                   profile: nil, context: context, dial: nil, openGroup: nil, refresh: refresh) {
+                                   profile: nil, context: context, dial: nil, openGroup: nil, refresh: refresh,
+                                   visible: !editing && !choosingModel && !confirming && !changing) {
                         working = $0.busy
                     }
                     .id(row.thread)
@@ -78,7 +80,8 @@ struct GroupCloneChatView: View {
                 }
             }
         }
-        .task(id: refresh) {
+        .task(id: phase == .active ? refresh : nil) {
+            guard phase == .active else { return }
             do {
                 let (current, lines) = try await client.detail(row.thread)
                 try Task.checkCancellation()
