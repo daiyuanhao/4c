@@ -7,6 +7,10 @@
 //!   silent deliveries, cross-group Connect relays, or Chet proxy events.
 //! - Guardrail 2: Only auto-bridges turns triggered by `user` (agent-to-agent
 //!   turns keep explicit MCP routing so peers never fall into ping-pong loops).
+//!   One narrow relay-closure fallback is allowed when a peer-triggered turn
+//!   already replied to the peer via MCP, has not yet replied to the human,
+//!   leaves a substantive final summary, and closes an unanswered human request
+//!   that this actor previously delegated to that peer.
 //! - A turn that answers no known message (typed in a terminal, resumed in the
 //!   background) is shown in the live stream only, never sent.
 //! - A turn that read more messages while it ran answers the latest one the user
@@ -408,6 +412,174 @@ fn event_addresses_user_or_replies_to(
     })
 }
 
+fn event_addresses_any_human(ev: &Event) -> bool {
+    let Some(to) = ev.data.get("to").and_then(Value::as_array) else {
+        return true;
+    };
+    if to.is_empty() {
+        return true;
+    }
+    to.iter().any(|item| {
+        let Some(token) = item.as_str().map(str::trim) else {
+            return false;
+        };
+        matches!(token, "user" | "@user" | "@all") || token.starts_with("user:")
+    })
+}
+
+fn event_addresses_peer(ev: &Event, peer_id: &str, source_id: &str) -> bool {
+    if !source_id.is_empty() && ev.data.get("reply_to").and_then(Value::as_str) == Some(source_id) {
+        return true;
+    }
+    let Some(to) = ev.data.get("to").and_then(Value::as_array) else {
+        return false;
+    };
+    to.iter().any(|item| {
+        let Some(token) = item.as_str().map(str::trim) else {
+            return false;
+        };
+        token == peer_id || token == "@peers"
+    })
+}
+
+fn event_addressed_to_actor(group: &GroupDoc, ev: &Event, actor_id: &str) -> bool {
+    let Some(to) = ev.data.get("to").and_then(Value::as_array) else {
+        return true;
+    };
+    if to.is_empty() {
+        return true;
+    }
+    let is_foreman = cccc_core::actors::effective_role(group, actor_id)
+        == Some(cccc_contracts::ActorRole::Foreman);
+    to.iter().any(|item| {
+        let Some(token) = item.as_str().map(str::trim) else {
+            return false;
+        };
+        token == actor_id
+            || token == "@all"
+            || (is_foreman && token == "@foreman")
+            || (!is_foreman && token == "@peers")
+    })
+}
+
+fn local_peer_sender<'a>(group: &GroupDoc, ev: &'a Event, actor_id: &str) -> Option<&'a str> {
+    if ev.kind != "chat.message" {
+        return None;
+    }
+    if ev.data.get("group_chat") == Some(&Value::Bool(true))
+        || cccc_core::shared_group::store::revoked_in(group, ev)
+        || is_special_non_direct_user_event(group, ev)
+    {
+        return None;
+    }
+    let sender = ev.by.trim();
+    if sender.is_empty()
+        || sender == actor_id
+        || sender == "user"
+        || sender.starts_with("user:")
+        || sender == "system"
+    {
+        return None;
+    }
+    Some(sender)
+}
+
+/// Narrow relay-closure fallback for peer-triggered turns: when an actor
+/// delegated a human request to a peer, receives the peer's completion, replies
+/// to the peer via MCP, and then writes a substantive final report directly as
+/// assistant output instead of calling `cccc_message_send(to=["user"])`, route
+/// that report back to the still-unanswered human request rather than silently
+/// dropping it.
+fn resolve_peer_relay_target(
+    group: &GroupDoc,
+    ledger_path: &Path,
+    actor_id: &str,
+    source_event_id: &str,
+) -> Option<(Vec<String>, Option<String>)> {
+    let mut found_source: Option<Event> = None;
+    let mut actor_replies_after = Vec::new();
+    let mut dispatched_to_peer = false;
+    let mut delegated_root_ids: Vec<String> = Vec::new();
+    let mut resolved: Option<(Vec<String>, Option<String>)> = None;
+    let mut scanned = 0usize;
+
+    let _ = cccc_core::ledger::visit_newest_first(ledger_path, |ev| {
+        scanned += 1;
+        if scanned > MAX_REVERSE_SCAN_EVENTS {
+            return ControlFlow::Break(());
+        }
+        if found_source.is_none() {
+            if ev.id == source_event_id {
+                let Some(peer_id) = local_peer_sender(group, &ev, actor_id) else {
+                    return ControlFlow::Break(());
+                };
+                // Must have already answered the peer via MCP in this turn and not yet
+                // addressed any human user.
+                let replied_to_peer = actor_replies_after
+                    .iter()
+                    .any(|reply| event_addresses_peer(reply, peer_id, source_event_id));
+                let already_addressed_user =
+                    actor_replies_after.iter().any(event_addresses_any_human);
+                if !replied_to_peer || already_addressed_user {
+                    return ControlFlow::Break(());
+                }
+                found_source = Some(ev);
+                return ControlFlow::Continue(());
+            }
+            if ev.kind == "chat.message" && ev.by == actor_id {
+                actor_replies_after.push(ev);
+            }
+            return ControlFlow::Continue(());
+        }
+
+        let peer_id = found_source
+            .as_ref()
+            .map(|src| src.by.trim())
+            .unwrap_or_default();
+
+        if ev.kind == "chat.message" && ev.by == actor_id {
+            if event_addresses_any_human(&ev) {
+                // Earlier human requests have already been answered by this actor.
+                return ControlFlow::Break(());
+            }
+            if event_addresses_peer(&ev, peer_id, "") {
+                dispatched_to_peer = true;
+                if let Some(parent) = ev
+                    .data
+                    .get("reply_to")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    delegated_root_ids.push(parent.to_owned());
+                }
+            }
+            return ControlFlow::Continue(());
+        }
+
+        if let Some(recipient) = direct_reply_human_sender(group, &ev) {
+            let linked_by_reply = delegated_root_ids.iter().any(|id| id == &ev.id);
+            let directed_to_actor = event_addressed_to_actor(group, &ev, actor_id);
+            if dispatched_to_peer && (linked_by_reply || directed_to_actor) {
+                let already_replied_recipient = actor_replies_after.iter().any(|reply| {
+                    event_addresses_user_or_replies_to(reply, &ev.id, Some(&recipient))
+                });
+                if !already_replied_recipient {
+                    resolved = Some((vec![recipient], Some(ev.id)));
+                }
+                return ControlFlow::Break(());
+            }
+            if directed_to_actor {
+                return ControlFlow::Break(());
+            }
+        }
+
+        ControlFlow::Continue(())
+    });
+
+    resolved
+}
+
 /// Scans newest-first across rotated ledger segments to resolve a known
 /// `source_event_id` even when hundreds of intervening system/delivery events
 /// were appended during a multi-minute turn.
@@ -469,13 +641,23 @@ pub(super) fn maybe_publish_reply(
     let Ok(ledger_path) = store.ledger_path(&group.group_id) else {
         return;
     };
-    let Some((to, reply_to)) = source_event_ids
+    let direct_target = source_event_ids
         .iter()
         .rev()
         .map(|id| id.trim())
         .filter(|id| !id.is_empty())
-        .find_map(|id| resolve_target(&group, &ledger_path, actor_id, id))
-    else {
+        .find_map(|id| resolve_target(&group, &ledger_path, actor_id, id));
+    let Some((to, reply_to)) = direct_target.or_else(|| {
+        if text.len() < SUBSTANTIVE_PRE_TOOL_MIN_BYTES || is_pre_tool_transitional_preamble(text) {
+            return None;
+        }
+        source_event_ids
+            .iter()
+            .rev()
+            .map(|id| id.trim())
+            .filter(|id| !id.is_empty())
+            .find_map(|id| resolve_peer_relay_target(&group, &ledger_path, actor_id, id))
+    }) else {
         return;
     };
 
@@ -1041,5 +1223,184 @@ mod tests {
             "hi",
         );
         assert_eq!(target(&group, &[removed_msg], "ev-removed"), None);
+    }
+
+    #[test]
+    fn bridges_substantive_user_report_when_peer_relay_closes_unanswered_user_request() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("relay-closure", "").expect("group");
+        let mut actor_a = cccc_contracts::Actor::new("secretary-a");
+        actor_a.runtime = ActorRuntime::Claude;
+        actor_a.runtime_mode = cccc_contracts::RuntimeMode::Structured;
+        cccc_core::actors::add(&mut group, actor_a).expect("add actor_a");
+        let mut actor_b = cccc_contracts::Actor::new("worker-b");
+        actor_b.runtime = ActorRuntime::Antigravity;
+        actor_b.runtime_mode = cccc_contracts::RuntimeMode::Acp;
+        cccc_core::actors::add(&mut group, actor_b).expect("add actor_b");
+        store.save(&group).expect("save group");
+
+        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
+        let u1 = chat_to("u1", "user", &["secretary-a"], "2026-12-30T01:56:49Z", "做");
+        let mut d1 = chat_to(
+            "d1",
+            "secretary-a",
+            &["worker-b"],
+            "2026-12-30T01:57:04Z",
+            "请按规则跑盲测第二轮",
+        );
+        d1.data.insert("reply_to".into(), json!("u1"));
+        let p1 = chat_to(
+            "p1",
+            "worker-b",
+            &["secretary-a"],
+            "2026-12-30T02:20:50Z",
+            "1020 次盲考全部跑完交卷",
+        );
+        let mut d2 = chat_to(
+            "d2",
+            "secretary-a",
+            &["worker-b"],
+            "2026-12-30T02:21:12Z",
+            "评卷完成，我现在直接向用户汇报，你不用重复报。",
+        );
+        d2.data.insert("reply_to".into(), json!("p1"));
+
+        for ev in [&u1, &d1, &p1, &d2] {
+            cccc_core::ledger::append(&ledger_path, ev).expect("append");
+        }
+
+        // Short ack or [NO_REPLY] in a peer-triggered turn must still be dropped.
+        for short_or_silent in ["[NO_REPLY]", "好的，已归档。", "Done."] {
+            maybe_publish_reply(
+                &home,
+                &group.group_id,
+                "secretary-a",
+                "gen-relay",
+                "turn-short",
+                std::slice::from_ref(&p1.id),
+                short_or_silent,
+            );
+        }
+        let after_short = cccc_core::ledger::tail(&ledger_path, 20).expect("tail");
+        assert!(
+            after_short
+                .iter()
+                .all(|ev| !(ev.by == "secretary-a" && event_addresses_any_human(ev))),
+            "short/silent output on peer turn must never bridge to user"
+        );
+
+        // Substantive final report after replying to peer via MCP must bridge back to user.
+        let report = "补考第二轮评卷结果：主测带原声准确率 65.6%（95% 区间 52.5%–77.5%），未达到 75% 过线标准，按约定结束本次实验、不再投入建工具。";
+        maybe_publish_reply(
+            &home,
+            &group.group_id,
+            "secretary-a",
+            "gen-relay",
+            "turn-report",
+            std::slice::from_ref(&p1.id),
+            report,
+        );
+
+        let tail = cccc_core::ledger::tail(&ledger_path, 20).expect("tail");
+        let bridged: Vec<_> = tail
+            .iter()
+            .filter(|ev| ev.by == "secretary-a" && event_addresses_any_human(ev))
+            .collect();
+        assert_eq!(
+            bridged.len(),
+            1,
+            "expected 1 bridged relay report: {tail:?}"
+        );
+        assert_eq!(bridged[0].data["reply_to"].as_str(), Some("u1"));
+        assert_eq!(bridged[0].data["text"].as_str(), Some(report));
+
+        // Second invocation must not duplicate once user has been answered.
+        maybe_publish_reply(
+            &home,
+            &group.group_id,
+            "secretary-a",
+            "gen-relay",
+            "turn-report-2",
+            std::slice::from_ref(&p1.id),
+            report,
+        );
+        let tail_after = cccc_core::ledger::tail(&ledger_path, 20).expect("tail");
+        let bridged_after: Vec<_> = tail_after
+            .iter()
+            .filter(|ev| ev.by == "secretary-a" && event_addresses_any_human(ev))
+            .collect();
+        assert_eq!(bridged_after.len(), 1);
+    }
+
+    #[test]
+    fn peer_relay_fallback_does_not_leak_when_user_already_answered_or_peer_not_replied() {
+        let mut group = empty_group();
+        let mut a = cccc_contracts::Actor::new("secretary-a");
+        a.runtime = ActorRuntime::Claude;
+        cccc_core::actors::add(&mut group, a).expect("add a");
+
+        // Case 1: Actor already answered user before peer ping-pong -> must NOT bridge.
+        let u1 = chat_to("u1", "user", &["secretary-a"], "2026-12-30T01:00:00Z", "做");
+        let r_user = chat_to(
+            "ru1",
+            "secretary-a",
+            &["user"],
+            "2026-12-30T01:00:05Z",
+            "收到，我让队友跑一下。",
+        );
+        let d1 = chat_to(
+            "d1",
+            "secretary-a",
+            &["worker-b"],
+            "2026-12-30T01:00:06Z",
+            "去跑吧",
+        );
+        let p1 = chat_to(
+            "p1",
+            "worker-b",
+            &["secretary-a"],
+            "2026-12-30T01:10:00Z",
+            "跑完了",
+        );
+        let d2 = chat_to(
+            "d2",
+            "secretary-a",
+            &["worker-b"],
+            "2026-12-30T01:10:05Z",
+            "收到",
+        );
+        let temp1 = tempfile::tempdir().expect("tempdir");
+        let ledger1 = temp1.path().join("ledger.jsonl");
+        for ev in [&u1, &r_user, &d1, &p1, &d2] {
+            cccc_core::ledger::append(&ledger1, ev).expect("append");
+        }
+        assert_eq!(
+            resolve_peer_relay_target(&group, &ledger1, "secretary-a", "p1"),
+            None
+        );
+
+        // Case 2: Actor did NOT reply to peer in this turn -> must NOT bridge to user.
+        let temp2 = tempfile::tempdir().expect("tempdir");
+        let ledger2 = temp2.path().join("ledger.jsonl");
+        for ev in [&u1, &d1, &p1] {
+            cccc_core::ledger::append(&ledger2, ev).expect("append");
+        }
+        assert_eq!(
+            resolve_peer_relay_target(&group, &ledger2, "secretary-a", "p1"),
+            None
+        );
+
+        // Case 3: Pure peer chatter with no prior user request -> must NOT bridge.
+        let temp3 = tempfile::tempdir().expect("tempdir");
+        let ledger3 = temp3.path().join("ledger.jsonl");
+        for ev in [&d1, &p1, &d2] {
+            cccc_core::ledger::append(&ledger3, ev).expect("append");
+        }
+        assert_eq!(
+            resolve_peer_relay_target(&group, &ledger3, "secretary-a", "p1"),
+            None
+        );
     }
 }

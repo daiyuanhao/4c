@@ -166,7 +166,7 @@ fn render_with_body(
             String::new(),
             "---".into(),
             "CCCC Protocol:".into(),
-            format!("- {label} to user: when answering a normal chat message from `user`, write your final answer directly as assistant output — CCCC delivers it automatically. Do NOT call `cccc_message_reply` for normal user replies."),
+            format!("- {label} to user: when answering a normal chat message from `user`, write your final answer directly as assistant output — CCCC delivers it automatically. Do NOT call `cccc_message_reply` for normal user replies. On turns triggered by a teammate (`@peer`) or system notice, direct assistant output is NOT auto-delivered to `user` — call `cccc_message_send(to=[\"user\"])` whenever you need to report results back to `user`."),
             "- Silent turn: if a turn needs no visible reply to `user`, output `[NO_REPLY]` (or keep assistant output empty)."
                 .into(),
             format!("- {NEW_MESSAGE_MODE_GUIDANCE}"),
@@ -336,6 +336,10 @@ mod tests {
         let prompt = render(&group, &acp_actor);
         assert!(prompt.contains("ACP direct stream"), "{prompt}");
         assert!(prompt.contains("Direct ACP reply to user"), "{prompt}");
+        assert!(
+            prompt.contains("direct assistant output is NOT auto-delivered to `user`"),
+            "{prompt}"
+        );
         assert!(!prompt.contains("MCP-only"), "{prompt}");
         assert!(
             !prompt.contains("Terminal output is not delivered."),
