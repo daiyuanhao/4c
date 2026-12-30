@@ -38,7 +38,7 @@ export function InlineTurnStopButton({
       aria-label={label}
       title={label}
       className={classNames(
-        "relative inline-flex h-6 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-rose-500/10 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-70 dark:hover:text-rose-300 motion-reduce:transition-none after:absolute after:-inset-y-1 after:inset-x-0",
+        "relative inline-flex h-6 !min-h-0 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-[0.75rem] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-rose-500/10 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-70 dark:hover:text-rose-300 motion-reduce:transition-none after:absolute after:-inset-y-1 pointer-coarse:after:-inset-y-2 after:inset-x-0",
         compact && "ml-auto",
       )}
       onClick={() => control.requestStop(turn)}

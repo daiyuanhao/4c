@@ -44,6 +44,8 @@ import { useNotificationPromptOffer } from "../../features/pushNotifications/use
 import { classNames } from "../../utils/classNames";
 import { buttonVariants } from "../../components/ui/button-variants";
 import { ActorAttentionBanner } from "./ActorAttentionBanner";
+import { LiveTurnScope } from "../../features/turnActivity/TurnClock";
+import { UnpublishedReport } from "../../features/turnActivity/UnpublishedReport";
 import { ChatMembers } from "./ChatMembers";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerFailedSends } from "./ComposerFailedSends";
@@ -712,6 +714,7 @@ export function ChatTab({
   const inlineLiveModel = useMemo(() => {
     void liveTurnRecheckTick;
     return buildInlineLiveTurnModel({
+      groupId: selectedGroupId,
       actors,
       liveWorkCards,
       messages: liveTurnMessages,
@@ -730,6 +733,7 @@ export function ChatTab({
     groupActivelyDelivering,
     liveTurnRecheckTick,
     stoppedByActor,
+    selectedGroupId,
     activeStreams,
     t,
   ]);
@@ -2155,121 +2159,127 @@ export function ChatTab({
                       </div>
                     ) : (
                       <PendingReplyEditingContext.Provider value={updateInlineReplyFocus}>
-                        <LivePendingStatusContext.Provider value={livePendingStatuses}>
-                          <MessagePathContext.Provider value={messagePaths}>
-                            <VirtualMessageList
-                              messages={chatMessages}
-                              actors={actors}
-                              agentStates={agentStates}
-                              taskById={taskById}
-                              isDark={isDark}
-                              readOnly={readOnly}
-                              groupId={selectedGroupId}
-                              directMemberId={directMember?.id ?? null}
-                              groupLabelById={messageGroupLabelById}
-                              webModelDeliveryStatusByEventId={webModelDeliveryStatuses.rows}
-                              viewKey={chatViewKey}
-                              topInsetPx={overlayMobileChrome ? mobileReadingChromeHeightPx : 0}
-                              bottomInsetPx={chatWindowProps || hasChatFilter ? 0 : 26}
-                              collapseInternalChatter={
-                                (directMember ? true : collapseInternalChatter) &&
-                                !hasChatFilter &&
-                                !chatWindowProps &&
-                                !pinnedActive &&
-                                !attachmentsActive
-                              }
-                              followOnViewChangeKey={pinnedActive ? undefined : chatViewKey}
-                              initialScrollTargetId={
-                                pinnedActive ? undefined : chatInitialScrollTargetId
-                              }
-                              // Pinned opens at its newest message unless given a message to keep.
-                              // A message given no height starts at the reading top.
-                              initialScrollAnchorId={
-                                pinnedActive
-                                  ? chatInitialScrollAnchorId || chatMessages.at(-1)?.id
-                                  : chatInitialScrollAnchorId
-                              }
-                              initialScrollAnchorOffsetPx={
-                                chatInitialScrollAnchorOffsetPx ??
-                                getReadingTopAnchorOffset(
-                                  overlayMobileChrome ? mobileReadingChromeHeightPx : 0,
-                                )
-                              }
-                              initialScrollOffsetPx={chatInitialScrollOffsetPx}
-                              highlightInitialScrollAnchor={chatInitialScrollHighlight}
-                              highlightEventId={chatHighlightEventId}
-                              liveJumpActive={liveJumpActive}
-                              contextWindow={!!chatWindowProps}
-                              contextTruncated={
-                                chatWindowProps?.mode === "go" && chatWindowProps.hasMoreBefore
-                              }
-                              // Its way back to the latest; there is no banner to hold one.
-                              contextLatestKey={
-                                chatWindowProps?.mode === "go" && inlineReplyEditor === null
-                              }
-                              scrollRef={scrollRef}
-                              captureSnapshotRef={captureListPlace}
-                              highlightVisibleMessageRef={highlightVisibleMessageRef}
-                              scrollLatestHost={scrollLatestHost}
-                              onReply={startReply}
-                              onShowRecipients={showRecipients}
-                              onCopyLink={copyMessageLink}
-                              onTogglePin={toggleMessagePin}
-                              onViewContext={
-                                hasChatFilter && !chatWindowProps ? showInConversation : undefined
-                              }
-                              onRelay={relayMessage}
-                              onOpenSource={openSourceMessage}
-                              onOpenPresentationRef={openPresentationRef}
-                              onOpenTaskRef={openTaskRef}
-                              // Keep the pending reply editor's actions in reach on short screens.
-                              showScrollButton={showScrollButton && inlineReplyEditor === null}
-                              onScrollButtonClick={returnToLatestByButton}
-                              chatUnreadCount={chatUnreadCount}
-                              sendScrollRequest={sendScrollRequest}
-                              onSendScrollRequestConsumed={consumeSendScrollRequest}
-                              onScrollChange={handleScrollChange}
-                              onLiveTailSettled={allowHistoryTrim ? trimLiveHistory : undefined}
-                              onContextReady={onContextReady}
-                              onReachedContextEnd={onReachedContextEnd}
-                              onLoadNewerContext={onLoadNewerContext}
-                              isLoadingNewerContext={chatWindowProps?.isLoadingAfter}
-                              newerContextError={chatWindowProps?.afterError}
-                              onScrollSnapshot={handleScrollSnapshot}
-                              isLoadingHistory={listIsLoadingHistory}
-                              hasMoreHistory={listHasMoreHistory}
-                              hasActiveFilters={hasChatFilter && !chatWindowProps}
-                              isFilteredEmpty={isFilteredEmptyState}
-                              emptyMessage={
-                                !selectedGroupId
-                                  ? t(
-                                      readOnly
-                                        ? "noGroupSelectedReadOnly"
-                                        : canCreateGroup
-                                          ? "noGroupSelected"
-                                          : "noGroupSelectedNoCreate",
-                                    )
-                                  : directMember
-                                    ? t("workView.directMemberEmpty", {
-                                        name: directMemberDisplayName,
-                                      })
-                                    : pinnedActive && pinnedEmpty
-                                      ? t(pinnedEmpty)
-                                      : undefined
-                              }
-                              liveTurnFooter={
-                                !chatWindowProps &&
-                                !hasChatFilter &&
-                                selectedGroupId &&
-                                (streamInlineLiveModel.activeCount > 0 ||
-                                  streamInlineLiveModel.delegations.length > 0)
-                                  ? stableLiveTurnFooterElement
-                                  : undefined
-                              }
-                              onLoadMore={loadMoreHistory}
-                            />
-                          </MessagePathContext.Provider>
-                        </LivePendingStatusContext.Provider>
+                        <LiveTurnScope
+                          groupId={selectedGroupId}
+                          turns={visibleInlineLiveModel.turns}
+                          stop={readOnly ? undefined : stopControl}
+                        >
+                          <LivePendingStatusContext.Provider value={livePendingStatuses}>
+                            <MessagePathContext.Provider value={messagePaths}>
+                              <VirtualMessageList
+                                messages={chatMessages}
+                                actors={actors}
+                                agentStates={agentStates}
+                                taskById={taskById}
+                                isDark={isDark}
+                                readOnly={readOnly}
+                                groupId={selectedGroupId}
+                                directMemberId={directMember?.id ?? null}
+                                groupLabelById={messageGroupLabelById}
+                                webModelDeliveryStatusByEventId={webModelDeliveryStatuses.rows}
+                                viewKey={chatViewKey}
+                                topInsetPx={overlayMobileChrome ? mobileReadingChromeHeightPx : 0}
+                                bottomInsetPx={chatWindowProps || hasChatFilter ? 0 : 26}
+                                collapseInternalChatter={
+                                  (directMember ? true : collapseInternalChatter) &&
+                                  !hasChatFilter &&
+                                  !chatWindowProps &&
+                                  !pinnedActive &&
+                                  !attachmentsActive
+                                }
+                                followOnViewChangeKey={pinnedActive ? undefined : chatViewKey}
+                                initialScrollTargetId={
+                                  pinnedActive ? undefined : chatInitialScrollTargetId
+                                }
+                                // Pinned opens at its newest message unless given a message to keep.
+                                // A message given no height starts at the reading top.
+                                initialScrollAnchorId={
+                                  pinnedActive
+                                    ? chatInitialScrollAnchorId || chatMessages.at(-1)?.id
+                                    : chatInitialScrollAnchorId
+                                }
+                                initialScrollAnchorOffsetPx={
+                                  chatInitialScrollAnchorOffsetPx ??
+                                  getReadingTopAnchorOffset(
+                                    overlayMobileChrome ? mobileReadingChromeHeightPx : 0,
+                                  )
+                                }
+                                initialScrollOffsetPx={chatInitialScrollOffsetPx}
+                                highlightInitialScrollAnchor={chatInitialScrollHighlight}
+                                highlightEventId={chatHighlightEventId}
+                                liveJumpActive={liveJumpActive}
+                                contextWindow={!!chatWindowProps}
+                                contextTruncated={
+                                  chatWindowProps?.mode === "go" && chatWindowProps.hasMoreBefore
+                                }
+                                // Its way back to the latest; there is no banner to hold one.
+                                contextLatestKey={
+                                  chatWindowProps?.mode === "go" && inlineReplyEditor === null
+                                }
+                                scrollRef={scrollRef}
+                                captureSnapshotRef={captureListPlace}
+                                highlightVisibleMessageRef={highlightVisibleMessageRef}
+                                scrollLatestHost={scrollLatestHost}
+                                onReply={startReply}
+                                onShowRecipients={showRecipients}
+                                onCopyLink={copyMessageLink}
+                                onTogglePin={toggleMessagePin}
+                                onViewContext={
+                                  hasChatFilter && !chatWindowProps ? showInConversation : undefined
+                                }
+                                onRelay={relayMessage}
+                                onOpenSource={openSourceMessage}
+                                onOpenPresentationRef={openPresentationRef}
+                                onOpenTaskRef={openTaskRef}
+                                // Keep the pending reply editor's actions in reach on short screens.
+                                showScrollButton={showScrollButton && inlineReplyEditor === null}
+                                onScrollButtonClick={returnToLatestByButton}
+                                chatUnreadCount={chatUnreadCount}
+                                sendScrollRequest={sendScrollRequest}
+                                onSendScrollRequestConsumed={consumeSendScrollRequest}
+                                onScrollChange={handleScrollChange}
+                                onLiveTailSettled={allowHistoryTrim ? trimLiveHistory : undefined}
+                                onContextReady={onContextReady}
+                                onReachedContextEnd={onReachedContextEnd}
+                                onLoadNewerContext={onLoadNewerContext}
+                                isLoadingNewerContext={chatWindowProps?.isLoadingAfter}
+                                newerContextError={chatWindowProps?.afterError}
+                                onScrollSnapshot={handleScrollSnapshot}
+                                isLoadingHistory={listIsLoadingHistory}
+                                hasMoreHistory={listHasMoreHistory}
+                                hasActiveFilters={hasChatFilter && !chatWindowProps}
+                                isFilteredEmpty={isFilteredEmptyState}
+                                emptyMessage={
+                                  !selectedGroupId
+                                    ? t(
+                                        readOnly
+                                          ? "noGroupSelectedReadOnly"
+                                          : canCreateGroup
+                                            ? "noGroupSelected"
+                                            : "noGroupSelectedNoCreate",
+                                      )
+                                    : directMember
+                                      ? t("workView.directMemberEmpty", {
+                                          name: directMemberDisplayName,
+                                        })
+                                      : pinnedActive && pinnedEmpty
+                                        ? t(pinnedEmpty)
+                                        : undefined
+                                }
+                                liveTurnFooter={
+                                  !chatWindowProps &&
+                                  !hasChatFilter &&
+                                  selectedGroupId &&
+                                  (streamInlineLiveModel.activeCount > 0 ||
+                                    streamInlineLiveModel.delegations.length > 0)
+                                    ? stableLiveTurnFooterElement
+                                    : undefined
+                                }
+                                onLoadMore={loadMoreHistory}
+                              />
+                            </MessagePathContext.Provider>
+                          </LivePendingStatusContext.Provider>
+                        </LiveTurnScope>
                       </PendingReplyEditingContext.Provider>
                     )}
 
@@ -2348,10 +2358,19 @@ export function ChatTab({
                   {selectedGroupId ? (
                     <WorkViewComposerSlot groupId={selectedGroupId} hidden={composerHidden}>
                       {displayedView === "messages" && !chatCovered ? (
-                        <ActorAttentionBanner
-                          actors={actors}
-                          onOpenActor={handleOpenRuntimeActor}
-                        />
+                        <>
+                          <UnpublishedReport
+                            key={selectedGroupId}
+                            groupId={selectedGroupId}
+                            actors={actors}
+                            messages={liveTurnMessages}
+                            memberId={directMember?.id}
+                          />
+                          <ActorAttentionBanner
+                            actors={actors}
+                            onOpenActor={handleOpenRuntimeActor}
+                          />
+                        </>
                       ) : null}
                       <ChatComposer
                         isDark={isDark}

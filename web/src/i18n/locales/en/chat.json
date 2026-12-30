@@ -1581,6 +1581,20 @@
   "stopAction": "Stop",
   "stopActiveTurn": "Stop current turn",
   "stopActiveTurnFailed": "Failed to stop turn",
+  "turnActivity": {
+    "running": "Working",
+    "justNow": "Active now",
+    "seconds": "Active {{count}}s ago",
+    "minutes": "Active {{count}}m ago",
+    "quiet": "Possibly stuck · quiet for {{count}}m",
+    "unpublished": "{{actor}} finished a handoff without sending you a report.",
+    "request": "Request report",
+    "requestText": "Please summarize the confirmed results of the previous handoff, any unfinished work and decisions I need to make. Do not rerun tasks or forward internal conversations or sensitive information.",
+    "requestFailed": "Request unconfirmed. Check the conversation before trying again.",
+    "interrupt": "Interrupt and send next",
+    "confirm": "Interrupt {{actor}} and process this message next? If the runtime does not confirm within 8 seconds, 4C will close this ACP connection. Actions already taken cannot be undone.",
+    "queueChanged": "The queue changed. The turn was not interrupted. Check the message status."
+  },
   "inlineLive": {
     "stop": "Stop turn",
     "stopping": "Stopping…",

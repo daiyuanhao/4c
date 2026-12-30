@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { Actor, ChatMessageData, LedgerEvent, Task } from "../../types";
 import { ActorAvatar } from "../ActorAvatar";
+import { useHandoff } from "../../features/turnActivity/liveActivity";
+import { ActiveRelay } from "../../features/turnActivity/ActiveRelay";
 import { resolveSenderAvatarProps } from "../messageBubble/model";
 import {
   UpdateFoldHeader,
@@ -130,6 +132,12 @@ export function InternalChatterRow({
     summarizeInternalChatter({ events: [event] }, taskById) ||
     "";
   const group = message._chatterGroup;
+  const events = group?.events ?? [message];
+  const live = useHandoff(events, groupId);
+  const activity =
+    live && (group || message._chatterMember?.solo) ? (
+      <ActiveRelay turn={live} events={events} names={displayNameMap} />
+    ) : undefined;
   if (group) {
     const latest = group.events[group.events.length - 1];
     const participants = formatInternalChatterParticipants(
@@ -152,6 +160,7 @@ export function InternalChatterRow({
     return (
       <div data-internal-chatter-group={group.groupId}>
         <UpdateFoldHeader
+          activity={activity}
           foldKey={group.groupId}
           kind={chatterFoldKind(group.events)}
           count={group.events.length}
@@ -195,6 +204,7 @@ export function InternalChatterRow({
       : undefined;
   return (
     <UpdateMember
+      activity={activity}
       detailKey={member.key}
       detailIncludesSender
       standalone={member.solo}

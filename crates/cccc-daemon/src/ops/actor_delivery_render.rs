@@ -70,6 +70,17 @@ pub fn render_batch_with_mail_context(
     let context = inbox::delivery_context(home, group, actor_id, events).unwrap_or_default();
     let suppress_reply_guidance = is_direct_reply_user_batch(group, actor_id, events);
     let mut text = render_with_context_options(group, events, &context, !suppress_reply_guidance)?;
+    if !suppress_reply_guidance
+        && cccc_core::actors::find(group, actor_id).is_some_and(|actor| {
+            actor.external_session_id.is_empty()
+                && actor.runtime.uses_direct_reply_stream(actor.runtime_mode)
+        })
+        && events.iter().any(|event| {
+            event.kind == "chat.message" && cccc_core::actors::find(group, &event.by).is_some()
+        })
+    {
+        text.push_str("\n\n[cccc] A teammate's message does not route your final text to the user. If a user report is due, explicitly send a user-safe summary to the intended person with cccc_message_send before finishing. Keep internal details private. Use [NO_REPLY] when no direct reply is needed.");
+    }
     if events.iter().any(|event| {
         event.data.get("group_chat") != Some(&Value::Bool(true))
             && event

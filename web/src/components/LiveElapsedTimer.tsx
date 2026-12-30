@@ -1,4 +1,6 @@
 import { memo, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { QUIET_MS } from "../features/turnActivity/threshold";
 
 export interface LiveElapsedTimerProps {
   /** 计时起点（毫秒时间戳）；为 null 时不渲染也不启动定时器。 */
@@ -12,6 +14,7 @@ export interface LiveElapsedTimerProps {
   className?: string;
   /** 是否挂上 data-inline-live-elapsed 属性，兼容既有测试选择器。 */
   dataElapsed?: boolean;
+  activityAtMs?: number | null;
 }
 
 /**
@@ -25,7 +28,9 @@ export const LiveElapsedTimer = memo(function LiveElapsedTimer({
   showDot = false,
   className,
   dataElapsed = false,
+  activityAtMs,
 }: LiveElapsedTimerProps) {
+  const { t } = useTranslation("chat");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -55,9 +60,34 @@ export const LiveElapsedTimer = memo(function LiveElapsedTimer({
   if (startedAtMs === null) return null;
   const text = format(startedAtMs, nowMs);
   if (!text) return null;
+  const age = activityAtMs == null ? null : Math.max(0, Math.floor((nowMs - activityAtMs) / 1000));
+  const quiet = age !== null && age >= QUIET_MS / 1000;
+  const freshness =
+    age === null
+      ? ""
+      : quiet
+        ? t("turnActivity.quiet", { count: Math.floor(age / 60) })
+        : age < 5
+          ? t("turnActivity.justNow")
+          : age < 60
+            ? t("turnActivity.seconds", { count: age })
+            : t("turnActivity.minutes", { count: Math.floor(age / 60) });
 
   return (
-    <span className={className} data-inline-live-elapsed={dataElapsed ? "" : undefined}>
+    <span
+      className={className}
+      data-live-time={freshness ? "" : undefined}
+      data-inline-live-elapsed={dataElapsed ? "" : undefined}
+    >
+      {freshness && (
+        <span
+          data-turn-freshness={quiet ? "quiet" : "active"}
+          className={quiet ? "font-medium text-amber-700 dark:text-amber-400" : undefined}
+        >
+          {freshness}
+          {showDot || prefix ? "" : " · "}
+        </span>
+      )}
       {showDot ? (
         <>
           <span aria-hidden="true" className="opacity-50">

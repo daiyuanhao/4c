@@ -345,7 +345,19 @@ memory even in paused or offline groups. Scroll up to load them again.
 In **Messages**, a follow-up can join a turn that's already running. Its waiting
 indicator leaves the current tool steps visible. A progress note in chat also
 keeps those steps open until the turn finishes. The timer starts at the first
-visible event and carries on as new steps arrive.
+visible event and carries on as new steps arrive. While a member works, you can
+see the latest action and two recent steps. Open the earlier steps for details.
+The preview folds as the answer arrives.
+
+On live turns with activity timestamps, the time since the last update appears
+beside the elapsed time. Three quiet minutes turn the indicator amber. A quiet
+turn can still be working, so this warning alone never stops it.
+
+For an idle-looking Antigravity turn, choose **Interrupt and send next** on
+a queued message and confirm. 4C gives that message priority and checks that
+the same turn is still quiet before asking it to stop. If Antigravity does
+not confirm within eight seconds, 4C closes the ACP connection and marks the
+turn failed. External work may continue. Check the result before retrying.
 
 When you follow the latest messages in an unfiltered group chat, 4C can release older
 pages from memory after the list settles. Scroll up to load them again. Reading older
@@ -366,6 +378,13 @@ Open it to see the senders, then open an update to read and act on the original
 message. A link to a folded message opens it for you. Messages to you, requests
 for replies and failed deliveries stay visible. Filtering the list shows the
 matching messages individually.
+
+During a direct handoff, the folded row shows an arrow toward the member
+working on that message, along with the latest action and elapsed time.
+The usual summary returns when the work ends. If a handoff ends with a
+substantial result that was not sent to you, a writable administrator view
+can show **Request report**. This asks the member for a fresh summary
+without forwarding the internal conversation.
 
 ### Group terminal
 

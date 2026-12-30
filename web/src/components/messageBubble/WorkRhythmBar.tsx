@@ -104,6 +104,9 @@ export const WorkRhythmBar = memo(function WorkRhythmBar({
     () => buildWorkRhythm(activities, Boolean(trimmedThought)),
     [activities, trimmedThought],
   );
+  // A single successful step has no rhythm to compare. At this size its
+  // one bar (or repeated baseline dots) looks like a clipped character.
+  const showBeats = steps.length > 1 || beats.some((beat) => beat.failed);
   const stageSummary = useMemo(() => buildWorkRhythmStageSummary(steps), [steps]);
 
   const locateStep = useCallback(
@@ -248,38 +251,40 @@ export const WorkRhythmBar = memo(function WorkRhythmBar({
         onClick={() => setExpanded((prev) => !prev)}
         className="group inline-flex min-h-6 max-w-full items-center gap-2 rounded-md py-0.5 text-left text-[11.5px] leading-4 text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-secondary)]"
       >
-        <span
-          aria-hidden="true"
-          data-work-rhythm-beats
-          className="inline-flex h-[14px] shrink-0 items-end gap-[2px] text-[var(--color-text-tertiary)] opacity-80 transition-opacity group-hover:opacity-100"
-        >
-          {beats.map((beat, index) => (
-            <i
-              key={index}
-              data-rhythm-level={beat.level}
-              data-rhythm-error={beat.failed ? "true" : undefined}
-              data-rhythm-step-id={beat.stepId}
-              onClick={
-                beat.failed && beat.stepId
-                  ? (event) => {
-                      event.stopPropagation();
-                      locateStep(beat.stepId);
-                    }
-                  : undefined
-              }
-              title={
-                beat.failed
-                  ? t("workRhythm.locateFailedStep", { defaultValue: "Jump to failed step" })
-                  : undefined
-              }
-              className={classNames(
-                "workbench-rhythm-beat",
-                beat.failed && "workbench-rhythm-beat-error workbench-rhythm-beat-interactive",
-              )}
-              style={{ height: `${RHYTHM_LEVEL_HEIGHT_PX[beat.level]}px` }}
-            />
-          ))}
-        </span>
+        {showBeats && (
+          <span
+            aria-hidden="true"
+            data-work-rhythm-beats
+            className="inline-flex h-[14px] shrink-0 items-end gap-[2px] text-[var(--color-text-tertiary)] opacity-80 transition-opacity group-hover:opacity-100"
+          >
+            {beats.map((beat, index) => (
+              <i
+                key={index}
+                data-rhythm-level={beat.level}
+                data-rhythm-error={beat.failed ? "true" : undefined}
+                data-rhythm-step-id={beat.stepId}
+                onClick={
+                  beat.failed && beat.stepId
+                    ? (event) => {
+                        event.stopPropagation();
+                        locateStep(beat.stepId);
+                      }
+                    : undefined
+                }
+                title={
+                  beat.failed
+                    ? t("workRhythm.locateFailedStep", { defaultValue: "Jump to failed step" })
+                    : undefined
+                }
+                className={classNames(
+                  "workbench-rhythm-beat",
+                  beat.failed && "workbench-rhythm-beat-error workbench-rhythm-beat-interactive",
+                )}
+                style={{ height: `${RHYTHM_LEVEL_HEIGHT_PX[beat.level]}px` }}
+              />
+            ))}
+          </span>
+        )}
         <span className="min-w-0 truncate tabular-nums">{summaryLine}</span>
         {expanded ? (
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />

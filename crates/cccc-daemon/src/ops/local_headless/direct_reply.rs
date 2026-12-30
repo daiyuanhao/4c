@@ -227,6 +227,10 @@ pub(super) fn on_tool_started(segments: &mut TurnTextSegments, tool_title: &str)
 #[must_use]
 pub(super) fn select_final_reply_text(segments: &TurnTextSegments) -> Cow<'_, str> {
     let current = strip_silent_tokens(&segments.current_segment);
+    // An explicit silent finish must not resurrect an internal pre-tool note.
+    if current.is_empty() && !segments.current_segment.trim().is_empty() {
+        return Cow::Borrowed("");
+    }
     let pre_body = strip_silent_tokens(&segments.pre_memory_tool_body);
     if segments.trailing_tool_is_memory_only && !pre_body.is_empty() {
         if current.is_empty() || is_silent_or_housekeeping(&current) {
@@ -408,15 +412,21 @@ fn event_addresses_user_or_replies_to(
     })
 }
 
+enum ReplyRoute {
+    Human(String, String),
+    // A prompt to request a report, never permission to publish its contents.
+    Peer(String),
+}
+
 /// Scans newest-first across rotated ledger segments to resolve a known
 /// `source_event_id` even when hundreds of intervening system/delivery events
 /// were appended during a multi-minute turn.
-fn resolve_target(
+fn resolve_route(
     group: &GroupDoc,
     ledger_path: &Path,
     actor_id: &str,
     source_event_id: &str,
-) -> Option<(Vec<String>, Option<String>)> {
+) -> Option<ReplyRoute> {
     let mut found_source: Option<Event> = None;
     let mut actor_replies_after = Vec::new();
     let mut scanned = 0usize;
@@ -435,14 +445,48 @@ fn resolve_target(
         ControlFlow::Continue(())
     });
     let source_ev = found_source?;
-    let recipient = direct_reply_human_sender(group, &source_ev)?;
+    let Some(recipient) = direct_reply_human_sender(group, &source_ev) else {
+        // A handoff can include an explicit reply *to a teammate*. That does
+        // not establish delivery to a human. Only consider local direct sends.
+        let peer = &source_ev;
+        if peer.kind != "chat.message"
+            || peer.by == actor_id
+            || cccc_core::actors::find(group, &peer.by).is_none()
+            || peer.data.get("group_chat") == Some(&Value::Bool(true))
+            || is_special_non_direct_user_event(group, peer)
+            || cccc_core::shared_group::store::revoked_in(group, peer)
+            || [
+                "dst_group_id",
+                "src_instance_id",
+                "dst_instance_id",
+                "connect_message",
+            ]
+            .iter()
+            .any(|key| peer.data.contains_key(*key))
+            || !cccc_core::inbox::is_for_actor(group, peer, actor_id)
+            || actor_replies_after.iter().any(|ev| {
+                event_addresses_user_or_replies_to(ev, "", None)
+                    || ev
+                        .data
+                        .get("to")
+                        .and_then(Value::as_array)
+                        .is_some_and(|to| {
+                            to.iter()
+                                .any(|id| id.as_str().is_some_and(|s| s.starts_with("user:")))
+                        })
+            })
+        {
+            return None;
+        }
+        return Some(ReplyRoute::Peer(peer.id.clone()));
+    };
     if actor_replies_after
         .iter()
         .any(|ev| event_addresses_user_or_replies_to(ev, source_event_id, Some(&recipient)))
     {
         return None;
     }
-    Some((vec![recipient], Some(source_ev.id)))
+    Some(ReplyRoute::Human(recipient, source_ev.id))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -454,29 +498,33 @@ pub(super) fn maybe_publish_reply(
     turn_id: &str,
     source_event_ids: &[String],
     final_text: &str,
-) {
+) -> Option<String> {
     let text = strip_silent_tokens(final_text);
     let text = text.trim();
     if is_silent_or_housekeeping(text) {
-        return;
+        return None;
     }
     let Ok(store) = GroupStore::new(home.clone()) else {
-        return;
+        return None;
     };
     let Ok(group) = store.load(group_id) else {
-        return;
+        return None;
     };
     let Ok(ledger_path) = store.ledger_path(&group.group_id) else {
-        return;
+        return None;
     };
-    let Some((to, reply_to)) = source_event_ids
+    // A later teammate input must never make an internal answer fall
+    // through to an older user simply because the peer has no target.
+    let source = source_event_ids
         .iter()
         .rev()
         .map(|id| id.trim())
-        .filter(|id| !id.is_empty())
-        .find_map(|id| resolve_target(&group, &ledger_path, actor_id, id))
-    else {
-        return;
+        .find(|id| !id.is_empty())?;
+    let (recipient, parent) = match resolve_route(&group, &ledger_path, actor_id, source)? {
+        ReplyRoute::Human(recipient, parent) => (recipient, parent),
+        ReplyRoute::Peer(source) => {
+            return is_substantive_pre_tool_body(text).then_some(source);
+        }
     };
 
     // Keep this prefix: it is how a reply already in the ledger is recognised.
@@ -485,14 +533,12 @@ pub(super) fn maybe_publish_reply(
         ("group_id".into(), json!(group.group_id)),
         ("by".into(), json!(actor_id)),
         ("text".into(), json!(text)),
-        ("to".into(), json!(to)),
+        ("to".into(), json!([recipient])),
         ("message_mode".into(), json!("send")),
         ("client_id".into(), json!(client_id)),
         ("format".into(), json!("plain")),
     ]);
-    if let Some(parent) = reply_to {
-        args.insert("reply_to".into(), json!(parent));
-    }
+    args.insert("reply_to".into(), json!(parent));
     let request = DaemonRequest {
         v: 1,
         op: "send".into(),
@@ -508,6 +554,7 @@ pub(super) fn maybe_publish_reply(
             "direct reply delivery failed"
         );
     }
+    None
 }
 
 #[cfg(test)]
@@ -547,7 +594,54 @@ mod tests {
         for event in events {
             cccc_core::ledger::append(&ledger, event).expect("append");
         }
-        resolve_target(group, &ledger, "antigravity-1", source)
+        match resolve_route(group, &ledger, "antigravity-1", source)? {
+            ReplyRoute::Human(recipient, source) => Some((vec![recipient], Some(source))),
+            ReplyRoute::Peer(_) => None,
+        }
+    }
+
+    #[test]
+    fn teammate_report_requests_review_without_publishing_internal_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = HomeLayout::from_path(dir.path()).unwrap();
+        let store = GroupStore::new(home.clone()).unwrap();
+        let mut group = store.create("handoff", "").unwrap();
+        for id in ["lead", "peer"] {
+            cccc_core::actors::add(&mut group, cccc_contracts::Actor::new(id)).unwrap();
+        }
+        store.save(&group).unwrap();
+        let path = store.ledger_path(&group.group_id).unwrap();
+        let append = |from: &str, to: &str, mode: &str| {
+            let mut e = Event::new("chat.message", &group.group_id);
+            e.by = from.to_owned();
+            e.data.insert("message_mode".into(), json!(mode));
+            e.data.insert("to".into(), json!([to]));
+            cccc_core::ledger::append(&path, &e).unwrap();
+            e.id
+        };
+        let user = append("user", "lead", "send");
+        let peer = append("peer", "lead", "send");
+        append("lead", "peer", "send");
+        let report = "Private work summary. ".repeat(8);
+        let publish = |ids: &[String], text| {
+            maybe_publish_reply(&home, &group.group_id, "lead", "gen", "turn", ids, text)
+        };
+        assert_eq!(publish(&[user, peer.clone()], &report), Some(peer.clone()));
+        let sources = std::slice::from_ref(&peer);
+        assert_eq!(publish(sources, &report), Some(peer.clone()));
+        assert_eq!(publish(sources, "[NO_REPLY]"), None);
+        assert_eq!(publish(sources, "OK"), None);
+        assert_eq!(
+            publish(
+                sources,
+                "I will check the handoff records before writing the final report..."
+            ),
+            None
+        );
+        assert_eq!(publish(&[append("peer", "lead", "mail")], &report), None);
+        append("lead", "user", "send");
+        assert_eq!(publish(sources, &report), None);
+        assert_eq!(cccc_core::ledger::read_all(&path).unwrap().len(), 5);
     }
 
     #[test]
@@ -692,6 +786,20 @@ mod tests {
         on_tool_started(&mut dup, "Run mcp_cccc_cccc_task");
         append_text(&mut dup.current_segment, "已登记任务 T001。");
         assert_eq!(select_final_reply_text(&dup), with_tail);
+    }
+
+    #[test]
+    fn explicit_silence_does_not_resurrect_an_internal_summary() {
+        for tool in ["mcp__cccc__cccc_task", "read_file"] {
+            let mut segs = TurnTextSegments::default();
+            append_text(
+                &mut segs.current_segment,
+                &"Internal coordination. ".repeat(5),
+            );
+            on_tool_started(&mut segs, tool);
+            append_text(&mut segs.current_segment, "[NO_REPLY]");
+            assert!(select_final_reply_text(&segs).is_empty());
+        }
     }
 
     #[test]

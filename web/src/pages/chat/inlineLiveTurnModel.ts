@@ -63,6 +63,9 @@ export type InlineStatusKey =
 export type InlinePlanStep = { content: string; status: "pending" | "in_progress" | "completed" };
 
 export type InlineLiveActorTurn = {
+  groupId?: string;
+  sourceEventId?: string;
+  lastActivityAtMs?: number | null;
   actorId: string;
   actorLabel: string;
   runtime: string;
@@ -506,6 +509,7 @@ function buildDelegations(
 }
 
 export function buildInlineLiveTurnModel(args: {
+  groupId?: string;
   actors: Actor[];
   liveWorkCards: LiveWorkCard[];
   activeStreams?: Readonly<Record<string, string>>;
@@ -840,6 +844,12 @@ export function buildInlineLiveTurnModel(args: {
               : "";
 
       turns.push({
+        groupId: args.groupId,
+        sourceEventId:
+          live?.pendingEventId || (cardMatchesCurrentTurn ? card?.pendingEventId : undefined),
+        lastActivityAtMs:
+          parseTsMs(live?.updatedAt) ??
+          (cardMatchesCurrentTurn && cardActive ? cardUpdatedMs : null),
         actorId,
         actorLabel,
         runtime,

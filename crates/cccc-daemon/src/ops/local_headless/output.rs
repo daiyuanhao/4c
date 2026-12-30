@@ -760,7 +760,7 @@ fn complete_turn(session: &Session, message: &Value) {
     // not explicitly call `cccc_message_reply` / `cccc_message_send` via MCP.
     if session.managed.bridges_direct_reply() && completed_ok {
         let final_text = super::direct_reply::select_final_reply_text(&segments);
-        super::direct_reply::maybe_publish_reply(
+        if let Some(source) = super::direct_reply::maybe_publish_reply(
             &session.home,
             &session.group_id,
             &session.actor_id,
@@ -768,7 +768,15 @@ fn complete_turn(session: &Session, message: &Value) {
             &turn_id,
             &sources,
             final_text.as_ref(),
-        );
+        ) {
+            let mut notice = turn_fields(session.managed.generation(), &turn_id, None);
+            notice.insert("event_id".into(), json!(source));
+            notice.insert(
+                "actor_generation".into(),
+                json!(session.workspace.actor_generation),
+            );
+            emit(session, "headless.reply.unpublished", notice);
+        }
     }
 }
 

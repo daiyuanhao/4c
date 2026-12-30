@@ -148,6 +148,22 @@ describe("WorkRhythmBar disclosure continuity & accessibility", () => {
     host.remove();
   });
 
+  it("omits a lone decorative bar but preserves a failed step and the disclosure", async () => {
+    const activity = makeActivity("one", "cccc_actor", "2026-12-25T10:00:05Z");
+    await act(async () =>
+      root.render(<WorkRhythmBar activities={[activity]} fallbackDuration="13s" />),
+    );
+    expect(host.querySelector("[data-work-rhythm-beats]")).toBeNull();
+    const button = host.querySelector<HTMLButtonElement>("[data-work-rhythm-bar] > button")!;
+    expect(button.textContent).toContain("workRhythm.tools.actor");
+    await act(async () => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    await act(async () =>
+      root.render(<WorkRhythmBar activities={[{ ...activity, status: "failed" }]} />),
+    );
+    expect(host.querySelector("[data-rhythm-error]")).not.toBeNull();
+  });
+
   it("keeps closed disclosure inert/overflow-hidden and renders a visible chevron on touch", async () => {
     await act(async () => {
       root.render(

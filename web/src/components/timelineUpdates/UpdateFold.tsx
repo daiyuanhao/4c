@@ -93,6 +93,7 @@ function SenderTile({ name, avatar }: { name: string; avatar?: ReactNode }) {
 }
 
 export function UpdateFoldHeader({
+  activity,
   foldKey,
   kind = "send",
   count,
@@ -102,6 +103,7 @@ export function UpdateFoldHeader({
   preview,
   title,
 }: Head & {
+  activity?: ReactNode;
   foldKey: string;
   kind?: UpdateKind;
   open: boolean;
@@ -124,8 +126,8 @@ export function UpdateFoldHeader({
       onClick={() => onToggle(foldKey, !open)}
       className={classNames(rowClass, flushRowClass)}
       aria-expanded={open}
-      aria-label={`${countLabel} · ${head.preview}`}
-      title={title}
+      aria-label={activity ? undefined : `${countLabel} · ${head.preview}`}
+      title={activity ? undefined : title}
     >
       <span className="flex shrink-0 -space-x-1.5" aria-hidden="true">
         {head.senders.map((item) => {
@@ -141,19 +143,22 @@ export function UpdateFoldHeader({
       >
         {countLabel}
       </span>
-      <span
-        key={`line:${head.preview}`}
-        data-update-preview=""
-        className="truncate text-[var(--color-text-secondary)] motion-safe:animate-[fade-in_160ms_ease-out]"
-      >
-        {head.preview}
-      </span>
+      {activity ?? (
+        <span
+          key={`line:${head.preview}`}
+          data-update-preview=""
+          className="truncate text-[var(--color-text-secondary)] motion-safe:animate-[fade-in_160ms_ease-out]"
+        >
+          {head.preview}
+        </span>
+      )}
       <Chevron open={open} />
     </button>
   );
 }
 
 export function UpdateMember({
+  activity,
   detailKey,
   sender,
   avatar,
@@ -168,6 +173,7 @@ export function UpdateMember({
   children,
 }: {
   detailKey: string;
+  activity?: ReactNode;
   sender: string;
   avatar?: ReactNode;
   route?: string;
@@ -184,25 +190,34 @@ export function UpdateMember({
   const label = (
     <>
       <SenderTile name={sender} avatar={avatar} />
-      <span
-        className={classNames(
-          "truncate font-medium text-[var(--color-text-primary)]",
-          !open && "max-w-[40%] shrink-0",
-        )}
-      >
-        {sender}
-        {context ? (
-          <span className={open ? undefined : "sr-only @sm/update:not-sr-only"}> · {context}</span>
-        ) : null}
-      </span>
-      {route ? (
-        <span className="max-w-[35%] shrink-0 truncate font-normal text-[var(--color-text-tertiary)]">
-          {route}
-        </span>
-      ) : null}
-      <span className={open ? "sr-only" : "min-w-0 truncate text-[var(--color-text-secondary)]"}>
-        {preview}
-      </span>
+      {activity ?? (
+        <>
+          <span
+            className={classNames(
+              "truncate font-medium text-[var(--color-text-primary)]",
+              !open && "max-w-[40%] shrink-0",
+            )}
+          >
+            {sender}
+            {context ? (
+              <span className={open ? undefined : "sr-only @sm/update:not-sr-only"}>
+                {" "}
+                · {context}
+              </span>
+            ) : null}
+          </span>
+          {route ? (
+            <span className="max-w-[35%] shrink-0 truncate font-normal text-[var(--color-text-tertiary)]">
+              {route}
+            </span>
+          ) : null}
+          <span
+            className={open ? "sr-only" : "min-w-0 truncate text-[var(--color-text-secondary)]"}
+          >
+            {preview}
+          </span>
+        </>
+      )}
     </>
   );
   return (
@@ -225,8 +240,12 @@ export function UpdateMember({
                   ? "absolute -inset-x-1 top-0 z-10 h-8 w-[calc(100%+0.5rem)] cursor-pointer justify-end"
                   : "absolute inset-x-0 top-0 z-10 h-8 cursor-pointer justify-end"),
             )}
-            title={title}
-            aria-label={[sender, route, context, preview].filter(Boolean).join(" · ")}
+            title={activity ? undefined : title}
+            aria-label={
+              activity && !compact
+                ? undefined
+                : [sender, route, context, preview].filter(Boolean).join(" · ")
+            }
             aria-expanded={open}
             onClick={() => onToggle(detailKey, !open)}
           >

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { InlineTurnStopButton } from "./InlineTurnStopButton";
 import type { TurnStopControl } from "./useTurnStop";
 import { ActorAvatar } from "../../components/ActorAvatar";
+import { TurnClock } from "../../features/turnActivity/TurnClock";
 import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
@@ -291,10 +292,11 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                         >
                           {waitingStatusText(turn, t)}
                         </span>
-                        <LiveElapsedTimer
+                        <TurnClock
+                          turn={turn}
                           startedAtMs={turn.startedAtMs}
                           format={formatElapsedSeconds}
-                          className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                          className="min-w-0 max-w-full text-[0.75rem] tabular-nums text-[var(--color-text-tertiary)]"
                         />
                         <InlineTurnStopButton turn={turn} control={control} compact />
                         {turn.needsTerminalFallback ? (
@@ -348,7 +350,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                   <LiveElapsedTimer
                     startedAtMs={earliestStartedAtMs}
                     format={formatElapsedSeconds}
-                    className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                    className="min-w-0 max-w-full text-[0.75rem] tabular-nums text-[var(--color-text-tertiary)]"
                   />
                   {expanded ? (
                     <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
@@ -387,11 +389,12 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                   >
                     {waitingStatusText(single, t)}
                   </span>
-                  <LiveElapsedTimer
+                  <TurnClock
+                    turn={single}
                     startedAtMs={earliestStartedAtMs}
                     format={formatElapsedSeconds}
                     prefix="· "
-                    className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                    className="min-w-0 max-w-full text-[0.75rem] tabular-nums text-[var(--color-text-tertiary)]"
                   />
                   <InlineTurnStopButton turn={single} control={control} compact />
                   {single.needsTerminalFallback ? (

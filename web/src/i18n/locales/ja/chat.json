@@ -1581,6 +1581,20 @@
   "stopAction": "停止",
   "stopActiveTurn": "実行を停止",
   "stopActiveTurnFailed": "実行の停止に失敗しました",
+  "turnActivity": {
+    "running": "実行中",
+    "justNow": "ただいま活動中",
+    "seconds": "{{count}} 秒前に活動",
+    "minutes": "{{count}} 分前に活動",
+    "quiet": "停止の可能性 · {{count}} 分間更新なし",
+    "unpublished": "{{actor}} の連携作業が終わりましたが、結果はまだ報告されていません。",
+    "request": "報告を依頼",
+    "requestText": "直前の連携作業で確認できた結果、未完了の作業、私の判断が必要な点を簡潔に報告してください。タスクの再実行や内部の会話・機密情報の転送はしないでください。",
+    "requestFailed": "依頼を確認できません。再試行する前に会話をご確認ください。",
+    "interrupt": "中断して次に送信",
+    "confirm": "{{actor}} の作業を中断し、このメッセージを次に処理しますか？ 8 秒以内に中断を確認できない場合、4C はこの ACP 接続を閉じます。実行済みの操作は取り消せません。",
+    "queueChanged": "キューが変わりました。現在の処理は中断していません。送信状況をご確認ください。"
+  },
   "inlineLive": {
     "stop": "今回の実行を停止",
     "stopping": "停止中…",

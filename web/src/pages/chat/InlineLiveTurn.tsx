@@ -5,6 +5,7 @@ import { InlineTurnStopButton } from "./InlineTurnStopButton";
 import type { TurnStopControl } from "./useTurnStop";
 
 import { ActorAvatar } from "../../components/ActorAvatar";
+import { TurnClock } from "../../features/turnActivity/TurnClock";
 import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
@@ -44,7 +45,7 @@ const SHORT_STREAM_STEP_MS = 40;
 const LONG_STREAM_STEP_MS = 90;
 const CALM_HEADLINE_MS = 500;
 const COMPACT_PLAN_STEP_LIMIT = 4;
-const LIVE_TIMELINE_PREVIEW_LIMIT = 4;
+const LIVE_TIMELINE_PREVIEW_LIMIT = 2;
 
 /**
  * 基于 rAF 与正文长度自适应节流的流式正文追帧：
@@ -288,7 +289,6 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
   const [thoughtExpanded, setThoughtExpanded] = useTurnDisclosure(disclosureKey, false);
   const [planExpanded, setPlanExpanded] = useState(false);
   const markdownContainerRef = useRef<HTMLDivElement | null>(null);
-  const completedCount = turn.completedTools.length;
   const completedPlanCount = turn.planSteps.filter((step) => step.status === "completed").length;
   const badge = useMemo(() => normalizeAvatarBadge(turn.avatarBadge), [turn.avatarBadge]);
   const isSingleActorChat = useGroupStore((state) => {
@@ -358,26 +358,16 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
 
   // 冷静节流仅作用于变化频繁的动作文本；耗时秒数直接拼接，保证计时顺畅不卡顿。
   const rawActionHeadline = useMemo(() => {
-    if (turn.activeTool) return turn.activeTool.summary;
-    if (rawMarkdown) {
-      if (completedCount > 0) {
-        const unique: string[] = [];
-        for (const step of turn.completedTools) {
-          if (step.kind === "commentary") continue;
-          if (step.summary && !unique.includes(step.summary)) {
-            unique.push(step.summary.length > 26 ? `${step.summary.slice(0, 25)}…` : step.summary);
-          }
-          if (unique.length >= 2) break;
-        }
-        if (unique.length > 0) return unique.join(" · ");
-      }
-      return t("inlineLive.responding", { defaultValue: "Responding" });
-    }
+    const latest = liveTimelineSteps[liveTimelineSteps.length - 1];
+    if (turn.activeTool) return latest?.summaryLabel || turn.activeTool.summary;
+    if (rawMarkdown) return t("inlineLive.responding", { defaultValue: "Responding" });
     if (turn.thoughtText && !turn.planSteps.length) {
       return t("inlineLive.statusThinking", { defaultValue: "Thinking" });
     }
+    if (latest && !turn.planSteps.some((step) => step.status === "in_progress"))
+      return latest.summaryLabel;
     return statusTextForTurn(turn, t);
-  }, [completedCount, rawMarkdown, t, turn]);
+  }, [liveTimelineSteps, rawMarkdown, t, turn]);
   const calmActionHeadline = useCalmLiveHeadline(rawActionHeadline, CALM_HEADLINE_MS);
   const isAttentionTerminal =
     turn.statusKey === "ptyPermission" ||
@@ -433,14 +423,14 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
             className={showLiveCardSurface || timelineExpanded ? "mb-1.5" : "mb-0"}
             data-inline-live-rhythm
           >
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-start gap-2">
               <button
                 type="button"
                 disabled={!canToggleHeaderProcess}
                 aria-expanded={canToggleHeaderProcess ? headerDisclosureExpanded : undefined}
                 onClick={() => canToggleHeaderProcess && setThoughtExpanded((prev) => !prev)}
                 className={classNames(
-                  "group/rhythm inline-flex min-h-6 min-w-0 max-w-full items-center gap-2 rounded-md py-0.5 text-left text-[12px] leading-4 transition-colors",
+                  "group/rhythm inline-flex !min-h-0 min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md py-1 text-left text-[0.8125rem] leading-4 transition-colors",
                   canToggleHeaderProcess
                     ? "cursor-pointer hover:text-[var(--color-text-primary)]"
                     : "cursor-default",
@@ -477,12 +467,13 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
                 >
                   {calmActionHeadline}
                 </span>
-                <LiveElapsedTimer
+                <TurnClock
+                  turn={turn}
                   startedAtMs={turn.startedAtMs}
                   format={formatElapsedSeconds}
                   showDot
                   dataElapsed
-                  className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
+                  className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 text-[0.75rem] tabular-nums text-[var(--color-text-tertiary)]"
                 />
                 {canToggleHeaderProcess ? (
                   headerDisclosureExpanded ? (
@@ -766,7 +757,7 @@ const CompactMultiTurnRow = memo(function CompactMultiTurnRow({
                   format={formatElapsedSeconds}
                   showDot
                   dataElapsed
-                  className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
+                  className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 text-[0.75rem] tabular-nums text-[var(--color-text-tertiary)]"
                 />
 
                 {expanded ? (
@@ -837,10 +828,11 @@ const CompactMultiTurnRow = memo(function CompactMultiTurnRow({
                       >
                         {statusTextForTurn(turn, t)}
                       </span>
-                      <LiveElapsedTimer
+                      <TurnClock
+                        turn={turn}
                         startedAtMs={turn.startedAtMs}
                         format={formatElapsedSeconds}
-                        className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                        className="min-w-0 max-w-full text-[0.75rem] tabular-nums text-[var(--color-text-tertiary)]"
                       />
                       <InlineTurnStopButton turn={turn} control={stopControl} compact />
                       {turn.needsTerminalFallback ? (

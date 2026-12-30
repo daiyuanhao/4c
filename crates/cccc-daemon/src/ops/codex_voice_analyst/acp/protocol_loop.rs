@@ -31,6 +31,11 @@ const MAX_PENDING_NOTIFICATION_BYTES: usize = 256 * 1024;
 const MAX_PENDING_NOTIFICATIONS: usize = 512;
 const POST_RESPONSE_QUIESCENCE: Duration = Duration::from_millis(150);
 const POST_RESPONSE_MAX_DRAIN: Duration = Duration::from_secs(2);
+// Only an explicit, turn-bound stop starts this timer. Long-running prompts
+// (including background commands) have no deadline just because they are quiet.
+const AGY_CANCEL_GRACE: Duration = Duration::from_secs(8);
+const AGY_CANCEL_TIMEOUT: &str =
+    "Antigravity did not confirm cancellation. The ACP connection was closed to release the queue.";
 
 pub(super) type SharedPromptReceipt =
     Arc<Mutex<Option<crate::ops::runtime_session::native_acp::PromptReceipt>>>;
@@ -78,6 +83,7 @@ pub(super) async fn run(
     let mut loading_request_id = None;
     let mut active: Option<ActiveTurn> = None;
     let mut cancelling_turn_id: Option<String> = None;
+    let mut cancel_deadline: Option<(String, Instant)> = None;
     // Cancellation can reach this serial command loop just before its pending
     // prompt. Retire exactly that input without sending it to the provider.
     let mut cancelled_pending_input: Option<String> = None;
@@ -105,7 +111,22 @@ pub(super) async fn run(
         {
             break error.to_string();
         }
+        if let Some((id, _)) = &cancel_deadline
+            && (cancelling_turn_id.as_ref() != Some(id)
+                || active.as_ref().map(|turn| &turn.turn_id) != Some(id))
+        {
+            cancel_deadline = None;
+        }
         tokio::select! {
+            _ = async {
+                if let Some((_, deadline)) = &cancel_deadline {
+                    tokio::time::sleep_until(*deadline).await;
+                }
+            }, if cancel_deadline.is_some() => {
+                // The normal disconnect path owns teardown. Don't mark the
+                // command completed or admit a second prompt on this transport.
+                break AGY_CANCEL_TIMEOUT.to_owned();
+            }
             _ = silence.wait(), if deepseek.is_some() && active.is_some() => {
                 if cancelling_turn_id.is_some() {
                     break deepseek::TIMEOUT.to_owned();
@@ -292,19 +313,36 @@ pub(super) async fn run(
                         let _ = response.send(Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP cancel targets a different pending input")));
                         continue;
                     }
-                    if let Err(error) = expire_permissions(&stdin,&permissions).await {
-                        let _ = response.send(Err(error));
-                        break "ACP pending approvals could not be cancelled".into();
+                    let targeted_agy = runtime == "antigravity" && expected_turn_id.is_some() && !close_admission;
+                    if targeted_agy && cancel_deadline.is_some() {
+                        let _ = response.send(Ok(active_turn_id));
+                        continue;
                     }
-                    if let Err(error) = write_message(&stdin, json!({
-                        "jsonrpc":"2.0", "method":"session/cancel",
-                        "params":{"sessionId":session_id},
-                    })).await {
+                    let send = async {
+                        expire_permissions(&stdin, &permissions).await?;
+                        write_message(&stdin, json!({
+                            "jsonrpc":"2.0", "method":"session/cancel",
+                            "params":{"sessionId":session_id},
+                        })).await
+                    };
+                    let sent = if targeted_agy {
+                        match tokio::time::timeout(super::STOP_TIMEOUT, send).await {
+                            Ok(result) => result,
+                            Err(_) => {
+                                let _ = response.send(Err(io::Error::new(io::ErrorKind::TimedOut, AGY_CANCEL_TIMEOUT)));
+                                break AGY_CANCEL_TIMEOUT.to_owned();
+                            }
+                        }
+                    } else { send.await };
+                    if let Err(error) = sent {
                         let detail = error.to_string();
                         let _ = response.send(Err(error));
                         break detail;
                     }
                     cancelling_turn_id = active_turn_id.clone();
+                    if let Some(id) = expected_turn_id.filter(|_| targeted_agy) {
+                        cancel_deadline = Some((id, Instant::now() + AGY_CANCEL_GRACE));
+                    }
                     let _ = response.send(Ok(active_turn_id));
                 }
                 Some(AcpCommand::Respond { id, result }) => {
@@ -859,7 +897,7 @@ pub(super) async fn run(
             }
         }
     };
-    if deepseek.is_some()
+    if (deepseek.is_some() || (runtime == "antigravity" && terminal_error == AGY_CANCEL_TIMEOUT))
         && let Some(id) = active
             .as_ref()
             .filter(|turn| turn.admitted)
@@ -1427,6 +1465,75 @@ fn rpc_error(
 mod tests {
     use super::{PrivateValues, admit_matching_native_input, reports_unknown_execution, rpc_error};
     use serde_json::json;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn quiet_agy_prompt_only_disconnects_after_targeted_cancel_goes_unanswered() {
+        use super::super::{AcpClient, PermissionPolicy, PromptCompletion};
+        use crate::ops::codex_voice_analyst::{MANAGED_AGENT_DISCONNECTED_METHOD, process};
+        use std::time::Duration;
+        use tokio::time::{advance, pause, timeout};
+
+        let temp = tempfile::tempdir().unwrap();
+        let script = r#"read -r new
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}'
+read -r prompt
+printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"[NO_REPLY]"}}}}'
+cat >/dev/null"#;
+        let (owner, stdin, stdout) = process::spawn_piped_quiet(
+            &["sh".into(), "-c".into(), script.into()],
+            temp.path(),
+            &Default::default(),
+        )
+        .unwrap();
+        let client = AcpClient::new(
+            stdin,
+            stdout,
+            "generation".into(),
+            "antigravity",
+            PermissionPolicy::Interactive,
+            PromptCompletion::ResponseWithActivityReceipt,
+        )
+        .unwrap();
+        let mut events = client.events.subscribe();
+        let limit = Duration::from_secs(5);
+        client
+            .request("session/new", json!({}), limit)
+            .await
+            .unwrap();
+        let turn = timeout(
+            limit,
+            client.start_prompt("s", "actor-delivery:input", "offline"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(!client.cancel_turn("s", "older").await.unwrap());
+        pause();
+        advance(Duration::from_secs(751 * 60)).await;
+        tokio::task::yield_now().await;
+        assert!(client.cancel_turn("s", &turn).await.unwrap());
+        advance(super::AGY_CANCEL_GRACE + Duration::from_millis(1)).await;
+        let mut failed = false;
+        timeout(limit, async {
+            loop {
+                let msg = events.recv().await.unwrap().message;
+                if msg["method"] == "turn/completed" {
+                    assert_eq!(msg["params"]["turn"]["status"], "failed");
+                    failed = true;
+                }
+                if msg["method"] == MANAGED_AGENT_DISCONNECTED_METHOD {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(failed);
+        tokio::time::resume();
+        client.close().await;
+        owner.stop().unwrap();
+    }
 
     #[test]
     fn hermes_unknown_execution_keeps_its_distinct_rpc_outcome() {

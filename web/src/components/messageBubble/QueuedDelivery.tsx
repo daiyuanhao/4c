@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Actor } from "../../types";
 import { prioritizeMessage } from "../../services/api/context";
+import { InterruptNext } from "../../features/turnActivity/InterruptNext";
 
 type Priority = "steer" | "next";
 
@@ -48,7 +49,7 @@ export function QueuedDelivery({
   }
 
   return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-2 text-[11px] leading-4">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[0.6875rem] leading-4">
       <button
         type="button"
         className="touch-target-sm min-w-0 truncate text-left text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-secondary)]"
@@ -74,6 +75,9 @@ export function QueuedDelivery({
           {action}
         </button>
       )}
+      {groupId && eventId && (!state || state === "next") ? (
+        <InterruptNext groupId={groupId} eventId={eventId} actorId={actorId} />
+      ) : null}
     </span>
   );
 }

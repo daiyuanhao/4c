@@ -663,8 +663,8 @@ export function GroupTopTabsBar({
       className={classNames(
         "flex items-center gap-1",
         embedded
-          ? "h-full min-w-0 flex-1"
-          : "h-9 shrink-0 border-b border-[var(--glass-border-subtle)] px-2 sm:px-3 pointer-coarse:h-11",
+          ? "h-full min-w-0 max-w-full flex-1 pr-1"
+          : "h-9 min-w-0 max-w-full shrink-0 border-b border-[var(--glass-border-subtle)] px-2 sm:px-3 pointer-coarse:h-11",
       )}
     >
       <button
@@ -684,7 +684,15 @@ export function GroupTopTabsBar({
         )}
       >
         <WorkMessagesIcon size={15} strokeWidth={1.6} aria-hidden="true" />
-        <span className="hidden leading-none sm:inline">{t("workView.messages")}</span>
+        <span
+          className={
+            embedded
+              ? "hidden leading-none @min-[26rem]/group-work-header:inline"
+              : "hidden leading-none sm:inline"
+          }
+        >
+          {t("workView.messages")}
+        </span>
         {unreadCount > 0 ? (
           <span
             aria-label={t("workView.unread", { count: unreadCount })}

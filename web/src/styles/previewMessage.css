@@ -90,6 +90,7 @@
   margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -120,6 +121,7 @@
   margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -150,6 +152,16 @@
   .lcd-row[data-plain-ai-head="true"]:not([data-lcd-continued])
   :is([data-work-rhythm-bar] > button:first-child, [data-inline-live-rhythm] > div:first-child) {
   margin-inline-start: 2rem;
+}
+
+@media (pointer: coarse) {
+  /* Align the avatar with the 44px disclosure target, including scaled text. */
+  :root[data-ui-style="preview"]
+    .lcd-row[data-plain-ai-head="true"]:not([data-lcd-continued]):has([data-work-rhythm-bar])
+    .lcd-row-who
+    > .lcd-tile {
+    translate: 0 calc(22px - 0.75rem);
+  }
 }
 
 :root[data-ui-style="preview"] .lcd-row-who {
@@ -673,5 +685,43 @@
     content: "";
     position: absolute;
     inset: -0.5625rem -0.25rem;
+  }
+}
+
+/* Keep the stop target independent of long, localized freshness labels. */
+[data-inline-live-rhythm] > div:first-child {
+  min-width: 0;
+}
+[data-inline-live-rhythm] [data-live-time] {
+  overflow-wrap: anywhere;
+}
+[data-inline-live-waiting-actor]:has([data-live-time]),
+[data-inline-live-compact-list] [data-inline-live-actor]:has([data-live-time]) {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+[data-live-relay]:has([data-turn-freshness="quiet"]) [data-relay-working] {
+  display: none;
+}
+@container messages (max-width: 32rem) {
+  [data-inline-live-rhythm] [data-live-time] {
+    flex-basis: 100%;
+  }
+  [data-update-fold]:has([data-live-relay]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0.125rem;
+  }
+  [data-update-fold] [data-live-relay] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  [data-live-relay] > :first-child {
+    flex-basis: 100%;
+  }
+  [data-inline-live-waiting-actor] [data-live-time] {
+    order: 1;
+    flex-basis: 100%;
+    padding-inline-start: 0.25rem;
   }
 }
