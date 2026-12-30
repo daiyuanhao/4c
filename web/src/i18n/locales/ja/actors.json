@@ -116,6 +116,7 @@
   "leaveEmptyToUse": "空欄の場合は次を使用：",
   "aiRuntime": "AI ランタイム",
   "notInstalled": "(インストールされていません)",
+  "runtimeOwnerUnavailable": "実行状態を確認できません",
   "runtimeDetection": {
     "missingRuntime": "{{runtime}} が検出されませんでした。CCCC が動作するマシンにインストールしてから再確認してください。",
     "detected": "検出済み",

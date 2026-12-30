@@ -103,7 +103,7 @@ export function ChetSessionTabsBar({
       <ScrollFade
         className="h-full min-w-0 max-w-full shrink"
         innerClassName="flex h-full items-center gap-0.5 scrollbar-hide"
-        fadeWidth={12}
+        fadeWidth={28}
       >
         {openSessions.map((session) => {
           const isMain = session.id === MAIN_CHET_SESSION_ID;

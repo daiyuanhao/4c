@@ -716,7 +716,7 @@ export function GroupTopTabsBar({
           "flex w-full items-center gap-0.5 scrollbar-hide",
           embedded && "h-full",
         )}
-        fadeWidth={12}
+        fadeWidth={28}
       >
         {items.map((item) => {
           const activeMode: "primary" | "visible" | "none" = isTerminalView

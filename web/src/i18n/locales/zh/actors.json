@@ -116,6 +116,7 @@
   "leaveEmptyToUse": "留空则使用：",
   "aiRuntime": "AI 运行时",
   "notInstalled": "（未安装）",
+  "runtimeOwnerUnavailable": "运行状态暂时未知",
   "runtimeDetection": {
     "missingRuntime": "未检测到 {{runtime}}。请在运行 CCCC 的机器上安装后重新检测。",
     "detected": "已检测到",

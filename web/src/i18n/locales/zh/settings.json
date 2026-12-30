@@ -1391,10 +1391,10 @@
     "confirmCurrent": "CCCC {{version}} 会用当前程序重启。页面会重新连到原地址并显示结果。",
     "confirmLocal": "CCCC 会停止，然后用磁盘上的新构建（{{version}}，构建于 {{time}}）在原地址重新启动。CCCC 回来之前这个页面会断开连接，回来后在这里显示结果。",
     "keepAgents": "保留智能体",
-    "keepAgentsAndTerminals": "保留智能体和 Group 终端",
+    "keepAgentsAndTerminals": "保留智能体和工作组终端",
     "restartAgents": "重启智能体",
-    "terminalsEndOnRestart": "选择「{{restart}}」也会结束已打开的 Group 终端 shell。",
-    "terminalsEnd": "已打开的 Group 终端 shell 会结束。",
+    "terminalsEndOnRestart": "选择「{{restart}}」也会结束已打开的工作组终端。",
+    "terminalsEnd": "已打开的工作组终端会结束。",
     "keepUnavailable": "这次不能保留智能体：",
     "viewMember": "查看成员",
     "keepReasonFor": "{{name}}：{{reason}}",
@@ -1411,7 +1411,7 @@
       "preflight_timeout": "检查智能体状态超时，请稍后再试。",
       "runtime_not_covered": "这个智能体当前的启动方式还不支持在重启时保留；请选「重启智能体」。",
       "remote_resource_unconfirmed": "CCCC 无法确认 Dots 或 Grok 成员的已保存连接或未完成工作。请查看连接和工作状态后再试。",
-      "group_terminal_unconfirmed": "Group 终端的状态无法确认，可能正在启动或停止；等它稳定后再试，或改选「重启智能体」。",
+      "group_terminal_unconfirmed": "工作组终端的状态无法确认，可能正在启动或停止；等它稳定后再试，或改选「重启智能体」。",
       "member_manual_start_required": "当前不会自动启动。请先检查设置并手动启动这名成员，等它运行起来后再试。"
     },
     "preparingLocal": "正在检查程序。在此期间 CCCC 照常运行。",
@@ -1469,10 +1469,10 @@
       "restarted": "已重新启动：{{names}}",
       "notBack": "没有在运行：{{names}}",
       "unconfirmed": "无法确认：{{names}}",
-      "terminalsRetained": "保留了终端的 Group：{{names}}",
+      "terminalsRetained": "保留了终端的工作组：{{names}}",
       "terminalsRetainedHint": "从更新前一直开着的终端仍用启动时的程序。要用当前运行的 CCCC，先完成或保存工作，再选「{{close}}」，确认后点成员栏的终端图标，再选「{{open}}」。",
-      "terminalsNotBack": "终端没有在运行的 Group：{{names}}",
-      "terminalsUnconfirmed": "终端无法确认的 Group：{{names}}",
+      "terminalsNotBack": "终端没有在运行的工作组：{{names}}",
+      "terminalsUnconfirmed": "终端无法确认的工作组：{{names}}",
       "separator": "、"
     }
   },
@@ -2404,7 +2404,7 @@
     "hint": "此共享连接器最近 10 条订阅与任务工具调用结果，最新记录在前，可能涉及多个智能体。记录固定原因码和可选的加盐身份指纹，不含凭据或调用参数。"
   },
   "tracker": {
-    "scope": "群组成员可以从这里指定的仓库和项目导入议题。",
+    "scope": "工作组成员可以从这里指定的仓库和项目导入议题。",
     "repo": "GitHub 仓库（使用本机 gh 登录）",
     "connectJira": "连接 Jira",
     "deployment": "Jira 部署类型",
@@ -2437,6 +2437,6 @@
     "showToken": "显示",
     "hideToken": "隐藏",
     "saveJira": "保存 Jira",
-    "importHint": "配置仅对当前群组生效，可在「项目上下文 → 从 GitHub 或 Jira 导入」中使用。"
+    "importHint": "配置仅对当前工作组生效，可在「项目上下文 → 从 GitHub 或 Jira 导入」中使用。"
   }
 }

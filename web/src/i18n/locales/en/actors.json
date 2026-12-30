@@ -116,6 +116,7 @@
   "leaveEmptyToUse": "Leave empty to use:",
   "aiRuntime": "AI Runtime",
   "notInstalled": "(not installed)",
+  "runtimeOwnerUnavailable": "Runtime status unavailable",
   "runtimeDetection": {
     "missingRuntime": "Not detected: {{runtime}}. Install it on the CCCC host, then check again.",
     "detected": "Detected",

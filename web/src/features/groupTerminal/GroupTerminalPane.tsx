@@ -546,7 +546,7 @@ export function GroupTerminalPane({
           <div className="text-sm font-medium text-[var(--color-text-primary)]">
             {t(statusUnknown ? "groupTerminal.statusUnknown" : "groupTerminal.closedTitle")}
           </div>
-          <p className="max-w-sm text-xs leading-5 text-[var(--color-text-secondary)]">
+          <p className="max-w-sm text-xs leading-5 text-balance text-[var(--color-text-secondary)]">
             {t("groupTerminal.closedHint")}
           </p>
           <Button
