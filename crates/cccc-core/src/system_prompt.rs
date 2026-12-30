@@ -169,6 +169,8 @@ fn render_with_body(
             format!("- {label} to user: when answering a normal chat message from `user`, write your final answer directly as assistant output — CCCC delivers it automatically. Do NOT call `cccc_message_reply` for normal user replies. On turns triggered by a teammate (`@peer`) or system notice, direct assistant output is NOT auto-delivered to `user` — call `cccc_message_send(to=[\"user\"])` whenever you need to report results back to `user`."),
             "- Silent turn: if a turn needs no visible reply to `user`, output `[NO_REPLY]` (or keep assistant output empty)."
                 .into(),
+            "- Do not hold turns open with schedule, long sleeps or polling for a future time. Finish this turn. For requested reminders or scheduled follow-ups, use cccc_automation (pack:automation) if authorized, or tell the requester when scheduling is unavailable."
+                .into(),
             format!("- {NEW_MESSAGE_MODE_GUIDANCE}"),
             format!("- {CHET_PROGRESS_GUIDANCE}"),
             format!("- {USER_QUESTION_GUIDANCE}"),
@@ -340,6 +342,8 @@ mod tests {
             prompt.contains("direct assistant output is NOT auto-delivered to `user`"),
             "{prompt}"
         );
+        assert!(prompt.contains("Do not hold turns open"), "{prompt}");
+        assert!(prompt.contains("pack:automation"), "{prompt}");
         assert!(!prompt.contains("MCP-only"), "{prompt}");
         assert!(
             !prompt.contains("Terminal output is not delivered."),
@@ -355,6 +359,10 @@ mod tests {
         structured.runtime_mode = cccc_contracts::RuntimeMode::Structured;
         let structured = render(&group, &structured);
         assert!(structured.contains("Direct reply to user"), "{structured}");
+        assert!(
+            structured.contains("Do not hold turns open"),
+            "{structured}"
+        );
         assert!(!structured.contains("ACP"), "{structured}");
         assert!(
             !structured.contains(super::EXISTING_MESSAGE_REPLY_GUIDANCE),

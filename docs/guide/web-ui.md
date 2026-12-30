@@ -2130,7 +2130,11 @@ the Groups a message refers to; a removed agent or an old name may no longer be 
 reference to an agent takes the colour of that agent's name in message headers, a Group the link
 colour, and selectors such as `@all` stay neutral. Links, common email addresses, and code keep their
 normal formatting.
-Message-body references provide context rather than changing the recipient controls. A `#` Group
+In Group messages, choosing an agent from the `@` menu adds that agent to the
+recipients for this draft. Removing the last matching mention also removes that
+recipient unless you selected them separately. Typing or pasting a name alone
+does not select anyone. A mention in a direct chat or a cross-Group reply
+does not change its recipients. A `#` Group
 reference is a delegation hint, not a direct cross-Group send.
 
 Available Actor references include:
@@ -2157,6 +2161,13 @@ recipient leaves, a new cross-Group reply cannot reach a member who later takes
 the same ID. To address someone else, choose **Cancel reply**. Your text and
 attachments stay in the composer so you can check the destination and send a
 new message.
+
+If your access token covers only the sending Group, you can still reply from
+a sent copy when both Groups have a record of the delivery to named agents.
+Text and files follow the same rule. You can reply to the original agents
+without opening the other Group. Starting a new conversation, adding recipients,
+addressing a role or a broadcast list, and requesting a reply all require
+access to the destination Group.
 
 If the other Group is shared, a local cross-Group reply goes to its local
 recipient on this computer. Older versions could show a sent message even

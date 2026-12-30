@@ -177,6 +177,61 @@ it("lets the user request a fresh report once, without copying peer content", as
   );
   expect(host.querySelector("[data-unpublished-report]")).toBeNull();
 });
+it("only opens a cancelled timer draft on request, never posting the fragment", async () => {
+  const draft = "Unfinished <strong>text</strong>...";
+  append({ ...marker, data: { ...marker.data, cancelled_schedule_draft: draft } });
+  vi.mocked(sendMessage).mockResolvedValue({ ok: true, result: {} });
+  await act(async () =>
+    root.render(<UnpublishedReport actors={[actor]} messages={events} groupId="g" />),
+  );
+  expect(host.textContent).toContain("turnActivity.unsentDraft");
+  expect(document.body.textContent).not.toContain(draft);
+  const button = (key: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === key)!;
+  await act(async () => button("turnActivity.viewDraft").click());
+  expect(document.querySelector("[data-schedule-draft]")?.textContent).toBe(draft);
+  expect(document.querySelector("[data-schedule-draft] strong")).toBeNull();
+  expect(sendMessage).not.toHaveBeenCalled();
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click();
+  });
+  await act(async () => button("turnActivity.request").click());
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+    "g",
+    "turnActivity.resumeText",
+    ["worker"],
+    undefined,
+    "send",
+    "report-request:mark",
+  );
+  expect(host.querySelector("[data-unpublished-report]")).toBeNull();
+});
+
+it("identifies a quiet schedule while the active tool is still waiting", async () => {
+  append(progress(Date.now() - QUIET_MS - 1000));
+  const activeTool = {
+    id: "timer",
+    kind: "tool",
+    toolName: "Run schedule",
+    summary: "Tool call",
+    detail: "",
+    status: "started",
+  };
+  await act(async () =>
+    root.render(
+      <TurnClock
+        turn={{ ...turn, activeTool }}
+        startedAtMs={turn.startedAtMs}
+        format={formatElapsedSeconds}
+      />,
+    ),
+  );
+  expect(host.querySelector("[data-turn-freshness]")?.textContent).toContain(
+    "turnActivity.timerWait",
+  );
+  expect(prioritizeMessage).not.toHaveBeenCalled();
+});
+
 it("rejects stale report markers, replacements and read-only access", async () => {
   expect(lastReportMarker([marker], { ...actor, generation: "new" })).toBeUndefined();
   expect(

@@ -5,6 +5,8 @@ import {
   isComposerGroupSettled,
 } from "../../stores/useComposerStore";
 import type { ComposerState, FailedSend } from "../../stores/useComposerStore";
+import { CHET_SELECTOR } from "../../utils/chetIdentity";
+import { pruneComposerAgentMentionTokens } from "../composerGroupMentions";
 
 export type FailedSendComposerSnapshot = FailedSend;
 type EmptyComposerRoute = Pick<
@@ -138,6 +140,39 @@ export function parseComposerRecipientTokens(
     out.push(token);
   }
   return out;
+}
+
+export function exclusiveRecipient(id: string, shared: boolean) {
+  return id === CHET_SELECTOR || (shared && id === "@all");
+}
+
+// Both chips and send use this projection. A menu pick belongs to the
+// current text range and never changes the remembered manual audience.
+export function composerRecipientText(
+  state: Pick<ComposerState, "composerText" | "composerAgentMentionTokens" | "toText">,
+  shared: boolean,
+): string {
+  const mentions = state.composerAgentMentionTokens;
+  if (!mentions.length) return state.toText;
+  const live = pruneComposerAgentMentionTokens({ text: state.composerText, tokens: mentions });
+  let recipients: Set<string> | undefined;
+  for (const mention of live) {
+    if (!mention.addressesRecipient || mention.scope !== "selected") continue;
+    recipients ??= new Set(
+      state.toText
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    );
+    const id = mention.actorId;
+    if (exclusiveRecipient(id, shared)) recipients.clear();
+    else {
+      recipients.delete(CHET_SELECTOR);
+      if (shared) recipients.delete("@all");
+    }
+    recipients.add(id);
+  }
+  return recipients ? [...recipients].join(", ") : state.toText;
 }
 
 export function buildComposerSendRecipientTokens({

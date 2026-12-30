@@ -15,6 +15,7 @@ export interface LiveElapsedTimerProps {
   /** 是否挂上 data-inline-live-elapsed 属性，兼容既有测试选择器。 */
   dataElapsed?: boolean;
   activityAtMs?: number | null;
+  waitingOnTimer?: boolean;
 }
 
 /**
@@ -29,6 +30,7 @@ export const LiveElapsedTimer = memo(function LiveElapsedTimer({
   className,
   dataElapsed = false,
   activityAtMs,
+  waitingOnTimer,
 }: LiveElapsedTimerProps) {
   const { t } = useTranslation("chat");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -66,7 +68,9 @@ export const LiveElapsedTimer = memo(function LiveElapsedTimer({
     age === null
       ? ""
       : quiet
-        ? t("turnActivity.quiet", { count: Math.floor(age / 60) })
+        ? t(waitingOnTimer ? "turnActivity.timerWait" : "turnActivity.quiet", {
+            count: Math.floor(age / 60),
+          })
         : age < 5
           ? t("turnActivity.justNow")
           : age < 60
