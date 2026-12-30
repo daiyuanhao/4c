@@ -9,6 +9,7 @@ import {
   CodexVoiceAnalystSettingsFields,
 } from "./CodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
+import { chetSettingsFormStub } from "../chet/chetTestSupport";
 
 const api = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
@@ -24,6 +25,11 @@ vi.mock("react-i18next", () => {
   const t = (key: string) => key;
   return { useTranslation: () => ({ t }) };
 });
+vi.mock("../voice/NativeSessionTerminal", () => ({
+  NativeSessionTerminal: ({ generation }: { generation: string }) => (
+    <div data-connected-terminal={generation} />
+  ),
+}));
 vi.mock("../../services/api", () => ({
   fetchCodexVoiceAnalystSettings: api.fetchSettings,
   listActorProfiles: api.listProfiles,
@@ -97,6 +103,64 @@ async function renderSettings(sessionController = controller()) {
 }
 
 describe("CodexVoiceAnalystSettings", () => {
+  it.each(["custom", "profile"] as const)(
+    "keeps the %s Claude review in Advanced, disconnected until opened",
+    async (mode) => {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const base = chetSettingsFormStub();
+      const profile = {
+        id: "assistant",
+        scope: "global" as const,
+        owner_id: "",
+        name: "Assistant",
+        runtime: "claude",
+        runner: "pty" as const,
+        submit: "enter" as const,
+        env: {},
+        revision: 1,
+        created_at: "",
+        updated_at: "",
+        command: [],
+        runtime_mode: "default" as const,
+      };
+      const form = chetSettingsFormStub({
+        mode,
+        ...(mode === "profile"
+          ? { selectedProfile: profile, compatibleProfiles: [profile] }
+          : { settings: { ...base.settings, runtime: "claude", runtime_mode: "structured" } }),
+        hasChanges: true,
+        error: "Review folder trust in Advanced",
+        settingsConfirmation: "chet-confirm-sample",
+      });
+      try {
+        await act(async () =>
+          root.render(<CodexVoiceAnalystSettingsFields form={form} controller={controller()} />),
+        );
+        const advanced = host.querySelector<HTMLDetailsElement>("details[data-runtime-advanced]")!;
+        const summary = advanced.querySelector("summary")!;
+        expect(advanced.open).toBe(false);
+        expect(summary.querySelector('[role="alert"]')?.textContent).toBe(form.error);
+        expect(host.querySelector("[data-connected-terminal]")).toBeNull();
+        await act(async () => summary.click());
+        expect(advanced.textContent).toContain("actors:structuredMode.option");
+        expect(
+          advanced.querySelector('[data-connected-terminal="chet-confirm-sample"]'),
+        ).not.toBeNull();
+        if (mode === "profile")
+          expect(advanced.textContent).not.toContain("secretManager.addVariable");
+        await act(async () => summary.click());
+        expect(host.querySelector("[data-connected-terminal]")).toBeNull();
+        expect(form.save).not.toHaveBeenCalled();
+        expect(form.discard).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    },
+  );
+
   it("keeps a shorter Antigravity override and saves the exact default as an empty command", async () => {
     let firstIter = true;
     for (const command of [[], ["agy"], ["agy", "--dangerously-skip-permissions"]]) {
@@ -802,7 +866,11 @@ it("keeps command drafts per runtime and scopes the Claude review to the selecte
     expect(api.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         chet: "ops",
-        settings: expect.objectContaining({ runtime: "claude", command: "claude --model sonnet" }),
+        settings: expect.objectContaining({
+          runtime: "claude",
+          runtime_mode: "structured",
+          command: "claude --model sonnet",
+        }),
       }),
     );
     expect(form.settingsConfirmation).toBe("chet-confirm-sample");

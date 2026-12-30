@@ -962,9 +962,11 @@ host. The default Chet cannot be deleted.
 
 In **Edit**, choose **Custom** to select a runtime and, for Codex, Claude Code or
 Antigravity, a model. Each runtime keeps its own command and model while you edit.
-If Claude Code asks to confirm the folder or permissions, the previous session is
-restored. Review Claude’s prompt in the dialog. If you approve, choose **Save & restart**
-again. Closing the dialog leaves the previous settings in place.
+Codex and Claude Code use structured chat. Open **Advanced** to see the mode.
+If Claude Code needs your approval for a folder or permission, the previous session
+is restored. Open **Advanced** to review Claude’s prompt in a temporary terminal.
+If you approve, choose **Save & restart** again. Closing the dialog leaves the previous
+settings in place.
 
 When a Chet uses Codex, Claude Code or Antigravity, each added session can use its own model.
 Choose it beside **Send**. Sessions you have not changed follow the Chet's model.

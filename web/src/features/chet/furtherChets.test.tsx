@@ -18,6 +18,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 
 import { chetRoute } from "../../services/api/chets";
 import { useGroupStore } from "../../stores";
+import { syncRuntimeCatalog } from "../../utils/runtimeCapabilities";
 import { useChetsStore } from "../../stores/useChetsStore";
 import { ChetCreateDialog } from "./ChetCreateDialog";
 import { ChetDeleteDialog } from "./ChetDeleteDialog";
@@ -113,6 +114,36 @@ it("creates a Chet from a name and a Runtime, and keeps the form when the name i
   );
   expect(onCreated).toHaveBeenCalledWith("ops");
 });
+
+it.each(["claude", "codex"])(
+  "creates %s in structured mode even with a legacy catalog",
+  async (runtime) => {
+    syncRuntimeCatalog([
+      { name: runtime, display_name: runtime, available: true, voice_mode: null },
+    ]);
+    try {
+      await act(async () =>
+        root.render(
+          <ChetCreateDialog
+            isDark={false}
+            defaultRuntime={runtime}
+            onClose={vi.fn()}
+            onCreated={vi.fn()}
+          />,
+        ),
+      );
+      await type(document.querySelector<HTMLInputElement>("form input")!, "Ops");
+      api.createChet.mockResolvedValueOnce({ ok: true, result: { chet: ops } });
+      await act(async () => document.querySelector<HTMLButtonElement>('[type="submit"]')!.click());
+      expect(api.createChet).toHaveBeenCalledWith(
+        "Ops",
+        expect.objectContaining({ runtime, runtime_mode: "structured" }),
+      );
+    } finally {
+      syncRuntimeCatalog([]);
+    }
+  },
+);
 
 it("disables uninstalled runtimes in Chet creation and defaults to an installed runtime", async () => {
   const { useGroupStore } = await import("../../stores");

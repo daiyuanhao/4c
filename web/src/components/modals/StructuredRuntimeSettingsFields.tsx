@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ActorSecretManager } from "./ActorSecretManager";
@@ -56,6 +56,7 @@ export function StructuredRuntimeSettingsFields({
   hideHeader = false,
   allowUnconfigured = false,
   availableRuntimes = structuredVoiceRuntimes,
+  advanced,
 }: {
   form: StructuredRuntimeForm;
   role: StructuredVoiceRole;
@@ -63,12 +64,15 @@ export function StructuredRuntimeSettingsFields({
   hideHeader?: boolean;
   allowUnconfigured?: boolean;
   availableRuntimes?: readonly string[];
+  /** Keep interactive content disconnected until the user opens Advanced. */
+  advanced?: { notice?: ReactNode; content: ReactNode };
 }) {
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
   const runtimes = useGroupStore((s) => s.runtimes);
   const detectionStatus = useGroupStore((s) => s.runtimeDetectionStatus);
   const refreshRuntimes = useGroupStore((s) => s.refreshRuntimes);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   useEffect(() => {
     if (detectionStatus === "idle") void refreshRuntimes();
   }, [detectionStatus, refreshRuntimes]);
@@ -199,27 +203,38 @@ export function StructuredRuntimeSettingsFields({
           {commandRequired && commandControl && <div className="py-3.5">{commandControl}</div>}
         </>
       )}
-      {form.mode === "custom" && (
-        <details className="open:pb-3.5">
+      {(form.mode === "custom" || advanced) && (
+        <details
+          data-runtime-advanced
+          open={advancedOpen}
+          className="open:pb-3.5"
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+        >
           <summary className="cursor-pointer py-3.5 select-none text-sm font-semibold">
             {tActors("sectionAdvanced")}
+            {advanced?.notice}
           </summary>
-          {!commandRequired && <div className="mb-4">{commandControl}</div>}
-          <div>
-            <p className="mb-2 text-xs text-[var(--color-text-secondary)]">
-              {tActors("secretsSection")}
-            </p>
-            <ActorSecretManager
-              keys={form.environmentKeys}
-              masks={{}}
-              changes={form.environmentChanges}
-              loading={form.environmentRefreshing}
-              keysLoadFailed={form.settingsLoadFailed}
-              disabled={form.editingDisabled}
-              onRefresh={() => void form.refreshEnvironment()}
-              onChangesChange={form.setEnvironmentChanges}
-            />
-          </div>
+          {advancedOpen && advanced?.content}
+          {form.mode === "custom" && !commandRequired && (
+            <div className="mb-4">{commandControl}</div>
+          )}
+          {form.mode === "custom" && (
+            <div>
+              <p className="mb-2 text-xs text-[var(--color-text-secondary)]">
+                {tActors("secretsSection")}
+              </p>
+              <ActorSecretManager
+                keys={form.environmentKeys}
+                masks={{}}
+                changes={form.environmentChanges}
+                loading={form.environmentRefreshing}
+                keysLoadFailed={form.settingsLoadFailed}
+                disabled={form.editingDisabled}
+                onRefresh={() => void form.refreshEnvironment()}
+                onChangesChange={form.setEnvironmentChanges}
+              />
+            </div>
+          )}
         </details>
       )}
     </SettingsCard>

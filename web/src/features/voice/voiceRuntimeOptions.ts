@@ -1,5 +1,11 @@
 import type { GroupState } from "../../stores/groupStoreTypes";
-import { isRetiredRuntime, RUNTIME_INFO, type ActorProfile, type RuntimeInfo } from "../../types";
+import {
+  isRetiredRuntime,
+  RUNTIME_INFO,
+  supportsStructuredMode,
+  type ActorProfile,
+  type RuntimeInfo,
+} from "../../types";
 import { runtimeVoiceMode } from "../../utils/runtimeCapabilities";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
 
@@ -34,7 +40,9 @@ export function voiceRuntimeUsesAcp(runtime?: string): boolean {
  * `voice_mode` 元数据，未下发时回退静态默认（ACP 家族走 `acp`，Claude / Codex 走 `structured`）。
  */
 export function voiceRuntimeMode(runtime?: string): "acp" | "structured" | undefined {
-  return runtimeVoiceMode(runtime);
+  // An older catalog may report null or "default" for the voice adapter.
+  // Chet resolves Claude and Codex to structured chat even for legacy profiles.
+  return runtimeVoiceMode(runtime) ?? (supportsStructuredMode(runtime) ? "structured" : undefined);
 }
 
 /** Chet or the Voice Secretary. */
