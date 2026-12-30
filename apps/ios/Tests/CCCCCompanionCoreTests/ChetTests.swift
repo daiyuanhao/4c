@@ -196,6 +196,41 @@ struct ChetTests {
         #expect(profiles.last?.id.chetID == "design")
     }
 
+    @Test("Host prompts stay out of Chet history and the most recent contact preview")
+    func hostInputOrigins() throws {
+        let response = try JSONDecoder().decode(JSONValue.self, from: Data("""
+        {"after":"cursor-2","records":[
+          {"kind":"input","id":"setup","origin":"first_run","request":{"text":"Welcome prompt"}},
+          {"kind":"result","id":"greeting","outcome":{"text":"Welcome!"}},
+          {"kind":"input","id":"human","request":{"text":"Organize notes"}},
+          {"kind":"input","id":"maintenance","origin":"memory_upkeep","request":{"text":"Organize notes"}},
+          {"kind":"not_started","id":"skipped","input_id":"maintenance"},
+          {"kind":"result","id":"failed","outcome":{"status":"failed","text":"","error":"internal"}}
+        ]}
+        """.utf8))
+        let page = ChetHistoryPage(response)
+        #expect(page.lines.map(\.id) == ["greeting", "human"])
+        #expect(page.lines.map(\.outgoing) == [false, true])
+        #expect(page.lines.last?.text == "Organize notes")
+        #expect(page.after == "cursor-2")
+    }
+
+    @Test("A hidden maintenance page advances the cursor without swallowing the next answer")
+    func hiddenPage() async throws {
+        let page = try await ChetHistoryPage.updates(after: "a") { cursor in
+            let maintenance = cursor == "a"
+            let record: JSONValue = maintenance
+                ? .object(["kind": .string("input"), "id": .string("internal"),
+                           "origin": .string("memory_upkeep"), "request": .object(["text": .string("private")])])
+                : .object(["kind": .string("result"), "id": .string("reply"),
+                           "outcome": .object(["text": .string("Done")])])
+            return ChetHistoryPage(.object(["records": .array([record]),
+                "after": .string(maintenance ? "b" : "c"), "has_more": .bool(maintenance)]), following: cursor)
+        }
+        #expect(page.lines.map(\.id) == ["reply"])
+        #expect(page.after == "c")
+    }
+
     @Test("Text and completed speech appear once, without internal receipts or unavailable group content")
     func timeline() throws {
         let page = try JSONDecoder().decode(JSONValue.self, from: Data("""

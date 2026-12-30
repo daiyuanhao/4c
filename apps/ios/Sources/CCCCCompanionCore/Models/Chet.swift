@@ -94,6 +94,12 @@ public struct ChetLine: Identifiable, Sendable, Hashable {
             let voice = item["kind"]?.stringValue == "transcript"
             switch item["kind"]?.stringValue {
             case "input":
+                // Skip only host prompts. Keep the assistant's answer and
+                // identical text sent by a person, including on older hosts.
+                switch item["origin"]?.stringValue {
+                case "first_run", "memory_upkeep": return nil
+                default: break
+                }
                 isMine = true
                 value = item["request"]?["text"]?.stringValue
             case "result":

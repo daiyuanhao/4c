@@ -168,6 +168,8 @@ public enum NativeWorkspaceStrings {
         "runtime.title": ("运行时", "Runtime", "ランタイム"),
         "runtime.switch": ("切换运行时", "Switch runtime", "ランタイムを切り替える"),
         "runtime.current": ("当前运行时", "Current runtime", "現在のランタイム"),
+        "runtime.notInstalled": ("这台主机尚未安装该运行时。", "This runtime is not installed on this host.", "このホストにランタイムがインストールされていません。"),
+        "runtime.modelsUnavailable": ("暂时无法获取此运行时的模型列表。", "The model list is unavailable for this runtime.", "このランタイムのモデル一覧を取得できません。"),
         "runtime.unavailable": ("此运行时不可用。", "This runtime is unavailable.", "このランタイムは利用できません。"),
         "runtime.model": ("模型", "Model", "モデル"),
 

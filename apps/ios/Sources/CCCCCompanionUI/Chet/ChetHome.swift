@@ -27,8 +27,6 @@ struct ChetHome: View {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
                             .accessibilityLabel(L10n.t("chet.close"))
                     }
-                    Text("Chet").font(.largeTitle.bold())
-                    Spacer()
                     Menu {
                         ForEach(hosts) { candidate in
                             Button {
@@ -79,7 +77,7 @@ private struct ChetDirectory<Header: View>: View {
     @State private var problem: ChetProblem?
     @State private var showCreate = false
     @State private var editingCoat: ChetProfile?
-    @FocusState private var searching: Bool
+    @State private var searching = false
     @State private var call: ChetCall?
     @State private var voiceAvailable = false
     @State private var refreshID = UUID()
@@ -117,89 +115,74 @@ private struct ChetDirectory<Header: View>: View {
         let directoryVisible = hostVisible && scenePhase == .active && selected == nil && call == nil && !showCreate && editingCoat == nil
         let visiblePreviews = directoryVisible ? previewID : nil
         NavigationStack {
-            VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    header
-                    Button { searching = false; showCreate = true } label: {
-                        Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(L10n.t("chet.new"))
-                    .disabled(problem == .login || loading)
-                }
-                .foregroundStyle(.primary)
-                .padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 12)
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(matches) { profile in
-                            HStack(spacing: 6) {
-                                Button { searching = false; selected = profile } label: {
-                                    ChetContact(profile: profile, client: client, refresh: visiblePreviews)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button(L10n.t("chet.avatarColor"), systemImage: "paintpalette") {
-                                        searching = false
-                                        editingCoat = profile
-                                    }
-                                }
-                                if canCall {
-                                    Button { dial(profile) } label: {
-                                        Image(systemName: "phone")
-                                            .font(.system(size: 17, weight: .medium))
-                                            .foregroundStyle(CompanionTheme.inkSecondary)
-                                            .frame(width: 44, height: 44)
-                                            .contentShape(Circle())
-                                    }
-                                    .accessibilityLabel(L10n.f("chet.call", profile.name))
-                                    .accessibilityIdentifier("chet.dial." + (profile.id.chetID ?? "default"))
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(matches) { profile in
+                        HStack(spacing: 6) {
+                            Button { searching = false; selected = profile } label: {
+                                ChetContact(profile: profile, client: client, refresh: visiblePreviews)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(L10n.t("chet.avatarColor"), systemImage: "paintpalette") {
+                                    searching = false
+                                    editingCoat = profile
                                 }
                             }
-                            .padding(.leading, 20).padding(.trailing, 9)
-                        }
-                    }
-                    .padding(.bottom, 16)
-                }
-                .scrollDismissesKeyboard(.immediately)
-                .refreshable {
-                    await load()
-                    await checkVoice()
-                }
-                .overlay {
-                    if loading && profiles.isEmpty {
-                        ProgressView()
-                    } else if let problem {
-                        ContentUnavailableView {
-                            Label(problem.localizedDescription, systemImage: problem == .login ? "person.crop.circle" : "wifi.exclamationmark")
-                        } actions: {
-                            Button(L10n.t(problem == .login ? "chet.workspace" : "chet.retry")) {
-                                if problem == .login { openWorkspace() }
-                                else { refreshID = UUID() }
+                            if canCall {
+                                Button { dial(profile) } label: {
+                                    Image(systemName: "phone")
+                                        .font(.system(size: 17, weight: .medium))
+                                        .foregroundStyle(CompanionTheme.inkSecondary)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Circle())
+                                }
+                                .accessibilityLabel(L10n.f("chet.call", profile.name))
+                                .accessibilityIdentifier("chet.dial." + (profile.id.chetID ?? "default"))
                             }
                         }
-                    } else if matches.isEmpty {
-                        ContentUnavailableView.search(text: query)
+                        .padding(.leading, 20).padding(.trailing, 9)
                     }
                 }
-                if problem == nil {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField(L10n.t("chet.search"), text: $query)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .focused($searching).submitLabel(.search).onSubmit { searching = false }
-                        if !query.isEmpty {
-                            Button { query = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            }
-                            .accessibilityLabel(L10n.t("chet.clear"))
+                .padding(.bottom, 16)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .refreshable {
+                await load()
+                await checkVoice()
+            }
+            .overlay {
+                if loading && profiles.isEmpty {
+                    ProgressView()
+                } else if let problem {
+                    ContentUnavailableView {
+                        Label(problem.localizedDescription, systemImage: problem == .login ? "person.crop.circle" : "wifi.exclamationmark")
+                    } actions: {
+                        Button(L10n.t(problem == .login ? "chet.workspace" : "chet.retry")) {
+                            if problem == .login { openWorkspace() }
+                            else { refreshID = UUID() }
                         }
                     }
-                    .padding(.horizontal, 15).frame(minHeight: 44)
-                    .background(.secondary.opacity(0.11), in: Capsule())
-                    .padding(.horizontal, 16).padding(.vertical, 12)
+                } else if matches.isEmpty {
+                    ContentUnavailableView.search(text: query)
                 }
             }
             .background(CompanionTheme.canvas)
-            .toolbar(.hidden, for: .navigationBar)
+            .searchable(text: $query, isPresented: $searching,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: Text(L10n.t("chet.search")))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .navigationTitle("Chet")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { header }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { searching = false; showCreate = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel(L10n.t("chet.new"))
+                        .disabled(problem == .login || loading)
+                }
+            }
             .navigationDestination(item: $selected) { profile in
                 ChetConversation(client: client, profile: profile, dial: canCall ? { dial(profile) } : nil,
                                  callPresented: call != nil, openGroup: { openGroup(profile.id, $0) })

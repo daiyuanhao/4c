@@ -6,8 +6,11 @@ import Foundation
 enum ChetProblem: String, LocalizedError {
     case login, unavailable, update, busy, stopped, microphone, voice, audio, missing, invalid, connection, sourceUnavailable
     case voiceTimeout, voiceBridge, voiceLogin, voiceLimit, noInput, audioUpload, callDisconnected
+    case runtimeMissing, modelsUnavailable
     var errorDescription: String? {
-        self == .sourceUnavailable ? NativeWorkspaceStrings.t("chet.sourceUnavailable") : L10n.t("chet.error." + rawValue)
+        if self == .runtimeMissing { return NativeWorkspaceStrings.t("runtime.notInstalled") }
+        if self == .modelsUnavailable { return NativeWorkspaceStrings.t("runtime.modelsUnavailable") }
+        return self == .sourceUnavailable ? NativeWorkspaceStrings.t("chet.sourceUnavailable") : L10n.t("chet.error." + rawValue)
     }
 
     static func describe(_ error: any Error) -> String {
@@ -50,6 +53,8 @@ final class ChetClient: ObservableObject, Sendable {
 
     func mapError(_ error: WorkspaceError, cursor: Bool = false) throws -> Never {
         switch error.code {
+        case "runtime_not_installed": throw ChetProblem.runtimeMissing
+        case "runtime_models_unsupported", "runtime_models_unavailable": throw ChetProblem.modelsUnavailable
         case "codex_voice_realtime_auth_failed": throw ChetProblem.voiceLogin
         case "codex_voice_realtime_rate_limited": throw ChetProblem.voiceLimit
         case "codex_voice_realtime_timeout", "codex_voice_analyst_start_timeout": throw ChetProblem.voiceTimeout
