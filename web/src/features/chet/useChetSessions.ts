@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { workspaceCovered } from "../../utils/workspaceVisibility";
 import {
   createChetSession,
   fetchChetSessions,
@@ -126,7 +127,12 @@ export function useChetSessions({
       timer = window.setTimeout(run, delay);
     };
     const run = async () => {
-      if (document.visibilityState === "visible") await refresh();
+      if (
+        document.visibilityState === "visible" &&
+        (!workspaceCovered() || anyWorkingRef.current)
+      ) {
+        await refresh();
+      }
       if (cancelled || unsupportedRef.current) return;
       schedule(anyWorkingRef.current ? SESSIONS_BUSY_POLL_MS : SESSIONS_IDLE_POLL_MS);
     };

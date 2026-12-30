@@ -360,6 +360,7 @@ public enum L10n {
         "chat.refresh_a11y": "Refresh messages",
         "chat.you": "You",
         "chat.copy_message": "Copy message",
+        "chat.copy_unsent": "Message not sent · Copy text",
         "chat.copied": "Copied",
         "chat.reply_to_sender": "Message %@",
 
@@ -733,6 +734,7 @@ public enum L10n {
         "chat.refresh_a11y": "刷新消息",
         "chat.you": "我",
         "chat.copy_message": "复制消息",
+        "chat.copy_unsent": "上一条未发送，点此复制",
         "chat.copied": "已复制",
         "chat.reply_to_sender": "发给 %@",
 
@@ -1106,6 +1108,7 @@ public enum L10n {
         "chat.refresh_a11y": "メッセージを更新",
         "chat.you": "自分",
         "chat.copy_message": "メッセージをコピー",
+        "chat.copy_unsent": "送信できませんでした。本文をコピー",
         "chat.copied": "コピーしました",
         "chat.reply_to_sender": "%@ に送信",
 

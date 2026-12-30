@@ -127,9 +127,23 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  Reflect.deleteProperty(window, "__ccccWorkspaceCovered");
   host.remove();
   vi.resetAllMocks();
   vi.useRealTimers();
+});
+
+it("suspends idle history reads behind a native tab and catches up on return", async () => {
+  await render();
+  expect(api.fetchChetStatus).toHaveBeenCalledTimes(1);
+  Reflect.set(window, "__ccccWorkspaceCovered", true);
+  window.dispatchEvent(new Event("cccc:workspace-visibility"));
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(api.fetchChetStatus).toHaveBeenCalledTimes(1);
+  Reflect.set(window, "__ccccWorkspaceCovered", false);
+  window.dispatchEvent(new Event("cccc:workspace-visibility"));
+  await flush();
+  expect(api.fetchChetStatus).toHaveBeenCalledTimes(2);
 });
 
 it("lets go of a send that history showed before its response came back", async () => {

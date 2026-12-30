@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { fetchHostStatus } from "../../services/api/hostStatus";
+import { WORKSPACE_VISIBILITY, workspaceCovered } from "../../utils/workspaceVisibility";
 import { parseHostReading, type HostReading } from "./hostStatusReading";
 
 export const HOST_STATUS_INTERVAL_MS = 10_000;
@@ -44,7 +45,7 @@ function clearTimer() {
 }
 
 function visible() {
-  return document.visibilityState !== "hidden";
+  return document.visibilityState !== "hidden" && !workspaceCovered();
 }
 
 /** Reads now, then once every interval while someone shows the reading and the page is visible. */
@@ -86,8 +87,16 @@ async function readThenSchedule() {
   }
 }
 
-function onVisibilityChange() {
+function onVisibilityChange(event: Event) {
   if (visible()) {
+    if (event.type === WORKSPACE_VISIBILITY && snapshot.receivedAt !== null) {
+      const remaining = HOST_STATUS_INTERVAL_MS - (Date.now() - snapshot.receivedAt);
+      if (remaining > 0 && remaining <= HOST_STATUS_INTERVAL_MS) {
+        clearTimer();
+        timer = window.setTimeout(() => void readThenSchedule(), remaining);
+        return;
+      }
+    }
     void readThenSchedule();
   } else {
     // A hidden page asks for nothing; the next showing reads at once.
@@ -101,12 +110,14 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener(WORKSPACE_VISIBILITY, onVisibilityChange);
     void readThenSchedule();
   }
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) {
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener(WORKSPACE_VISIBILITY, onVisibilityChange);
       clearTimer();
       inflight?.abort();
       inflight = null;

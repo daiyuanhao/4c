@@ -1,9 +1,11 @@
 import { useEffect, type RefObject } from "react";
 import { markVoiceMessagesViewed } from "../../services/api/codexVoice";
+import { workspaceCovered } from "../../utils/workspaceVisibility";
 
 // Visibility is deliberately stricter than Chat's read-through/Mail cursor.
 export function fullyVisibleMessage(row: HTMLElement): boolean {
-  if (document.visibilityState !== "visible" || !document.hasFocus()) return false;
+  if (document.visibilityState !== "visible" || workspaceCovered() || !document.hasFocus())
+    return false;
   if (row.querySelector("details:not([open])")) return false;
   const rect = row.getBoundingClientRect();
   if (
@@ -59,7 +61,7 @@ function useViewedRows(
     let posting = false;
     const reset = () => since.clear();
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== "visible" || !document.hasFocus()) {
+      if (document.visibilityState !== "visible" || workspaceCovered() || !document.hasFocus()) {
         reset();
         return;
       }

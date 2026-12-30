@@ -227,13 +227,19 @@ public struct NeedsYouInboxView: View {
             )
             .padding(.top, CompanionTheme.Spacing.xl)
         } else if store.needsYouRows.isEmpty {
-            CompanionEmptyStateView(
-                icon: "checkmark.circle",
-                title: store.searchQuery.isEmpty
-                    ? L10n.t("inbox.empty_all_clear")
-                    : L10n.t("inbox.empty_no_matches")
-            )
-            .padding(.top, CompanionTheme.Spacing.lg)
+            if store.lastUpdatedAt == nil {
+                ProgressView(L10n.t("connection.syncing"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, CompanionTheme.Spacing.md)
+            } else {
+                CompanionEmptyStateView(
+                    icon: "checkmark.circle",
+                    title: store.searchQuery.isEmpty
+                        ? L10n.t("inbox.empty_all_clear")
+                        : L10n.t("inbox.empty_no_matches")
+                )
+                .padding(.top, CompanionTheme.Spacing.lg)
+            }
 
             // 首屏无待处理时，直接列出可对话的工作组（点击直达轻量群聊，无需等有待办才能发指令）
             if !store.chatGroups.isEmpty {

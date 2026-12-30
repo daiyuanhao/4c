@@ -87,6 +87,14 @@ public final class CompanionStore {
     // 按需懒加载的群聊上下文缓存（仅在打开详情展开时填充）
     public private(set) var threadMessagesByKey: [String: [ThreadMessage]] = [:]
     public private(set) var loadingThreadKeys: Set<String> = []
+    private var cachedGroups: [String: [GroupNeedsYouCounts]] = [:]
+    @ObservationIgnored private var initialRead: Task<Void, Never>?
+    @ObservationIgnored private var openChat: GroupSummary?
+    @ObservationIgnored private var chatRefresh: Task<Void, Never>?
+    @ObservationIgnored private var threadReads: [String: (limit: Int, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var recentChats: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var chatOrder: [String] = []
+    @ObservationIgnored private var sendingChats: Set<String> = []
     public private(set) var retryingHostIds: Set<String> = []
     /// 记录后端已明确返回 `requester_unknown` / `requester_unavailable` 的待回复条目，供 UI 就地露出「废弃」一键入口。
     public private(set) var staleRequesterItemIds: Set<String> = []
@@ -158,7 +166,14 @@ public final class CompanionStore {
     /// 供后台交互通知冷启动调用，确保 hosts 与托管队列在执行动作前已就绪。
     public func ensureBootstrapped() async {
         guard !hasBootstrapped else { return }
-        await loadInitialHostsAndQueue()
+        if let initialRead {
+            await initialRead.value
+            return
+        }
+        let task = Task { await self.loadInitialHostsAndQueue() }
+        initialRead = task
+        await task.value
+        initialRead = nil
     }
 
     private func loadInitialHostsAndQueue() async {
@@ -291,9 +306,20 @@ public final class CompanionStore {
     }
 
     public func bootstrap() async {
-        await loadInitialHostsAndQueue()
-        await adapter.setOnLiveEvent { [weak self] in
-            Task { @MainActor [weak self] in self?.scheduleLiveRefresh() }
+        await ensureBootstrapped()
+        // Let the user navigate from cached group names while the first network read runs.
+        // Old approval requests must never become actionable through this preview.
+        if !hasCompletedInitialSync, let cached = await adapter.cachedRefreshOutcomes(for: hosts) {
+            for item in cached where item.connectionState != .revoked && summaries[item.hostId] == nil {
+                guard let host = hosts.first(where: { $0.hostId == item.hostId && !$0.isRevoked }),
+                      host.hasScope(.read), let summary = item.summary, summary.hostId == host.hostId else { continue }
+                cachedGroups[item.hostId] = summary.groups.filter {
+                    host.allowedGroups.isEmpty || host.allowedGroups.contains($0.groupId)
+                }
+            }
+        }
+        await adapter.setOnLiveEvent { [weak self] change in
+            Task { @MainActor [weak self] in self?.receive(change) }
         }
         await refreshAll()
         await adapter.startLiveSync()
@@ -302,15 +328,32 @@ public final class CompanionStore {
     /// 前台恢复或网络路径切换后重建实时流并同步最新状态，防止 iOS 后台挂起 TCP 后 SSE 假死断流。
     public func resumeLiveSync() async {
         await ensureBootstrapped()
+        recentChats.removeAll()
         await refreshAll()
         await adapter.startLiveSync()
     }
 
     public func stopLiveSync() async {
+        chatRefresh?.cancel()
+        chatRefresh = nil
         liveRefresh?.cancel()
         liveRefresh = nil
         liveRefreshPending = false
         await adapter.stopLiveSync()
+    }
+
+    private func receive(_ change: CompanionLiveChange) {
+        switch change {
+        case .inbox:
+            scheduleLiveRefresh()
+        case let .messages(hostId, groupId):
+            recentChats.removeValue(forKey: "\(hostId)::\(groupId)")
+            if openChat?.hostId == hostId && openChat?.groupId == groupId { scheduleChatRefresh() }
+        case .resync:
+            recentChats.removeAll()
+            scheduleLiveRefresh()
+            scheduleChatRefresh()
+        }
     }
 
     // Core events announce changes to a complete snapshot. Read once per burst, including
@@ -380,6 +423,7 @@ public final class CompanionStore {
         let outcomes = await adapter.refreshAllHosts(hosts)
         applyRefreshOutcomes(outcomes)
         await reloadPendingOfflineActions()
+        scheduleChatRefresh()
     }
 
     private func applyRefreshOutcomes(_ outcomes: [HostRefreshOutcome]) {
@@ -387,6 +431,10 @@ public final class CompanionStore {
 
         var updatedHosts = hosts
         for outcome in outcomes {
+            guard updatedHosts.contains(where: { $0.hostId == outcome.hostId && !$0.isRevoked }) else { continue }
+            if outcome.summary != nil || outcome.connectionState == .revoked {
+                cachedGroups.removeValue(forKey: outcome.hostId)
+            }
             if hostStates[outcome.hostId] != outcome.connectionState {
                 hostStates[outcome.hostId] = outcome.connectionState
             }
@@ -410,17 +458,19 @@ public final class CompanionStore {
                     }
                 }
             }
-            if let summary = outcome.summary {
+            if outcome.connectionState == .revoked {
+                if let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
+                    updatedHosts[idx].isRevoked = true
+                }
+                summaries.removeValue(forKey: outcome.hostId)
+                clearChatCache(for: outcome.hostId)
+            } else if let summary = outcome.summary {
                 if summaries[outcome.hostId] != summary { summaries[outcome.hostId] = summary }
                 if let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
                     updatedHosts[idx].lastSyncedAt = Date()
                 }
                 let serverResolved = Set(summary.items.filter(\.isResolved).map(\.id))
                 optimisticallyResolvedIds.subtract(serverResolved)
-            } else if outcome.connectionState == .revoked,
-                      let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId })
-            {
-                updatedHosts[idx].isRevoked = true
             }
         }
 
@@ -494,13 +544,14 @@ public final class CompanionStore {
     public var allGroups: [GroupSummary] {
         let hostNames = Dictionary(uniqueKeysWithValues: hosts.map { ($0.hostId, $0.displayName) })
         var result: [GroupSummary] = []
-        for host in hosts {
-            guard let summary = summaries[host.hostId] else { continue }
+        for host in hosts where !host.isRevoked {
+            let summary = summaries[host.hostId]
+            guard let groups = summary?.groups ?? cachedGroups[host.hostId] else { continue }
             let hostName = hostNames[host.hostId] ?? host.displayName
-            let hidden = summary.items.reduce(into: [String: Int]()) { counts, item in
+            let hidden = (summary?.items ?? []).reduce(into: [String: Int]()) { counts, item in
                 if isDismissedError(item) { counts[item.groupId, default: 0] += 1 }
             }
-            for group in summary.groups {
+            for group in groups {
                 result.append(
                     GroupSummary(
                         hostId: host.hostId,
@@ -820,6 +871,15 @@ public final class CompanionStore {
         guard !trimmed.isEmpty else { return false }
         let draftKey = Self.groupChatDraftKey(hostId: hostId, groupId: groupId)
         let threadKey = "\(hostId)::\(groupId)"
+        guard let host = chatHost(hostId: hostId, groupId: groupId), host.hasScope(.reply),
+              sendingChats.insert(threadKey).inserted else { return false }
+        defer { sendingChats.remove(threadKey) }
+        // Take only the draft being submitted. A later receipt cannot distinguish
+        // two successive drafts with identical text.
+        if draft(for: draftKey).trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+            clearDraft(for: draftKey)
+        }
+        recentChats.removeValue(forKey: threadKey)
         let optimisticId = "local_\(UUID().uuidString.lowercased())"
         let optimisticMessage = ThreadMessage(
             id: optimisticId,
@@ -844,9 +904,6 @@ public final class CompanionStore {
         )
         let accepted = await submitAction(action, successMessage: L10n.t("banner.message_sent"))
         if accepted {
-            if draft(for: draftKey).trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
-                clearDraft(for: draftKey)
-            }
             // Acknowledgement unlocks the composer. A slower history reply must never
             // replace another message sent in the meantime.
             Task { [weak self] in
@@ -856,6 +913,9 @@ public final class CompanionStore {
             }
         } else {
             threadMessagesByKey[threadKey]?.removeAll { $0.id == optimisticId }
+            if draft(for: draftKey).isEmpty, chatHost(hostId: hostId, groupId: groupId)?.deviceId == host.deviceId {
+                saveDraft(text, for: draftKey)
+            }
         }
         return accepted
     }
@@ -1162,6 +1222,73 @@ public final class CompanionStore {
 
     // MARK: - On-Demand Group Context (Lazy Load)
 
+    private func chatHost(hostId: String, groupId: String) -> HostRecord? {
+        hosts.first { host in
+            host.hostId == hostId && !host.isRevoked && host.hasScope(.read) &&
+                (host.allowedGroups.isEmpty || host.allowedGroups.contains(groupId))
+        }
+    }
+
+    public func canChat(in group: GroupSummary) -> Bool {
+        chatHost(hostId: group.hostId, groupId: group.groupId)?.hasScope(.reply) == true
+    }
+
+    public func openGroupChat(_ group: GroupSummary) async {
+        guard !Task.isCancelled, chatHost(hostId: group.hostId, groupId: group.groupId) != nil else { return }
+        if let previous = openChat, previous.id != group.id { closeGroupChat(previous) }
+        openChat = group
+        if let last = recentChats[group.id], last.duration(to: .now) < .seconds(5),
+           threadMessagesByKey[group.id] != nil { return }
+        await loadGroupContextIfNeeded(hostId: group.hostId, groupId: group.groupId, limit: 24, force: true)
+    }
+
+    public func closeGroupChat(_ group: GroupSummary) {
+        guard openChat?.id == group.id else { return }
+        openChat = nil
+        chatRefresh?.cancel()
+        chatRefresh = nil
+    }
+
+    private func scheduleChatRefresh() {
+        guard let group = openChat, chatRefresh == nil else { return }
+        chatRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            await self?.threadReads[group.id]?.task.value
+            guard !Task.isCancelled, let self, self.openChat?.id == group.id else { return }
+            self.chatRefresh = nil
+            await self.loadGroupContextIfNeeded(hostId: group.hostId, groupId: group.groupId,
+                                                limit: 24, force: true, silent: true)
+        }
+    }
+
+    private func clearChatCache(for hostId: String) {
+        if let group = openChat, group.hostId == hostId { closeGroupChat(group) }
+        cachedGroups.removeValue(forKey: hostId)
+        let prefix = hostId + "::"
+        for (key, read) in threadReads where key.hasPrefix(prefix) {
+            read.task.cancel()
+            threadReads.removeValue(forKey: key)
+            loadingThreadKeys.remove(key)
+        }
+        threadMessagesByKey = threadMessagesByKey.filter { !$0.key.hasPrefix(prefix) }
+        recentChats = recentChats.filter { !$0.key.hasPrefix(prefix) }
+        chatOrder.removeAll { $0.hasPrefix(prefix) }
+    }
+
+    // Keep a small set of hot conversations. Freshness is independent of eviction:
+    // an SSE invalidation should never leave an entry untracked.
+    private func rememberChat(_ key: String) {
+        chatOrder.removeAll { $0 == key }
+        chatOrder.append(key)
+        while chatOrder.count > 8, let index = chatOrder.firstIndex(where: {
+            $0 != openChat?.id && !sendingChats.contains($0) && threadReads[$0] == nil
+        }) {
+            let evicted = chatOrder.remove(at: index)
+            recentChats.removeValue(forKey: evicted)
+            threadMessagesByKey.removeValue(forKey: evicted)
+        }
+    }
+
     public func loadGroupContextIfNeeded(
         hostId: String,
         groupId: String,
@@ -1172,30 +1299,61 @@ public final class CompanionStore {
     ) async {
         let key = "\(hostId)::\(groupId)"
         if !force && threadMessagesByKey[key] != nil { return }
-        guard !loadingThreadKeys.contains(key),
-              let host = hosts.first(where: { $0.hostId == hostId })
-        else { return }
+        if let active = threadReads[key] {
+            await active.task.value
+            // A receipt needs a read that started after the send. A short
+            // details read also cannot satisfy a full conversation request.
+            if optimistic == nil && active.limit >= limit { return }
+        }
+        guard !Task.isCancelled, threadReads[key] == nil, !sendingChats.contains(key),
+              let host = chatHost(hostId: hostId, groupId: groupId) else { return }
+        let read = Task {
+            defer {
+                if !Task.isCancelled {
+                    self.threadReads.removeValue(forKey: key)
+                    if limit >= 24 && self.threadMessagesByKey[key] != nil { self.rememberChat(key) }
+                }
+            }
+            await self.readGroupContext(host: host, groupId: groupId, limit: limit,
+                                        silent: silent, preserving: optimistic)
+        }
+        threadReads[key] = (limit, read)
+        await read.value
+    }
+
+    private func readGroupContext(host: HostRecord, groupId: String, limit: Int,
+                                  silent: Bool, preserving optimistic: ThreadMessage?) async {
+        let hostId = host.hostId
+        let key = "\(hostId)::\(groupId)"
+        func isCurrent() -> Bool {
+            !Task.isCancelled && chatHost(hostId: hostId, groupId: groupId)?.deviceId == host.deviceId
+        }
 
         if !silent {
             loadingThreadKeys.insert(key)
         }
         defer {
-            if !silent {
+            if !silent && !Task.isCancelled {
                 loadingThreadKeys.remove(key)
             }
         }
 
+        if threadMessagesByKey[key] == nil, limit >= 24 {
+            let cached = await adapter.cachedGroupMessages(host: host, groupId: groupId, limit: limit)
+            guard isCurrent(), threadMessagesByKey[key] == nil else { return }
+            if !cached.isEmpty { threadMessagesByKey[key] = cached }
+        }
         let previous = threadMessagesByKey[key]
         do {
             var messages = try await adapter.fetchGroupContext(host: host, groupId: groupId, limit: limit)
-            guard !Task.isCancelled, threadMessagesByKey[key] == previous,
-                  hosts.contains(where: { $0.hostId == hostId && !$0.isRevoked }) else { return }
+            guard isCurrent(), !sendingChats.contains(key), threadMessagesByKey[key] == previous else { return }
             if let optimistic, !messages.contains(where: { $0.isUser && $0.text == optimistic.text }) {
                 messages.append(optimistic)
             }
             if messages != previous { threadMessagesByKey[key] = messages }
+            if limit >= 24 { recentChats[key] = .now }
         } catch {
-            if !silent {
+            if !silent && isCurrent() {
                 showBanner(error.localizedDescription, tone: .warning)
             }
         }
@@ -1232,6 +1390,7 @@ public final class CompanionStore {
         }
 
         hosts = try await hostStore.upsert(record)
+        clearChatCache(for: record.hostId)
         hostStates[record.hostId] = .online
         showBanner(L10n.f("banner.paired_with", record.displayName), tone: .success)
         onHostPaired?(record)
@@ -1273,6 +1432,7 @@ public final class CompanionStore {
             try? await adapter.revokeDevice(host: host, deviceId: host.deviceId)
         }
         identityStore.deleteDeviceToken(for: host.hostId)
+        clearChatCache(for: host.hostId)
         webSnapshotStore.remove(hostId: host.hostId)
         pendingOfflineActions = await offlineQueue.removeAll(forHostId: host.hostId)
         summaries.removeValue(forKey: host.hostId)

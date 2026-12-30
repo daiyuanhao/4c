@@ -67,9 +67,30 @@ describe("shared host reading", () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    Reflect.deleteProperty(window, "__ccccWorkspaceCovered");
     container.remove();
     resetHostStatusForTests();
     vi.useRealTimers();
+  });
+
+  it("pauses behind an iPhone native screen and reuses a fresh reading on a quick return", async () => {
+    const cover = async (value: boolean) => {
+      Reflect.set(window, "__ccccWorkspaceCovered", value);
+      window.dispatchEvent(new Event("cccc:workspace-visibility"));
+      await advance(0);
+    };
+    fetchHostStatus.mockResolvedValue(ok(4100));
+    await render(<Probe enabled />);
+    await advance(0);
+    await cover(true);
+    await advance(1000);
+    await cover(false);
+    expect(fetchHostStatus).toHaveBeenCalledTimes(1);
+    await cover(true);
+    await advance(60_000);
+    expect(fetchHostStatus).toHaveBeenCalledTimes(1);
+    await cover(false);
+    expect(fetchHostStatus).toHaveBeenCalledTimes(2);
   });
 
   it("reads at once, then every interval, and shares one read between callers", async () => {

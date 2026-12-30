@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiResponse } from "../../services/api/base";
+import { workspaceCovered } from "../../utils/workspaceVisibility";
 import {
   fetchChetPersonal,
   restoreChetChange,
@@ -109,7 +110,7 @@ export function useChetPersonal({
     if (!open && !anyScheduleActive) return undefined;
     const timer = window.setInterval(
       () => {
-        if (document.visibilityState === "visible") void refresh();
+        if (document.visibilityState === "visible" && !workspaceCovered()) void refresh();
       },
       open ? OPEN_POLL_MS : CLOSED_POLL_MS,
     );

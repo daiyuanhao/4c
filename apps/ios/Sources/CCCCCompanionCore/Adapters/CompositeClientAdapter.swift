@@ -233,13 +233,17 @@ public final class CompositeClientAdapter: ClientCoreAdapter, Sendable {
         await liveAdapter.discardManagedAction(hostId: hostId, actionId: actionId)
     }
 
+    public func cachedGroupMessages(host: HostRecord, groupId: String, limit: Int) async -> [ThreadMessage] {
+        await adapter(for: host).cachedGroupMessages(host: host, groupId: groupId, limit: limit)
+    }
+
     public func cachedRefreshOutcomes(for hosts: [HostRecord]) async -> [HostRefreshOutcome]? {
         let liveHosts = hosts.filter { !$0.isDemo }
         guard !liveHosts.isEmpty else { return [] }
         return await liveAdapter.cachedRefreshOutcomes(for: liveHosts)
     }
 
-    public func setOnLiveEvent(_ handler: (@Sendable () -> Void)?) async {
+    public func setOnLiveEvent(_ handler: (@Sendable (CompanionLiveChange) -> Void)?) async {
         await liveAdapter.setOnLiveEvent(handler)
     }
 

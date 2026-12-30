@@ -1,5 +1,13 @@
 import Foundation
 
+/// Keep message notifications scoped to their host and group. A resync covers
+/// gaps in the stream and must invalidate both the inbox and open conversation.
+public enum CompanionLiveChange: Sendable, Equatable {
+    case inbox
+    case messages(hostId: String, groupId: String)
+    case resync
+}
+
 /// 伴侣客户端底层传输错误模型（用于精确区分撤销、离线、权限不足与服务端拒绝）。
 public enum ClientCoreError: Error, LocalizedError, Sendable, Equatable {
     case hostUnreachable(String)
@@ -234,8 +242,11 @@ public protocol ClientCoreAdapter: Sendable {
     /// 从底层本地 SQLite 缓存无阻塞读取当前最新快照（用于 SSE 事件回流即时重投影）。
     func cachedRefreshOutcomes(for hosts: [HostRecord]) async -> [HostRefreshOutcome]?
 
+    /// Local, read-only history for the conversation the user just opened.
+    func cachedGroupMessages(host: HostRecord, groupId: String, limit: Int) async -> [ThreadMessage]
+
     /// 注册底层实时事件流（如 Rust `core.listen()`）更新回调。
-    func setOnLiveEvent(_ handler: (@Sendable () -> Void)?) async
+    func setOnLiveEvent(_ handler: (@Sendable (CompanionLiveChange) -> Void)?) async
 
     /// 启动/停止底层长连接同步（Rust 核心 SSE 实时流；纯 HTTP 适配器为空操作）。
     func startLiveSync() async
@@ -330,7 +341,8 @@ public extension ClientCoreAdapter {
     func loadManagedPendingActions(for hosts: [HostRecord]) async -> [OfflineAction]? { nil }
     func discardManagedAction(hostId: String, actionId: String) async -> Bool { false }
     func cachedRefreshOutcomes(for hosts: [HostRecord]) async -> [HostRefreshOutcome]? { nil }
-    func setOnLiveEvent(_ handler: (@Sendable () -> Void)?) async {}
+    func cachedGroupMessages(host: HostRecord, groupId: String, limit: Int) async -> [ThreadMessage] { [] }
+    func setOnLiveEvent(_ handler: (@Sendable (CompanionLiveChange) -> Void)?) async {}
     func loadManagedHosts() async -> [HostRecord]? { nil }
     func refreshManagedHosts(_ hosts: [HostRecord]) async -> [HostRefreshOutcome]? { nil }
     func startLiveSync() async {}

@@ -179,18 +179,21 @@ public protocol RustCoreBackend: Sendable {
     func setHostRelay(hostId: String, relayUrl: String?, relayAuthToken: String?) async throws
     func submit(hostId: String, command: RustActionCommand, idempotencyKey: String?) async throws -> RustActionSubmission
     func syncMessages(hostId: String, groupId: String, limit: UInt32) async throws -> [ThreadMessage]
+    func cachedMessages(hostId: String, groupId: String, limit: UInt32) throws -> [ThreadMessage]
     func markRead(hostId: String, groupId: String, eventId: String) async throws
     func cancelReplyRequest(hostId: String, groupId: String, sourceEventId: String) async throws
     func removeHost(hostId: String) async throws
     func registerPush(hostId: String, platform: PushPlatform, pushToken: String, sandbox: Bool) async throws
     func pendingActions(hostId: String) throws -> [OfflineAction]
     func discardAction(hostId: String, actionId: String) throws -> Bool
-    func startListening(onEvent: @escaping @Sendable () -> Void) -> Task<Void, Never>?
+    func startListening(onEvent: @escaping @Sendable (CompanionLiveChange) -> Void) -> Task<Void, Never>?
     func start() async throws
     func stop()
 }
 
 public extension RustCoreBackend {
+    func cachedMessages(hostId: String, groupId: String, limit: UInt32) throws -> [ThreadMessage] { [] }
+
     func pairWithRelayToken(
         baseUrl: String?,
         qrPayload: String,
@@ -210,7 +213,7 @@ public extension RustCoreBackend {
 
     func pendingActions(hostId: String) throws -> [OfflineAction] { [] }
     func discardAction(hostId: String, actionId: String) throws -> Bool { false }
-    func startListening(onEvent: @escaping @Sendable () -> Void) -> Task<Void, Never>? { nil }
+    func startListening(onEvent: @escaping @Sendable (CompanionLiveChange) -> Void) -> Task<Void, Never>? { nil }
     func cancelReplyRequest(hostId: String, groupId: String, sourceEventId: String) async throws {
         _ = hostId
         _ = groupId
@@ -235,7 +238,7 @@ public extension RustCoreBackend {
 public final class RustClientCoreAdapter: ClientCoreAdapter, @unchecked Sendable {
     private let backend: any RustCoreBackend
     private let stateLock = NSLock()
-    private var liveEventHandler: (@Sendable () -> Void)?
+    private var liveEventHandler: (@Sendable (CompanionLiveChange) -> Void)?
     private var listenTask: Task<Void, Never>?
 
     public init(backend: any RustCoreBackend) {
@@ -343,6 +346,10 @@ public final class RustClientCoreAdapter: ClientCoreAdapter, @unchecked Sendable
             ]),
             isQueued: result.state == .pending
         )
+    }
+
+    public func cachedGroupMessages(host: HostRecord, groupId: String, limit: Int) async -> [ThreadMessage] {
+        (try? backend.cachedMessages(hostId: host.hostId, groupId: groupId, limit: UInt32(max(1, min(limit, 50))))) ?? []
     }
 
     public func fetchGroupContext(
@@ -540,7 +547,7 @@ public final class RustClientCoreAdapter: ClientCoreAdapter, @unchecked Sendable
         return Self.makeRefreshOutcomes(requestedHosts: hosts, from: inbox)
     }
 
-    public func setOnLiveEvent(_ handler: (@Sendable () -> Void)?) async {
+    public func setOnLiveEvent(_ handler: (@Sendable (CompanionLiveChange) -> Void)?) async {
         let shouldRestart: Bool = stateLock.withLock {
             liveEventHandler = handler
             return listenTask != nil
@@ -566,7 +573,7 @@ public final class RustClientCoreAdapter: ClientCoreAdapter, @unchecked Sendable
     }
 
     private func restartListener() {
-        let (previous, handler): (Task<Void, Never>?, (@Sendable () -> Void)?) = stateLock.withLock {
+        let (previous, handler): (Task<Void, Never>?, (@Sendable (CompanionLiveChange) -> Void)?) = stateLock.withLock {
             let old = listenTask
             listenTask = nil
             return (old, liveEventHandler)
@@ -965,18 +972,19 @@ public final class LiveRustCoreBackend: RustCoreBackend, @unchecked Sendable {
         }
     }
 
+    private static func threadMessage(_ message: CcccClientCoreBindings.Message) -> ThreadMessage {
+        ThreadMessage(id: message.eventId, sender: message.by, isUser: message.by == "user",
+                      text: message.text, timestamp: message.ts)
+    }
+
+    public func cachedMessages(hostId: String, groupId: String, limit: UInt32) throws -> [ThreadMessage] {
+        try core.messages(hostId: hostId, groupId: groupId, limit: limit).map(Self.threadMessage)
+    }
+
     public func syncMessages(hostId: String, groupId: String, limit: UInt32) async throws -> [ThreadMessage] {
         do {
             let messages = try await core.syncMessages(hostId: hostId, groupId: groupId, limit: limit)
-            return messages.map { msg in
-                ThreadMessage(
-                    id: msg.eventId,
-                    sender: msg.by,
-                    isUser: msg.by == "user",
-                    text: msg.text,
-                    timestamp: msg.ts
-                )
-            }
+            return messages.map(Self.threadMessage)
         } catch {
             throw Self.mapError(error)
         }
@@ -1052,15 +1060,20 @@ public final class LiveRustCoreBackend: RustCoreBackend, @unchecked Sendable {
         }
     }
 
-    public func startListening(onEvent: @escaping @Sendable () -> Void) -> Task<Void, Never>? {
+    public func startListening(onEvent: @escaping @Sendable (CompanionLiveChange) -> Void) -> Task<Void, Never>? {
         let listener = core.listen()
         return Task.detached(priority: .utility) {
             while !Task.isCancelled {
-                guard (await listener.next()) != nil else {
-                    break
-                }
+                guard let change = await listener.next() else { break }
                 if Task.isCancelled { break }
-                onEvent()
+                switch change {
+                case let .messagesChanged(hostId, groupId):
+                    onEvent(.messages(hostId: hostId, groupId: groupId))
+                case .resync:
+                    onEvent(.resync)
+                default:
+                    onEvent(.inbox)
+                }
             }
         }
     }

@@ -43,6 +43,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
     let validHostIds: Set<String>
     let isInboxPresented: Bool
     let isInboxDocked: Bool
+    private var workspaceVisible: Bool { isInboxDocked || !isInboxPresented }
     let isKeyboardVisible: Bool
     let target: WebWorkspaceTarget?
     let overrideStyle: UIUserInterfaceStyle
@@ -147,6 +148,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             var needsReload = false
             /// 正在存画面，隐藏后会截到空白，存完再隐藏。
             var isCapturing = false
+            var pageVisible: Bool?
 
             init(host: HostRecord, webView: WKWebView) {
                 self.hostId = host.hostId
@@ -175,7 +177,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                 coordinator.captureActiveSnapshot()
             }
             observe(UIApplication.willEnterForegroundNotification) { coordinator in
-                guard let hostId = coordinator.currentActiveHostId,
+                guard coordinator.parent.workspaceVisible, let hostId = coordinator.currentActiveHostId,
                       let instance = coordinator.instances[hostId] else { return }
                 coordinator.reloadIfNeeded(instance)
             }
@@ -198,13 +200,14 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
 
         func applyState(from view: CompanionWebWorkspacePoolView) {
             // 同一页面写入 localStorage 不触发 storage 事件，打开收件箱或切走时读取最新偏好。
-            let openingInbox = view.isInboxPresented && !parent.isInboxPresented
+            let wasVisible = parent.workspaceVisible
             parent = view
-            if let currentActiveHostId,
-               openingInbox || currentActiveHostId != view.activeHost.hostId,
+            if wasVisible, let currentActiveHostId,
+               !view.workspaceVisible || currentActiveHostId != view.activeHost.hostId,
                let previous = instances[currentActiveHostId] {
                 syncArchivedGroups(from: previous)
                 captureSnapshot(of: previous)
+                setVisible(false, for: previous)
             }
 
             // 1. 清理已移除或吊销的主机实例
@@ -212,6 +215,8 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             for hostId in prunedIds {
                 teardownInstance(for: hostId)
             }
+            // Switching hosts in native Chet must not launch another WebKit page offscreen.
+            guard view.workspaceVisible else { return }
 
             // 2. 获取或创建当前活跃主机的独立 WKWebView，并按 LRU 淘汰超限旧实例
             let activeHost = view.activeHost
@@ -231,9 +236,10 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                 instance.webView.isHidden = hostId != activeHost.hostId && !instance.isCapturing
             }
             if didSwitchHost { containerView?.bringSubviewToFront(activeInstance.webView) }
+            setVisible(true, for: activeInstance)
             let destination = view.target.flatMap { $0.hostId == activeHost.hostId ? $0 : nil }
             let hasNewDestination = destination.map { $0.nonce != activeInstance.lastLoadedNonce } ?? false
-            if didSwitchHost, !hasNewDestination, UIApplication.shared.applicationState != .background {
+            if didSwitchHost || !wasVisible, !hasNewDestination, UIApplication.shared.applicationState != .background {
                 reloadIfNeeded(activeInstance)
             }
 
@@ -251,7 +257,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             }
 
             // 6. 切换主机后同步该实例的当前状态快照给 SwiftUI（异步避免 updateUIView 内同步改状态）
-            if didSwitchHost {
+            if didSwitchHost || !wasVisible {
                 publishSnapshot(of: activeInstance)
             }
 
@@ -644,6 +650,22 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
             instances.values.first { $0.webView === webView }
         }
 
+        /// SwiftUI slides the workspace out of view without hiding the document.
+        /// Keep the page alive but suspend its display-only polling.
+        private func setVisible(_ visible: Bool, for instance: HostedWebInstance) {
+            guard instance.pageVisible != visible,
+                  let url = instance.webView.url, instance.host.isSameOrigin(as: url) else { return }
+            instance.pageVisible = visible
+            instance.webView.evaluateJavaScript("""
+                (() => {
+                  const covered = \(visible ? "false" : "true");
+                  if (Boolean(window.__ccccWorkspaceCovered) === covered) return;
+                  window.__ccccWorkspaceCovered = covered;
+                  window.dispatchEvent(new Event("cccc:workspace-visibility"));
+                })()
+                """, completionHandler: nil)
+        }
+
         private func syncArchivedGroups(from instance: HostedWebInstance) {
             let webView = instance.webView
             guard let url = webView.url, instance.host.isSameOrigin(as: url) else { return }
@@ -829,7 +851,7 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
                 return
             }
             matched.needsReload = true
-            if matched.hostId == currentActiveHostId, UIApplication.shared.applicationState != .background {
+            if parent.workspaceVisible, matched.hostId == currentActiveHostId, UIApplication.shared.applicationState != .background {
                 reloadIfNeeded(matched)
             }
         }
@@ -837,6 +859,8 @@ struct CompanionWebWorkspacePoolView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if let matched = instance(for: webView) {
                 matched.lastErrorMessage = nil
+                matched.pageVisible = nil
+                setVisible(parent.workspaceVisible && matched.hostId == currentActiveHostId, for: matched)
                 scheduleFallback(for: matched, after: WebWorkspacePaintGate.finishFallback)
                 syncArchivedGroups(from: matched)
                 if matched.hostId == currentActiveHostId {

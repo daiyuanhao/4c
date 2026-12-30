@@ -169,7 +169,12 @@ public struct CompanionRootView: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(item: sheetItem($selectedGroupChat)) { group in
-            GroupChatSheet(group: group, store: store)
+            QuickGroupChat(initial: group, store: store) { destination in
+                guard let host = store.hosts.first(where: { $0.hostId == destination.hostId }),
+                      let url = host.webWorkspaceURL(groupId: destination.groupId) else { return }
+                selectedGroupChat = nil
+                switchWebHost(to: host, explicitURL: url)
+            }
                 .preferredColorScheme(appearance.resolvedColorScheme)
                 .environment(\.locale, store.resolvedLocale)
                 .presentationDetents([.large])
@@ -485,7 +490,11 @@ public struct CompanionRootView: View {
                     showDetail(row)
                 },
                 onSelectGroup: { group in
-                    openGroupConversation(group: group, eventId: nil)
+                    if !isDocked && store.canChat(in: group) {
+                        selectedGroupChat = group
+                    } else {
+                        openGroupConversation(group: group, eventId: nil)
+                    }
                 },
                 onOpenHosts: {
                     isShowingHosts = true

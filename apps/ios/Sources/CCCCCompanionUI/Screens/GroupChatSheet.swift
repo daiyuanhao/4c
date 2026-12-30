@@ -5,6 +5,30 @@ import SwiftUI
 import UIKit
 #endif
 
+/// Keep the sheet in place while changing groups. Only the conversation (and its
+/// draft, recipient and scroll position) changes identity.
+struct QuickGroupChat: View {
+    let initial: GroupSummary
+    let store: CompanionStore
+    let openWorkspace: (GroupSummary) -> Void
+    @State private var selection: GroupSummary?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let current = selection ?? initial
+        let web = store.hosts.contains { $0.hostId == current.hostId && $0.supportsWebWorkspace }
+        GroupChatSheet(
+            group: current, store: store,
+            onOpenWorkspace: web ? { openWorkspace(current) } : nil,
+            onSwitchGroup: { selection = $0 }
+        )
+        .id(current.id)
+        .onChange(of: store.hosts.contains { $0.hostId == current.hostId && !$0.isRevoked }) { _, valid in
+            if !valid { dismiss() }
+        }
+    }
+}
+
 /// 轻量群聊抽屉（Apple HIG 极简克制风格）：
 /// - 点击任意主机的工作组即可查看最近 ~24 条对话，并主动通过文字或语音向 `@foreman`、`@all` 或活跃成员发新指令；
 /// - 复用 `CompanionStore` 按群草稿持久防丢、按群收件人记忆、幂等离线队列与 Rust SSE 静默同步。
@@ -13,20 +37,25 @@ public struct GroupChatSheet: View {
     @Bindable var store: CompanionStore
     /// 非空时嵌在分栏右侧，由调用方负责收起。
     let onClose: (() -> Void)?
+    let onOpenWorkspace: (() -> Void)?
+    let onSwitchGroup: ((GroupSummary) -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft: ComposerDraft
     @State private var dictationPrefix: String = ""
     @State private var selectedRecipient: String
     @State private var isSending: Bool = false
-    @State private var suppressNextAutoRefresh: Bool = false
+    @State private var unsent: String?
     @State private var dictation = SpeechDictationService()
     @FocusState private var isComposerFocused: Bool
 
-    public init(group: GroupSummary, store: CompanionStore, onClose: (() -> Void)? = nil) {
+    public init(group: GroupSummary, store: CompanionStore, onClose: (() -> Void)? = nil,
+                onOpenWorkspace: (() -> Void)? = nil, onSwitchGroup: ((GroupSummary) -> Void)? = nil) {
         self.group = group
         self.store = store
         self.onClose = onClose
+        self.onOpenWorkspace = onOpenWorkspace
+        self.onSwitchGroup = onSwitchGroup
         let draftKey = CompanionStore.groupChatDraftKey(hostId: group.hostId, groupId: group.groupId)
         self._draft = State(initialValue: ComposerDraft(store.draft(for: draftKey)))
         self._selectedRecipient = State(
@@ -82,7 +111,7 @@ public struct GroupChatSheet: View {
 
                     Divider().overlay(CompanionTheme.hairline)
 
-                    composerBar
+                    if store.canChat(in: group) { composerBar }
                 }
 
                 if let banner = store.banner {
@@ -108,15 +137,37 @@ public struct GroupChatSheet: View {
                     }
                 }
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(group.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CompanionTheme.inkPrimary)
-                            .lineLimit(1)
-                        Text(subtitleText)
-                            .font(.caption2)
-                            .foregroundStyle(CompanionTheme.inkTertiary)
-                            .lineLimit(1)
+                    if let onSwitchGroup {
+                        Menu {
+                            ForEach(store.filteredGroups.filter { $0.hostId == group.hostId && store.canChat(in: $0) }) { option in
+                                Button {
+                                    guard option.id != group.id else { return }
+                                    dictation.stop()
+                                    store.flushDrafts()
+                                    onSwitchGroup(option)
+                                } label: {
+                                    if option.id == group.id {
+                                        Label(option.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.title)
+                                    }
+                                }
+                            }
+                        } label: { titleView }
+                        .disabled(isSending)
+                    } else {
+                        titleView
+                    }
+                }
+                if let onOpenWorkspace {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            dictation.stop()
+                            store.flushDrafts()
+                            onOpenWorkspace()
+                        } label: {
+                            Label(L10n.t("web.workspace_tab"), systemImage: "safari")
+                        }
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -145,32 +196,27 @@ public struct GroupChatSheet: View {
             .onChange(of: selectedRecipient) { _, newValue in
                 store.saveLastRecipient(newValue, forHostId: group.hostId, groupId: group.groupId)
             }
-            .onChange(of: store.lastUpdatedAt) { _, _ in
-                if suppressNextAutoRefresh {
-                    suppressNextAutoRefresh = false
-                    return
-                }
-                Task {
-                    await store.loadGroupContextIfNeeded(
-                        hostId: group.hostId,
-                        groupId: group.groupId,
-                        limit: 24,
-                        force: true,
-                        silent: true
-                    )
-                }
-            }
             .onDisappear {
+                store.closeGroupChat(group)
                 dictation.stop()
             }
-            .task {
-                await store.loadGroupContextIfNeeded(
-                    hostId: group.hostId,
-                    groupId: group.groupId,
-                    limit: 24,
-                    force: true
-                )
+            .task(id: group.id) { await store.openGroupChat(group) }
+        }
+    }
+
+    private var titleView: some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 4) {
+                Text(group.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if onSwitchGroup != nil {
+                    Image(systemName: "chevron.down").font(.caption2.weight(.medium))
+                }
             }
+            .foregroundStyle(CompanionTheme.inkPrimary)
+            Text(subtitleText)
+                .font(.caption2)
+                .foregroundStyle(CompanionTheme.inkTertiary)
+                .lineLimit(1)
         }
     }
 
@@ -317,6 +363,18 @@ public struct GroupChatSheet: View {
 
     private var composerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let unsent {
+                Button {
+                    #if os(iOS)
+                    UIPasteboard.general.string = unsent
+                    #endif
+                    self.unsent = nil
+                    store.showBanner(L10n.t("chat.copied"), tone: .success)
+                } label: {
+                    Label(L10n.t("chat.copy_unsent"), systemImage: "doc.on.doc")
+                        .font(.caption)
+                }
+            }
             if let error = dictation.errorMessage {
                 Text(error)
                     .font(.caption2)
@@ -448,27 +506,25 @@ public struct GroupChatSheet: View {
 
     private func sendCurrentMessage() {
         guard let text = normalizedTextOrNil, !isSending else { return }
+        let recipient = selectedRecipient
         dictation.stop()
         isSending = true
-        suppressNextAutoRefresh = true
-        CompanionHaptics.success()
+        draft.value = ""
+        dictationPrefix = ""
+        CompanionHaptics.lightImpact()
         Task {
             defer { isSending = false }
             let accepted = await store.sendGroupMessage(
                 hostId: group.hostId,
                 groupId: group.groupId,
-                recipient: selectedRecipient,
+                recipient: recipient,
                 text: text
             )
-            if accepted {
-                if draft.trimmed == text {
-                    draft.value = ""
-                    dictationPrefix = ""
-                } else {
-                    store.editDraft(draft.value, for: draftKey)
-                }
+            guard !accepted, store.canChat(in: group) else { return }
+            if draft.value.isEmpty {
+                draft.value = text
             } else {
-                suppressNextAutoRefresh = false
+                unsent = text
             }
         }
     }

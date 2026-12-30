@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerGroupMentionToken } from "../../hooks/composerGroupMentions";
 import { useGroupStore, useUIStore } from "../../stores";
+import { WORKSPACE_VISIBILITY, workspaceCovered } from "../../utils/workspaceVisibility";
 import {
   CHET_ID_CONFLICT,
   chetSubmissionRefused,
@@ -531,12 +532,13 @@ export function useChetConversation({
     if (!polling) return undefined;
     let cancelled = false;
     let timer = 0;
+    const paused = () => workspaceCovered() && !followingRef.current;
     const schedule = (delay: number) => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(run, delay);
+      if (!paused()) timer = window.setTimeout(run, delay);
     };
     const run = async () => {
-      if (document.visibilityState === "visible") await tick();
+      if (!paused() && document.visibilityState === "visible") await tick();
       if (cancelled) return;
       // Busy work is read more often; the pace changes at the next read, not by restarting.
       schedule(
@@ -550,10 +552,15 @@ export function useChetConversation({
       );
     };
     readSoonRef.current = () => schedule(0);
+    const visibilityChanged = () => {
+      if (!workspaceCovered() || paused()) schedule(0);
+    };
+    window.addEventListener(WORKSPACE_VISIBILITY, visibilityChanged);
     // Opening reads at once.
     schedule(open ? 0 : CLOSED_POLL_MS);
     return () => {
       cancelled = true;
+      window.removeEventListener(WORKSPACE_VISIBILITY, visibilityChanged);
       window.clearTimeout(timer);
       readSoonRef.current = null;
     };
