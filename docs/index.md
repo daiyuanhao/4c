@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: 4C v0.5.5
+  name: 4C v0.5.7
   text: One chat for your coding agents
   tagline: Ask Codex to fix a bug and Claude Code to review it. See who’s working on each task and when someone needs your input.
   actions:
@@ -10,10 +10,10 @@ hero:
       link: /guide/getting-started/#website-installer-recommended
     - theme: alt
       text: Download Mac DMG
-      link: https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg
+      link: https://github.com/dweb-channel/4c/releases/download/v0.5.7/4C_0.5.7_aarch64.dmg
     - theme: alt
       text: What’s new
-      link: /release/v0.5.5_release_notes
+      link: /release/v0.5.7_release_notes
 ---
 
 <script setup>
@@ -25,8 +25,8 @@ import sharedContext from '../screenshots/shared-context.webp'
 </script>
 
 <div class="mac-download">
-  <span>Mac desktop v0.5.5 · Apple Silicon · macOS 13+</span>
-  <span>Signed and notarized · <a href="./guide/getting-started/#mac-desktop">Mac setup</a> · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg.sha256">SHA-256</a></span>
+  <span>Mac desktop v0.5.7 · Apple Silicon · macOS 13+</span>
+  <span>Signed and notarized · <a href="./guide/getting-started/#mac-desktop">Mac setup</a> · <a href="https://github.com/dweb-channel/4c/releases/download/v0.5.7/4C_0.5.7_aarch64.dmg.sha256">SHA-256</a></span>
 </div>
 
 <figure class="home-screens">
@@ -39,13 +39,13 @@ import sharedContext from '../screenshots/shared-context.webp'
   <figcaption>iPhone Duo — split-view approvals unfolded, quick triage folded.</figcaption>
 </figure>
 
-## What’s new in 4C v0.5.5
+## What’s new in 4C v0.5.7
 
-- **Dramatically lower daemon memory.** Shared-workspace history compaction and bounded merge caches cut steady-state daemon memory on large shared folders by ~79%.
-- **Chets in Groups & per-session models.** Add Chets as regular Group members with delivery caps, pick models per Chet session or in the editor, and confirm Claude Code folder trust in place.
-- **Steadier, cleaner chat.** Eliminates send-time scroll jitter, unifies timeline folding across sources, refines mobile layouts, and brings Bloub plush avatars across Web and Mac.
+- **Group message clones & per-clone Chet runtimes.** Fork any Group message into a private 1v1 clone tab, and switch installed Runtimes or Profiles independently on each Chet clone.
+- **Crisp architectural-white light theme & bilingual Mac desktop.** Pure white reading canvas, neutral grey bubbles, Bloub plush avatars for Chet Group members, signed Mac microphone access for Realtime voice, and automatic English/Chinese Mac menus.
+- **Higher reliability & speed.** Long-turn ACP cancellation recovery (#36), dynamic Claude Code model & effort listing, topic-based folded chatter with progressive expansion, lower daemon CPU churn, and faster Web Group switching.
 
-[Read the v0.5.5 release notes](/release/v0.5.5_release_notes) · [Update an existing installation](/guide/getting-started/#update-the-cli-and-web-ui)
+[Read the v0.5.7 release notes](/release/v0.5.7_release_notes) · [Update an existing installation](/guide/getting-started/#update-the-cli-and-web-ui)
 
 ## Start a project
 

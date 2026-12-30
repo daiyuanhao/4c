@@ -13,7 +13,7 @@
 
 Ask Codex to fix a bug, have Claude Code review the diff, and answer both from your phone. 4C keeps the conversation, tasks and decisions on your own host.
 
-**[Download for Mac · v0.5.5][dmg]** · [SHA-256][sum]<br>
+**[Download for Mac · v0.5.7][dmg]** · [SHA-256][sum]<br>
 Apple Silicon · macOS 13+ · Developer ID signed · Apple notarized
 
 [CLI & Web UI](#cli-and-web-ui) · [All downloads][all] · [Docs][docs]
@@ -193,8 +193,8 @@ For Docker, run `docker compose up -d` from [docker/](docker/). The [Python, Typ
 
 [Report an issue][issues] · [Contribute](CONTRIBUTING.md) · [Discord][discord] · [Telegram][telegram] · [Apache 2.0](LICENSE)
 
-[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg
-[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg.sha256
+[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.7/4C_0.5.7_aarch64.dmg
+[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.7/4C_0.5.7_aarch64.dmg.sha256
 [all]: https://github.com/dweb-channel/4c/releases/latest
 [docs]: https://dweb-channel.github.io/4c/
 [mac-guide]: https://github.com/dweb-channel/4c/tree/main/apps/mac-tauri
@@ -211,7 +211,7 @@ For Docker, run `docker compose up -d` from [docker/](docker/). The [Python, Typ
 [mcp]: https://dweb-channel.github.io/4c/reference/cli#mcp-commands
 [arch]: https://dweb-channel.github.io/4c/reference/architecture
 [faq]: https://dweb-channel.github.io/4c/guide/faq
-[notes]: https://dweb-channel.github.io/4c/release/v0.5.5_release_notes
+[notes]: https://dweb-channel.github.io/4c/release/v0.5.7_release_notes
 [sdk]: https://github.com/ChesterRa/cccc-sdk
 [integration]: https://dweb-channel.github.io/4c/sdk/
 [issues]: https://github.com/dweb-channel/4c/issues

@@ -13,7 +13,7 @@
 
 让 Codex 修复问题，Claude Code 审查改动。需要你决定时，手机上就能答复。对话和任务记录保存在你的电脑上。
 
-**[下载 Mac 版 · v0.5.5][dmg]** · [SHA-256 校验][sum]<br>
+**[下载 Mac 版 · v0.5.7][dmg]** · [SHA-256 校验][sum]<br>
 Apple 芯片 · macOS 13+ · 已签名并通过 Apple 公证
 
 [命令行和网页端](#命令行和网页端) · [全部下载][all] · [使用文档][docs]
@@ -193,8 +193,8 @@ cd 4c
 
 [问题反馈][issues] · [参与贡献](CONTRIBUTING.md) · [Discord][discord] · [Telegram][telegram] · [Apache 2.0](LICENSE)
 
-[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg
-[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg.sha256
+[dmg]: https://github.com/dweb-channel/4c/releases/download/v0.5.7/4C_0.5.7_aarch64.dmg
+[sum]: https://github.com/dweb-channel/4c/releases/download/v0.5.7/4C_0.5.7_aarch64.dmg.sha256
 [all]: https://github.com/dweb-channel/4c/releases/latest
 [docs]: https://dweb-channel.github.io/4c/
 [mac-guide]: https://github.com/dweb-channel/4c/tree/main/apps/mac-tauri
@@ -211,7 +211,7 @@ cd 4c
 [mcp]: https://dweb-channel.github.io/4c/reference/cli#mcp-commands
 [arch]: https://dweb-channel.github.io/4c/reference/architecture
 [faq]: https://dweb-channel.github.io/4c/guide/faq
-[notes]: https://dweb-channel.github.io/4c/release/v0.5.5_release_notes
+[notes]: https://dweb-channel.github.io/4c/release/v0.5.7_release_notes
 [sdk]: https://github.com/ChesterRa/cccc-sdk
 [integration]: https://dweb-channel.github.io/4c/sdk/
 [issues]: https://github.com/dweb-channel/4c/issues
