@@ -104,7 +104,10 @@ struct NativeMessageTimeline: UIViewRepresentable {
 
         @ViewBuilder private func content(_ id: String) -> some View {
             if id == earlierID {
-                Button { Task { await self.parent.store.earlier() } } label: {
+                Button {
+                    self.stopFollowing()
+                    Task { await self.parent.store.earlier() }
+                } label: {
                     if parent.loadingEarlier { ProgressView() }
                     else { Label(chatText("chat.earlier"), systemImage: "chevron.up") }
                 }
@@ -167,6 +170,11 @@ struct NativeMessageTimeline: UIViewRepresentable {
             }
             guard old != ids || !changed.isEmpty || command != nil else { return }
             let topChanged = old.first(where: { $0 != earlierID }) != ids.first(where: { $0 != earlierID })
+            // A tap on "earlier" or an accessibility scroll may not start a pan
+            // gesture. Do not let a delayed row resize pull that reader to the tail.
+            if next.loadingEarlier || (topChanged && anchor != nil && old.last == ids.last) {
+                following = false
+            }
             let follow = command == nil && following && !topChanged && !list.isTracking
             items = newItems
             opened = nowOpen
@@ -182,7 +190,7 @@ struct NativeMessageTimeline: UIViewRepresentable {
             UIView.performWithoutAnimation {
                 source.apply(snapshot, animatingDifferences: false)
                 list.layoutIfNeeded()
-                if !list.isDragging && !list.isDecelerating {
+                if topChanged || (!list.isDragging && !list.isDecelerating) {
                     position(command, follow: follow, anchor: anchor, in: list)
                 }
             }
@@ -217,9 +225,25 @@ struct NativeMessageTimeline: UIViewRepresentable {
             }
         }
 
+        private func stopFollowing() {
+            revision += 1
+            restoring = false
+            following = false
+            if parent.store.atBottom { parent.store.atBottom = false }
+        }
+
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             didScroll = true
-            following = false
+            stopFollowing()
+        }
+
+        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+            stopFollowing()
+            return true
+        }
+
+        func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+            stopFollowing()
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
