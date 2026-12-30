@@ -177,11 +177,21 @@ private struct NativeAvatarImageDataLoaderKey: EnvironmentKey {
     static let defaultValue: NativeAvatarImageDataLoader? = nil
 }
 
+private struct NativeAvatarCacheScopeKey: EnvironmentKey {
+    static let defaultValue: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000") ?? UUID()
+}
+
 public extension EnvironmentValues {
     /// 供 `NativeActorAvatar` 加载私有主机自定义头像的单通道数据加载器。
     var nativeAvatarImageDataLoader: NativeAvatarImageDataLoader? {
         get { self[NativeAvatarImageDataLoaderKey.self] }
         set { self[NativeAvatarImageDataLoaderKey.self] = newValue }
+    }
+
+    /// 头像内存缓存隔离域（根视图在登出、切换登录身份或变更主机列表时刷新此 UUID，杜绝同路径命中旧身份缓存）。
+    var nativeAvatarCacheScope: UUID {
+        get { self[NativeAvatarCacheScopeKey.self] }
+        set { self[NativeAvatarCacheScopeKey.self] = newValue }
     }
 }
 
@@ -196,8 +206,15 @@ public struct NativeActorAvatar: View {
     public let imageDataLoader: NativeAvatarImageDataLoader?
 
     @Environment(\.nativeAvatarImageDataLoader) private var envImageDataLoader
+    @Environment(\.nativeAvatarCacheScope) private var avatarCacheScope
     @State private var loadedRemoteImage: NativePlatformImage?
     @State private var failedRemoteURL: URL?
+
+    /// 主动清空所有已解码的远程头像内存缓存（可在登出或移除主机时按需调用）。
+    @MainActor
+    public static func clearImageCache() {
+        NativeAvatarImageCache.shared.clearAll()
+    }
 
     public init(
         spec: NativeActorAvatarSpec,
@@ -282,7 +299,7 @@ public struct NativeActorAvatar: View {
 
     private var remoteTaskKey: String {
         guard let url = remoteURL else { return "" }
-        return "\(url.absoluteString)|\(spec.authToken?.hashValue ?? 0)"
+        return "\(avatarCacheScope.uuidString)|\(url.absoluteString)|\(spec.authToken?.hashValue ?? 0)"
     }
 
     @ViewBuilder
@@ -399,12 +416,15 @@ public struct NativeActorAvatar: View {
             return
         }
         let maxPixels = max(96, Int((size * 3.0).rounded()))
-        let cacheKey = "\(url.absoluteString)#\(maxPixels)"
+        let cacheKey = "\(avatarCacheScope.uuidString)|\(url.absoluteString)#\(maxPixels)"
         if let cached = NativeAvatarImageCache.shared.image(forKey: cacheKey) {
             loadedRemoteImage = cached
             failedRemoteURL = nil
             return
         }
+        // scope 或 URL 变化时立刻清掉旧身份展示态，避免加载期间闪现上一身份头像
+        loadedRemoteImage = nil
+        failedRemoteURL = nil
 
         let activeLoader = imageDataLoader ?? envImageDataLoader
         let authToken = spec.authToken?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -827,6 +847,14 @@ private final class NativeAvatarImageCache {
 
     func store(_ image: NativePlatformImage, forKey key: String, cost: Int) {
         cache.setObject(image.raw, forKey: key as NSString, cost: max(1, cost))
+    }
+
+    func clearAll() {
+        cache.removeAllObjects()
+        for task in inFlight.values {
+            task.cancel()
+        }
+        inFlight.removeAll()
     }
 
     /// 合并同一头像 URL 的并发请求，并将下载与 ImageIO 降采样放在后台线程执行，零阻塞主线程滚动。
