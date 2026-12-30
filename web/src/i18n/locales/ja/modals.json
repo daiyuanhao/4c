@@ -1008,6 +1008,7 @@
     }
   },
   "chet": {
+    "avatarColor": "アバターの色",
     "subtitle": "グローバルアシスタント",
     "open": "Chet を開く",
     "unread": "新着あり",

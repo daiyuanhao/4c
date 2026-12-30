@@ -39,7 +39,7 @@ import {
 import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetEditDialog } from "./ChetEditDialog";
 import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./ChetPersonalDialog";
-import { ChetHead } from "./ChetHead";
+import { ChetCoatPicker } from "./ChetCoatPicker";
 import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
 import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
@@ -568,11 +568,10 @@ export function ChetWorkspace({
               <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
               {voiceMenuKey}
               {!(isSmallScreen && showSessionTabs && !mobileMultiSessionStrip) ? (
-                <ChetHead
-                  size={isSmallScreen ? 18 : 24}
+                <ChetCoatPicker
+                  size={isSmallScreen ? 22 : 28}
                   state={headerAvatarBehavior.state}
                   working={headerAvatarBehavior.working}
-                  className="shrink-0 max-[350px]:hidden"
                 />
               ) : null}
               {showSessionTabs && !mobileMultiSessionStrip ? (

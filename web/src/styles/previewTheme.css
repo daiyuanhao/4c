@@ -1212,15 +1212,6 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
-:root[data-ui-style="preview"].dark [data-chet-dock-entry] .chet-head {
-  fill: rgba(228, 228, 231, 0.72) !important;
-  transition: fill var(--motion-duration-fast);
-}
-
-:root[data-ui-style="preview"].dark [data-chet-dock-entry]:hover .chet-head {
-  fill: rgba(228, 228, 231, 0.92) !important;
-}
-
 /* 收紧实时态行头与状态行的垂直间距，使头像/成员名与下方状态自然聚拢，无松散断层 */
 :root[data-ui-style="preview"] .lcd-row[data-inline-live-actor] {
   gap: 0.125rem;

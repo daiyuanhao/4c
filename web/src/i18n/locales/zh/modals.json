@@ -1008,6 +1008,7 @@
     }
   },
   "chet": {
+    "avatarColor": "角色颜色",
     "subtitle": "全局助手",
     "open": "打开 Chet",
     "unread": "有新动态",

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   ActionId,
   AvatarHandle,
@@ -8,6 +8,8 @@ import type {
   StateId,
 } from "@meowsora/bloub-react";
 import { useLiveVoiceAudioLevel } from "../codexVoice/voiceAudioMeter";
+import coatsUrl from "./bloub-coats.webp";
+import { chetCoats, useChetCoat, type Coat } from "./chetCoat";
 import { classNames } from "../../utils/classNames";
 
 export type ChetHeadVariant = "vector" | "plush";
@@ -19,23 +21,17 @@ const LazyBloubBot = lazy(() =>
 /** 轻点大号毛绒球时循环播放的轻量互动手势（拖拽梳毛不触发）。 */
 const PLAYFUL_TAP_GESTURES: readonly ActionId[] = ["wink", "hop", "nod", "tilt", "glance"];
 
-// 64×64 逻辑画布上构造与 Bloub Circle 1:1 呼应的平滑圆脸竖胶囊双眸（evenodd 镂空，无 mask ID 冲突）。
+// Screen-space eyes stay legible at the smallest timeline size.
 const VIEWBOX_SIZE = 64;
-const CENTER = 32;
-const DISC_RADIUS = 29;
-const EYE_LEFT_CX = 24.5;
-const EYE_RIGHT_CX = 39.5;
-const EYE_CY = 30.5;
-const EYE_W = 6.2;
-const EYE_H = 14.2;
+const EYE_LEFT_CX = 22.6;
+const EYE_RIGHT_CX = 39.2;
+const EYE_CY = 31.4;
+const EYE_W = 6.8;
+const EYE_H = 14.4;
 const EYE_SHUT_W = 7.4;
 const EYE_SHUT_H = 2.6;
 const GLANCE_SHIFT = 4.2;
 
-/** 顺时针外圆路径。 */
-const OUTER_DISC_PATH = `M${CENTER} ${CENTER - DISC_RADIUS}A${DISC_RADIUS} ${DISC_RADIUS} 0 1 1 ${CENTER} ${CENTER + DISC_RADIUS}A${DISC_RADIUS} ${DISC_RADIUS} 0 1 1 ${CENTER} ${CENTER - DISC_RADIUS}Z`;
-
-/** 圆角胶囊路径（与外圆配合 fillRule="evenodd" 透明挖空眼睛）。 */
 function pillHolePath(cx: number, cy: number, width: number, height: number): string {
   const rx = Math.min(width, height) / 2;
   const x0 = +(cx - width / 2).toFixed(2);
@@ -71,7 +67,7 @@ function buildFacePath({
   const rightEye = rightShut
     ? pillHolePath(EYE_RIGHT_CX + dx, EYE_CY + 1.4, EYE_SHUT_W, EYE_SHUT_H)
     : pillHolePath(EYE_RIGHT_CX + dx, EYE_CY + dy, EYE_W, EYE_H);
-  return `${OUTER_DISC_PATH}${leftEye}${rightEye}`;
+  return `${leftEye}${rightEye}`;
 }
 
 const SMOOTH_FRAMES = [
@@ -181,20 +177,22 @@ function usePrefersReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
 }
 
-function VectorChetHead({
+function Portrait({
   size,
   working,
-  isDark,
+  coat,
   state,
   className,
 }: {
   size: number;
   working: boolean;
-  isDark: boolean;
-  state?: StateId;
+  coat: Coat;
+  state: StateId;
   className?: string;
 }) {
-  const gradId = useId();
+  const index = chetCoats.findIndex(([name]) => name === coat);
+  const tile = 72;
+  const inset = (VIEWBOX_SIZE - tile) / 2;
   return (
     <svg
       viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
@@ -204,44 +202,35 @@ function VectorChetHead({
       focusable="false"
       className={classNames("chet-head flex-none", className)}
       data-chet-head={working ? "working" : "idle"}
-      data-chet-state={state ?? (working ? "work" : "idle")}
-      data-chet-variant="vector"
+      data-chet-state={state}
+      data-chet-variant="portrait"
+      data-chet-coat={coat}
+      overflow="hidden"
     >
-      <defs>
-        {/* 模拟左上柔和球面高光与边缘暗部收光，使小尺寸矢量头像同样具备立体球体感 */}
-        <radialGradient id={gradId} cx="36%" cy="30%" r="72%" fx="34%" fy="26%">
-          {isDark ? (
-            <>
-              <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="58%" stopColor="#ececf0" />
-              <stop offset="100%" stopColor="#b8b8c2" />
-            </>
-          ) : (
-            <>
-              <stop offset="0%" stopColor="#43434a" />
-              <stop offset="52%" stopColor="#1e1e22" />
-              <stop offset="100%" stopColor="#0d0d0f" />
-            </>
-          )}
-        </radialGradient>
-      </defs>
+      <image
+        href={coatsUrl}
+        width={tile * 4}
+        height={tile * 3}
+        x={inset - (index % 4) * tile}
+        y={inset - Math.floor(index / 4) * tile}
+      />
       {SMOOTH_FRAMES.map((frame) => (
-        <g key={frame.name} data-frame={frame.name}>
-          <path d={frame.d} fill={`url(#${gradId})`} fillRule="evenodd" />
+        <g
+          key={frame.name}
+          data-frame={frame.name}
+          opacity={frame.name === (state === "sleep" ? "blink" : "rest") ? 1 : 0}
+        >
+          <path d={frame.d} fill={coat === "ink" ? "#000" : "#fff"} transform="rotate(-4 32 32)" />
         </g>
       ))}
     </svg>
   );
 }
 
-/**
- * Chet 角色头像：
- * - `variant="plush"`：仅用于大/中主舞台（如 120px 空态与 52px 语音通话卡，全场上限 1–2 个 WebGL2 实例，
- *   避免 WKWebView / Safari 上下文回收），支持实时音频电平声画同步、眼神跟随、拖拽梳毛与点击手势；
- * - `variant="vector"`（默认，用于侧栏/顶栏/实时行/历史消息小头像及无 WebGL2 降级）：
- *   1:1 造型匹配的立体球面矢量 SVG，0 GPU 开销且支持工作眨眼/张望与 sleep 闭眼状态。
- */
+// Small portraits and the WebGL fallback share a single texture. Only the
+// interactive mascot and the in-call avatar need a live Bloub renderer.
 export function ChetHead({
+  chetId,
   size,
   working = false,
   state,
@@ -257,6 +246,7 @@ export function ChetHead({
   className,
 }: {
   size: number;
+  chetId?: string;
   working?: boolean;
   state?: StateId;
   expression?: ExpressionId;
@@ -275,6 +265,7 @@ export function ChetHead({
   interactive?: boolean;
   className?: string;
 }) {
+  const [coat] = useChetCoat(chetId);
   const isDark = useDocumentDarkMode();
   const reducedMotion = usePrefersReducedMotion();
   const [renderFailed, setRenderFailed] = useState(false);
@@ -303,10 +294,10 @@ export function ChetHead({
 
   if (!canUsePlush) {
     return (
-      <VectorChetHead
+      <Portrait
         size={size}
         working={working}
-        isDark={isDark}
+        coat={coat}
         state={resolvedState}
         className={className}
       />
@@ -336,6 +327,7 @@ export function ChetHead({
       data-chet-head={working ? "working" : "idle"}
       data-chet-state={resolvedState}
       data-chet-variant="plush"
+      data-chet-coat={coat}
       onPointerDown={
         interactive
           ? (event) => {
@@ -396,10 +388,10 @@ export function ChetHead({
       ) : null}
       <Suspense
         fallback={
-          <VectorChetHead
+          <Portrait
             size={size}
             working={working}
-            isDark={isDark}
+            coat={coat}
             state={resolvedState}
             className="h-full w-full"
           />
@@ -409,8 +401,8 @@ export function ChetHead({
           ref={botRef}
           shape="circle"
           material={material}
-          color="ink"
-          theme={isDark ? "dark" : "light"}
+          color={coat === "black" ? "ink" : coat}
+          theme={coat === "black" ? "light" : "dark"}
           state={resolvedState}
           expression={expression}
           level={effectiveLevel}
