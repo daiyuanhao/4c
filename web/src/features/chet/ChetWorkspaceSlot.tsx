@@ -175,7 +175,6 @@ export function ChetWorkspaceSlot({
           status={chet.status}
           onActiveChange={onSettingsActiveChange}
           onClose={() => setEditing(false)}
-          onDeleted={() => setEditing(false)}
         />
       </Suspense>
     );

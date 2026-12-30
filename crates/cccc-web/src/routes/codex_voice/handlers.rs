@@ -21,7 +21,9 @@ mod attach_deadline;
 pub(super) mod notifications;
 mod settings;
 pub(in crate::routes) use settings::parse_analyst_settings;
-pub(super) use settings::{analyst_settings, restart_chet, update_analyst_settings};
+pub(super) use settings::{
+    analyst_settings, dismiss_settings_confirmation, restart_chet, update_analyst_settings,
+};
 
 pub(super) async fn structured_control(
     State(state): State<AppState>,

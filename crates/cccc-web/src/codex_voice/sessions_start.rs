@@ -1154,7 +1154,9 @@ impl CodexVoiceSessions {
         &self,
         generation: &str,
     ) -> Option<super::ChetConfirmationTerminal> {
-        self.chet_confirmation.terminal(generation)
+        self.chet_confirmation
+            .terminal(generation)
+            .or_else(|| self.settings_confirmation.terminal(generation))
     }
 
     /// The running Chet's generation, `Ok(None)` when none runs, or `Err`

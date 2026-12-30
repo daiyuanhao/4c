@@ -24,11 +24,6 @@ export function useChetSession({
   const { owned: controllerOwned } = controller;
   const isWebAdmin = useUIStore((state) => state.isWebAdmin);
   const webReadOnly = useUIStore((state) => state.webReadOnly);
-  const analystSettings = useCodexVoiceAnalystSettings(
-    enabled && ((open && !webReadOnly && isWebAdmin !== false) || analystSettingsActive),
-    controller,
-    further,
-  );
   // Only a confirmed administrator's page reads Chet's history in the background; any other
   // page would be refused each time.
   const chet = useChetConversation({
@@ -39,6 +34,12 @@ export function useChetSession({
     // The first send can start the shared Analyst; read it so its status shows.
     onRegistered: () => void controller.refresh(false),
   });
+  const analystSettings = useCodexVoiceAnalystSettings(
+    enabled && ((open && !webReadOnly && isWebAdmin !== false) || analystSettingsActive),
+    controller,
+    further,
+    chet.refreshAfterSettings,
+  );
   // Chet 默认开启：本页一拿到「从未启动」的状态就启动一次（失败不重试）；用户手动停止的不碰。
   // 用户另外新建的 Chet 等打开时才启动，免得一打开网页就把它们全部拉起。
   // 管理员页面在后台也读状态，所以不用先打开 Chet；其他页面在打开 Chet 时才读到。

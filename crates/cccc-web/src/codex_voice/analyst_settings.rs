@@ -4,6 +4,20 @@ use cccc_contracts::AgentRuntimeSettings;
 use cccc_daemon::experimental_codex_voice::LiveSwitch;
 use std::collections::BTreeMap;
 
+/// Expose only a bounded reason and the terminal identity, never the rejected
+/// launch command, environment or raw provider error.
+#[derive(Debug)]
+pub(crate) struct ClaudeReview {
+    pub generation: Option<String>,
+    pub untrusted: bool,
+}
+
+impl std::fmt::Display for ClaudeReview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Review Claude Code’s prompt before retrying this change")
+    }
+}
+
 enum AnalystChange {
     Save {
         settings: AgentRuntimeSettings,
@@ -42,6 +56,60 @@ pub(super) async fn preflight(
 }
 
 impl CodexVoiceSessions {
+    pub(crate) fn dismiss_settings_confirmation(&self, generation: &str) -> bool {
+        self.settings_confirmation.close_matching(generation)
+    }
+
+    // Called only after the old launch and its receipt have been restored.
+    // Reuse Claude's own interactive prompt. The user must explicitly retry
+    // the change, which runs the ordinary launch and trust checks again.
+    pub(super) fn review_replacement(
+        &self,
+        error: anyhow::Error,
+        workdir: &std::path::Path,
+    ) -> anyhow::Error {
+        use cccc_daemon::experimental_codex_voice::{
+            claude_confirmation_command, untrusted_claude_workspace,
+        };
+        use cccc_daemon::session_owner::chet::LaunchRejection;
+        // The owner may reject the workspace without a local interactive launch
+        // (for example, when it cannot reconstruct the submitted profile).
+        let refusal = error.chain().find_map(|cause| {
+            match cause.downcast_ref::<LaunchRejection>() {
+                Some(LaunchRejection::UntrustedWorkspace(_)) => return Some(true),
+                Some(LaunchRejection::ClaudeDisclaimer) => return Some(false),
+                _ => {}
+            }
+            let io = cause.downcast_ref::<std::io::Error>()?;
+            if untrusted_claude_workspace(io).is_some() {
+                Some(true)
+            } else {
+                claude_confirmation_command(io).map(|_| false)
+            }
+        });
+        let Some(untrusted) = refusal else {
+            return error;
+        };
+        let generation = if self.settings_confirmation.open_for(&error, workdir) {
+            self.settings_confirmation.generation()
+        } else {
+            None
+        };
+        if let Some(id) = generation.clone() {
+            let slot = Arc::downgrade(&self.settings_confirmation);
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                if let Some(slot) = slot.upgrade() {
+                    slot.close_matching(&id);
+                }
+            });
+        }
+        error.context(ClaudeReview {
+            generation,
+            untrusted,
+        })
+    }
+
     pub(crate) async fn restart_analyst(
         &self,
         home: &HomeLayout,
@@ -215,6 +283,8 @@ impl CodexVoiceSessions {
             );
         }
 
+        // Do not let a prompt from a different draft keep using the old launch settings.
+        self.settings_confirmation.close();
         if !same_configuration {
             save_configuration(
                 home,
@@ -393,7 +463,11 @@ impl CodexVoiceSessions {
             self.set_chet_owner(&mut state, None);
             return Err(candidate_error.context(start_error::PreviousRuntime::Stopped));
         }
-        Err(candidate_error.context(start_error::PreviousRuntime::Restored))
+        let error = candidate_error.context(start_error::PreviousRuntime::Restored);
+        if restart {
+            return Err(error);
+        }
+        Err(self.review_replacement(error, &restored.workdir))
     }
 }
 

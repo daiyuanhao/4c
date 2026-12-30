@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StructuredRuntimeSettingsFields } from "../../components/modals/StructuredRuntimeSettingsFields";
 import { SettingsSaveBar } from "../../components/modals/settings/SettingsKit";
@@ -10,6 +10,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { ChetConfirmationTerminal } from "../chet/ChetConfirmationTerminal";
 import { useChetName } from "../chet/chetScope";
 import { VoiceRuntimeProfileActions } from "../voice/VoiceRuntimeProfileActions";
 import { useCodexVoiceAnalystSettings } from "./useCodexVoiceAnalystSettings";
@@ -31,23 +32,23 @@ export function CodexVoiceAnalystSettingsFields({
   form,
   onProfileEditingChange,
   onSaved,
-  children,
 }: {
   form: ReturnType<typeof useCodexVoiceAnalystSettings>;
   controller: CodexVoiceSessionController;
   onProfileEditingChange?: (editing: boolean) => void;
   /** 保存（含保存并重启）成功后回调，供外层弹窗自动收起。 */
   onSaved?: () => void;
-  /** Shown last in the form, above its save bar. */
-  children?: ReactNode;
 }) {
   const { t } = useTranslation(["modals", "common"]);
   const name = useChetName();
   // A refused save explains itself under the fields; bring it above the sticky save bar.
   const errorRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (form.error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [form.error]);
+    if (form.error)
+      errorRef.current?.scrollIntoView?.({
+        block: form.settingsConfirmation ? "start" : "nearest",
+      });
+  }, [form.error, form.settingsConfirmation]);
 
   const hasStatusNotice = Boolean(
     form.hasChanges || form.error || form.callActive || form.analystBusy || form.saved,
@@ -70,7 +71,7 @@ export function CodexVoiceAnalystSettingsFields({
           {form.error ? (
             <p
               ref={errorRef}
-              className="scroll-mb-20 whitespace-pre-line text-rose-500"
+              className={`scroll-mt-4 scroll-mb-20 whitespace-pre-line ${form.settingsConfirmation ? "text-amber-700 dark:text-amber-300" : "text-rose-500"}`}
               role="alert"
             >
               {form.error}
@@ -90,7 +91,15 @@ export function CodexVoiceAnalystSettingsFields({
           ) : null}
         </div>
       ) : null}
-      {children}
+      {form.settingsConfirmation ? (
+        <div className="h-[min(22rem,50dvh)] min-h-48 overflow-hidden rounded-lg border border-[var(--glass-border-subtle)]">
+          <ChetConfirmationTerminal
+            generation={form.settingsConfirmation}
+            isVisible
+            closedHint={t("chet.reviewClaudeClosed")}
+          />
+        </div>
+      ) : null}
       {/* A direct child of the whole form, so it stays in view however long the form is. */}
       <SettingsSaveBar
         label={

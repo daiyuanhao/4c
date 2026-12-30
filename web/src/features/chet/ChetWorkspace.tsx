@@ -1062,7 +1062,6 @@ export function ChetWorkspace({
         status={chet.status}
         onActiveChange={onSettingsActiveChange}
         onClose={() => setEditing(false)}
-        onDeleted={() => setEditing(false)}
       />
       <ProcessRecoveryDialog
         isOpen={recoveryOwners !== null}

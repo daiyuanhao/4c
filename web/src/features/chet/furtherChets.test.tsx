@@ -20,7 +20,11 @@ import { chetRoute } from "../../services/api/chets";
 import { useGroupStore } from "../../stores";
 import { useChetsStore } from "../../stores/useChetsStore";
 import { ChetCreateDialog } from "./ChetCreateDialog";
-import { ChetDeleteSettings } from "./ChetIdentitySettings";
+import { ChetDeleteDialog } from "./ChetDeleteDialog";
+import { ChetEditDialog } from "./ChetEditDialog";
+import { ChetScopeContext } from "./chetScope";
+import { chetSettingsFormStub } from "./chetTestSupport";
+import { voiceController } from "../codexVoice/voiceControllerTestSupport";
 import { loadChetDraft, loadChetPending, chetStorageKeys, saveChetDraft } from "./chetDraft";
 import { saveChetPending } from "./chetDraft";
 
@@ -146,13 +150,36 @@ it("disables uninstalled runtimes in Chet creation and defaults to an installed 
   }
 });
 
-it("deletes only after the user agrees", async () => {
-  const onDeleted = vi.fn();
+it("edits a named Chet without a destructive action in the settings form", async () => {
   await act(async () =>
-    root.render(<ChetDeleteSettings onBusyChange={vi.fn()} chet={ops} onDeleted={onDeleted} />),
+    root.render(
+      <ChetScopeContext.Provider value={ops}>
+        <ChetEditDialog
+          isOpen
+          isDark={false}
+          form={chetSettingsFormStub()}
+          controller={voiceController()}
+          status={null}
+          onActiveChange={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </ChetScopeContext.Provider>,
+    ),
   );
-  const remove = host.querySelector<HTMLButtonElement>("[data-chet-delete]")!;
-  await act(async () => remove.click());
+  const edit = document.querySelector<HTMLElement>("[data-chet-edit]")!;
+  expect(edit.querySelector("input")?.value).toBe(ops.name);
+  expect(edit.textContent).toContain(ops.folder);
+  expect(edit.querySelector("[data-chet-delete]")).toBeNull();
+  expect(edit.textContent).not.toContain("chet.manage.delete");
+  expect(edit.textContent).not.toContain("common:delete");
+  expect(edit.querySelector('[role="combobox"]')).not.toBeNull();
+});
+
+it("deletes only after the user agrees", async () => {
+  const onClose = vi.fn(() => root.render(null));
+  const open = () =>
+    act(async () => root.render(<ChetDeleteDialog chet={ops} onClose={onClose} />));
+  await open();
   await act(async () => {
     document.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
@@ -160,13 +187,15 @@ it("deletes only after the user agrees", async () => {
   });
   expect(document.querySelector("[data-chet-delete-dialog]")).toBeNull();
   expect(api.deleteChet).not.toHaveBeenCalled();
-  await act(async () => remove.click());
+  expect(onClose).toHaveBeenCalledOnce();
+  onClose.mockClear();
+  await open();
   api.deleteChet.mockResolvedValue({ ok: false, error: { code: "chet_not_found" } });
   await act(async () =>
     document.querySelector<HTMLButtonElement>("[data-chet-delete-confirm]")!.click(),
   );
   expect(api.deleteChet).toHaveBeenCalledWith("ops");
-  expect(onDeleted).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledOnce();
   expect(useChetsStore.getState().chets).toEqual([]);
 });
 

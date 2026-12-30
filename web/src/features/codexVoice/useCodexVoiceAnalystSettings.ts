@@ -9,6 +9,7 @@ import {
 import {
   copyVoiceAnalystPrivateEnvToProfile,
   fetchCodexVoiceAnalystSettings,
+  dismissChetSettingsConfirmation,
   listActorProfiles,
   updateCodexVoiceAnalystSettings,
 } from "../../services/api";
@@ -18,7 +19,6 @@ import type { RuntimeConfigurationMode } from "../../components/modals/RuntimePr
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import {
   bindVoiceAnalystProfile,
-  commandAfterRuntimeChange,
   emptyVoiceAnalystSettings,
   managedAnalystRuntimes,
   normalizeVoiceAnalystSettings,
@@ -31,7 +31,10 @@ import {
   type VoiceProfileCheckpoint,
 } from "../voice/saveVoiceRuntimeProfile";
 import { saveVoiceAnalystSettingsWithConsent } from "./codexVoiceAnalystSettingsSave";
-import { codexVoiceSettingsErrorText } from "./codexVoiceControllerText";
+import {
+  codexVoiceSettingsErrorText,
+  settingsConfirmationGeneration,
+} from "./codexVoiceControllerText";
 import { voiceRoleAcceptsProfileMode, voiceRuntimeMode } from "../voice/voiceRuntimeOptions";
 import { useVoiceRuntimeDraft } from "../voice/useVoiceRuntimeDraft";
 
@@ -39,6 +42,7 @@ export function useCodexVoiceAnalystSettings(
   active: boolean,
   controller: CodexVoiceSessionController,
   chet?: { id: string; name: string },
+  refreshAfterSettings?: () => void,
 ) {
   const chetId = chet?.id;
   const { t } = useTranslation("modals");
@@ -57,6 +61,16 @@ export function useCodexVoiceAnalystSettings(
   const [saving, setSaving] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [error, setError] = useState("");
+  const [settingsConfirmation, setSettingsConfirmation] = useState("");
+  // A launch command, including its model and effort flags, belongs to one
+  // runtime. Keep unsaved edits available if the user switches back.
+  const commandsByRuntime = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!settingsConfirmation) return;
+    return () => {
+      void dismissChetSettingsConfirmation(settingsConfirmation, chetId);
+    };
+  }, [settingsConfirmation, chetId]);
   const [saved, setSaved] = useState("");
   // 桌面 WebView（如 Mac 4C.app）会静默抑制 window.confirm 并返回 false，改用应用内确认弹窗。
   const [pendingConfirmation, setPendingConfirmation] = useState<{
@@ -64,9 +78,17 @@ export function useCodexVoiceAnalystSettings(
     destructive: boolean;
   } | null>(null);
   const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const clearReview = () => {
+    if (!settingsConfirmation) return;
+    setSettingsConfirmation("");
+    setError("");
+  };
   const { settings, setSettings, commandFields } = useVoiceRuntimeDraft(
     emptyVoiceAnalystSettings,
-    () => setSaved(""),
+    () => {
+      clearReview();
+      setSaved("");
+    },
   );
   const profileSaveRef = useRef<VoiceProfileCheckpoint | null>(null);
   const dirty = useRef(false);
@@ -116,6 +138,7 @@ export function useCodexVoiceAnalystSettings(
           // the copy checkpoint, but keeps the destination Profile for retry.
           if (profileSaveRef.current) profileSaveRef.current.copied = false;
           const nextSettings = normalizeVoiceAnalystSettings(settingsResponse.result.settings);
+          commandsByRuntime.current.clear();
           setSettings(nextSettings);
           setLoadedSettings(nextSettings);
           setMode(nextSettings.profile_id ? "profile" : "custom");
@@ -205,6 +228,7 @@ export function useCodexVoiceAnalystSettings(
     callActive || editingDisabled || settingsLoadFailed || profileInvalid || !hasChanges;
 
   const changeMode = (nextMode: RuntimeConfigurationMode) => {
+    setSettingsConfirmation("");
     setMode(nextMode);
     setSaved("");
     setError("");
@@ -221,6 +245,7 @@ export function useCodexVoiceAnalystSettings(
   };
 
   const selectProfile = (identity: string) => {
+    clearReview();
     const profile = compatibleProfiles.find(
       (candidate) => actorProfileIdentityKey(candidate) === identity,
     );
@@ -269,7 +294,7 @@ export function useCodexVoiceAnalystSettings(
       hasEnvironmentChanges,
     );
     setSaving(true);
-    setError("");
+    if (!settingsConfirmation) setError("");
     setSaved("");
     const discardConfirmation = t("codexVoiceAnalystSettingsDiscardConfirm");
     const outcome = await saveVoiceAnalystSettingsWithConsent({
@@ -294,6 +319,7 @@ export function useCodexVoiceAnalystSettings(
     }
     const response = outcome.response;
     if (response.ok) {
+      setSettingsConfirmation("");
       // The source changed even if the subsequent reload fails.
       if (profileSaveRef.current) profileSaveRef.current.copied = false;
       setSaved(
@@ -305,23 +331,29 @@ export function useCodexVoiceAnalystSettings(
               ? t("codexVoiceAnalystSettingsRestarted")
               : t("codexVoiceAnalystSettingsSaved"),
       );
+      refreshAfterSettings?.();
       await load(true);
       await controller.refresh(false);
       setSaving(false);
       return true;
     }
+    const { code, details } = response.error;
+    setSettingsConfirmation(settingsConfirmationGeneration(code, details));
     setError(settingsError(response.error));
     setSaving(false);
     return false;
   };
 
   const setRuntime = (runtime: string) => {
-    if (!managedAnalystRuntimes.has(runtime)) return;
+    if (!managedAnalystRuntimes.has(runtime) || runtime === settings.runtime) return;
+    setSettingsConfirmation("");
+    commandsByRuntime.current.set(settings.runtime, settings.command);
     const runtimeMode = voiceRuntimeMode(runtime);
+    const command = commandsByRuntime.current.get(runtime) ?? "";
     setSettings((current) => ({
       runtime,
       ...(runtimeMode ? { runtime_mode: runtimeMode } : {}),
-      command: commandAfterRuntimeChange(current),
+      command,
       profile_id: current.profile_id,
       profile_scope: current.profile_scope,
       profile_owner: current.profile_owner,
@@ -369,6 +401,7 @@ export function useCodexVoiceAnalystSettings(
     }
   };
   const acceptProfile = (profile: ActorProfile) => {
+    clearReview();
     setProfiles((current) => [
       ...current.filter(
         (candidate) => actorProfileIdentityKey(candidate) !== actorProfileIdentityKey(profile),
@@ -381,11 +414,14 @@ export function useCodexVoiceAnalystSettings(
     setError("");
   };
   const setEnvironmentChanges = (changes: ActorSecretChanges) => {
+    clearReview();
     setEnvironmentChangesState(changes);
     setSaved("");
   };
 
   const discard = () => {
+    setSettingsConfirmation("");
+    commandsByRuntime.current.clear();
     settlePendingConfirmation(false);
     profileSaveRef.current = null;
     setSettings(loadedSettings);
@@ -443,6 +479,7 @@ export function useCodexVoiceAnalystSettings(
           return { ok: false, error: message };
         }
         if (profileSaveRef.current) profileSaveRef.current.copied = false;
+        refreshAfterSettings?.();
         await load(true);
         await controller.refresh(false);
         return { ok: true };
@@ -459,6 +496,7 @@ export function useCodexVoiceAnalystSettings(
       load,
       loadedSettings,
       mode,
+      refreshAfterSettings,
       settings.runtime,
       settingsError,
       settingsLoadFailed,
@@ -485,6 +523,7 @@ export function useCodexVoiceAnalystSettings(
     error,
     saved,
     pendingConfirmation,
+    settingsConfirmation,
     confirmPending,
     cancelPending,
     callActive,

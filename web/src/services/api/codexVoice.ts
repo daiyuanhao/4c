@@ -306,6 +306,13 @@ export type VoiceAnalystSettingsBody = {
   profile_owner: string;
 };
 
+export function dismissChetSettingsConfirmation(generation: string, chet?: string) {
+  return apiJson<{ closed: boolean }>(
+    chetRoute(`/codex_voice/analyst-settings/confirmation/${encodeURIComponent(generation)}`, chet),
+    { method: "DELETE" },
+  );
+}
+
 export async function updateCodexVoiceAnalystSettings(args: {
   settings: VoiceAnalystSettingsBody;
   environmentSet: Record<string, string>;

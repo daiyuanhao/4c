@@ -958,7 +958,13 @@ and a runtime. It has its own folder in `~/.cccc/chets/` and starts when you fir
 Open **⋯** beside a Chet you added to edit it or choose **Delete**. Check the name and
 folder before confirming. Deletion stops that Chet, removes its uploaded attachments and
 private settings, and unlinks its Groups. The folder and conversation records stay on the
-host. You can also delete it from its settings. The default Chet cannot be deleted.
+host. The default Chet cannot be deleted.
+
+In **Edit**, choose **Custom** to select a runtime and, for Codex, Claude Code or
+Antigravity, a model. Each runtime keeps its own command and model while you edit.
+If Claude Code asks to confirm the folder or permissions, the previous session is
+restored. Review Claude’s prompt in the dialog. If you approve, choose **Save & restart**
+again. Closing the dialog leaves the previous settings in place.
 
 For now, voice, Unattended, `@chet` in Groups and private IM chats reach the first Chet only.
 

@@ -259,3 +259,66 @@ fn an_open_prompt_is_reused_and_an_ended_one_is_forgotten() {
     assert!(!slot.blocks_start());
     assert!(!record.exists());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rejected_edit_keeps_its_own_prompt_and_only_that_prompt_can_be_dismissed() {
+    if isolated("a_rejected_edit_keeps_its_own_prompt_and_only_that_prompt_can_be_dismissed") {
+        return;
+    }
+    let fixture = Fixture::new();
+    let sessions = &fixture.sessions;
+    let root = cccc_core::codex_voice_settings::workdir(&fixture.home).expect("workdir");
+    let runtime = persistence::analyst_runtime(&fixture.home).expect("runtime");
+    let Err(refusal) = persistence::launch_exact(
+        false,
+        &fixture.home,
+        root.clone(),
+        runtime,
+        None,
+        "waiting",
+        String::new(),
+    )
+    .await
+    else {
+        panic!("the untrusted directory must not launch Claude")
+    };
+    let rejected = sessions.review_replacement(
+        refusal.context(start_error::PreviousRuntime::Restored),
+        &root,
+    );
+    let review = rejected
+        .downcast_ref::<analyst_settings::ClaudeReview>()
+        .expect("typed refusal");
+    assert!(review.untrusted);
+    let id = review.generation.as_deref().expect("interactive prompt");
+    assert!(sessions.chet_confirmation_terminal(id).is_some());
+    assert!(sessions.chet_confirmation.generation().is_none());
+    assert!(!sessions.dismiss_settings_confirmation("chet-confirm-obsolete"));
+    assert!(sessions.chet_confirmation_terminal(id).is_some());
+    assert!(sessions.dismiss_settings_confirmation(id));
+    assert!(sessions.chet_confirmation_terminal(id).is_none());
+    assert_eq!(fixture.launches(), 0);
+    for record in fixture.trust_records() {
+        assert!(!record.exists());
+    }
+}
+
+#[test]
+fn a_remote_refusal_without_a_local_prompt_still_tells_the_editor_what_to_review() {
+    use cccc_daemon::session_owner::chet::LaunchRejection;
+    let sessions = CodexVoiceSessions::default();
+    let root = std::path::Path::new("example");
+    for (reason, untrusted) in [
+        (LaunchRejection::UntrustedWorkspace(root.into()), true),
+        (LaunchRejection::ClaudeDisclaimer, false),
+    ] {
+        let rejected = sessions.review_replacement(reason.into(), root);
+        let review = rejected
+            .downcast_ref::<analyst_settings::ClaudeReview>()
+            .unwrap();
+        assert_eq!(review.untrusted, untrusted);
+        assert!(review.generation.is_none());
+    }
+    let other = sessions.review_replacement(LaunchRejection::SettingsChanged.into(), root);
+    assert!(!other.is::<analyst_settings::ClaudeReview>());
+}

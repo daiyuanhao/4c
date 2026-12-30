@@ -240,6 +240,8 @@ pub(crate) struct CodexVoiceSessions {
     chet_im_stops: Arc<crate::chet_im_stop::ChetImStops>,
     /// Claude's own prompt for a refused Chet start, shown in the Chet panel.
     chet_confirmation: Arc<chet_confirmation::ChetConfirmationSlot>,
+    /// A rejected replacement can require Claude's prompt while the old Chet still runs.
+    settings_confirmation: Arc<chet_confirmation::ChetConfirmationSlot>,
     process_recovery: Option<crate::VoiceProcessRecovery>,
     /// The user's further Chets and the other sessions of every Chet, kept by the first
     /// one. See `further`.

@@ -59,6 +59,10 @@ pub(super) fn further_routes() -> Router<AppState> {
         )
         .route("/api/v1/chet/restart", post(handlers::restart_chet))
         .route(
+            "/api/v1/codex_voice/analyst-settings/confirmation/{generation}",
+            delete(handlers::dismiss_settings_confirmation),
+        )
+        .route(
             "/api/v1/codex_voice/analyst-settings",
             get(handlers::analyst_settings).put(handlers::update_analyst_settings),
         )

@@ -5,16 +5,21 @@ import { getCodexVoiceTerminalWebSocketUrl } from "../../services/api";
 import { NativeSessionTerminal } from "../voice/NativeSessionTerminal";
 import { scopedChetSessionId, useChetScope, useChetSessionId } from "./chetScope";
 
-type Props = { generation: string; isVisible: boolean; workspace?: string };
+type Props = { generation: string; isVisible: boolean; workspace?: string; closedHint?: string };
 
 /**
  * Embedded one-shot Claude terminal shown inside the Chet panel when Chet's workspace
  * needs the user to accept Claude's trust or bypass prompt directly.
  */
-export function ChetConfirmationTerminal({ generation, isVisible, workspace }: Props) {
+export function ChetConfirmationTerminal({ generation, isVisible, workspace, closedHint }: Props) {
   const { t } = useTranslation("modals");
   const chet = useChetScope()?.id;
   const sessionId = scopedChetSessionId(useChetSessionId());
+  const retryHint =
+    closedHint ??
+    t("chet.confirmationTerminalClosedHint", {
+      defaultValue: "This terminal has closed. Start Chet to try again.",
+    });
   const buildWebSocketUrl = useCallback(
     (query: string) =>
       sessionId
@@ -56,12 +61,8 @@ export function ChetConfirmationTerminal({ generation, isVisible, workspace }: P
           lifecycleHint={t("chet.confirmationTerminalHint", {
             defaultValue: "Review Claude’s prompt in this terminal.",
           })}
-          rejectedHint={t("chet.confirmationTerminalClosedHint", {
-            defaultValue: "This terminal has closed. Start Chet to try again.",
-          })}
-          reconnectHint={t("chet.confirmationTerminalClosedHint", {
-            defaultValue: "This terminal has closed. Start Chet to try again.",
-          })}
+          rejectedHint={retryHint}
+          reconnectHint={retryHint}
         />
       </div>
     </div>
