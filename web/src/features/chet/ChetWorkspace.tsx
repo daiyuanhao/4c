@@ -11,7 +11,10 @@ import { IconButton } from "../../components/ui/icon-button";
 import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import { isAutoRecoveringAnalystDisconnect } from "../codexVoice/codexVoiceAttention";
 import { ChetActivityToggle, CodexVoiceAnalystPane } from "../codexVoice/CodexVoiceConsolePanes";
-import { codexVoiceAnalystReadinessProblem } from "../codexVoice/codexVoiceControllerText";
+import {
+  codexVoiceAnalystReadinessProblem,
+  codexVoiceSettingsErrorText,
+} from "../codexVoice/codexVoiceControllerText";
 import { CodexVoiceSplitLayout } from "../codexVoice/CodexVoiceSplitLayout";
 import type { useCodexVoiceAnalystSettings } from "../codexVoice/useCodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
@@ -25,6 +28,10 @@ import {
   type ComposerQuickSaveResult,
 } from "../../components/modals/ComposerModelQuickSwitch";
 import { isModelRuntime } from "../../components/modals/runtimeModelCommand";
+import {
+  defaultCommandForRuntime,
+  formatRuntimeCommand,
+} from "../../components/modals/runtimeProfileControlsModel";
 import type { TerminalInterrupt } from "../voice/NativeSessionTerminal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
@@ -43,6 +50,7 @@ import { ChetCoatPicker } from "./ChetCoatPicker";
 import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
 import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
+import { chetSessionCommand, chetSessionModelChoice } from "./chetSessionModel";
 import { ChetSubSessionPane } from "./ChetSubSessionPane";
 import { MAIN_CHET_SESSION_ID } from "../../services/api/chetSessions";
 import { useChetSessions, type ChetSessionsActionResult } from "./useChetSessions";
@@ -380,9 +388,12 @@ export function ChetWorkspace({
     chet.lifecycle === "running" ||
     Boolean(chet.status?.generation) ||
     Boolean(analyst?.tui_ready || analyst?.structured);
+  const sideSession =
+    chetSessions.activeSessionId === MAIN_CHET_SESSION_ID ? null : chetSessions.activeSession;
   const canQuickSwitchChetModel =
     !webReadOnly &&
-    !controller.isEngaged &&
+    // A voice call only holds the main session.
+    (sideSession !== null || !controller.isEngaged) &&
     settingsForm.mode === "custom" &&
     commandIsCurrent &&
     isModelRuntime(composerRuntime);
@@ -403,12 +414,34 @@ export function ChetWorkspace({
     },
     [chetSessions, settingsForm],
   );
+  const chetCommand =
+    formatRuntimeCommand(configured?.command) ||
+    defaultCommandForRuntime(composerRuntime, configured?.runtime_mode);
+  const { setSessionModel } = chetSessions;
+  const saveSessionCommand = async (
+    nextCommand: string,
+    options?: { allowDiscardBusy?: boolean },
+  ): Promise<ComposerQuickSaveResult> => {
+    if (!sideSession || !isModelRuntime(composerRuntime)) return { ok: false };
+    const discard = Boolean(options?.allowDiscardBusy);
+    const choice = chetSessionModelChoice(composerRuntime, chetCommand, nextCommand);
+    const result = await setSessionModel(sideSession.id, choice, discard);
+    if (result.ok) return { ok: true };
+    if (result.code === "codex_voice_settings_busy" && !discard) {
+      return { ok: false, needsBusyConfirm: true };
+    }
+    return { ok: false, error: codexVoiceSettingsErrorText(t, result.code, result.message) };
+  };
+  const composerCommand =
+    sideSession && isModelRuntime(composerRuntime)
+      ? chetSessionCommand(composerRuntime, chetCommand, sideSession.model)
+      : configured?.command;
   const composerModelControl = composerRuntime ? (
     <ComposerModelQuickSwitch
       key={JSON.stringify([further?.id, chetSessions.activeSessionId, composerRuntime])}
       runtime={composerRuntime}
       runtimeMode={configured?.runtime_mode}
-      command={commandIsCurrent ? configured?.command : null}
+      command={commandIsCurrent ? composerCommand : null}
       effectiveModel={activeSessionStatus?.effective_model ?? null}
       effectiveEffort={activeSessionStatus?.effective_effort ?? null}
       subjectLabel={name}
@@ -416,7 +449,13 @@ export function ChetWorkspace({
       running={chetRunning}
       disabled={settingsForm.editingDisabled}
       pillAttribute="data-chet-runtime-pill"
-      onSaveCommand={canQuickSwitchChetModel ? handleQuickSaveChetCommand : undefined}
+      onSaveCommand={
+        !canQuickSwitchChetModel
+          ? undefined
+          : sideSession
+            ? saveSessionCommand
+            : handleQuickSaveChetCommand
+      }
     />
   ) : null;
   const attentionCount = analyst?.permissions?.length || 0;

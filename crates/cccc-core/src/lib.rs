@@ -31,6 +31,7 @@ pub mod chet_home;
 pub mod chet_linked_groups;
 pub mod chet_members;
 pub mod chet_personal;
+pub mod chet_session_model;
 pub mod chet_sessions;
 pub mod chets;
 pub mod claude_pty_session;

@@ -123,6 +123,7 @@ fn the_first_message_names_a_session_until_the_user_does() {
             Update {
                 title: Some(title.into()),
                 archived: None,
+                model: None,
             },
         )
         .expect("rename");
@@ -137,6 +138,7 @@ fn the_first_message_names_a_session_until_the_user_does() {
     let archive_main = Update {
         title: None,
         archived: Some(true),
+        model: None,
     };
     assert!(matches!(
         change(&home, None, archive_main),
@@ -215,4 +217,53 @@ fn a_runtime_is_told_the_newest_part_of_what_was_said_before() {
     );
     assert_eq!(said(21), ["…question", "second answer"]);
     assert_eq!(store.latest_result().expect("latest"), Some(latest));
+}
+
+#[test]
+fn a_session_can_use_its_own_model_without_changing_the_others() {
+    use crate::codex_voice_settings::{resolve_existing, save};
+    use cccc_contracts::{ActorRuntime, AgentRuntimeSettings};
+    let (_temp, home) = fixture();
+    let settings = AgentRuntimeSettings {
+        runtime: ActorRuntime::Claude,
+        command: ["claude", "--model", "sonnet"].map(str::to_owned).to_vec(),
+        ..AgentRuntimeSettings::default()
+    };
+    save(&home, &settings).expect("save");
+    let (own, other) = (Uuid::new_v4(), Uuid::new_v4());
+    for id in [own, other] {
+        create(&home, id, "", None).expect("session");
+    }
+    let command = |home: &HomeLayout, settings: &AgentRuntimeSettings| {
+        let resolved = resolve_existing(home, settings, &Default::default()).expect("resolve");
+        resolved.command.join(" ")
+    };
+    let choose = |id, model| {
+        change(
+            &home,
+            id,
+            Update {
+                model: Some(model),
+                ..Update::default()
+            },
+        )
+    };
+    let opus = SessionModel::new(ActorRuntime::Claude, "opus", "").expect("choice");
+    choose(Some(own), Some(opus.clone())).expect("choose");
+    assert!(
+        choose(None, Some(opus)).is_err(),
+        "the main one has the settings"
+    );
+
+    let own_home = home.for_session(own);
+    assert_eq!(command(&own_home, &settings), "claude --model opus");
+    for same in [&home, &home.for_session(other)] {
+        assert_eq!(command(same, &settings), "claude --model sonnet");
+    }
+    // The name of a Claude model means nothing to Codex.
+    let codex = AgentRuntimeSettings::default();
+    assert_eq!(command(&own_home, &codex), command(&home, &codex));
+
+    choose(Some(own), None).expect("follow the Chet again");
+    assert_eq!(command(&own_home, &settings), "claude --model sonnet");
 }

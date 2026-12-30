@@ -966,6 +966,9 @@ If Claude Code asks to confirm the folder or permissions, the previous session i
 restored. Review Claude’s prompt in the dialog. If you approve, choose **Save & restart**
 again. Closing the dialog leaves the previous settings in place.
 
+When a Chet uses Codex, Claude Code or Antigravity, each added session can use its own model.
+Choose it beside **Send**. Sessions you have not changed follow the Chet's model.
+
 For now, voice, Unattended, `@chet` in Groups and private IM chats reach the first Chet only.
 
 #### Chets in a Group

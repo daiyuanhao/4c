@@ -484,9 +484,9 @@ impl std::fmt::Display for ModelRejected {
 impl std::error::Error for ModelRejected {}
 
 impl CodexVoiceSessions {
-    /// Move this session to the model Chet's settings now name, if that is all that
-    /// changed and it is idle.
-    pub(super) async fn follow_saved_model(&self, home: &HomeLayout) -> bool {
+    /// Move this session to the model saved for it, if that is all that changed and it
+    /// is idle.
+    pub(super) async fn follow_saved_model(&self, home: &HomeLayout) -> LiveSwitch {
         let _registration = self.cleanup_gate.lock().await;
         let state = self.state.lock().await;
         let (Some(analyst), Ok(runtime), Ok(())) = (
@@ -494,12 +494,11 @@ impl CodexVoiceSessions {
             super::persistence::analyst_runtime(home),
             self.ensure_open(),
         ) else {
-            return false;
+            return LiveSwitch::NeedsRestart {
+                reason: "needs_restart".into(),
+            };
         };
-        matches!(
-            analyst.switch_live(&runtime).await,
-            LiveSwitch::Applied { .. }
-        )
+        analyst.switch_live(&runtime).await
     }
 }
 

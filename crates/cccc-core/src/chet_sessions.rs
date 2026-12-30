@@ -2,10 +2,11 @@
 //! voice, `@chet`, private IM chats and turns CCCC starts by itself reach only it.
 //!
 //! `HomeLayout::for_session` names one of the others. Its conversation and saved
-//! Runtime session follow that scope. Settings, folder, memory, linked Groups and
-//! attachments stay the Chet's and are shared by all of them.
+//! Runtime session follow that scope, and it may use a model of its own. Settings,
+//! folder, memory, linked Groups and attachments stay the Chet's and are shared by all.
 use crate::HomeLayout;
 use crate::chet_history::{self, Store};
+use crate::chet_session_model::SessionModel;
 use crate::fs::{read_json, with_exclusive_lock, write_json};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -43,6 +44,9 @@ pub struct Session {
     pub archived: bool,
     #[serde(default)]
     pub branched_from: Option<BranchSource>,
+    /// `None` follows the Chet's settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<SessionModel>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -77,6 +81,8 @@ pub struct Update {
     /// An empty title returns to the automatic one.
     pub title: Option<String>,
     pub archived: Option<bool>,
+    /// `Some(None)` follows the Chet's settings again.
+    pub model: Option<Option<SessionModel>>,
 }
 
 pub(crate) fn sessions_root(home: &HomeLayout) -> PathBuf {
@@ -226,6 +232,14 @@ pub fn create(
                     other => Error::History(other),
                 })?;
         }
+        // A branch goes on with the model its conversation had.
+        let model = branched_from.as_ref().and_then(|source| {
+            let from = registry
+                .sessions
+                .iter()
+                .find(|session| session.id.to_string() == source.session_id)?;
+            from.model.clone()
+        });
         let session = Session {
             id,
             titled_by_user: !title.is_empty(),
@@ -233,6 +247,7 @@ pub fn create(
             created_at: cccc_contracts::utc_now(),
             archived: false,
             branched_from,
+            model,
         };
         registry.sessions.push(session.clone());
         Ok(session)
@@ -246,6 +261,11 @@ pub fn change(home: &HomeLayout, id: Option<Uuid>, next: Update) -> Result<(), E
         let Some(id) = id else {
             if next.archived.is_some() {
                 return Err(Error::Invalid("the main session cannot be archived"));
+            }
+            if next.model.is_some() {
+                return Err(Error::Invalid(
+                    "the main session uses the model in the Chet's settings",
+                ));
             }
             if let Some(title) = title {
                 registry.main_title = title;
@@ -263,6 +283,9 @@ pub fn change(home: &HomeLayout, id: Option<Uuid>, next: Update) -> Result<(), E
         }
         if let Some(archived) = next.archived {
             session.archived = archived;
+        }
+        if let Some(model) = next.model {
+            session.model = model;
         }
         Ok(())
     })

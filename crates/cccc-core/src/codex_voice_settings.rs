@@ -463,7 +463,26 @@ fn resolve_runtime(
     if matches!(resolved.runtime, ActorRuntime::Claude | ActorRuntime::Codex) {
         resolved.runtime_mode = RuntimeMode::Structured;
     }
+    if let Some(choice) = session_model(home)?
+        && choice.runtime == resolved.runtime
+    {
+        resolved.command = choice.applied_to(&resolved.command, resolved.runtime_mode);
+    }
     Ok(resolved)
+}
+
+/// The model of the session `home` is scoped to, if it has its own.
+fn session_model(home: &HomeLayout) -> io::Result<Option<crate::chet_session_model::SessionModel>> {
+    use crate::chet_sessions::{Error, get};
+    let Some(id) = home.session() else {
+        return Ok(None);
+    };
+    match get(home, id) {
+        Ok(session) => Ok(session.model),
+        Err(Error::NotFound) => Ok(None),
+        Err(Error::Io(error)) => Err(error),
+        Err(error) => Err(io::Error::other(error)),
+    }
 }
 
 pub fn private_environment(home: &HomeLayout) -> io::Result<BTreeMap<String, String>> {
