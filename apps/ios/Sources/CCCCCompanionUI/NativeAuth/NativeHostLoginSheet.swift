@@ -8,7 +8,7 @@ import UIKit
 import AppKit
 #endif
 
-/// 全原生主机权限与登录弹窗（零 `WKWebView`）：
+/// 全原生主机权限与登录弹窗（无网页视图依赖）：
 /// - 顶部展示当前主机身份、权限状态与脱敏凭证，支持一键刷新与安全退出；
 /// - 下方提供「扫码登录（`/api/v1/web_access/exchange`）」与「粘贴令牌」两段切换。
 public struct NativeHostLoginSheet: View {

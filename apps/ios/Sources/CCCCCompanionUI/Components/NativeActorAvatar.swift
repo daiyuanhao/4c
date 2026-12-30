@@ -170,26 +170,45 @@ public struct NativeActorAvatarSpec: Sendable, Hashable {
     }
 }
 
+/// 自定义头像图片加载器签名（Wave 2 可通过环境值注入 M1 `NativeWorkspaceClient.download`，统一走安全单通道）。
+public typealias NativeAvatarImageDataLoader = @Sendable (URL) async throws -> Data
+
+private struct NativeAvatarImageDataLoaderKey: EnvironmentKey {
+    static let defaultValue: NativeAvatarImageDataLoader? = nil
+}
+
+public extension EnvironmentValues {
+    /// 供 `NativeActorAvatar` 加载私有主机自定义头像的单通道数据加载器。
+    var nativeAvatarImageDataLoader: NativeAvatarImageDataLoader? {
+        get { self[NativeAvatarImageDataLoaderKey.self] }
+        set { self[NativeAvatarImageDataLoaderKey.self] = newValue }
+    }
+}
+
 /// 统一成员与 Chet 头像组件：
-/// - 自定义图片带内存缓存与可选 Bearer 认证，加载失败无缝回退下一优先级；
+/// - 自定义图片支持通过环境或构造参数注入安全单通道加载器，后台离主线程降采样并走有界内存缓存，加载失败无缝回退下一优先级；
 /// - Chet 毛绒头像无白底圆框且外溢保留绒毛质感，自动同步本机 `ChetCoat` 配色偏好；
 /// - 尺寸灵活适配（18pt 折叠行 / 24pt 群消息 / 32pt 列表 / 44pt+ 头部）。
 public struct NativeActorAvatar: View {
     public let spec: NativeActorAvatarSpec
     public let size: CGFloat
     public let presence: NativeAvatarPresenceTone
+    public let imageDataLoader: NativeAvatarImageDataLoader?
 
+    @Environment(\.nativeAvatarImageDataLoader) private var envImageDataLoader
     @State private var loadedRemoteImage: NativePlatformImage?
     @State private var failedRemoteURL: URL?
 
     public init(
         spec: NativeActorAvatarSpec,
         size: CGFloat = 28,
-        presence: NativeAvatarPresenceTone = .none
+        presence: NativeAvatarPresenceTone = .none,
+        imageDataLoader: NativeAvatarImageDataLoader? = nil
     ) {
         self.spec = spec
         self.size = size
         self.presence = presence
+        self.imageDataLoader = imageDataLoader
     }
 
     /// 便捷平铺初始化，减少业务层样板代码。
@@ -204,7 +223,8 @@ public struct NativeActorAvatar: View {
         title: String = "",
         isUser: Bool = false,
         size: CGFloat = 28,
-        presence: NativeAvatarPresenceTone = .none
+        presence: NativeAvatarPresenceTone = .none,
+        imageDataLoader: NativeAvatarImageDataLoader? = nil
     ) {
         self.init(
             spec: NativeActorAvatarSpec(
@@ -219,7 +239,8 @@ public struct NativeActorAvatar: View {
                 isUser: isUser
             ),
             size: size,
-            presence: presence
+            presence: presence,
+            imageDataLoader: imageDataLoader
         )
     }
 
@@ -377,36 +398,31 @@ public struct NativeActorAvatar: View {
             failedRemoteURL = nil
             return
         }
-        if let cached = NativeAvatarImageCache.shared.image(for: url) {
+        let maxPixels = max(96, Int((size * 3.0).rounded()))
+        let cacheKey = "\(url.absoluteString)#\(maxPixels)"
+        if let cached = NativeAvatarImageCache.shared.image(forKey: cacheKey) {
             loadedRemoteImage = cached
             failedRemoteURL = nil
             return
         }
 
-        var request = URLRequest(url: url)
-        request.cachePolicy = .returnCacheDataElseLoad
-        request.timeoutInterval = 12
-        if let token = spec.authToken?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !token.isEmpty
-        {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        let activeLoader = imageDataLoader ?? envImageDataLoader
+        let authToken = spec.authToken?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let decoded = try await NativeAvatarImageCache.shared.loadOrCoalesce(
+                cacheKey: cacheKey,
+                url: url,
+                maxPixels: maxPixels,
+                authToken: authToken,
+                loader: activeLoader
+            )
             guard !Task.isCancelled else { return }
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            guard let decoded else {
                 failedRemoteURL = url
                 loadedRemoteImage = nil
                 return
             }
-            let maxPixels = max(96, Int((size * 3.0).rounded()))
-            guard let decoded = NativePlatformImage.decoded(from: data, maxPixelSize: maxPixels) else {
-                failedRemoteURL = url
-                loadedRemoteImage = nil
-                return
-            }
-            NativeAvatarImageCache.shared.store(decoded, for: url, cost: data.count)
             loadedRemoteImage = decoded
             failedRemoteURL = nil
         } catch {
@@ -705,7 +721,7 @@ private struct NativeRuntimeGlyph {
     }
 }
 
-// MARK: - Platform Image & Lightweight Caches
+// MARK: - Platform Image, Safe No-Redirect Fetcher & Bounded Caches
 
 private struct NativePlatformImage {
     #if canImport(UIKit)
@@ -716,7 +732,16 @@ private struct NativePlatformImage {
     var swiftUIImage: Image { Image(nsImage: raw) }
     #endif
 
-    static func decoded(from data: Data, maxPixelSize: Int) -> Self? {
+    static func fromCGImage(_ cgImage: CGImage) -> Self {
+        #if canImport(UIKit)
+        Self(raw: UIImage(cgImage: cgImage))
+        #elseif canImport(AppKit)
+        Self(raw: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+        #endif
+    }
+
+    /// 离主线程安全降采样为 `CGImage` 并返回实际解码像素字节占用。
+    nonisolated static func decodeThumbnail(from data: Data, maxPixelSize: Int) -> (CGImage, Int)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -726,11 +751,50 @@ private struct NativePlatformImage {
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         else { return nil }
-        #if canImport(UIKit)
-        return Self(raw: UIImage(cgImage: cgImage))
-        #elseif canImport(AppKit)
-        return Self(raw: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
-        #endif
+        let byteCost = max(1, cgImage.bytesPerRow * cgImage.height)
+        return (cgImage, byteCost)
+    }
+}
+
+/// 禁止 3xx 重定向的兜底会话（仅在未注入 M1 `nativeAvatarImageDataLoader` 时使用，防止带 Bearer 请求跳出同源泄露凭据）。
+private final class NativeNoRedirectAvatarSession: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = NativeNoRedirectAvatarSession()
+
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 15
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        // 严禁跟随重定向，避免将 Authorization 凭据泄露至第三方域名。
+        completionHandler(nil)
+    }
+
+    func fetchData(url: URL, authToken: String?) async throws -> Data {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            throw URLError(.unsupportedURL)
+        }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 12
+        if let authToken, !authToken.isEmpty {
+            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
     }
 }
 
@@ -741,24 +805,64 @@ private final class NativeAvatarImageCache {
     #if canImport(UIKit)
     private let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 128
         cache.totalCostLimit = 12 * 1024 * 1024
         return cache
     }()
     #elseif canImport(AppKit)
     private let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 128
         cache.totalCostLimit = 12 * 1024 * 1024
         return cache
     }()
     #endif
 
-    func image(for url: URL) -> NativePlatformImage? {
-        guard let found = cache.object(forKey: url.absoluteString as NSString) else { return nil }
+    private var inFlight: [String: Task<NativePlatformImage?, any Error>] = [:]
+
+    func image(forKey key: String) -> NativePlatformImage? {
+        guard let found = cache.object(forKey: key as NSString) else { return nil }
         return NativePlatformImage(raw: found)
     }
 
-    func store(_ image: NativePlatformImage, for url: URL, cost: Int) {
-        cache.setObject(image.raw, forKey: url.absoluteString as NSString, cost: max(1, cost))
+    func store(_ image: NativePlatformImage, forKey key: String, cost: Int) {
+        cache.setObject(image.raw, forKey: key as NSString, cost: max(1, cost))
+    }
+
+    /// 合并同一头像 URL 的并发请求，并将下载与 ImageIO 降采样放在后台线程执行，零阻塞主线程滚动。
+    func loadOrCoalesce(
+        cacheKey: String,
+        url: URL,
+        maxPixels: Int,
+        authToken: String?,
+        loader: NativeAvatarImageDataLoader?
+    ) async throws -> NativePlatformImage? {
+        if let cached = image(forKey: cacheKey) {
+            return cached
+        }
+        if let existing = inFlight[cacheKey] {
+            return try await existing.value
+        }
+
+        let task = Task<NativePlatformImage?, any Error> {
+            let decoded: (CGImage, Int)? = try await Task.detached(priority: .utility) {
+                let data: Data
+                if let loader {
+                    data = try await loader(url)
+                } else {
+                    data = try await NativeNoRedirectAvatarSession.shared.fetchData(url: url, authToken: authToken)
+                }
+                return NativePlatformImage.decodeThumbnail(from: data, maxPixelSize: maxPixels)
+            }.value
+            guard let (cgImage, cost) = decoded else { return nil }
+            let image = NativePlatformImage.fromCGImage(cgImage)
+            self.store(image, forKey: cacheKey, cost: cost)
+            return image
+        }
+
+        inFlight[cacheKey] = task
+        defer { inFlight.removeValue(forKey: cacheKey) }
+        return try await task.value
     }
 }
 
@@ -767,12 +871,14 @@ private enum NativeBloubCoatLoader {
     #if canImport(UIKit)
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 24
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()
     #elseif canImport(AppKit)
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 24
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()

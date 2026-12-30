@@ -58,6 +58,9 @@ public enum WorkspaceToolsStrings {
         "common.all": Entry(en: "All", zhHans: "全部", ja: "すべて"),
         "common.optional": Entry(en: "Optional", zhHans: "选填", ja: "任意"),
         "common.errorGeneric": Entry(en: "Something went wrong.", zhHans: "操作失败，请稍后重试。", ja: "処理に失敗しました。"),
+        "common.authRequired": Entry(en: "Sign in to this host to continue.", zhHans: "请先登录主机管理员后再试。", ja: "続けるにはホストへログインしてください。"),
+        "common.adminRequired": Entry(en: "Administrator access is required.", zhHans: "需要主机管理员权限。", ja: "管理者権限が必要です。"),
+        "tasks.archiveInsteadHint": Entry(en: "Active or completed tasks keep their history. Archive instead of deleting.", zhHans: "已有执行记录的任务无法直接删除，请改为归档。", ja: "履歴のあるタスクは削除できません。アーカイブしてください。"),
 
         // MARK: - Tasks
         "tasks.title": Entry(en: "Tasks", zhHans: "任务板", ja: "タスク"),

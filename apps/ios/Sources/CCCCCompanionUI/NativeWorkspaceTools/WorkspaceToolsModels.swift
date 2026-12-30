@@ -23,15 +23,38 @@ public struct WorkspaceToolsError: Error, LocalizedError, Sendable, Equatable {
         status == 409 || code == "task_conflict" || code == "version_conflict" || code == "task_changed"
     }
 
-    public static func from(_ error: any Error) -> WorkspaceToolsError {
+    public static func from(_ error: any Error, language: CompanionLanguage = .zhHans) -> WorkspaceToolsError {
         if let toolsError = error as? WorkspaceToolsError {
             return toolsError
+        }
+        if let wsError = error as? WorkspaceError {
+            let localized: String
+            if wsError.status == 409
+                || wsError.code == "task_conflict"
+                || wsError.code == "version_conflict"
+                || wsError.code == "task_changed"
+            {
+                localized = WorkspaceToolsStrings.t("tasks.conflictError", language: language)
+            } else if wsError.status == 401 || wsError.code == "auth_required" {
+                localized = WorkspaceToolsStrings.t("common.authRequired", language: language)
+            } else if wsError.status == 403 || wsError.code == "admin_required" {
+                localized = WorkspaceToolsStrings.t("common.adminRequired", language: language)
+            } else if wsError.status == 400 && wsError.code == "invalid_args" {
+                localized = WorkspaceToolsStrings.t("tasks.archiveInsteadHint", language: language)
+            } else {
+                localized = WorkspaceToolsStrings.t("common.errorGeneric", language: language)
+            }
+            return WorkspaceToolsError(
+                status: wsError.status,
+                code: wsError.code,
+                message: localized
+            )
         }
         let nsError = error as NSError
         return WorkspaceToolsError(
             status: nsError.code,
             code: nsError.domain,
-            message: error.localizedDescription
+            message: WorkspaceToolsStrings.t("common.errorGeneric", language: language)
         )
     }
 }
@@ -185,7 +208,7 @@ public struct NativeTaskItem: Sendable, Hashable, Identifiable {
         handoffTo: String? = nil,
         parentID: String? = nil,
         linkedMessageID: String? = nil,
-        rev: Int? = nil,
+        rev: Int? = 0,
         updatedAt: String? = nil
     ) {
         self.id = id

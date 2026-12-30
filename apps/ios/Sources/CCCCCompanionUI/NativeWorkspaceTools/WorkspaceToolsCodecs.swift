@@ -240,7 +240,7 @@ public enum WorkspaceToolsJSONParser {
         let blockedBy = value["blocked_by"]?.stringArrayValue ?? []
         let handoffTo = value["handoff_to"]?.nonEmptyString
         let parentID = value["parent_id"]?.nonEmptyString
-        let rev = value["rev"]?.intValue
+        let rev = value["rev"]?.intValue ?? 0
         let updatedAt = value["updated_at"]?.nonEmptyString ?? value["created_at"]?.nonEmptyString
 
         let checklist: [NativeTaskChecklistItem] = (value["checklist"]?.arrayValue ?? []).compactMap { item in
