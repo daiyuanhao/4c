@@ -264,8 +264,24 @@ export function ChatMembers({
       (state.destGroupId && state.destGroupId !== groupId)
     )
       return;
-    if (onSelect) onSelect(id);
-    else state.setToText(id);
+    if (onSelect) {
+      onSelect(id);
+    } else if (selected.includes(id)) {
+      const next = [
+        ...new Set(
+          state.toText
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        ),
+      ].filter((item) => item !== id);
+      state.setComposerAgentMentionTokens((tokens) =>
+        tokens.filter((mention) => mention.scope !== "selected" || mention.actorId !== id),
+      );
+      state.setToText(next.join(", "));
+    } else {
+      state.setToText(id);
+    }
     if (wide) {
       composer.current?.focus();
       requestAnimationFrame(() => composer.current?.focus());
@@ -419,17 +435,16 @@ export function ChatMembers({
     );
     const identityTitle = label === entry.id ? entry.id : label + " · " + entry.id;
     const fullTitle = statusDetail ? `${identityTitle} · ${statusDetail}` : identityTitle;
+    const actionTitle = active
+      ? t("memberList.deselect", { name: identityTitle })
+      : t("memberList.select", { name: identityTitle });
     const ariaLabel = !person && statusDetail ? `${label} · ${statusDetail}` : undefined;
     return selectable ? (
       <button
         key={entry.id}
         type="button"
         data-agent-presence={presence}
-        title={
-          statusDetail
-            ? `${t("memberList.select", { name: identityTitle })} · ${statusDetail}`
-            : t("memberList.select", { name: identityTitle })
-        }
+        title={statusDetail ? `${actionTitle} · ${statusDetail}` : actionTitle}
         aria-label={ariaLabel}
         className={classNames(
           rowClass,

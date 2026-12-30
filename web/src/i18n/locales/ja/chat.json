@@ -15,6 +15,7 @@
     "title": "メンバー",
     "disabled": "無効",
     "select": "{{name}} を宛先に指定",
+    "deselect": "{{name}} の宛先指定を解除",
     "you": "自分",
     "owner": "オーナー",
     "status": { "working": "作業中", "blocked": "要確認", "free": "待機中", "stopped": "停止中" }
