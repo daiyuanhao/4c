@@ -6,6 +6,7 @@ import type { TurnStopControl } from "./useTurnStop";
 
 import { ActorAvatar } from "../../components/ActorAvatar";
 import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
+import { LiveHeartbeatBadge } from "../../components/LiveHeartbeatBadge";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
 import { WorkStepTimeline } from "../../components/messageBubble/WorkStepTimeline";
@@ -493,6 +494,12 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
                 ) : null}
               </button>
 
+              <LiveHeartbeatBadge
+                startedAtMs={turn.startedAtMs}
+                lastActivityAtMs={turn.lastActivityAtMs}
+                phase={turn.phase}
+              />
+
               <InlineTurnStopButton turn={turn} control={stopControl} />
               {turn.needsTerminalFallback ? (
                 <button
@@ -841,6 +848,12 @@ const CompactMultiTurnRow = memo(function CompactMultiTurnRow({
                         startedAtMs={turn.startedAtMs}
                         format={formatElapsedSeconds}
                         className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                      />
+                      <LiveHeartbeatBadge
+                        startedAtMs={turn.startedAtMs}
+                        lastActivityAtMs={turn.lastActivityAtMs}
+                        phase={turn.phase}
+                        compact
                       />
                       <InlineTurnStopButton turn={turn} control={stopControl} compact />
                       {turn.needsTerminalFallback ? (

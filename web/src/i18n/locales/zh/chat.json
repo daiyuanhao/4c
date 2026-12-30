@@ -1609,7 +1609,10 @@
     "multiWorking": "{{names}} 正在处理中",
     "multiWorkingMore": "{{names}} 等 {{count}} 位正在处理中",
     "delegationDone": "{{name}} 已完成",
-    "delegationSent": "已派发 {{name}}"
+    "delegationSent": "已派发 {{name}}",
+    "activeJustNow": "刚刚活跃",
+    "activeAgo": "{{duration}}前活跃",
+    "possiblyStuck": "疑似卡住 · 静默 {{duration}}"
   },
   "branchInNewChat": "分叉到新会话",
   "chetSessions": {

@@ -6,6 +6,7 @@ import { InlineTurnStopButton } from "./InlineTurnStopButton";
 import type { TurnStopControl } from "./useTurnStop";
 import { ActorAvatar } from "../../components/ActorAvatar";
 import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
+import { LiveHeartbeatBadge } from "../../components/LiveHeartbeatBadge";
 import { ActorAcpControls } from "../../components/headless/ActorAcpControls";
 import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
 import { classNames } from "../../utils/classNames";
@@ -296,6 +297,12 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                           format={formatElapsedSeconds}
                           className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
                         />
+                        <LiveHeartbeatBadge
+                          startedAtMs={turn.startedAtMs}
+                          lastActivityAtMs={turn.lastActivityAtMs}
+                          phase={turn.phase}
+                          compact
+                        />
                         <InlineTurnStopButton turn={turn} control={control} compact />
                         {turn.needsTerminalFallback ? (
                           <button
@@ -392,6 +399,12 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                     format={formatElapsedSeconds}
                     prefix="· "
                     className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+                  />
+                  <LiveHeartbeatBadge
+                    startedAtMs={single.startedAtMs}
+                    lastActivityAtMs={single.lastActivityAtMs}
+                    phase={single.phase}
+                    compact
                   />
                   <InlineTurnStopButton turn={single} control={control} compact />
                   {single.needsTerminalFallback ? (

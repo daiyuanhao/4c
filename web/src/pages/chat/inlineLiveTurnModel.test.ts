@@ -4,7 +4,9 @@ import type { LiveWorkCard } from "./liveWorkCards";
 import {
   activeTurnStreams,
   buildInlineLiveTurnModel,
+  evaluateLiveHeartbeat,
   filterInlineLiveTurnModelForMember,
+  formatCompactQuietDuration,
   formatElapsedSeconds,
   stripSilentReplyMarkers,
 } from "./inlineLiveTurnModel";
@@ -1064,5 +1066,171 @@ describe("inlineLiveTurnModel", () => {
     expect(devTurn?.narrativeBlocks[0]?.text).toContain("group_clear.rs");
     expect(devTurn?.startedAtMs).toBeLessThanOrEqual(Date.parse("2026-12-26T17:20:23Z"));
     expect(devTurn?.startedAtMs).not.toBe(Date.parse("2026-12-26T17:20:25Z"));
+  });
+
+  it("tracks lastActivityAtMs and evaluates heartbeat freshness vs stale silence", () => {
+    const startMs = Date.parse("2026-12-30T08:00:00Z");
+    const lastActMs = Date.parse("2026-12-30T08:05:00Z");
+
+    const actor = makeActor({ id: "worker", effective_working_updated_at: "2026-12-30T08:01:00Z" });
+    const card: LiveWorkCard = {
+      actorId: "worker",
+      actorLabel: "worker",
+      runtime: "antigravity",
+      phase: "streaming",
+      streamPhase: "commentary",
+      text: "",
+      transcriptBlocks: [],
+      activities: [
+        {
+          id: "a1",
+          kind: "read",
+          status: "completed",
+          summary: "Read config.ts",
+          ts: "2026-12-30T08:00:00Z",
+        },
+        {
+          id: "a2",
+          kind: "command",
+          status: "running",
+          summary: "Run full test suite",
+          ts: "2026-12-30T08:05:00Z",
+        },
+      ],
+      updatedAt: "2026-12-30T08:05:00Z",
+      streamId: "s-hb",
+      pendingEventId: "u-hb",
+    };
+
+    const model = buildInlineLiveTurnModel({
+      actors: [actor],
+      liveWorkCards: [card],
+      messages: [
+        {
+          id: "u-hb",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-30T08:00:00Z",
+          data: { text: "跑一下全量测试" },
+        },
+      ],
+    });
+
+    expect(model.turns[0]?.startedAtMs).toBe(startMs);
+    expect(model.turns[0]?.lastActivityAtMs).toBe(lastActMs);
+
+    // 短任务（< 60s）保持静默隐藏
+    expect(
+      evaluateLiveHeartbeat({
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs + 10_000,
+        nowMs: startMs + 25_000,
+        phase: "working",
+      }).state,
+    ).toBe("hidden");
+
+    // 长任务近期仍有新活动：live
+    const liveStatus = evaluateLiveHeartbeat({
+      startedAtMs: startMs,
+      lastActivityAtMs: lastActMs,
+      nowMs: lastActMs + 8_000,
+      phase: "working",
+    });
+    expect(liveStatus.state).toBe("live");
+    expect(liveStatus.quietSec).toBe(8);
+
+    // 连续静默 >= 3 分钟：stale 琥珀预警
+    const staleStatus = evaluateLiveHeartbeat({
+      startedAtMs: startMs,
+      lastActivityAtMs: lastActMs,
+      nowMs: lastActMs + 240_000,
+      phase: "working",
+    });
+    expect(staleStatus.state).toBe("stale");
+    expect(staleStatus.quietSec).toBe(240);
+
+    // queued / error 态不叠心跳徽章
+    expect(
+      evaluateLiveHeartbeat({
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs,
+        nowMs: startMs + 600_000,
+        phase: "queued",
+      }).state,
+    ).toBe("hidden");
+    expect(
+      evaluateLiveHeartbeat({
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs,
+        nowMs: startMs + 600_000,
+        phase: "error",
+      }).state,
+    ).toBe("hidden");
+
+    expect(formatCompactQuietDuration(42)).toBe("42s");
+    expect(formatCompactQuietDuration(180)).toBe("3m");
+    expect(formatCompactQuietDuration(3600)).toBe("1h");
+    expect(formatCompactQuietDuration(751 * 60)).toBe("12h 31m");
+  });
+
+  it("enhances generic 'Tool call' summaries with concrete command, file path, or query context", () => {
+    const actor = makeActor({ id: "acp-worker" });
+    const card: LiveWorkCard = {
+      actorId: "acp-worker",
+      actorLabel: "acp-worker",
+      runtime: "antigravity",
+      phase: "streaming",
+      streamPhase: "commentary",
+      text: "",
+      transcriptBlocks: [],
+      activities: [
+        {
+          id: "g1",
+          kind: "tool",
+          status: "completed",
+          summary: "Tool call",
+          file_paths: ["web/src/pages/chat/InlineLiveTurn.tsx"],
+          ts: "2026-12-30T08:10:01Z",
+        },
+        {
+          id: "g2",
+          kind: "tool",
+          status: "failed",
+          summary: "Failed: Tool call",
+          command: "cargo test -p cccc-daemon",
+          ts: "2026-12-30T08:10:05Z",
+        },
+        {
+          id: "g3",
+          kind: "tool",
+          status: "running",
+          summary: "Tool call",
+          query: "evaluateLiveHeartbeat",
+          ts: "2026-12-30T08:10:09Z",
+        },
+      ],
+      updatedAt: "2026-12-30T08:10:09Z",
+      streamId: "s-gen",
+      pendingEventId: "u-gen",
+    };
+
+    const model = buildInlineLiveTurnModel({
+      actors: [actor],
+      liveWorkCards: [card],
+      messages: [
+        {
+          id: "u-gen",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-30T08:10:00Z",
+          data: { text: "检查一下代码" },
+        },
+      ],
+    });
+
+    const turn = model.turns[0];
+    expect(turn?.completedTools[0]?.summary).toBe("chat/InlineLiveTurn.tsx");
+    expect(turn?.completedTools[1]?.summary).toBe("Failed: cargo test -p cccc-daemon");
+    expect(turn?.activeTool?.summary).toBe("evaluateLiveHeartbeat");
   });
 });

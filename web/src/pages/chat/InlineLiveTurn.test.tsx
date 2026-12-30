@@ -321,4 +321,124 @@ describe("InlineLiveTurn multi-actor compact row & live timeline", () => {
       "MessageBubbleBody.tsx",
     );
   });
+
+  it("keeps short turns quiet, shows live freshness for active long turns, and warns on stale silence", async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.parse("2026-12-30T09:00:00Z");
+      vi.setSystemTime(now);
+
+      const renderSingle = async (turn: InlineLiveActorTurn) => {
+        await act(async () => {
+          root.render(
+            <InlineLiveTurn
+              groupId="g1"
+              model={{
+                turns: [turn],
+                delegations: [],
+                activeCount: 1,
+                headline: turn.actorLabel,
+                activeActorIds: new Set([turn.actorId]),
+                settledActorIds: new Set(),
+              }}
+              isDark
+              onOpenRuntimeActor={vi.fn()}
+            />,
+          );
+        });
+      };
+
+      // 1. 短任务（20s）：不展示心跳标签
+      await renderSingle({
+        ...makePtyTurn("dev"),
+        mode: "structured",
+        needsTerminalFallback: false,
+        startedAtMs: now - 20_000,
+        lastActivityAtMs: now - 5_000,
+        activeTool: {
+          id: "t1",
+          kind: "command",
+          summary: "Run tests",
+          detail: "",
+          status: "running",
+        },
+        timelineSteps: [
+          { id: "t1", kind: "command", summary: "Run tests", detail: "", status: "running" },
+        ],
+      });
+      expect(host.querySelector("[data-inline-live-heartbeat]")).toBeNull();
+
+      // 2. 长任务（2 分钟）但 5 秒前刚有新活动：克制展示绿色鲜活状态
+      await renderSingle({
+        ...makePtyTurn("dev"),
+        mode: "structured",
+        needsTerminalFallback: false,
+        startedAtMs: now - 120_000,
+        lastActivityAtMs: now - 5_000,
+        activeTool: {
+          id: "t1",
+          kind: "command",
+          summary: "Run tests",
+          detail: "",
+          status: "running",
+        },
+        timelineSteps: [
+          { id: "t1", kind: "command", summary: "Run tests", detail: "", status: "running" },
+        ],
+      });
+      const liveBadge = host.querySelector('[data-inline-live-heartbeat="live"]');
+      expect(liveBadge).not.toBeNull();
+      expect(liveBadge?.textContent).toContain("Active just now");
+
+      // 3. 长任务静默 4 分钟无任何新事件：切换为琥珀黄卡死预警胶囊
+      await renderSingle({
+        ...makePtyTurn("dev"),
+        mode: "structured",
+        needsTerminalFallback: false,
+        startedAtMs: now - 600_000,
+        lastActivityAtMs: now - 240_000,
+        activeTool: {
+          id: "t1",
+          kind: "command",
+          summary: "Run tests",
+          detail: "",
+          status: "running",
+        },
+        timelineSteps: [
+          { id: "t1", kind: "command", summary: "Run tests", detail: "", status: "running" },
+        ],
+      });
+      const staleBadge = host.querySelector('[data-inline-live-heartbeat="stale"]');
+      expect(staleBadge).not.toBeNull();
+      expect(staleBadge?.textContent).toContain("May be stuck · quiet 4m");
+
+      // 4. 悬浮纯等待胶囊在静默超时时同样透出琥珀黄预警
+      await act(async () => {
+        root.render(
+          <InlineLiveWaitingBar
+            groupId="g1"
+            turns={[
+              {
+                ...makePtyTurn("acp-stuck"),
+                mode: "structured",
+                phase: "working",
+                statusKey: "working",
+                needsTerminalFallback: false,
+                startedAtMs: now - 500_000,
+                lastActivityAtMs: now - 300_000,
+              },
+            ]}
+            streamActorIds={new Set()}
+            isDark
+            onOpenRuntimeActor={vi.fn()}
+          />,
+        );
+      });
+      const waitingStaleBadge = host.querySelector('[data-inline-live-heartbeat="stale"]');
+      expect(waitingStaleBadge).not.toBeNull();
+      expect(waitingStaleBadge?.textContent).toContain("May be stuck · quiet 5m");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

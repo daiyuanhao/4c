@@ -1609,7 +1609,10 @@
     "multiWorking": "{{names}} が処理中",
     "multiWorkingMore": "{{names}} ほか計 {{count}} 名が処理中",
     "delegationDone": "{{name}} が完了しました",
-    "delegationSent": "{{name}} に送信しました"
+    "delegationSent": "{{name}} に送信しました",
+    "activeJustNow": "直前に応答",
+    "activeAgo": "{{duration}}前に応答",
+    "possiblyStuck": "停止の可能性 · {{duration}}応答なし"
   },
   "branchInNewChat": "新しい会話に分岐",
   "chetSessions": {

@@ -73,6 +73,8 @@ export type InlineLiveActorTurn = {
   mode: "structured" | "pty";
   phase: "thinking" | "working" | "queued" | "waiting" | "error";
   startedAtMs: number | null;
+  /** 最近一次活跃事件/输出/状态更新的毫秒时间戳，用于长任务鲜活度与静默超时预警。 */
+  lastActivityAtMs?: number | null;
   thoughtText: string;
   planSteps: InlinePlanStep[];
   narrativeBlocks: Array<{ id: string; text: string; live: boolean; streamPhase: string }>;
@@ -103,6 +105,16 @@ function parseTsMs(value: string | undefined | null): number | null {
   if (!raw) return null;
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? ms : null;
+}
+
+function maxValidTsMs(...values: Array<number | null | undefined>): number | null {
+  let latest: number | null = null;
+  for (const val of values) {
+    if (typeof val === "number" && Number.isFinite(val)) {
+      latest = latest === null ? val : Math.max(latest, val);
+    }
+  }
+  return latest;
 }
 
 function oneLine(value: string | undefined | null): string {
@@ -150,6 +162,20 @@ export function isInternalMcpHousekeepingText(text: string): boolean {
 }
 
 const OPTIMISTIC_THINKING_WINDOW_MS = 12_000;
+const GENERIC_LIVE_TOOL_SUMMARY_RE =
+  /^(?:tool\s*call|working|running|executing|call(?:ing)?\s+tool|工具调用|正在处理|处理中)$/i;
+
+export const LIVE_HEARTBEAT_MIN_ELAPSED_SEC = 60;
+export const LIVE_HEARTBEAT_JUST_NOW_SEC = 15;
+export const LIVE_STALE_QUIET_THRESHOLD_SEC = 180;
+
+export type LiveHeartbeatState = "hidden" | "live" | "stale";
+
+export type LiveHeartbeatStatus = {
+  state: LiveHeartbeatState;
+  quietSec: number;
+  elapsedSec: number;
+};
 
 function humanizeLiveToolSummary(
   raw: string | undefined,
@@ -162,6 +188,74 @@ function humanizeLiveToolSummary(
     return formatFailedTool ? formatFailedTool(parsed.label) : `Failed: ${parsed.label}`;
   }
   return parsed.label;
+}
+
+function shortPathTail(rawPath: string): string {
+  const normalized = oneLine(rawPath).replace(/\\/g, "/");
+  if (!normalized) return "";
+  const parts = normalized.split("/").filter(Boolean);
+  if (parts.length <= 2) return normalized;
+  return parts.slice(-2).join("/");
+}
+
+/**
+ * 泛化工具标题语义增强：当 ACP/Runtime 仅上报 "Tool call" / "Working" 这类占位标题，
+ * 但附带了具体的 tool_name、command、file_paths、query 或 detail 时，优先提升为可读上下文，
+ * 避免长任务顶部状态行退化成无信息的 "Tool call"。
+ */
+function resolveLiveToolSummary(
+  activity: StreamingActivity,
+  translateToolLabel?: (toolKey: string, fallback: string) => string,
+  formatFailedTool?: (label: string) => string,
+): string {
+  const rawSummary = oneLine(activity.summary);
+  const parsedSummary = cleanWorkToolSummary(
+    rawSummary || activity.tool_name || "Working",
+    translateToolLabel,
+  );
+  const baseLabel = parsedSummary.label || "Working";
+  const applyFailed = (label: string): string => {
+    if (!parsedSummary.failed) return label;
+    return formatFailedTool ? formatFailedTool(label) : `Failed: ${label}`;
+  };
+
+  if (!GENERIC_LIVE_TOOL_SUMMARY_RE.test(baseLabel)) {
+    return applyFailed(baseLabel);
+  }
+
+  const parsedToolName = cleanWorkToolSummary(activity.tool_name, translateToolLabel);
+  if (parsedToolName.label && !GENERIC_LIVE_TOOL_SUMMARY_RE.test(parsedToolName.label)) {
+    return applyFailed(parsedToolName.label);
+  }
+
+  const command = oneLine(activity.command);
+  if (command) {
+    return applyFailed(truncateText(command, 64));
+  }
+
+  if (Array.isArray(activity.file_paths) && activity.file_paths.length > 0) {
+    const firstPath = shortPathTail(String(activity.file_paths[0] || ""));
+    if (firstPath) {
+      const extra = activity.file_paths.length > 1 ? ` (+${activity.file_paths.length - 1})` : "";
+      return applyFailed(truncateText(`${firstPath}${extra}`, 64));
+    }
+  }
+
+  const query = oneLine(activity.query);
+  if (query && !GENERIC_LIVE_TOOL_SUMMARY_RE.test(query)) {
+    return applyFailed(truncateText(query, 64));
+  }
+
+  const detail = oneLine(activity.detail);
+  if (detail && !GENERIC_LIVE_TOOL_SUMMARY_RE.test(detail)) {
+    return applyFailed(truncateText(detail, 64));
+  }
+
+  return humanizeLiveToolSummary(
+    activity.summary || activity.tool_name || "Working",
+    translateToolLabel,
+    formatFailedTool,
+  );
 }
 
 function formatActivityDetail(activity: StreamingActivity): string {
@@ -635,6 +729,10 @@ export function buildInlineLiveTurnModel(args: {
       let activeTool: InlineToolStep | null = null;
       const timelineSteps: InlineToolStep[] = [];
       let latestActiveToolTsMs: number | null = null;
+      let latestEventTsMs: number | null = null;
+      for (const entry of entries) {
+        latestEventTsMs = maxValidTsMs(latestEventTsMs, parseTsMs(entry.ts));
+      }
       // A grouped tool row is dated by its last step. Time the turn from its first event.
       const earliestTsMs = parseTsMs(entries.find((entry) => entry.ts)?.ts);
 
@@ -722,6 +820,7 @@ export function buildInlineLiveTurnModel(args: {
             }
             if (act.kind === "queued" || isInternalReplyToolActivity(act)) continue;
             const actTsMs = parseTsMs(act.ts || group.ts);
+            latestEventTsMs = maxValidTsMs(latestEventTsMs, actTsMs);
             const rawStatus = String(act.status || (entry.live ? "running" : "completed"))
               .trim()
               .toLowerCase();
@@ -756,11 +855,7 @@ export function buildInlineLiveTurnModel(args: {
               id: entry.id,
               kind: String(act.kind || "tool"),
               summary: truncateText(
-                humanizeLiveToolSummary(
-                  act.summary || act.tool_name || "Working",
-                  args.translateToolLabel,
-                  args.formatFailedTool,
-                ),
+                resolveLiveToolSummary(act, args.translateToolLabel, args.formatFailedTool),
                 92,
               ),
               detail: formatActivityDetail(act),
@@ -818,14 +913,20 @@ export function buildInlineLiveTurnModel(args: {
             ? "thinking"
             : "working";
 
+      const actorUpdatedMs = parseTsMs(actor.effective_working_updated_at);
       const startedAtMs =
         earliestTsMs ??
         (effectiveTurnUser.tsMs !== null
-          ? Math.max(
-              effectiveTurnUser.tsMs,
-              parseTsMs(actor.effective_working_updated_at) ?? effectiveTurnUser.tsMs,
-            )
-          : parseTsMs(actor.effective_working_updated_at));
+          ? Math.max(effectiveTurnUser.tsMs, actorUpdatedMs ?? effectiveTurnUser.tsMs)
+          : actorUpdatedMs);
+      const lastActivityAtMs =
+        maxValidTsMs(
+          latestEventTsMs,
+          parseTsMs(live?.updatedAt),
+          cardMatchesCurrentTurn ? cardUpdatedMs : null,
+          actorUpdatedMs,
+          startedAtMs,
+        ) ?? startedAtMs;
 
       const statusKey: InlineStatusKey =
         phase === "queued" ? "queued" : phase === "thinking" ? "thinking" : "working";
@@ -850,6 +951,7 @@ export function buildInlineLiveTurnModel(args: {
         mode: "structured",
         phase,
         startedAtMs,
+        lastActivityAtMs,
         thoughtText,
         planSteps,
         narrativeBlocks,
@@ -900,6 +1002,8 @@ export function buildInlineLiveTurnModel(args: {
                 ? "error"
                 : "ptyWorking";
 
+    const ptyUpdatedMs = parseTsMs(actor.effective_working_updated_at);
+    const ptyStartedAtMs = ptyUpdatedMs ?? lastUser.tsMs;
     turns.push({
       actorId,
       actorLabel,
@@ -909,7 +1013,8 @@ export function buildInlineLiveTurnModel(args: {
       avatarBadge: actor.avatar_badge,
       mode: "pty",
       phase: ptyPhase,
-      startedAtMs: parseTsMs(actor.effective_working_updated_at) ?? lastUser.tsMs,
+      startedAtMs: ptyStartedAtMs,
+      lastActivityAtMs: maxValidTsMs(ptyUpdatedMs, ptyStartedAtMs),
       thoughtText: "",
       planSteps: [],
       narrativeBlocks: [],
@@ -949,6 +1054,7 @@ export function buildInlineLiveTurnModel(args: {
         mode: managed ? "structured" : "pty",
         phase: "thinking",
         startedAtMs: lastUser.tsMs,
+        lastActivityAtMs: lastUser.tsMs,
         thoughtText: "",
         planSteps: [],
         narrativeBlocks: [],
@@ -1022,6 +1128,54 @@ export function formatElapsedSeconds(startedAtMs: number | null, nowMs: number):
   const mins = Math.floor(elapsedSec / 60);
   const secs = elapsedSec % 60;
   return `${mins}m ${secs}s`;
+}
+
+export function formatCompactQuietDuration(quietSec: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(quietSec) ? quietSec : 0));
+  if (safe < 60) return `${safe}s`;
+  if (safe < 3600) return `${Math.floor(safe / 60)}m`;
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+/**
+ * 评估实时回合的心跳鲜活度与静默超时状态：
+ * - 排队 / 报错态隐藏，避免噪音叠加；
+ * - 静默 >= 3 分钟触发琥珀预警（stale），帮用户区分“正在跑的长任务”与“死锁卡住”；
+ * - 运行 >= 1 分钟且仍持续产生新事件时显示克制鲜活度（live）；
+ * - 日常短任务（< 1 分钟）完全隐藏，保持极简。
+ */
+export function evaluateLiveHeartbeat(args: {
+  startedAtMs: number | null;
+  lastActivityAtMs?: number | null;
+  nowMs: number;
+  phase: InlineLiveActorTurn["phase"];
+}): LiveHeartbeatStatus {
+  if (
+    args.phase === "queued" ||
+    args.phase === "error" ||
+    args.startedAtMs === null ||
+    !Number.isFinite(args.startedAtMs) ||
+    !Number.isFinite(args.nowMs)
+  ) {
+    return { state: "hidden", quietSec: 0, elapsedSec: 0 };
+  }
+
+  const elapsedSec = Math.max(0, Math.floor((args.nowMs - args.startedAtMs) / 1000));
+  const anchorMs =
+    typeof args.lastActivityAtMs === "number" && Number.isFinite(args.lastActivityAtMs)
+      ? Math.max(args.startedAtMs, args.lastActivityAtMs)
+      : args.startedAtMs;
+  const quietSec = Math.max(0, Math.floor((args.nowMs - anchorMs) / 1000));
+
+  if (quietSec >= LIVE_STALE_QUIET_THRESHOLD_SEC) {
+    return { state: "stale", quietSec, elapsedSec };
+  }
+  if (elapsedSec >= LIVE_HEARTBEAT_MIN_ELAPSED_SEC) {
+    return { state: "live", quietSec, elapsedSec };
+  }
+  return { state: "hidden", quietSec, elapsedSec };
 }
 
 /** 是否已产出实质内容（正文、计划、工具步骤或思考文本）；此类回合直接进入消息流原地承接落盘。 */

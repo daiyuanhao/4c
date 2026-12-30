@@ -1609,7 +1609,10 @@
     "multiWorking": "{{names}} working",
     "multiWorkingMore": "{{names}} and {{count}} total working",
     "delegationDone": "{{name}} finished",
-    "delegationSent": "Dispatched to {{name}}"
+    "delegationSent": "Dispatched to {{name}}",
+    "activeJustNow": "Active just now",
+    "activeAgo": "Active {{duration}} ago",
+    "possiblyStuck": "May be stuck · quiet {{duration}}"
   },
   "branchInNewChat": "Branch in new chat",
   "chetSessions": {
