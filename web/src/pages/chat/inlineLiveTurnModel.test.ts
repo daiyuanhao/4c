@@ -865,6 +865,37 @@ describe("inlineLiveTurnModel", () => {
     expect(optimistic.turns[0].phase).toBe("thinking");
   });
 
+  it("does not show a local member thinking when the message went elsewhere", () => {
+    const turnsFor = (data: Record<string, unknown>) =>
+      buildInlineLiveTurnModel({
+        actors: [
+          makeActor({
+            id: "local-helper",
+            title: "w-helper1",
+            role: "foreman",
+            effective_working_state: "idle",
+          }),
+        ],
+        liveWorkCards: [],
+        messages: [
+          {
+            id: "u-remote",
+            kind: "chat.message",
+            by: "user",
+            ts: "2026-12-25T12:00:00Z",
+            data: { text: "先做1的", ...data },
+          },
+        ],
+        nowMs: Date.parse("2026-12-25T12:00:02Z"),
+      }).turns.map((turn) => turn.actorId);
+
+    expect(turnsFor({ to: ["teammate-antigravity-1"] })).toEqual([]);
+    expect(turnsFor({ to: ["@chet"] })).toEqual([]);
+    expect(turnsFor({ to: [], group_chat: true })).toEqual([]);
+    expect(turnsFor({ to: ["teammate-antigravity-1", "local-helper"] })).toEqual(["local-helper"]);
+    expect(turnsFor({ to: [] })).toEqual(["local-helper"]);
+  });
+
   it("interleaves thinking blocks and tool calls in chronological order within timelineSteps", () => {
     const actor: Actor = {
       id: "claude-1",

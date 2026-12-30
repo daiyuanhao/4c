@@ -293,18 +293,13 @@ function pickOptimisticTargetActor(actors: Actor[], recipients: string[]): Actor
       resolveActorWorkingState(actor) !== "stopped",
   );
   if (runningActors.length === 0) return null;
-  for (const token of recipients) {
-    const id = token.replace(/^@/, "").trim();
-    if (!id || id === "all" || id === "peers") continue;
-    if (id === "foreman") {
-      const foreman = runningActors.find((actor) => actor.role === "foreman");
-      if (foreman) return foreman;
-      continue;
-    }
-    const matched = runningActors.find((actor) => actor.id === id);
-    if (matched) return matched;
-  }
-  return runningActors.find((actor) => actor.role === "foreman") ?? runningActors[0];
+  // Named recipients that are not here (a teammate's agent, @chet, people) must not
+  // light up a local member. Only an unaddressed message falls back to the foreman.
+  const candidates =
+    recipients.length === 0
+      ? runningActors
+      : runningActors.filter((actor) => messageTargetsActor(recipients, actor));
+  return candidates.find((actor) => actor.role === "foreman") ?? candidates[0] ?? null;
 }
 
 type FinalizedUserReply = { text: string; tsMs: number | null; eventId: string };
@@ -946,7 +941,8 @@ export function buildInlineLiveTurnModel(args: {
     nowMs - lastUser.tsMs <= OPTIMISTIC_THINKING_WINDOW_MS &&
     !hasFailedDeliveryFor(messages, lastUser.id)
   ) {
-    const target = pickOptimisticTargetActor(actors, lastUser.to);
+    const lastUserData = messages[lastUser.index]?.data as ChatMessageData | undefined;
+    const target = lastUserData?.group_chat ? null : pickOptimisticTargetActor(actors, lastUser.to);
     if (target && !isTurnStoppedForActor(target.id)) {
       const managed = hasManagedRuntimeOutput(target);
       turns.push({
