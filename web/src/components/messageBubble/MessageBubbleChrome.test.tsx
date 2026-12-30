@@ -932,18 +932,16 @@ describe("message chrome", () => {
       const sending = { ...directed, data: { ...directed.data, sg: undefined, _optimistic: true } };
       await act(async () => root.render(<Harness event={sending} />));
       expect(host.querySelector("[data-shared-delivery]")).toBeNull();
-      expect(
-        host.querySelector(".lcd-row-head [aria-hidden=true] [data-waiting]")?.textContent,
-      ).toBe("");
+      // While sending, the receipt's place is held but not shown.
+      expect(host.querySelector(".lcd-row-head .invisible")?.textContent).toBe(
+        "sharedDelivery.unconfirmed",
+      );
       await act(async () => root.render(<Harness event={directed} />));
       expect(host.querySelectorAll("[data-shared-delivery]")).toHaveLength(1);
       const headReceipt = host.querySelector<HTMLButtonElement>(
         ".lcd-row-head [data-shared-delivery]",
       )!;
       expect(headReceipt.nextElementSibling?.tagName).toBe("TIME");
-      expect(headReceipt.querySelector("[data-waiting]")?.getAttribute("data-waiting")).toBe(
-        "sharedDelivery.unconfirmed",
-      );
       expect(host.querySelector("[data-message-footer]")).toBeNull();
       expect(host.querySelector('[data-message-action-key="reply"]')).not.toBeNull();
 

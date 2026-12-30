@@ -11,28 +11,20 @@ export interface SharedDeliverySummary {
   pending: readonly string[];
 }
 
-// Size the slot from both localized labels, including the widest count. Only the
-// actual status becomes visible, selectable or available to assistive technology.
-function DeliveryLabel({ received, total }: { received?: number; total: number }) {
+/** Until the first receipt arrives, the label says it is unconfirmed. */
+function DeliveryLabel({ received = 0, total }: { received?: number; total: number }) {
   const { t } = useTranslation("chat");
-  const waiting = t("sharedDelivery.unconfirmed");
-  const delivered = (count: number) =>
-    total === 1
-      ? t("sharedDelivery.deliveredOne")
-      : t("sharedDelivery.deliveredCount", { delivered: count, total });
   const Mark = received === total ? CheckIcon : ClockIcon;
+  const text =
+    received === 0
+      ? t("sharedDelivery.unconfirmed")
+      : total === 1
+        ? t("sharedDelivery.deliveredOne")
+        : t("sharedDelivery.deliveredCount", { delivered: received, total });
   return (
     <>
       <Mark size={13} aria-hidden="true" className="shrink-0" />
-      <span
-        className="grid min-w-0 grid-cols-1 text-start whitespace-nowrap tabular-nums before:invisible before:col-start-1 before:row-start-1 before:content-[attr(data-waiting)] after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-delivered)]"
-        data-waiting={waiting}
-        data-delivered={delivered(total)}
-      >
-        <span className="col-start-1 row-start-1 truncate">
-          {received == null ? null : received === 0 ? waiting : delivered(received)}
-        </span>
-      </span>
+      <span className="truncate tabular-nums">{text}</span>
     </>
   );
 }
