@@ -1454,12 +1454,11 @@ export function useChatTab({
       !replyTargetSnapshot?.toChet &&
       !localToTokensSnapshot.length;
     const messageModeSnapshot = "send" as const;
-    // The daemon resolves the default at send time. Preview its exact local ID
-    // without turning it into a selection or carrying it into a quoted reply.
+    // The daemon resolves the local foreman default at send time (including quoted
+    // sends without explicit recipients). Preview its exact local ID without turning
+    // it into a sticky selection.
     const displayRecipients =
-      ordinaryChat && !replyTargetSnapshot && sharedDefaultRecipient
-        ? [sharedDefaultRecipient]
-        : localToTokensSnapshot;
+      ordinaryChat && sharedDefaultRecipient ? [sharedDefaultRecipient] : localToTokensSnapshot;
     const peopleOnlyChat = ordinaryChat && !displayRecipients.length;
     const assistantTargets =
       sendsLocal && !sendsCrossGroup && !peopleOnlyChat && !replyTargetSnapshot?.connectInstanceId

@@ -795,8 +795,9 @@ async fn shared_new_user_sends_target_only_the_first_local_agent() {
             send(json!({"attachments":[file],"to":[]}))["data"]["to"],
             json!([first])
         );
-        let quoted = send(json!({"reply_to":parent["id"], "to":[], "text":"quiet reply"}));
-        assert_eq!(quoted["data"]["group_chat"], true);
+        let quoted = send(json!({"reply_to":parent["id"], "to":[], "text":"quoted to foreman"}));
+        assert_eq!(quoted["data"]["to"], json!([first]));
+        assert!(quoted["data"].get("group_chat").is_none());
         let from_agent = call(
             "send",
             json!({"by":first,"message_mode":"send","text":"report","to":[]}),
@@ -815,6 +816,10 @@ async fn shared_new_user_sends_target_only_the_first_local_agent() {
         assert_eq!(show()["shared_group"]["local_foreman_id"], Value::Null);
         assert_eq!(
             send(json!({"text":"still quiet","to":[]}))["data"]["group_chat"],
+            true
+        );
+        assert_eq!(
+            send(json!({"reply_to":parent["id"], "text":"quoted quiet","to":[]}))["data"]["group_chat"],
             true
         );
         assert!(!store.load(&id).unwrap().actors[0].enabled);

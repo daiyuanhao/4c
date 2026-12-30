@@ -530,8 +530,9 @@ fn send_cross_group_with_reply(
     }))
 }
 
-// Only new local sends opt in. An empty audience on a quoted message may
-// reflect a deliberately removed mention, and must remain a quiet group chat.
+// Default local user sends without explicit recipients (including quoted sends)
+// to this replica's local foreman when available; without one, empty `to` falls
+// back to a people-only shared group chat.
 fn apply_local_default(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -548,8 +549,6 @@ fn apply_local_default(
             .get("to")
             .is_none_or(|to| to.is_null() || to.as_array().is_some_and(Vec::is_empty))
         && ![
-            "reply_to",
-            "quote_text",
             "src_group_id",
             "src_event_id",
             "dst_group_id",

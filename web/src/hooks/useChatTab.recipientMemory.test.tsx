@@ -283,6 +283,28 @@ describe("composer recipient isolation through actual send callbacks", () => {
     await act(async () => chat.sendMessage());
     expect(pending[1]).toMatchObject({ to: ["peer-1"] });
     expect(chat.toTokens).toEqual([]);
+    // Quoted sends without explicit recipients also preview the local foreman default.
+    vi.mocked(readSharedStatus).mockResolvedValue({
+      ok: true,
+      result: {
+        groups: [{ group_id: "g-a", shared: true, wire_group: "g-a" }],
+        joining: [],
+        addresses: [],
+      },
+    });
+    await act(async () => {
+      useComposerStore.getState().setComposerText("quoted follow-up");
+      chat.startReply({
+        id: "parent-msg",
+        by: "user:alice",
+        kind: "chat.message",
+        data: { to: ["user"], group_chat: true, text: "earlier note" },
+      });
+    });
+    expect(chat.toTokens).toEqual([]);
+    await act(async () => chat.sendMessage());
+    expect(pending[2]).toMatchObject({ to: ["peer-2"] });
+    expect(pending[2]).not.toHaveProperty("group_chat");
   });
 
   it("restores a failed shared send with its original recipients and draft", async () => {

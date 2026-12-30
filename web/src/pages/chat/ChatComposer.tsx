@@ -979,7 +979,6 @@ export function ChatComposer({
   );
   const sharedPlainTarget =
     plainChat &&
-    !replyTarget &&
     unavailableRecipients.length === 0 &&
     (!destGroupId || destGroupId === selectedGroupId) &&
     liveGroupMentionTokens.length === 0 &&

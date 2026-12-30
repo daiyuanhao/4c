@@ -406,7 +406,7 @@ it("uses consistent shared-group names in recipient chips and reply headers with
     );
     expect(selected()).toEqual(["@代码审阅"]);
 
-    // 回复 user:carol 时回复头显示 carol 而非 user:carol；回复已移出旧成员仍保留旧署名。
+    // 回复 user:carol 且未显式选人时，默认仍指向本机 foreman，占位符同步提示默认收件人；回复头显示 carol 而非 user:carol。
     await act(async () =>
       root.render(
         <Harness
@@ -417,7 +417,7 @@ it("uses consistent shared-group names in recipient chips and reply headers with
         />,
       ),
     );
-    expect(placeholder()).toBe("messagePlaceholder");
+    expect(placeholder()).toBe("sharedChat.placeholderDefault");
     expect(selected()).toEqual([]);
     expect(host.querySelector("[data-composer-send-primary]")?.getAttribute("aria-label")).toBe(
       "sendMessage",
