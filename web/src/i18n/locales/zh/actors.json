@@ -5,6 +5,7 @@
   "running": "运行中",
   "working": "工作中",
   "waiting": "等待中",
+  "connectionRefused": "连接被拒绝，请检查服务地址和代理设置。",
   "stuck": "卡住了",
   "stopped": "已停止",
   "needsAttention": "需要处理",

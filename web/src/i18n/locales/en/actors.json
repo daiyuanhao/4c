@@ -5,6 +5,7 @@
   "running": "Running",
   "working": "Working",
   "waiting": "Waiting",
+  "connectionRefused": "Connection refused. Check the service address and proxy.",
   "stuck": "Stuck",
   "stopped": "Stopped",
   "needsAttention": "Needs attention",

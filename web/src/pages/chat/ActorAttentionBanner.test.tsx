@@ -91,6 +91,30 @@ describe("ActorAttentionBanner", () => {
     });
   });
 
+  it.each(["ECONNREFUSED", "API Error: connect ECONNREFUSED"])(
+    "shows a refused connection only after the runtime reports an error (%s)",
+    async (reason) => {
+      const actor: Actor = {
+        id: "dev",
+        running: true,
+        enabled: true,
+        effective_working_state: "error",
+        effective_working_reason: reason,
+      };
+      const show = async (current: Actor) =>
+        act(async () =>
+          root.render(<ActorAttentionBanner actors={[current]} onOpenActor={vi.fn()} />),
+        );
+      await show(actor);
+      const item = host.querySelector('[data-actor-attention-item="dev"]');
+      expect(item?.textContent).toContain("Connection refused");
+      expect(item?.textContent).toContain("proxy");
+      expect(item?.getAttribute("title")).toContain("ECONNREFUSED");
+      await show({ ...actor, effective_working_state: "working" });
+      expect(host.querySelector("[data-actor-attention-banner]")).toBeNull();
+    },
+  );
+
   it("renders banner with open action and dismisses by fingerprint until reason changes", async () => {
     const onOpenActor = vi.fn();
     const actors: Actor[] = [

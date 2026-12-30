@@ -5,11 +5,50 @@ import { expect, it } from "vite-plus/test";
 import { useGroupStore } from "../../stores";
 import type { Actor, LedgerEvent } from "../../types";
 import { useVirtualMessageMetadata } from "./useVirtualMessageMetadata";
+import { buildToLabel, getSenderDisplayName } from "../messageBubble/model";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const message = (id: string, by = "peer", data: Record<string, unknown> = {}) =>
   ({ id, kind: "chat.message", by, data: { text: id, ...data } }) as unknown as LedgerEvent;
+
+it("keeps the recipient label and matching sender snapshot distinct for a same-named foreman", async () => {
+  const lead = { id: "lead", title: "dev", role: "foreman" };
+  const root = createRoot(document.createElement("div"));
+  let names = new Map<string, string>();
+  function Probe({ actors }: { actors: Actor[] }) {
+    names = useVirtualMessageMetadata([], actors, []).displayNameMap;
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Probe actors={[lead, { id: "dev" }]} />));
+    const to = (id: string) =>
+      buildToLabel({
+        hasDestination: false,
+        dstGroupId: "",
+        dstTo: [],
+        groupLabelById: {},
+        recipients: [id],
+        displayNameMap: names,
+        userLabel: "You",
+      });
+    const by = (title: string) =>
+      getSenderDisplayName({
+        senderId: lead.id,
+        senderActor: lead,
+        senderTitle: title,
+        displayNameMap: names,
+      });
+    expect(to("dev")).toBe("dev");
+    expect(to("lead")).toMatch(/^dev · .+/);
+    expect(by("dev")).toBe(to("lead"));
+    expect(by("Earlier title")).toBe("Earlier title");
+    await act(async () => root.render(<Probe actors={[lead]} />));
+    expect(to("lead")).toBe("dev");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it("only gives sender actions to an exact current ID, even when names are reused", async () => {
   const lookalike = { id: "other", title: "Sam" };

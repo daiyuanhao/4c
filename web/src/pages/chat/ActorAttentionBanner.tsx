@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Actor } from "../../types";
+import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
 import { classNames } from "../../utils/classNames";
 import { resolveActorAttentionIssue, type ActorAttentionIssue } from "./actorAttentionIssue";
 
@@ -20,6 +21,7 @@ export function ActorAttentionBanner({
   onOpenActor: (actorId: string) => void;
 }) {
   const { t } = useTranslation(["chat", "actors", "common"]);
+  const names = useActorDisplayNameMap(actors);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
 
@@ -49,6 +51,7 @@ export function ActorAttentionBanner({
       <div className="chat-reading-width flex flex-col gap-1">
         {visibleIssues.map((issue) => {
           const isError = issue.tone === "error";
+          const label = names.get(issue.actorId) || issue.actorLabel;
           return (
             <div
               key={issue.fingerprint}
@@ -60,14 +63,14 @@ export function ActorAttentionBanner({
                   ? "bg-rose-500/[0.09] text-rose-700 dark:bg-rose-400/[0.11] dark:text-rose-200"
                   : "bg-amber-500/[0.09] text-amber-800 dark:bg-amber-400/[0.11] dark:text-amber-200",
               )}
-              title={`${issue.actorLabel} · ${issue.detail}`}
+              title={`${label} · ${issue.detail}`}
             >
               {isError ? (
                 <AlertCircle size={14} aria-hidden="true" className="shrink-0 opacity-90" />
               ) : (
                 <AlertTriangle size={14} aria-hidden="true" className="shrink-0 opacity-90" />
               )}
-              <span className="shrink-0 font-semibold">{issue.actorLabel}</span>
+              <span className="shrink-0 font-semibold">{label}</span>
               <span className="min-w-0 flex-1 truncate opacity-90">{issue.summary}</span>
               <button
                 type="button"

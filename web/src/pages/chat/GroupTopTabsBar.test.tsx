@@ -70,6 +70,23 @@ describe("GroupTopTabsBar", () => {
     return props;
   }
 
+  it("distinguishes a foreman named like another actor's ID without changing the selection", async () => {
+    const props = await renderBar({
+      actors: [
+        { ...baseActors[0], id: "lead", title: "dev", role: "foreman" },
+        { ...baseActors[1], id: "dev", title: "", role: "peer" },
+      ],
+    });
+    const tab = (id: string) =>
+      host.querySelector<HTMLButtonElement>(`[data-group-tab-member="${id}"]`)!;
+    expect(tab("lead").textContent).toContain("dev · foreman");
+    expect(tab("dev").textContent).not.toContain("foreman");
+    await act(async () => tab("lead").click());
+    expect(props.onSelectActor).toHaveBeenLastCalledWith("lead");
+    await act(async () => tab("dev").click());
+    expect(props.onSelectActor).toHaveBeenLastCalledWith("dev");
+  });
+
   it("renders messages tab, member tabs with status/badges, group terminal, and add button", async () => {
     const props = await renderBar({ unreadCount: 5 });
 

@@ -5,6 +5,7 @@
   "running": "稼働中",
   "working": "作業中",
   "waiting": "待機中",
+  "connectionRefused": "接続が拒否されました。サービスのアドレスとプロキシ設定を確認してください。",
   "stuck": "停止気味",
   "stopped": "停止済み",
   "needsAttention": "対応が必要",

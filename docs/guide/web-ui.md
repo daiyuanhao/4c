@@ -2125,6 +2125,14 @@ If the agent who wrote a message has left the Group, choose **Reply** and select
 current agent as the recipient. A display name matching the former agent's ID
 does not redirect the reply.
 
+When the Foreman shares a display name with another member, look for the
+role beside the name in the member tabs and recipient list. The same label
+appears on messages. Choosing either member still targets that member’s own ID.
+
+If a running agent reports `ECONNREFUSED`, the message banner and member list
+suggest checking the service address and proxy. A pending request alone does
+not trigger this warning.
+
 ## Project Context
 
 Open **Project Context** from the clipboard button in the Group header. The

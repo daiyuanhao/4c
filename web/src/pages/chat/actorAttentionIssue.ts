@@ -105,6 +105,17 @@ export function resolveActorAttentionIssue(
     return build("error", resumeError);
   }
 
+  if (
+    isRunning &&
+    workingState === "error" &&
+    /\bECONNREFUSED\b/i.test(String(actor.effective_working_reason))
+  ) {
+    const summary = t("actors:connectionRefused", {
+      defaultValue: "Connection refused. Check the service address and proxy.",
+    });
+    return build("error", summary, readableWorkingReason || "ECONNREFUSED");
+  }
+
   const terminalReport = getTerminalProgramReport(actor);
   if (terminalReport && (terminalReport.state === "blocked" || terminalReport.state === "error")) {
     const baseLabel = t(`actors:${terminalProgramStatusLabelKey(terminalReport)}`);

@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
 import { Hourglass, Mail } from "lucide-react";
 
 import { MemberUsagePopover } from "../../components/usage/MemberUsagePopover";
@@ -648,9 +649,10 @@ export function RuntimeDock({
   );
   const effectiveRuntimeEvents = runtimeEvents ?? storeRuntimeEvents;
 
+  const memberNames = useActorDisplayNameMap(runtimeActors);
   const items = useMemo(
-    () => buildRuntimeDockItems({ actors: runtimeActors, liveWorkCards }),
-    [runtimeActors, liveWorkCards],
+    () => buildRuntimeDockItems({ actors: runtimeActors, liveWorkCards, names: memberNames }),
+    [runtimeActors, liveWorkCards, memberNames],
   );
   const settledActorIds = liveTurnSync?.settledActorIds;
   const tickerEntries = useMemo(() => {
