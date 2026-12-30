@@ -306,6 +306,9 @@ struct ActiveTurn {
     /// Messages the turn read after it opened, oldest first.
     joined: Vec<String>,
     segments: direct_reply::TurnTextSegments,
+    /// In-flight long-wait timer activities (e.g. ACP `schedule`) holding this
+    /// turn open after a substantive answer has already been streamed.
+    active_schedule_calls: std::collections::BTreeSet<String>,
 }
 
 /// Everything needed to re-open the viewer attachment (`claude attach` or

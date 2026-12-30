@@ -57,6 +57,27 @@ pub(super) fn append_text(buffer: &mut String, delta: &str) {
     }
 }
 
+/// Identifies in-turn long-wait timer tools (e.g. Antigravity ACP `schedule`)
+/// that keep a turn open after a substantive reply has already been streamed.
+#[must_use]
+pub(super) fn is_long_wait_schedule_tool(tool_title: &str) -> bool {
+    let mut name = tool_title.trim();
+    if let Some(rest) = name
+        .strip_prefix("Failed:")
+        .or_else(|| name.strip_prefix("failed:"))
+    {
+        name = rest.trim();
+    }
+    if let Some(rest) = name
+        .strip_prefix("Run ")
+        .or_else(|| name.strip_prefix("run "))
+    {
+        name = rest.trim();
+    }
+    let token = name.split_whitespace().next().unwrap_or(name);
+    token.eq_ignore_ascii_case("schedule")
+}
+
 /// Identifies internal working-memory and coordination tools (`cccc_agent_state`,
 /// `cccc_actor_notes`, `cccc_task`, `cccc_backlog`, `cccc_coordination`, etc.)
 /// that agents routinely invoke *after* writing their substantive user answer.
@@ -250,6 +271,23 @@ pub(super) fn select_final_reply_text(segments: &TurnTextSegments) -> Cow<'_, st
     } else {
         pre
     }
+}
+
+/// Selects a completed substantive reply when an operator interrupts a turn
+/// that was being held open solely by an in-flight `schedule` timer.
+/// Ordinary mid-generation cancellations never call this helper; transitional
+/// preambles, short fragments, and silent/housekeeping outputs are still rejected.
+#[must_use]
+pub(super) fn select_cancelled_schedule_reply_text(segments: &TurnTextSegments) -> Option<String> {
+    let selected = select_final_reply_text(segments);
+    let trimmed = selected.trim();
+    if trimmed.is_empty()
+        || is_silent_or_housekeeping(trimmed)
+        || !is_substantive_pre_tool_body(trimmed)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
 }
 
 fn is_silent_token(token: &str) -> bool {
@@ -1505,5 +1543,43 @@ mod tests {
             resolve_peer_relay_target(&group, &ledger3, "secretary-a", "p1"),
             None
         );
+    }
+
+    #[test]
+    fn schedule_tool_detection_and_cancelled_reply_selection_protect_substantive_reports() {
+        assert!(is_long_wait_schedule_tool("schedule"));
+        assert!(is_long_wait_schedule_tool("Run schedule"));
+        assert!(is_long_wait_schedule_tool("Failed: Run schedule"));
+        assert!(!is_long_wait_schedule_tool("cccc_task"));
+        assert!(!is_long_wait_schedule_tool("Run bash"));
+
+        // Substantive answer streamed after starting a long-wait schedule timer is preserved.
+        let mut after_schedule = TurnTextSegments::default();
+        on_tool_started(&mut after_schedule, "Run schedule");
+        append_text(
+            &mut after_schedule.current_segment,
+            "半场复盘已完成：前 10 分钟转化稳定，发现 2 处口误需要立刻在提词器中修正。",
+        );
+        assert!(select_cancelled_schedule_reply_text(&after_schedule).is_some());
+
+        // Substantive answer written right before starting a trailing schedule timer is preserved.
+        let mut before_schedule = TurnTextSegments::default();
+        append_text(
+            &mut before_schedule.current_segment,
+            "已完成初验报告并核对全部重点指标，后续将按既定计划继续跟进复盘结果。",
+        );
+        on_tool_started(&mut before_schedule, "Run schedule");
+        assert!(select_cancelled_schedule_reply_text(&before_schedule).is_some());
+
+        // Transitional preambles, short fragments, and silent markers are never published on cancel.
+        let mut preamble = TurnTextSegments::default();
+        append_text(&mut preamble.current_segment, "我先查一下实时数据，稍等...");
+        on_tool_started(&mut preamble, "Run schedule");
+        assert_eq!(select_cancelled_schedule_reply_text(&preamble), None);
+
+        let mut silent = TurnTextSegments::default();
+        on_tool_started(&mut silent, "Run schedule");
+        append_text(&mut silent.current_segment, "[NO_REPLY]");
+        assert_eq!(select_cancelled_schedule_reply_text(&silent), None);
     }
 }

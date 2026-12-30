@@ -130,15 +130,27 @@ fn project_structured_event(session: &Session, message: &Value) {
         ProtocolEvent::Tool(call) => {
             match tool_activity(&session.journal_private, &call, turn_id) {
                 Some((kind, activity)) => {
-                    if kind == "headless.activity.started"
-                        && let Ok(mut active) = session.active_turn.lock()
+                    if let Ok(mut active) = session.active_turn.lock()
                         && let Some(turn) = active.as_mut()
                     {
                         let tool_title = activity
                             .get("tool_name")
                             .and_then(Value::as_str)
                             .unwrap_or_default();
-                        super::direct_reply::on_tool_started(&mut turn.segments, tool_title);
+                        let activity_id = activity
+                            .get("activity_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        if kind == "headless.activity.started" {
+                            super::direct_reply::on_tool_started(&mut turn.segments, tool_title);
+                            if !activity_id.is_empty()
+                                && super::direct_reply::is_long_wait_schedule_tool(tool_title)
+                            {
+                                turn.active_schedule_calls.insert(activity_id.to_owned());
+                            }
+                        } else if kind == "headless.activity.completed" && !activity_id.is_empty() {
+                            turn.active_schedule_calls.remove(activity_id);
+                        }
                     }
                     data.extend(activity);
                     kind
@@ -663,6 +675,7 @@ fn observe_started_turn(
                 event_id: source.map(str::to_owned),
                 joined: Vec::new(),
                 segments: super::direct_reply::TurnTextSegments::default(),
+                active_schedule_calls: std::collections::BTreeSet::new(),
             });
             StartedTurnDisposition::Adopted
         }
@@ -684,11 +697,14 @@ fn complete_turn(session: &Session, message: &Value) {
     let source = current.event_id.clone();
     let mut data = turn_fields(session.managed.generation(), &turn_id, Some(current));
     let segments = current.segments.clone();
+    let had_pending_schedule = !current.active_schedule_calls.is_empty();
     let mut sources = current.joined.clone();
     sources.splice(0..0, source.clone());
     active_turn.take();
     drop(active_turn);
     let completed_ok = matches!(settled.outcome, TurnSettle::Completed);
+    let cancelled_while_scheduled =
+        matches!(settled.outcome, TurnSettle::Cancelled) && had_pending_schedule;
     // A completed turn is not automatically a successful turn. Providers report
     // failure out of band (ACP stopReason, a model API error surfaced as an
     // errored assistant message), and reporting "idle" for a rejected turn hid
@@ -758,17 +774,27 @@ fn complete_turn(session: &Session, message: &Value) {
     }
     // Send a structured session's final text to group chat when the member did
     // not explicitly call `cccc_message_reply` / `cccc_message_send` via MCP.
-    if session.managed.bridges_direct_reply() && completed_ok {
-        let final_text = super::direct_reply::select_final_reply_text(&segments);
-        if let Some(source) = super::direct_reply::maybe_publish_reply(
-            &session.home,
-            &session.group_id,
-            &session.actor_id,
-            session.managed.generation(),
-            &turn_id,
-            &sources,
-            final_text.as_ref(),
-        ) {
+    // If an operator had to cancel a turn solely held open by an in-flight
+    // `schedule` timer, preserve an already-written substantive answer instead
+    // of dropping it when unlocking the delivery queue.
+    if session.managed.bridges_direct_reply() && (completed_ok || cancelled_while_scheduled) {
+        let final_text = if completed_ok {
+            Some(super::direct_reply::select_final_reply_text(&segments))
+        } else {
+            super::direct_reply::select_cancelled_schedule_reply_text(&segments)
+                .map(std::borrow::Cow::Owned)
+        };
+        if let Some(final_text) = final_text
+            && let Some(source) = super::direct_reply::maybe_publish_reply(
+                &session.home,
+                &session.group_id,
+                &session.actor_id,
+                session.managed.generation(),
+                &turn_id,
+                &sources,
+                final_text.as_ref(),
+            )
+        {
             let mut notice = turn_fields(session.managed.generation(), &turn_id, None);
             notice.insert("event_id".into(), json!(source));
             notice.insert(
