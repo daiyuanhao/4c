@@ -1682,6 +1682,8 @@
     "untitled": "New clone",
     "fromMember": "Clone of {{name}}",
     "privateHint": "Private to you · excluded from group chat",
+    "emptyHint": "Messages here stay private to you and never enter the Group chat.",
+    "composerPlaceholder": "Message {{name}} (private to you, not in group chat)",
     "viewSourceMessage": "View source",
     "contextCount": "Carried context ({{count}})",
     "rename": "Rename clone",

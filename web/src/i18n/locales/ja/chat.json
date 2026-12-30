@@ -1682,6 +1682,8 @@
     "untitled": "新しい分身",
     "fromMember": "{{name}} の分身",
     "privateHint": "あなたのみ閲覧可能・グループ会話には入りません",
+    "emptyHint": "ここでの会話はあなただけに表示され、グループには送信されません。",
+    "composerPlaceholder": "{{name}} に送信（あなたのみ閲覧可能・グループ外）",
     "viewSourceMessage": "元のメッセージへ",
     "contextCount": "引き継いだ文脈 ({{count}})",
     "rename": "分身名を変更",

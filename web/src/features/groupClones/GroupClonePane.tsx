@@ -28,7 +28,12 @@ import { useCodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessi
 import type { TerminalInterrupt } from "../voice/NativeSessionTerminal";
 import { ChetConversationPane } from "../chet/ChetConversationPane";
 import { chetConfirmationGeneration } from "../chet/chetLifecycle";
-import { ChetScopeContext, ChetSessionContext } from "../chet/chetScope";
+import {
+  ChetAssistantAvatarContext,
+  ChetScopeContext,
+  ChetSessionContext,
+  type ChetAssistantAvatarSpec,
+} from "../chet/chetScope";
 import { chetSessionCommand, chetSessionModelChoice } from "../chet/chetSessionModel";
 import { isChetNetworkError } from "../chet/chetText";
 import { useChetConversation } from "../chet/useChetConversation";
@@ -85,6 +90,27 @@ export function GroupClonePane({
       created_at: clone.created_at ?? "",
     }),
     [clone.created_at, clone.id, clone.runtime, clone.source.actor_title, groupId],
+  );
+  const assistantAvatar = useMemo<ChetAssistantAvatarSpec>(
+    () => ({
+      avatarUrl: clone.source.avatar_url,
+      avatarBadge: clone.source.avatar_badge,
+      chetId: sourceActor?.chet?.id ?? null,
+      runtime: clone.runtime || clone.source.runtime,
+      title: clone.source.actor_title,
+      isDark,
+      emptyHint: t("chat:groupClones.emptyHint"),
+    }),
+    [
+      clone.runtime,
+      clone.source.actor_title,
+      clone.source.avatar_badge,
+      clone.source.avatar_url,
+      clone.source.runtime,
+      isDark,
+      sourceActor?.chet?.id,
+      t,
+    ],
   );
 
   const [contextItems, setContextItems] = useState<GroupCloneContextMessage[]>([]);
@@ -305,52 +331,61 @@ export function GroupClonePane({
 
   return (
     <ChetScopeContext.Provider value={displayScope}>
-      <ChetSessionContext.Provider value={sessionScope}>
-        <div
-          data-group-clone-pane={clone.id}
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-chat-bg)]"
-        >
-          <CodexVoiceSplitLayout
-            enabled={showActivityPane}
-            active={isActive}
-            conversation={
-              <ChetConversationPane
-                controller={controller}
-                chet={chet}
-                isDark={isDark}
-                visible={isActive}
-                suppressNetworkReadErrors={hasNetworkReadError}
-                desktopActivity={showActivityPane ? "open" : "closed"}
-                activityError={!showActivityPane ? analystErrorText : undefined}
-                linkedGroupIds={[]}
-                runtimeControl={runtimeControl}
-                scrollKey={`group-clone:${groupId}:${clone.id}`}
-                branchHeader={branchHeader}
-                sendBlockedReason={
-                  !clone.source.available
-                    ? t("chat:groupClones.sourceRemovedNotice", { name: clone.source.actor_title })
-                    : undefined
-                }
-                onReviewRecovery={onReviewRecovery}
-              />
-            }
-            analyst={
-              <CodexVoiceAnalystPane
-                controller={controller}
-                analystPhase={analystPhase}
-                visible={showActivityPane}
-                terminalVisible={terminalVisible}
-                onInterruptChange={setInterrupt}
-                interrupt={activeInterrupt}
-                isDark={isDark}
-                notReady={false}
-                chet={chet}
-                onEdit={() => undefined}
-              />
-            }
-          />
-        </div>
-      </ChetSessionContext.Provider>
+      <ChetAssistantAvatarContext.Provider value={assistantAvatar}>
+        <ChetSessionContext.Provider value={sessionScope}>
+          <div
+            data-group-clone-pane={clone.id}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-chat-bg)]"
+          >
+            <CodexVoiceSplitLayout
+              enabled={showActivityPane}
+              active={isActive}
+              conversation={
+                <ChetConversationPane
+                  controller={controller}
+                  chet={chet}
+                  isDark={isDark}
+                  visible={isActive}
+                  suppressNetworkReadErrors={hasNetworkReadError}
+                  desktopActivity={showActivityPane ? "open" : "closed"}
+                  activityError={!showActivityPane ? analystErrorText : undefined}
+                  linkedGroupIds={[]}
+                  runtimeControl={runtimeControl}
+                  composerPlaceholder={t("chat:groupClones.composerPlaceholder", {
+                    name: clone.source.actor_title,
+                  })}
+                  disableGroupMentions
+                  autoFocusKey={clone.id}
+                  scrollKey={`group-clone:${groupId}:${clone.id}`}
+                  branchHeader={branchHeader}
+                  sendBlockedReason={
+                    !clone.source.available
+                      ? t("chat:groupClones.sourceRemovedNotice", {
+                          name: clone.source.actor_title,
+                        })
+                      : undefined
+                  }
+                  onReviewRecovery={onReviewRecovery}
+                />
+              }
+              analyst={
+                <CodexVoiceAnalystPane
+                  controller={controller}
+                  analystPhase={analystPhase}
+                  visible={showActivityPane}
+                  terminalVisible={terminalVisible}
+                  onInterruptChange={setInterrupt}
+                  interrupt={activeInterrupt}
+                  isDark={isDark}
+                  notReady={false}
+                  chet={chet}
+                  onEdit={() => undefined}
+                />
+              }
+            />
+          </div>
+        </ChetSessionContext.Provider>
+      </ChetAssistantAvatarContext.Provider>
     </ChetScopeContext.Provider>
   );
 }

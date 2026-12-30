@@ -1682,6 +1682,8 @@
     "untitled": "新分身",
     "fromMember": "来自 {{name}}",
     "privateHint": "仅你可见，不进群聊",
+    "emptyHint": "在这里的对话仅你可见，不会发进工作组。",
+    "composerPlaceholder": "给 {{name}} 发消息（仅你可见，不进群聊）",
     "viewSourceMessage": "查看原消息",
     "contextCount": "带入上下文 ({{count}})",
     "rename": "重命名分身",

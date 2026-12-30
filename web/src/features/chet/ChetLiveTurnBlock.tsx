@@ -15,9 +15,10 @@ import {
 import type { ChetLiveActivity, ChetLivePlanEntry, ChetLiveTurn } from "../../services/api/chet";
 import type { StreamingActivity } from "../../types";
 import { classNames } from "../../utils/classNames";
+import { ActorAvatar } from "../../components/ActorAvatar";
 import { ChetHead } from "./ChetHead";
 import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
-import { useChetName } from "./chetScope";
+import { useChetAssistantAvatar, useChetName } from "./chetScope";
 import type { ChetRequestState } from "./chetTimeline";
 
 const RHYTHM_BAR_HEIGHTS = [5, 9, 12, 8, 10, 5];
@@ -95,6 +96,7 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
 }) {
   const { t } = useTranslation("chat");
   const chetName = useChetName();
+  const assistantAvatar = useChetAssistantAvatar();
   const [planExpanded, setPlanExpanded] = useState(false);
   const startedAtMs = useMemo(() => {
     const parsed = Date.parse(String(createdAt || ""));
@@ -200,17 +202,33 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
     >
       <div className="lcd-row-head">
         <span className="lcd-row-who">
-          <span
-            aria-hidden="true"
-            className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-visible"
-          >
-            <ChetHead
-              size={24}
-              state={avatarBehavior.state}
-              working={avatarBehavior.working}
-              className="h-full w-full"
+          {assistantAvatar ? (
+            <ActorAvatar
+              avatarUrl={assistantAvatar.avatarUrl}
+              avatarBadge={assistantAvatar.avatarBadge}
+              chetId={assistantAvatar.chetId}
+              chetWorking={avatarBehavior.working}
+              chetState={avatarBehavior.state}
+              runtime={assistantAvatar.runtime}
+              title={assistantAvatar.title || chetName}
+              isDark={isDark}
+              sizeClassName="h-5 w-5"
+              textClassName="text-[0.6875rem]"
+              className="lcd-tile"
             />
-          </span>
+          ) : (
+            <span
+              aria-hidden="true"
+              className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-visible"
+            >
+              <ChetHead
+                size={24}
+                state={avatarBehavior.state}
+                working={avatarBehavior.working}
+                className="h-full w-full"
+              />
+            </span>
+          )}
           <span className="lcd-row-name">{chetName}</span>
         </span>
       </div>

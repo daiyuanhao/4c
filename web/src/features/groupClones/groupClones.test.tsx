@@ -12,6 +12,9 @@ import {
 import { isGroupClonesRouteMissing, type GroupCloneSummary } from "../../services/api/groupClones";
 import { GroupCloneDeleteDialog } from "./GroupCloneDeleteDialog";
 import { GroupCloneTopTab } from "./GroupCloneTopTab";
+import { ChetAssistantAvatarContext } from "../chet/chetScope";
+import { ChetBlock } from "../chet/ChetTimelineRows";
+import { ChetTimeline } from "../chet/ChetTimelineView";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -190,5 +193,43 @@ describe("GroupCloneTopTab & GroupCloneDeleteDialog", () => {
     expect(branchBtn.textContent).toContain("远端成员不支持克隆");
     await act(async () => branchBtn.click());
     expect(onBranch).not.toHaveBeenCalled();
+  });
+
+  it("uses source member ActorAvatar instead of ChetHead in empty state and reply rows when assistant avatar override is provided", async () => {
+    await act(async () =>
+      root.render(
+        <ChetAssistantAvatarContext.Provider
+          value={{ runtime: "codex", title: "Gem", isDark: false, emptyHint: "private clone hint" }}
+        >
+          <ChetTimeline
+            items={[]}
+            liveTurns={[]}
+            loaded
+            hasOlder={false}
+            loadingOlder={false}
+            onLoadOlder={vi.fn()}
+            isDark={false}
+            actions={{
+              problems: new Map(),
+              storageAvailable: true,
+              sendAgainDisabled: false,
+              resentIds: new Set(),
+              onSendAgain: vi.fn(),
+              onRetry: vi.fn(),
+              onPutBack: vi.fn(),
+              onDismiss: vi.fn(),
+              onReviewRecovery: vi.fn(),
+            }}
+          />
+          <ChetBlock meta={<span className="lcd-row-name">Gem</span>}>
+            <p>hello</p>
+          </ChetBlock>
+        </ChetAssistantAvatarContext.Provider>,
+      ),
+    );
+
+    expect(host.querySelector("[data-chet-head]")).toBeNull();
+    expect(host.querySelectorAll("[data-runtime-logo]").length).toBe(2);
+    expect(host.textContent).toContain("private clone hint");
   });
 });

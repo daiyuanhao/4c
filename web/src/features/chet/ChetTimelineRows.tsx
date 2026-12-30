@@ -21,11 +21,12 @@ import type { RelayTextSource } from "../../components/modals/RelayMessageModal"
 import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 import type { ChetReply } from "./chetDraft";
 import { formatFullTime, formatMessageTimestamp } from "../../utils/time";
+import { ActorAvatar } from "../../components/ActorAvatar";
 import { ChetGroupMessageText } from "./ChetGroupMessageText";
 import { ChetHead } from "./ChetHead";
 import { ChetLiveTurnBlock } from "./ChetLiveTurnBlock";
 import { ChetReceiptList } from "./ChetReceiptLine";
-import { useChetName } from "./chetScope";
+import { useChetAssistantAvatar, useChetName } from "./chetScope";
 import { chetRefusalText, formatAttachmentSize, formatImPlatformLabel } from "./chetText";
 import type { ChetRequestItem, ChetRequestState, ChetTranscriptItem } from "./chetTimeline";
 import { ChetRequestAttachments } from "./ChetUserAttachments";
@@ -103,6 +104,23 @@ export function Time({ value }: { value: string }) {
 
 /** Chet 20px 圆底像素头像，与工作组 ActorAvatar (.lcd-tile h-5 w-5) 保持完全同几何。 */
 function ChetAvatarTile({ working = false }: { working?: boolean }) {
+  const assistantAvatar = useChetAssistantAvatar();
+  if (assistantAvatar) {
+    return (
+      <ActorAvatar
+        avatarUrl={assistantAvatar.avatarUrl}
+        avatarBadge={assistantAvatar.avatarBadge}
+        chetId={assistantAvatar.chetId}
+        chetWorking={working}
+        runtime={assistantAvatar.runtime}
+        title={assistantAvatar.title}
+        isDark={assistantAvatar.isDark}
+        sizeClassName="h-5 w-5"
+        textClassName="text-[0.6875rem]"
+        className="lcd-tile"
+      />
+    );
+  }
   return (
     <span
       aria-hidden="true"

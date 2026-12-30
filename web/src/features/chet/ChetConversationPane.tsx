@@ -53,6 +53,9 @@ export function ChetConversationPane({
   onOpenPersonalTab,
   runtimeControl,
   runtimeLabel,
+  composerPlaceholder,
+  disableGroupMentions = false,
+  autoFocusKey,
   scrollKey,
   branchHeader,
   sendBlockedReason,
@@ -85,6 +88,12 @@ export function ChetConversationPane({
   runtimeControl?: ReactNode;
   /** 兼容仅文本展示的简洁引擎名称。 */
   runtimeLabel?: string;
+  /** 自定义输入框占位提示语。 */
+  composerPlaceholder?: string;
+  /** 禁用 @ 工作组提及（工作组独立分身无 CCCC 工具）。 */
+  disableGroupMentions?: boolean;
+  /** 面板可见且键变化时在桌面端自动聚焦输入框。 */
+  autoFocusKey?: string;
   /** 按 (chet, session) 记忆滚动位置的键。 */
   scrollKey?: string;
   /** 分叉会话顶部轻来源提示行。 */
@@ -108,6 +117,21 @@ export function ChetConversationPane({
   const dragDepthRef = useRef(0);
   const [dropActive, setDropActive] = useState(false);
   const readOnly = useUIStore((state) => state.webReadOnly);
+  useEffect(() => {
+    if (!visible || !autoFocusKey || readOnly || sendBlockedReason) return;
+    // 触屏设备避免切 Tab 时自动弹起软键盘遮挡阅读区。
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches
+    ) {
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [autoFocusKey, readOnly, sendBlockedReason, visible]);
   const name = useChetName();
   const domId = useChetDomId();
   const fileFormatters = useMemo(
@@ -338,6 +362,8 @@ export function ChetConversationPane({
             onStopWork={() => void controller.cancelInvestigation()}
             runtimeControl={runtimeControl}
             runtimeLabel={runtimeLabel}
+            placeholder={composerPlaceholder}
+            disableGroupMentions={disableGroupMentions}
             onText={chet.setText}
             onGroupTokens={chet.setGroupTokens}
             onAppendFiles={chet.appendFiles}

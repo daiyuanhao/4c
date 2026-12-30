@@ -19,7 +19,8 @@ import type { VoiceConversationTurn } from "../codexVoice/codexVoiceProtocol";
 import { ChetBriefingLines } from "./ChetBriefingLines";
 import { ChetProgressUpdates, GroupProgressLine } from "./ChetProgressUpdates";
 import { ChetOpenedSessionCard, type ChetOpenedSessions } from "./ChetOpenedSessionCard";
-import { useChetName } from "./chetScope";
+import { useChetAssistantAvatar, useChetName } from "./chetScope";
+import { ActorAvatar } from "../../components/ActorAvatar";
 import { ChetHead } from "./ChetHead";
 import type { ChetAvatarBehavior } from "./chetAvatarBehavior";
 import type {
@@ -175,6 +176,7 @@ export function ChetTimeline({
 }) {
   const { t } = useTranslation("modals");
   const chetName = useChetName();
+  const assistantAvatar = useChetAssistantAvatar();
   const [turnChoices, setTurnChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const savedScroll = scrollKey ? timelineScrollPositions.get(scrollKey) : undefined;
@@ -390,24 +392,37 @@ export function ChetTimeline({
         {empty ? (
           <div className="flex flex-col items-center py-12 text-center">
             <div className="mb-5 flex items-center justify-center" data-chet-empty-mascot>
-              <ChetHead
-                size={120}
-                variant="plush"
-                state={emptyMascotBehavior?.state}
-                expression={emptyMascotBehavior?.expression}
-                level={emptyMascotBehavior?.level}
-                liveVoiceLevel
-                working={emptyMascotBehavior?.working}
-                follow
-                brush
-                interactive
-              />
+              {assistantAvatar ? (
+                <ActorAvatar
+                  avatarUrl={assistantAvatar.avatarUrl}
+                  avatarBadge={assistantAvatar.avatarBadge}
+                  chetId={assistantAvatar.chetId}
+                  runtime={assistantAvatar.runtime}
+                  title={assistantAvatar.title || chetName}
+                  isDark={isDark}
+                  sizeClassName="h-16 w-16"
+                  textClassName="text-xl"
+                />
+              ) : (
+                <ChetHead
+                  size={120}
+                  variant="plush"
+                  state={emptyMascotBehavior?.state}
+                  expression={emptyMascotBehavior?.expression}
+                  level={emptyMascotBehavior?.level}
+                  liveVoiceLevel
+                  working={emptyMascotBehavior?.working}
+                  follow
+                  brush
+                  interactive
+                />
+              )}
             </div>
             <p className="text-base font-semibold text-[var(--color-text-primary)]">
               {t("chet.emptyTitle", { name: chetName })}
             </p>
             <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-balance text-[var(--color-text-muted)]">
-              {t("chet.emptyHint")}
+              {assistantAvatar?.emptyHint || t("chet.emptyHint")}
             </p>
           </div>
         ) : null}

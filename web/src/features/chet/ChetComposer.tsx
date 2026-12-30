@@ -54,6 +54,8 @@ import type { ChetFileFormatters } from "./useChetDraftState";
 const MENTION_MENU_DESKTOP_WIDTH = 320;
 const EMPTY_AGENT_TOKENS: never[] = [];
 const EMPTY_TASK_TOKENS: never[] = [];
+const AT_MENTION_TRIGGERS: readonly ("@" | "#")[] = ["@"];
+const EMPTY_MENTION_TRIGGERS: readonly ("@" | "#")[] = [];
 const TEXT_LAYOUT = "px-3 pt-2.5 pb-1.5 whitespace-pre-wrap break-words";
 
 function Notice({
@@ -118,6 +120,8 @@ export function ChetComposer({
   onStopWork,
   runtimeControl,
   runtimeLabel = "",
+  placeholder,
+  disableGroupMentions = false,
   sendBlocked = "",
   pausedNotice,
 }: {
@@ -156,6 +160,10 @@ export function ChetComposer({
   runtimeControl?: ReactNode;
   /** 兼容仅展示文本时的静态标签。 */
   runtimeLabel?: string;
+  /** 自定义输入框占位文案（例如工作组分身不需要提示 @ 工作组）。 */
+  placeholder?: string;
+  /** 禁用 @ 工作组提及菜单（用于无 CCCC 工具的工作组独立分身）。 */
+  disableGroupMentions?: boolean;
   /** Why nothing can be sent now (Chet is stopped); the draft stays editable. */
   sendBlocked?: string;
   /** What a stopped Chet says above the box, with the key that lets it take messages again. */
@@ -312,7 +320,7 @@ export function ChetComposer({
       setShowMenu: setShowMentionMenu,
       setFilter: setMentionFilter,
       updateMenuPosition: updateMentionMenuPosition,
-      triggers: ["@"],
+      triggers: disableGroupMentions ? EMPTY_MENTION_TRIGGERS : AT_MENTION_TRIGGERS,
       atKind: "group",
       formatGroupToken: formatChetGroupToken,
       maxUniqueGroups: CHET_MAX_GROUPS,
@@ -335,10 +343,18 @@ export function ChetComposer({
 
   const mentionSuggestions = useMemo(
     () =>
-      showMentionMenu && !mentionComposing && !isUploading
+      !disableGroupMentions && showMentionMenu && !mentionComposing && !isUploading
         ? buildChetGroupMentionSuggestions(orderedGroups, selectedGroupId, mentionFilter)
         : [],
-    [isUploading, mentionComposing, mentionFilter, orderedGroups, selectedGroupId, showMentionMenu],
+    [
+      disableGroupMentions,
+      isUploading,
+      mentionComposing,
+      mentionFilter,
+      orderedGroups,
+      selectedGroupId,
+      showMentionMenu,
+    ],
   );
   const hasMentionChoices = showMentionMenu && !isUploading && mentionSuggestions.length > 0;
 
@@ -582,7 +598,7 @@ export function ChetComposer({
                 value={draft}
                 rows={2}
                 aria-label={t("modals:chet.composer.inputLabel", { name })}
-                placeholder={t("modals:chet.composer.placeholder", { name })}
+                placeholder={placeholder || t("modals:chet.composer.placeholder", { name })}
                 title={t("chat:sendKeyEnter")}
                 onBeforeInput={(event) => {
                   if (isUploading) return;
