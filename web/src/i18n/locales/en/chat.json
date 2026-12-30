@@ -1604,25 +1604,25 @@
     "delegationDone": "{{name}} finished",
     "delegationSent": "Dispatched to {{name}}"
   },
-  "branchInNewChat": "Branch in new chat",
+  "branchInNewChat": "Branch in new clone",
   "chetSessions": {
-    "tabListLabel": "{{name}} sessions",
-    "newTab": "New session",
-    "untitled": "New session",
+    "tabListLabel": "{{name}} clones",
+    "newTab": "New clone",
+    "untitled": "New clone",
     "closeTab": "Archive {{title}}",
-    "rename": "Rename session",
-    "archived": "Archived sessions",
+    "rename": "Rename clone",
+    "archived": "Archived clones",
     "restore": "Restore",
     "branchedFrom": "Branched from {{source}}",
     "viewSource": "Open source",
-    "limitReached": "All concurrent session slots are busy. Wait for one to finish or stop one first.",
-    "sessionsFull": "The maximum number of sessions has been reached. Reuse an existing session.",
-    "sessionArchived": "This session is archived. Restore it before sending a message.",
-    "sessionNotFound": "This session could not be found.",
-    "sessionInvalid": "Invalid session title or action.",
+    "limitReached": "All concurrent clone slots are busy. Wait for one to finish or stop one first.",
+    "sessionsFull": "The maximum number of clones has been reached. Reuse an existing clone.",
+    "sessionArchived": "This clone is archived. Restore it before sending a message.",
+    "sessionNotFound": "This clone could not be found.",
+    "sessionInvalid": "Invalid clone title or action.",
     "branchNotReady": "Wait for this turn to finish before branching.",
     "branchInvalid": "This message cannot be branched.",
-    "actionFailed": "Session action failed.",
+    "actionFailed": "Clone action failed.",
     "openedBy": "Opened by {{name}}",
     "open": "Open",
     "stop": "Stop",
@@ -1638,12 +1638,12 @@
       "stopped": "Stopped"
     },
     "openedError": {
-      "limit": "Three sessions are already busy. Try again when one finishes.",
-      "full": "There are too many sessions.",
+      "limit": "Three clones are already busy. Try again when one finishes.",
+      "full": "There are too many clones.",
       "notTaken": "It took too long to open and was cancelled.",
       "unconfirmed": "The connection was lost. It may not have finished.",
       "chetStopped": "{{name}} is stopped.",
-      "other": "Something went wrong. Open the session to check."
+      "other": "Something went wrong. Open the clone to check."
     }
   },
   "chetWaiting": {
