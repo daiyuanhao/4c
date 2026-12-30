@@ -204,7 +204,12 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
             aria-hidden="true"
             className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-visible"
           >
-            <ChetHead size={18} state={avatarBehavior.state} working={avatarBehavior.working} />
+            <ChetHead
+              size={24}
+              state={avatarBehavior.state}
+              working={avatarBehavior.working}
+              className="h-full w-full"
+            />
           </span>
           <span className="lcd-row-name">{chetName}</span>
         </span>

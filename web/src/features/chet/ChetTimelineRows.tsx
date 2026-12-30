@@ -106,9 +106,9 @@ function ChetAvatarTile({ working = false }: { working?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
+      className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-visible"
     >
-      <ChetHead size={16} working={working} className="h-3.5 w-3.5" />
+      <ChetHead size={24} working={working} className="h-full w-full" />
     </span>
   );
 }

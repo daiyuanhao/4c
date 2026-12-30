@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ChetLiveTurn } from "../../services/api/chet";
 import { ChetLiveTurnBlock } from "./ChetLiveTurnBlock";
+import { ChetBlock } from "./ChetTimelineRows";
 import { liveTurnOwnerInputId, type ChetRequestItem } from "./chetTimeline";
 
 vi.mock("react-i18next", () => ({
@@ -164,5 +165,22 @@ describe("ChetLiveTurnBlock", () => {
         live,
       ),
     ).toBeNull();
+  });
+
+  it("renders Chet timeline and live-turn avatars frameless without a circular border box", async () => {
+    await act(async () => {
+      root.render(
+        <ChetBlock meta={<span className="lcd-row-name">nn</span>}>
+          <p>不是 4C 想读你的音频</p>
+        </ChetBlock>,
+      );
+    });
+    const tile = host.querySelector<HTMLElement>(".lcd-row-who > .lcd-tile")!;
+    expect(tile).not.toBeNull();
+    expect(tile.className).not.toContain("ring-1");
+    expect(tile.className).not.toContain("bg-[var(--glass-tab-bg)]");
+    expect(tile.querySelector("[data-chet-head]")?.getAttribute("class")).toContain(
+      "h-full w-full",
+    );
   });
 });
