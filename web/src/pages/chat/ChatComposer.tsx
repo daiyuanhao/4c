@@ -908,7 +908,7 @@ export function ChatComposer({
   })();
   const composerTextLayout = classNames(
     "whitespace-pre-wrap break-words",
-    compactViewport ? "py-1.5" : "py-3",
+    compactViewport ? "py-1.5" : "py-2",
     showSuggestedUserMessage ? "pl-11 pr-4" : compactViewport ? "px-2.5" : "px-4",
   );
   const compact = Boolean(

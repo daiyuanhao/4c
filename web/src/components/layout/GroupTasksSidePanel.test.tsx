@@ -358,4 +358,47 @@ describe("GroupTasksSidePanel", () => {
     expect(linked!.textContent).toContain("Option A");
     expect(linked!.textContent).toContain("Option B");
   });
+
+  it("shows completed and archived tasks in a collapsible history section and opens conversation or details", async () => {
+    mockEntries.current = [
+      { id: "T1", title: "Active task", status: "active", assignee: "dev" },
+      { id: "T2", title: "Finished quota task", status: "done", assignee: "dev" },
+      { id: "T3", title: "Archived old task", status: "archived" },
+    ];
+    const onOpenTask = vi.fn();
+    await act(async () =>
+      root.render(<GroupTasksSidePanel groupId="g1" onClose={vi.fn()} onOpenTask={onOpenTask} />),
+    );
+
+    // 默认折叠，不挤占活跃任务区域
+    const toggle = host.querySelector<HTMLButtonElement>("[data-tasks-panel-history-toggle]")!;
+    expect(toggle).not.toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelectorAll("[data-tasks-panel-history-item]").length).toBe(0);
+
+    // 展开后展示已完成与已归档的历史任务
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelectorAll("[data-tasks-panel-history-item]").length).toBe(2);
+
+    const t2 = host.querySelector<HTMLButtonElement>('[data-tasks-panel-history-item="T2"]')!;
+    await act(async () => t2.click());
+    expect(useTaskViewStore.getState().view).toEqual({
+      groupId: "g1",
+      memberId: "dev",
+      taskId: "T2",
+      title: "Finished quota task",
+    });
+
+    // 再次点击退出任务对话
+    await act(async () => t2.click());
+    expect(useTaskViewStore.getState().view).toBeNull();
+
+    // 点击详情打开任务板对应任务
+    const detailsBtn = host.querySelector<HTMLButtonElement>(
+      '[data-tasks-panel-history-details="T2"]',
+    )!;
+    await act(async () => detailsBtn.click());
+    expect(onOpenTask).toHaveBeenCalledWith("T2");
+  });
 });

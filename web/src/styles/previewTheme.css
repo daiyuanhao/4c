@@ -493,10 +493,10 @@
   --preview-name-7: #8a6626;
 }
 
-/* 阅读区与输入框居中舒展黄金栏宽（58rem = 928px），左右基准线从头像、消息到底部输入框贯通对齐。 */
+/* 阅读区与输入框响应式栏宽：随视口在 58rem(928px)–72rem(1152px) 间平滑舒展，窄屏贴合 100%，左右基准线贯通对齐。 */
 :root[data-ui-style="preview"] .chat-reading-width {
   width: 100%;
-  max-width: 58rem;
+  max-width: clamp(58rem, 68vw, 72rem);
   margin-inline: auto;
 }
 
@@ -718,14 +718,6 @@
 
 :root[data-ui-style="preview"] .lcd-row[data-lcd-user] .markdown-body {
   line-height: 1.58;
-}
-
-/* 正文段落与列表收口至舒适阅读栏宽（~672px / ~44 汉字），代码块与宽表格仍可舒展至容器宽。 */
-:root[data-ui-style="preview"]
-  .lcd-row:not([data-lcd-user])
-  .markdown-body
-  > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
-  max-width: min(100%, 42rem);
 }
 
 :root[data-ui-style="preview"] .markdown-body :is(h1, h2, h3, h4),

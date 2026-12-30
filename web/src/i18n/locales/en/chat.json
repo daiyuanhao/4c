@@ -15,6 +15,7 @@
     "title": "Members",
     "disabled": "Disabled",
     "select": "Select {{name}} as recipient",
+    "deselect": "Remove {{name}} as recipient",
     "you": "You",
     "owner": "Owner",
     "status": { "working": "Working", "blocked": "Needs you", "free": "Idle", "stopped": "Stopped" }
@@ -646,6 +647,8 @@
   "nextShort": "next: {{value}}",
   "changedShort": "changed: {{value}}",
   "reply": "Reply",
+  "quoteSelection": "Quote",
+  "quoteSelectionTitle": "Add selected text as a quote",
   "replyTargetUnavailable": "This message is not ready for replies yet.",
   "crossGroupReplyUnavailable": "Your reply was not delivered because the original message or recipient is unavailable. Select Cancel reply and check the recipient before sending again.",
   "sourceMessageNotLocal": "Original message is in a remote group that is not open locally: {{groupId}}",
@@ -1469,7 +1472,11 @@
     "openBoard": "Open task board",
     "filterPlaceholder": "Filter task ID or title…",
     "empty": "No active tasks",
-    "noMatch": "No matching tasks"
+    "noMatch": "No matching tasks",
+    "historyCount": "History {{count}}",
+    "historyLabel": "Historical tasks",
+    "statusDone": "Done",
+    "statusArchived": "Archived"
   },
   "voiceCall": {
     "entry": "Realtime voice",

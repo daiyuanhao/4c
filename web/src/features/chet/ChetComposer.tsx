@@ -223,7 +223,7 @@ export function ChetComposer({
   const draftKey = draftMessageKey(`chet:${further?.id ?? "default"}`);
   const fontSize = isSmallScreen ? 15 : 13;
   const lineHeight = isSmallScreen ? 24 : 20;
-  const minHeight = 64;
+  const minHeight = 44;
   const maxHeight = 160;
 
   const fileFormatters = useMemo<ChetFileFormatters>(

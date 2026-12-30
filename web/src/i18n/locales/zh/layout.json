@@ -826,6 +826,12 @@
   "usageBar": {
     "signedInAs": "当前登录账号为 {{email}}",
     "used": "已用",
+    "remaining": "剩余",
+    "toggleMetricHint": "切换已用 / 剩余额度显示",
+    "metricLabel": "额度展示方式",
+    "densityLabel": "底栏详细程度",
+    "compact": "紧凑",
+    "detailed": "详细",
     "refresh": "刷新额度",
     "passive": "被动读取",
     "error": "获取失败",

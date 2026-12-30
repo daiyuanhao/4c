@@ -53,9 +53,47 @@ export function sameActorUsageLimits(
   });
 }
 
+export type UsageDisplayMetric = "used" | "remaining";
+export type UsageBarDensity = "compact" | "detailed";
+
+export type UsagePoolReading = {
+  id: string;
+  label: string;
+  shortLabel: string;
+  usedPercent: number;
+  remainingPercent: number;
+  reached: boolean;
+  tone: "ok" | "high" | "reached";
+  resetsAt: string | null;
+};
+
+export type PrimaryUsageReading = {
+  percent: number;
+  remainingPercent: number;
+  reached: boolean;
+  partiallyReached: boolean;
+  tone: "ok" | "high" | "reached";
+  pools: UsagePoolReading[];
+  resetsAt: string | null;
+};
+
 /** Bar width: the used share, kept within the bar even past the limit. */
-export function usageBarPercent(window: ActorUsageWindow): number {
-  return Math.min(100, Math.max(0, window.used_percent));
+export function usageBarPercent(
+  window: ActorUsageWindow,
+  metric: UsageDisplayMetric = "used",
+): number {
+  const used = Math.min(100, Math.max(0, window.used_percent));
+  return metric === "remaining" ? Math.max(0, 100 - used) : used;
+}
+
+/** Rounded integer percentage in either used or remaining perspective. */
+export function usageDisplayPercent(
+  usedPercent: number,
+  metric: UsageDisplayMetric = "used",
+): number {
+  const clamped = Math.min(100, Math.max(0, usedPercent));
+  const used = Math.round(clamped);
+  return metric === "remaining" ? Math.max(0, 100 - used) : used;
 }
 
 /** True when the daemon marked this window stale, or its reset time has already passed. */
@@ -88,24 +126,173 @@ export function minutesSince(iso: string | null | undefined, now: number): numbe
   return Math.max(0, Math.floor((now - at) / 60_000));
 }
 
+function parseWindowPoolLabel(window: ActorUsageWindow): string {
+  const raw = window.display_label?.trim() || "";
+  if (!raw) return "";
+  const sep = raw.indexOf("·");
+  return (sep >= 0 ? raw.slice(0, sep) : raw).trim();
+}
+
+function shortenPoolLabel(label: string): string {
+  if (!label) return "";
+  if (/^claude\s*\//i.test(label)) return "Claude";
+  return label;
+}
+
+function poolIdFromLabel(label: string): string {
+  if (!label) return "default";
+  return (
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "default"
+  );
+}
+
+/** Concise window token for compact/detailed statusbar display (e.g. "5h", "7d"). */
+export function shortWindowToken(window: ActorUsageWindow): string {
+  if (window.label_key === "five_hour") return "5h";
+  if (window.label_key === "seven_day") return "7d";
+  if (window.label_key === "thirty_day") return "30d";
+  const minutes = Number(window.window_minutes || 0);
+  if (minutes > 0 && minutes % 1_440 === 0) return `${minutes / 1_440}d`;
+  if (minutes > 0 && minutes % 60 === 0) return `${minutes / 60}h`;
+  if (minutes > 0) return `${minutes}m`;
+  return window.id;
+}
+
 /**
- * 汇总某个 Runtime 的主显示百分比：取所有未过期窗口中最高使用率（与底栏紧凑视图语义一致）。
- * 当全部窗口均已过期或无数据时返回 null。
+ * 按模型池分组汇总所有未过期窗口。
+ * 同一模型池内的多个时间窗（如 5h + 7d）为串联约束，取最高使用率；
+ * 不同模型池（如 Antigravity 的 Gemini 与 Claude / GPT）为并行池，各自保留独立状态。
+ */
+export function usagePoolReadings(
+  usage: ActorUsageLimits | null | undefined,
+  now: number,
+): UsagePoolReading[] {
+  if (!usage || usage.windows.length === 0) return [];
+  const active = usage.windows.filter((window) => !isUsageWindowStale(window, now));
+  if (active.length === 0) return [];
+
+  const grouped = new Map<string, { label: string; windows: ActorUsageWindow[] }>();
+  for (const window of active) {
+    const label = parseWindowPoolLabel(window);
+    const id = poolIdFromLabel(label);
+    const bucket = grouped.get(id);
+    if (bucket) {
+      bucket.windows.push(window);
+    } else {
+      grouped.set(id, { label, windows: [window] });
+    }
+  }
+
+  const readings: UsagePoolReading[] = [];
+  for (const [id, { label, windows }] of grouped.entries()) {
+    const top = windows.reduce((best, current) =>
+      current.used_percent > best.used_percent ? current : best,
+    );
+    const usedPercent = usageDisplayPercent(top.used_percent, "used");
+    const remainingPercent = Math.max(0, 100 - usedPercent);
+    const reached = windows.some((window) => window.reached) || usedPercent >= 100;
+    const tone = reached ? "reached" : usedPercent >= 80 ? "high" : "ok";
+    const reachedResets = windows
+      .filter(
+        (window) =>
+          (window.reached || usageDisplayPercent(window.used_percent, "used") >= 100) &&
+          typeof window.resets_at === "string" &&
+          Number.isFinite(Date.parse(window.resets_at)),
+      )
+      .map((window) => window.resets_at as string)
+      .sort((a, b) => Date.parse(b) - Date.parse(a));
+    // 同池内多个时间窗为串联约束，必须等已用完窗口全部重置才可恢复，因此取最晚的重置时间。
+    const resetsAt = reachedResets[0] ?? top.resets_at ?? null;
+    readings.push({
+      id,
+      label,
+      shortLabel: shortenPoolLabel(label),
+      usedPercent,
+      remainingPercent,
+      reached,
+      tone,
+      resetsAt,
+    });
+  }
+  return readings;
+}
+
+/**
+ * 汇总某个 Runtime 的主显示百分比：
+ * - 单池（如 Claude / Codex）：取未过期窗口中最高使用率（任一窗口达上限即 reached）。
+ * - 多模型池（如 Antigravity 的 Gemini + Claude / GPT）：仅当所有池均耗尽时标记为 reached，
+ *   部分池耗尽但仍有其他池可用时标记为 partiallyReached（琥珀警告态，不误报整栏 100%）。
  */
 export function primaryUsageReading(
   usage: ActorUsageLimits | null | undefined,
   now: number,
-): { percent: number; reached: boolean; tone: "ok" | "high" | "reached" } | null {
-  if (!usage || usage.windows.length === 0) return null;
-  const active = usage.windows.filter((window) => !isUsageWindowStale(window, now));
-  if (active.length === 0) return null;
-  const top = active.reduce((best, current) =>
-    current.used_percent > best.used_percent ? current : best,
+): PrimaryUsageReading | null {
+  const pools = usagePoolReadings(usage, now);
+  if (pools.length === 0) return null;
+
+  if (pools.length === 1) {
+    const only = pools[0];
+    return {
+      percent: only.usedPercent,
+      remainingPercent: only.remainingPercent,
+      reached: only.reached,
+      partiallyReached: false,
+      tone: only.tone,
+      pools,
+      resetsAt: only.resetsAt,
+    };
+  }
+
+  const allReached = pools.every((pool) => pool.reached);
+  const someReached = pools.some((pool) => pool.reached);
+  if (allReached) {
+    const earliestReset =
+      pools
+        .map((pool) => pool.resetsAt)
+        .filter((value): value is string => Boolean(value))
+        .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+    return {
+      percent: 100,
+      remainingPercent: 0,
+      reached: true,
+      partiallyReached: false,
+      tone: "reached",
+      pools,
+      resetsAt: earliestReset,
+    };
+  }
+
+  if (someReached) {
+    const available = pools.filter((pool) => !pool.reached);
+    const bestAvailable = available.reduce((best, current) =>
+      current.usedPercent < best.usedPercent ? current : best,
+    );
+    return {
+      percent: bestAvailable.usedPercent,
+      remainingPercent: bestAvailable.remainingPercent,
+      reached: false,
+      partiallyReached: true,
+      tone: "high",
+      pools,
+      resetsAt: bestAvailable.resetsAt,
+    };
+  }
+
+  const top = pools.reduce((best, current) =>
+    current.usedPercent > best.usedPercent ? current : best,
   );
-  const percent = Math.round(top.used_percent);
-  const reached = active.some((window) => window.reached) || percent >= 100;
-  const tone = reached ? "reached" : percent >= 80 ? "high" : "ok";
-  return { percent, reached, tone };
+  return {
+    percent: top.usedPercent,
+    remainingPercent: top.remainingPercent,
+    reached: false,
+    partiallyReached: false,
+    tone: top.tone,
+    pools,
+    resetsAt: top.resetsAt,
+  };
 }
 
 /** The label key and values for a window: a known one by its id, any other by its length. */

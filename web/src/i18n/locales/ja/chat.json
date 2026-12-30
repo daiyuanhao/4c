@@ -15,6 +15,7 @@
     "title": "メンバー",
     "disabled": "無効",
     "select": "{{name}} を宛先に指定",
+    "deselect": "{{name}} の宛先指定を解除",
     "you": "自分",
     "owner": "オーナー",
     "status": { "working": "作業中", "blocked": "要確認", "free": "待機中", "stopped": "停止中" }
@@ -646,6 +647,8 @@
   "nextShort": "次: {{value}}",
   "changedShort": "変更: {{value}}",
   "reply": "返信",
+  "quoteSelection": "引用",
+  "quoteSelectionTitle": "選択したテキストを引用としてチャットに追加",
   "replyTargetUnavailable": "このメッセージにはまだ返信できません。",
   "crossGroupReplyUnavailable": "元のメッセージまたは宛先が無効なため、返信は届いていません。「返信をキャンセル」を選び、宛先を確認してから送信してください。",
   "sourceMessageNotLocal": "元のメッセージは、ローカルで開いていないリモートグループにあります: {{groupId}}",
@@ -1469,7 +1472,11 @@
     "openBoard": "タスクボードを開く",
     "filterPlaceholder": "タスクIDやタイトルで絞り込み…",
     "empty": "進行中のタスクはありません",
-    "noMatch": "一致するタスクはありません"
+    "noMatch": "一致するタスクはありません",
+    "historyCount": "履歴 {{count}} 件",
+    "historyLabel": "履歴タスク",
+    "statusDone": "完了",
+    "statusArchived": "アーカイブ"
   },
   "voiceCall": {
     "entry": "リアルタイム音声",
