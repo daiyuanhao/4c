@@ -1,26 +1,26 @@
 import type { ChatMessageData, LedgerEvent, Task } from "../../types";
-import {
-  groupUpdates,
-  updateDetailKey,
-  updateFoldKey,
-  type UpdateKind,
-} from "../../utils/timelineUpdates";
+import { updateDetailKey, updateFoldKey, type UpdateKind } from "../../utils/timelineUpdates";
 import { CHET_PRINCIPAL, CHET_SELECTOR } from "../../utils/chetIdentity";
 import { projectMessageMode } from "../../utils/crossGroupRecipients";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "../../utils/crossInstanceMessages";
 import { isInboundCopy } from "../../utils/inboundCopy";
+import { extractMessageTaskCandidateIds } from "../../utils/mentionHighlight";
 
 export interface InternalChatterGroupMeta {
   /** 基于组内首条消息 ID 生成的稳定标识，用于单组展开/收起状态追踪。 */
   groupId: string;
   open: boolean;
-  /** 该连续协作段包含的全部原始消息（保持原时间顺序）。 */
+  /** 该话题折叠段包含的全部原始消息（保持原时间顺序）。 */
   events: LedgerEvent[];
   /** 去重后的参与发言者标识（含已格式化的跨群对象，按出现顺序）。 */
   senders: string[];
   /** 去重后的收件人标识（含已格式化的跨群对象，按出现顺序）。 */
   recipients: string[];
+  /** 显式话题标签（如任务号 `T1443` 或外部通道名），纯本群对话省略。 */
+  topicLabel?: string;
+  /** 该话题是否涉及 3 位及以上参与方（展开后子行显示弱化灰 `→ 收件人`）。 */
+  multiParty?: boolean;
   /** 该折叠段是否包含跨群/跨设备协同消息。 */
   hasCrossGroup?: boolean;
   /** 该折叠段是否包含共享工作组内的旁路协作消息（非发给本人/非公屏）。 */
@@ -31,6 +31,8 @@ export interface InternalChatterGroupMeta {
 export const INITIAL_VISIBLE_FOLD_MEMBERS = 12;
 /** Incremental batch size when revealing earlier messages inside an expanded fold. */
 export const LOAD_MORE_FOLD_MEMBERS = 30;
+/** Silence gap that separates two contiguous sideband runs even without main-thread messages. */
+export const CHATTER_TOPIC_GAP_MS = 15 * 60 * 1000;
 
 export interface InternalChatterMoreMeta {
   groupId: string;
@@ -44,7 +46,14 @@ export type ChatDisplayEvent = LedgerEvent & {
   /** A header keeps its own row while expanded members keep their original event IDs. */
   _chatterGroup?: InternalChatterGroupMeta;
   _chatterMore?: InternalChatterMoreMeta;
-  _chatterMember?: { key: string; open: boolean; solo?: boolean; last?: boolean };
+  _chatterMember?: {
+    key: string;
+    open: boolean;
+    solo?: boolean;
+    last?: boolean;
+    /** True when the enclosing topic has >2 participants so member rows show `→ recipient`. */
+    showRoute?: boolean;
+  };
 };
 
 export interface ChatterViewerContext {
@@ -324,14 +333,222 @@ export function chatterFoldKind(events: readonly LedgerEvent[]): UpdateKind {
   return events.every((event) => chatterKind(event) === kind) ? kind : "send";
 }
 
+function parseEventTimestampMs(ts: unknown): number | null {
+  if (typeof ts !== "string" || !ts.trim()) return null;
+  const parsed = Date.parse(ts);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function extractTaskRefId(data: ChatMessageData): string {
+  const refs = Array.isArray(data.refs) ? data.refs : [];
+  for (const ref of refs) {
+    if (ref && typeof ref === "object" && (ref as { kind?: unknown }).kind === "task_ref") {
+      const taskId = String((ref as { task_id?: unknown }).task_id || "")
+        .trim()
+        .toUpperCase();
+      if (taskId) return taskId;
+    }
+  }
+  return "";
+}
+
+function extractExplicitTaskId(data: ChatMessageData): string {
+  const refTaskId = extractTaskRefId(data);
+  if (refTaskId) return refTaskId;
+  const candidates = extractMessageTaskCandidateIds(String(data.text || ""));
+  return candidates.length === 1 ? candidates[0] : "";
+}
+
+function resolveExternalChannelTopic(
+  event: LedgerEvent,
+  data: ChatMessageData,
+): { topicKey: string; topicLabel?: string } | null {
+  const rawBy = String(event.by || "").trim();
+  if (isCrossGroupAgentEvent(event, data)) {
+    const dstInstance = String(data.dst_instance_id || "").trim();
+    const dstGroup = String(data.dst_group_id || "").trim();
+    if (dstInstance || dstGroup) {
+      const title = String(data.dst_group_title || "").trim();
+      return {
+        topicKey: `channel:cross:${normalizeTarget(dstInstance)}:${normalizeTarget(dstGroup)}`,
+        ...(title ? { topicLabel: title } : {}),
+      };
+    }
+    const srcInstance = String(data.src_instance_id || "").trim();
+    const srcGroup = String(data.src_group_id || "").trim();
+    if (srcInstance || srcGroup) {
+      const title = String(data.src_group_title || "").trim();
+      return {
+        topicKey: `channel:cross:${normalizeTarget(srcInstance)}:${normalizeTarget(srcGroup)}`,
+        ...(title ? { topicLabel: title } : {}),
+      };
+    }
+    if (rawBy.includes("::")) {
+      const groupPart = rawBy.split("::", 2)[0].trim();
+      if (groupPart) {
+        return { topicKey: `channel:cross::${normalizeTarget(groupPart)}` };
+      }
+    }
+    if (rawBy.startsWith("group_bridge:")) {
+      const groupPart = rawBy.slice("group_bridge:".length).trim();
+      if (groupPart) {
+        return { topicKey: `channel:cross::${normalizeTarget(groupPart)}` };
+      }
+    }
+    if (rawBy.startsWith("connect:")) {
+      const peerPart = rawBy.slice("connect:".length).trim();
+      if (peerPart) {
+        return { topicKey: `channel:cross:${normalizeTarget(peerPart)}:` };
+      }
+    }
+  }
+  if (hasExternalSourceMetadata(rawBy, data)) {
+    const platform = normalizeTarget(data.source_platform || "external");
+    const sourceLabel = String(data.source_user_name || data.source_user_id || "").trim();
+    const sourceId = normalizeTarget(data.source_user_id || data.source_user_name || rawBy);
+    return {
+      topicKey: `channel:ext:${platform}:${sourceId}`,
+      ...(sourceLabel ? { topicLabel: sourceLabel } : {}),
+    };
+  }
+  return null;
+}
+
+function canonicalEventParties(event: LedgerEvent, data: ChatMessageData): string[] {
+  const parties = new Set<string>();
+  const rawBy = String(event.by || "").trim();
+  const srcInstance = normalizeTarget(data.src_instance_id);
+  const srcGroup = normalizeTarget(data.src_group_id);
+  const dstInstance = normalizeTarget(data.dst_instance_id);
+  const dstGroup = normalizeTarget(data.dst_group_id);
+
+  let senderKey = "";
+  if (rawBy.includes("::")) {
+    const [groupPart, actorPart] = rawBy.split("::", 2);
+    senderKey = `${srcInstance}:${srcGroup || normalizeTarget(groupPart)}::${normalizeTarget(actorPart)}`;
+  } else if (srcInstance || srcGroup) {
+    const remoteActor = normalizeTarget(
+      data.connect_message?.sender?.id || data.source_user_id || data.source_user_name || rawBy,
+    );
+    senderKey = `${srcInstance}:${srcGroup}::${remoteActor}`;
+  } else if (hasExternalSourceMetadata(rawBy, data)) {
+    const platform = normalizeTarget(data.source_platform || "external");
+    const sourceId = normalizeTarget(data.source_user_id || data.source_user_name || rawBy);
+    senderKey = `ext:${platform}:${sourceId}`;
+  } else {
+    senderKey = normalizeTarget(rawBy);
+  }
+  if (senderKey) parties.add(senderKey);
+
+  const dstTo = normalizeStringList(data.dst_to);
+  if (dstInstance || dstGroup) {
+    const targets = dstTo.length > 0 ? dstTo : normalizeStringList(data.to);
+    if (targets.length > 0) {
+      for (const target of targets) {
+        parties.add(`${dstInstance}:${dstGroup}::${normalizeTarget(target)}`);
+      }
+    } else {
+      parties.add(`${dstInstance}:${dstGroup}`);
+    }
+  } else {
+    for (const target of normalizeStringList(data.to)) {
+      const normalized = normalizeTarget(target);
+      if (normalized) parties.add(normalized);
+    }
+  }
+
+  return [...parties].sort();
+}
+
+function countUniqueParties(events: readonly LedgerEvent[]): number {
+  const parties = new Set<string>();
+  for (const event of events) {
+    const data = (event.data ?? {}) as ChatMessageData;
+    for (const party of canonicalEventParties(event, data)) {
+      parties.add(party);
+    }
+  }
+  return parties.size;
+}
+
+interface ChatterTopicBucket {
+  topicKey: string;
+  topicLabel?: string;
+  events: LedgerEvent[];
+  lastIndex: number;
+}
+
 /**
- * All adjacent foldable updates in the same Group share one row, regardless of
- * source (local, shared, external dispatch/bridge, cross-Group, or Connect):
- * otherwise interleaved internal chatter and external/remote inputs fragment
- * into alternating single-message folds.
+ * Partition one contiguous sideband run into deterministic topic buckets:
+ * 1. `reply_to` hitting an earlier message in the same run stays in its parent's bucket.
+ * 2. Explicit task reference (`refs` task_ref, or a single unique `T\d+` token in text).
+ * 3. Shared external reply root (`reply_to` pointing outside the run, when no task ID is set).
+ * 4. Cross-Group / Connect / external platform channel.
+ * 5. Unordered participant set fallback (e.g. `A ↔ B`).
+ *
+ * Buckets are emitted in ascending order of their latest message's original index so the most
+ * recently active topic sits at the bottom while each topic's messages stay in chronological order.
  */
-function chatterKey(event: LedgerEvent): string {
-  return String(event.group_id || "");
+function partitionSidebandRunByTopic(run: readonly LedgerEvent[]): ChatterTopicBucket[] {
+  const bucketsByKey = new Map<string, ChatterTopicBucket>();
+  const bucketByEventId = new Map<string, ChatterTopicBucket>();
+  const allBuckets: ChatterTopicBucket[] = [];
+
+  for (let i = 0; i < run.length; i += 1) {
+    const event = run[i];
+    const data = (event.data ?? {}) as ChatMessageData;
+    const replyTo = typeof data.reply_to === "string" ? data.reply_to.trim() : "";
+
+    let bucket: ChatterTopicBucket | undefined;
+    if (replyTo) {
+      bucket = bucketByEventId.get(replyTo);
+      if (bucket) {
+        const refTaskId = extractTaskRefId(data);
+        if (refTaskId) {
+          if (!bucket.topicLabel) bucket.topicLabel = refTaskId;
+          const taskAlias = `task:${refTaskId}`;
+          if (!bucketsByKey.has(taskAlias)) bucketsByKey.set(taskAlias, bucket);
+        }
+      }
+    }
+
+    if (!bucket) {
+      const taskId = extractExplicitTaskId(data);
+      let topicKey = "";
+      let topicLabel: string | undefined;
+
+      if (taskId) {
+        topicKey = `task:${taskId}`;
+        topicLabel = taskId;
+      } else if (replyTo) {
+        topicKey = `thread:${replyTo}`;
+      } else {
+        const externalTopic = resolveExternalChannelTopic(event, data);
+        if (externalTopic) {
+          topicKey = externalTopic.topicKey;
+          topicLabel = externalTopic.topicLabel;
+        } else {
+          const parties = canonicalEventParties(event, data);
+          topicKey = `pair:${parties.join("|")}`;
+        }
+      }
+
+      bucket = bucketsByKey.get(topicKey);
+      if (!bucket) {
+        bucket = { topicKey, ...(topicLabel ? { topicLabel } : {}), events: [], lastIndex: i };
+        bucketsByKey.set(topicKey, bucket);
+        allBuckets.push(bucket);
+      } else if (topicLabel && !bucket.topicLabel) {
+        bucket.topicLabel = topicLabel;
+      }
+    }
+
+    bucket.events.push(event);
+    bucket.lastIndex = i;
+    if (event.id) bucketByEventId.set(event.id, bucket);
+  }
+
+  return allBuckets.sort((a, b) => a.lastIndex - b.lastIndex);
 }
 
 function deliveryProblem(state?: string) {
@@ -386,8 +603,12 @@ function canFold(
 
 /**
  * Preserve the raw list for replies and navigation.
- * - A single foldable update renders as one standalone single-layer row (no `1 message` group wrapper).
- * - Two or more adjacent foldable updates aggregate under a collapsible `N messages` header.
+ * - Main-thread messages or >= 15 minute silence gaps separate sideband runs.
+ * - Within each contiguous sideband run, messages aggregate by topic (reply chain -> task ID ->
+ *   external/cross-group channel -> participant pair) and order topics by latest activity.
+ * - A single-message topic renders as one standalone single-layer row (no `1 message` wrapper).
+ * - Two or more messages in a topic aggregate under a collapsible `N messages` header with
+ *   progressive reveal when > 12 messages.
  */
 export function collapseInternalAgentChatter(
   messages: readonly LedgerEvent[],
@@ -409,98 +630,140 @@ export function collapseInternalAgentChatter(
     localUserHandle: options.localUserHandle,
     directActorId: options.directActorId,
   };
-  return groupUpdates(
-    messages,
-    (event) =>
-      canFold(event, event.id ? options.deliveryById?.[event.id] : undefined, viewer)
-        ? event
-        : undefined,
-    (events): ChatDisplayEvent[] => {
-      const first = events[0];
-      if (events.length === 1) {
-        const key = updateDetailKey(first.id!);
-        return [
-          {
-            ...first,
-            _chatterMember: {
-              key,
-              open: choices.get(key) ?? !!visible?.has(first.id!),
-              solo: true,
-            },
-          },
-        ];
+
+  const out: ChatDisplayEvent[] = [];
+  let currentRun: LedgerEvent[] = [];
+  let currentRunGroupKey = "";
+  let lastValidTsMs: number | null = null;
+
+  const renderBucket = (bucket: ChatterTopicBucket) => {
+    const events = bucket.events;
+    const first = events[0];
+    if (events.length === 1) {
+      const key = updateDetailKey(first.id!);
+      out.push({
+        ...first,
+        _chatterMember: { key, open: choices.get(key) ?? !!visible?.has(first.id!), solo: true },
+      });
+      return;
+    }
+    const ids = events.map((event) => event.id!);
+    const groupId = updateFoldKey(ids, choices);
+    const open = choices.get(groupId) ?? (!!visible?.size && ids.some((id) => visible.has(id)));
+    const multiParty = countUniqueParties(events) > 2;
+    const group: InternalChatterGroupMeta = {
+      groupId,
+      open,
+      events,
+      ...collectParticipants(events),
+      ...(bucket.topicLabel ? { topicLabel: bucket.topicLabel } : {}),
+      ...(multiParty ? { multiParty: true } : {}),
+    };
+    out.push({
+      id: groupId,
+      ts: events[events.length - 1].ts ?? first.ts,
+      kind: "chat.message",
+      group_id: first.group_id,
+      by: first.by,
+      data: { text: "", to: group.recipients },
+      _chatterGroup: group,
+    });
+    if (!open) return;
+
+    let startIndex = 0;
+    if (events.length > INITIAL_VISIBLE_FOLD_MEMBERS) {
+      const requestedCount = Math.max(
+        INITIAL_VISIBLE_FOLD_MEMBERS,
+        visibleCounts?.get(groupId) ?? INITIAL_VISIBLE_FOLD_MEMBERS,
+      );
+      let earliestPinned = events.length;
+      for (let i = 0; i < events.length; i += 1) {
+        const eventId = events[i].id!;
+        if (visible?.has(eventId) || choices.get(updateDetailKey(eventId)) === true) {
+          earliestPinned = i;
+          break;
+        }
       }
-      const ids = events.map((event) => event.id!);
-      const groupId = updateFoldKey(ids, choices);
-      const open = choices.get(groupId) ?? (!!visible?.size && ids.some((id) => visible.has(id)));
-      const group = { groupId, open, events, ...collectParticipants(events) };
-      const rows: ChatDisplayEvent[] = [
-        {
-          id: groupId,
-          ts: events[events.length - 1].ts ?? first.ts,
+      const requiredCount = earliestPinned < events.length ? events.length - earliestPinned : 0;
+      const visibleCount = Math.min(events.length, Math.max(requestedCount, requiredCount));
+      startIndex = events.length - visibleCount;
+      if (startIndex > 0) {
+        const hiddenCount = startIndex;
+        const stepCount = Math.min(LOAD_MORE_FOLD_MEMBERS, hiddenCount);
+        out.push({
+          id: `${groupId}:more`,
+          ts: events[startIndex - 1].ts ?? first.ts,
           kind: "chat.message",
           group_id: first.group_id,
           by: first.by,
           data: { text: "", to: group.recipients },
-          _chatterGroup: group,
-        },
-      ];
-      if (open) {
-        let startIndex = 0;
-        if (events.length > INITIAL_VISIBLE_FOLD_MEMBERS) {
-          const requestedCount = Math.max(
-            INITIAL_VISIBLE_FOLD_MEMBERS,
-            visibleCounts?.get(groupId) ?? INITIAL_VISIBLE_FOLD_MEMBERS,
-          );
-          let earliestPinned = events.length;
-          for (let i = 0; i < events.length; i += 1) {
-            const eventId = events[i].id!;
-            if (visible?.has(eventId) || choices.get(updateDetailKey(eventId)) === true) {
-              earliestPinned = i;
-              break;
-            }
-          }
-          const requiredCount = earliestPinned < events.length ? events.length - earliestPinned : 0;
-          const visibleCount = Math.min(events.length, Math.max(requestedCount, requiredCount));
-          startIndex = events.length - visibleCount;
-          if (startIndex > 0) {
-            const hiddenCount = startIndex;
-            const stepCount = Math.min(LOAD_MORE_FOLD_MEMBERS, hiddenCount);
-            rows.push({
-              id: `${groupId}:more`,
-              ts: events[startIndex - 1].ts ?? first.ts,
-              kind: "chat.message",
-              group_id: first.group_id,
-              by: first.by,
-              data: { text: "", to: group.recipients },
-              _chatterMore: {
-                groupId,
-                hiddenCount,
-                stepCount,
-                nextVisibleCount: visibleCount + stepCount,
-                totalCount: events.length,
-              },
-            });
-          }
-        }
-        for (let i = startIndex; i < events.length; i += 1) {
-          const event = events[i];
-          const key = updateDetailKey(event.id!);
-          rows.push({
-            ...event,
-            _chatterMember: {
-              key,
-              open: choices.get(key) ?? !!visible?.has(event.id!),
-              ...(i === events.length - 1 ? { last: true } : {}),
-            },
-          });
-        }
+          _chatterMore: {
+            groupId,
+            hiddenCount,
+            stepCount,
+            nextVisibleCount: visibleCount + stepCount,
+            totalCount: events.length,
+          },
+        });
       }
-      return rows;
-    },
-    chatterKey,
-    1,
-  );
+    }
+    for (let i = startIndex; i < events.length; i += 1) {
+      const event = events[i];
+      const key = updateDetailKey(event.id!);
+      out.push({
+        ...event,
+        _chatterMember: {
+          key,
+          open: choices.get(key) ?? !!visible?.has(event.id!),
+          ...(multiParty ? { showRoute: true } : {}),
+          ...(i === events.length - 1 ? { last: true } : {}),
+        },
+      });
+    }
+  };
+
+  const flushRun = () => {
+    if (!currentRun.length) return;
+    for (const bucket of partitionSidebandRunByTopic(currentRun)) {
+      renderBucket(bucket);
+    }
+    currentRun = [];
+    currentRunGroupKey = "";
+    lastValidTsMs = null;
+  };
+
+  for (const event of messages) {
+    const foldable = canFold(
+      event,
+      event.id ? options.deliveryById?.[event.id] : undefined,
+      viewer,
+    );
+    if (!foldable) {
+      flushRun();
+      out.push(event);
+      continue;
+    }
+
+    const groupKey = String(event.group_id || "");
+    const tsMs = parseEventTimestampMs(event.ts);
+    const exceedsGap =
+      lastValidTsMs !== null && tsMs !== null && tsMs - lastValidTsMs >= CHATTER_TOPIC_GAP_MS;
+
+    if (currentRun.length > 0 && (groupKey !== currentRunGroupKey || exceedsGap)) {
+      flushRun();
+    }
+
+    if (!currentRun.length) {
+      currentRunGroupKey = groupKey;
+    }
+    currentRun.push(event);
+    if (tsMs !== null && (lastValidTsMs === null || tsMs > lastValidTsMs)) {
+      lastValidTsMs = tsMs;
+    }
+  }
+
+  flushRun();
+  return out;
 }
 
 /** Look up the exact displayed fold key, including standalone solo rows and multi-message groups. */

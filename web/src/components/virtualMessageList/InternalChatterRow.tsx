@@ -146,6 +146,10 @@ export function InternalChatterRow({
       separator,
       groupLabelById,
     );
+    const primaryHead = participants || sender(latest);
+    const rawTopic = group.topicLabel?.trim() || "";
+    const topicPrefix =
+      rawTopic && !primaryHead.toLowerCase().includes(rawTopic.toLowerCase()) ? rawTopic : "";
     const summaryKey = group.hasCrossGroup
       ? "internalChatter.collapsedCrossGroup"
       : group.hasSharedGroup
@@ -169,7 +173,7 @@ export function InternalChatterRow({
           senders={recentSenderItems(group.events, sender, (event, name) =>
             renderChatterAvatar(event, name, { actorById, groupId, isDark, stacked: true }),
           )}
-          preview={[participants || sender(latest), line(latest)].filter(Boolean).join(" · ")}
+          preview={[topicPrefix, primaryHead, line(latest)].filter(Boolean).join(" · ")}
           title={title}
         />
       </div>
@@ -190,7 +194,8 @@ export function InternalChatterRow({
   }
   const member = message._chatterMember!;
   const senderName = sender(message);
-  const soloParticipants = member.solo
+  const shouldShowRoute = Boolean(member.solo || member.showRoute);
+  const memberParticipants = shouldShowRoute
     ? formatInternalChatterParticipants(
         { senders: [], recipients: [], events: [message] },
         displayNameMap,
@@ -198,9 +203,9 @@ export function InternalChatterRow({
         groupLabelById,
       )
     : "";
-  const soloRoute =
-    member.solo && soloParticipants.startsWith(`${senderName} `)
-      ? soloParticipants.slice(senderName.length).trim()
+  const memberRoute =
+    shouldShowRoute && memberParticipants.startsWith(`${senderName} `)
+      ? memberParticipants.slice(senderName.length).trim()
       : undefined;
   return (
     <UpdateMember
@@ -208,8 +213,10 @@ export function InternalChatterRow({
       detailKey={member.key}
       detailIncludesSender
       standalone={member.solo}
-      sender={soloRoute ? senderName : soloParticipants || senderName}
-      route={soloRoute}
+      sender={
+        member.solo ? (memberRoute ? senderName : memberParticipants || senderName) : senderName
+      }
+      route={memberRoute}
       avatar={renderChatterAvatar(message, senderName, { actorById, groupId, isDark })}
       preview={line(message)}
       open={member.open}

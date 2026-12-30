@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { LedgerEvent } from "../../types";
 import {
+  CHATTER_TOPIC_GAP_MS,
   chatterFoldKind,
   chatterSender,
   collapseInternalAgentChatter,
@@ -330,7 +331,7 @@ describe("chatInternalChatter", () => {
     );
   });
 
-  it("merges contiguous foldable traffic across local, shared, external, cross-Group and Connect sources", () => {
+  it("separates distinct external, cross-Group, and Connect channels while merging same-channel chatter", () => {
     const local = { message_mode: "send" };
     const remote = {
       dst_group_id: "other",
@@ -356,13 +357,17 @@ describe("chatInternalChatter", () => {
     ].map((dataExtra, i) => msg(String(i), "agent", ["peer"], { dataExtra }));
 
     const rows = collapseInternalAgentChatter(entries, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:0"]);
-    expect(rows[0]._chatterGroup?.events).toHaveLength(entries.length);
-    expect(rows[0]._chatterGroup?.hasCrossGroup).toBe(true);
+    expect(rows.map((row) => row.id)).toEqual(["chatter:0", "3", "4", "5", "6", "7"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["0", "1", "2"]);
     expect(rows[0]._chatterGroup?.hasSharedGroup).toBe(true);
+    expect(rows[0]._chatterGroup?.hasCrossGroup).toBe(false);
+    // 不同外部/跨群通道各自独立单层折叠，不与本群对话混在一起
+    expect(rows[1]._chatterMember).toEqual({ key: "detail:3", open: false, solo: true });
+    expect(rows[2]._chatterMember).toEqual({ key: "detail:4", open: false, solo: true });
+    expect(rows[5]._chatterMember).toEqual({ key: "detail:7", open: false, solo: true });
   });
 
-  it("merges interleaved local chatter and external bridge/dispatch inputs into one fold row", () => {
+  it("groups interleaved local chatter and external bridge/dispatch inputs into separate topic folds ordered by latest activity", () => {
     const events = [
       msg("m1", "developer", ["助手-2"], { dataExtra: { text: "Thank you for T-5548" } }),
       msg("m2", "dingtalk-bridge-949404", ["@foreman"], {
@@ -381,14 +386,13 @@ describe("chatInternalChatter", () => {
     ];
 
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:m1", "u1", "chatter:m6"]);
-    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
-    expect(rows[0]._chatterGroup?.senders).toEqual([
-      "developer",
-      "dingtalk-bridge-949404",
-      "助手-2",
-    ]);
-    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["m6", "m7"]);
+    // 同旁路区内交错的两条线索各自聚合（按末条原始顺序：dispatch 末条在 m4，developer↔助手-2 末条在 m5）
+    expect(rows.map((row) => row.id)).toEqual(["chatter:m2", "chatter:m1", "u1", "m6", "m7"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m2", "m4"]);
+    expect(rows[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m3", "m5"]);
+    expect(rows[1]._chatterGroup?.senders).toEqual(["developer", "助手-2"]);
+    expect(rows[3]._chatterMember).toEqual({ key: "detail:m6", open: false, solo: true });
+    expect(rows[4]._chatterMember).toEqual({ key: "detail:m7", open: false, solo: true });
   });
 
   it("folds incomplete Connect sources together with adjacent foldable chatter without leaving them expanded", () => {
@@ -426,10 +430,12 @@ describe("chatInternalChatter", () => {
       }),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "x3", "x4"]);
-    expect(rows[0]._chatterGroup?.senders).toEqual(["dingtalk-bridge-1febc5", "Orca · Dispatch"]);
-    expect(rows[2]._chatterGroup).toBeUndefined();
-    expect(rows[2]._chatterMember).toEqual({ key: "detail:x4", open: false, solo: true });
+    // 不同来源的外部通道各自成单条折叠，不把钉钉桥和 Orca Dispatch 混进同一个折叠头
+    expect(rows.map((row) => row.id)).toEqual(["x1", "x2", "x3", "x4"]);
+    expect(rows[0]._chatterMember).toEqual({ key: "detail:x1", open: false, solo: true });
+    expect(rows[1]._chatterMember).toEqual({ key: "detail:x2", open: false, solo: true });
+    expect(rows[2]._chatterMember).toBeUndefined();
+    expect(rows[3]._chatterMember).toEqual({ key: "detail:x4", open: false, solo: true });
     expect(
       formatInternalChatterParticipants(
         { senders: [], recipients: [], events: [events[3]] },
@@ -438,7 +444,7 @@ describe("chatInternalChatter", () => {
     ).toBe("Orca · Dispatch → @foreman");
   });
 
-  it("merges adjacent updates across senders, tasks and delivery modes", () => {
+  it("aggregates same-task updates across senders and delivery modes while separating distinct tasks", () => {
     const update = (id: string, mode: string, text: string, ...ids: string[]) =>
       msg(id, "agent-" + id, ["lead"], {
         dataExtra: {
@@ -450,17 +456,19 @@ describe("chatInternalChatter", () => {
       });
     const events = [
       update("a", "send", "done", "T1"),
-      update("b", "mail", "merged", "T2"),
-      update("c", "mail", "T39 is ready"),
+      update("b", "mail", "T2 started"),
+      update("c", "mail", "T1 merged", "T1"),
       msg("d", "user", ["lead"]),
       update("e", "mail", "T40 is ready"),
-      update("f", "mail", "T41 is ready"),
+      update("f", "mail", "T40 verified"),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "d", "chatter:e"]);
+    expect(rows.map((row) => row.id)).toEqual(["b", "chatter:a", "d", "chatter:e"]);
     expect(findChatterGroupIdForEvent(rows, "c")).toBe("chatter:a");
-    expect(chatterFoldKind(rows[0]._chatterGroup!.events)).toBe("send");
-    expect(chatterFoldKind(rows[2]._chatterGroup!.events)).toBe("mail");
+    expect(rows[1]._chatterGroup?.topicLabel).toBe("T1");
+    expect(chatterFoldKind(rows[1]._chatterGroup!.events)).toBe("send");
+    expect(rows[3]._chatterGroup?.topicLabel).toBe("T40");
+    expect(chatterFoldKind(rows[3]._chatterGroup!.events)).toBe("mail");
   });
 
   it("aggregates 2+ messages under a group header and keeps solo messages single-layer", () => {
@@ -553,8 +561,9 @@ describe("chatInternalChatter", () => {
       msg("f", "two", ["one"]),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "chatter:d"]);
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "c", "d", "chatter:e"]);
     expect(rows[1]).toBe(plain);
+    expect(rows[2]._chatterMember).toEqual({ key: "detail:d", open: false, solo: true });
   });
 
   it.each([
@@ -794,9 +803,9 @@ describe("chatInternalChatter", () => {
       msg("a1", "user", ["ethanai-developer"], { dataExtra: { sg, text: "看下这个问题" } }),
       msg("a2", "ethanai-developer", ["user:ethanai"], { dataExtra: { sg, text: "好的马上查" } }),
       msg("a3", "user:waterbang", ["ethanai-developer"], {
-        dataExtra: { sg, text: "顺手帮我看下" },
+        dataExtra: { sg, text: "顺手帮我看下 T1443" },
       }),
-      msg("a4", "claude-1", ["ethanai-developer"], { dataExtra: { sg, text: "同步下接口" } }),
+      msg("a4", "claude-1", ["ethanai-developer"], { dataExtra: { sg, text: "T1443 接口已对齐" } }),
       msg("a5", "connect:peer1", ["ethanai-developer"], {
         dataExtra: {
           source_platform: "cccc_connect",
@@ -826,6 +835,7 @@ describe("chatInternalChatter", () => {
       "a1",
       "a2",
       "chatter:a3",
+      "a5",
       "a6",
       "a7",
       "a8",
@@ -833,14 +843,17 @@ describe("chatInternalChatter", () => {
       "a10",
       "a11",
     ]);
-    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["a3", "a4", "a5"]);
+    // 同一话题（T1443）下的外部输入聚合在一起；无关远程转达独立成单层折叠行
+    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["a3", "a4"]);
+    expect(rows[2]._chatterGroup?.topicLabel).toBe("T1443");
+    expect(rows[3]._chatterMember).toEqual({ key: "detail:a5", open: false, solo: true });
     // 当前 Actor 自己发出的所有消息（无论对象是谁）均不折叠
-    expect(rows[3]._chatterMember).toBeUndefined();
     expect(rows[4]._chatterMember).toBeUndefined();
     expect(rows[5]._chatterMember).toBeUndefined();
+    expect(rows[6]._chatterMember).toBeUndefined();
     // 单条外部输入（a10）复用单条单层折叠
-    expect(rows[7]._chatterGroup).toBeUndefined();
-    expect(rows[7]._chatterMember).toEqual({ key: "detail:a10", open: false, solo: true });
+    expect(rows[8]._chatterGroup).toBeUndefined();
+    expect(rows[8]._chatterMember).toEqual({ key: "detail:a10", open: false, solo: true });
   });
 
   it("falls back conservatively without folding user:* senders when localUserHandle is unavailable", () => {
@@ -915,5 +928,167 @@ describe("chatInternalChatter", () => {
     expect(jumped[1]._chatterMore?.hiddenCount).toBe(4);
     expect(jumped[2].id).toBe("m5");
     expect(jumped[2]._chatterMember?.open).toBe(true);
+  });
+
+  it("groups interleaved topics by reply chain, task ID, and participant pair, keeping reply chains intact and marking multi-party topics", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const at = (minute: number) => `2026-12-30T08:${String(minute).padStart(2, "0")}:00Z`;
+    const events: LedgerEvent[] = [
+      // 话题 1：T1443 多人协作（dev / antigravity-1 / testagy / waterbang）
+      msg("t1", "claude-1", ["antigravity-1"], {
+        ts: at(1),
+        dataExtra: { sg, text: "请先核对一下问题", refs: [{ kind: "task_ref", task_id: "T1443" }] },
+      }),
+      // 话题 2：waterbang -> antigravity-1 单条（独立无任务号）
+      msg("s1", "user:waterbang", ["antigravity-1"], {
+        ts: at(2),
+        dataExtra: { sg, text: "单独看下这个截图" },
+      }),
+      // 话题 3：waterbang <-> ethanai-developer 回复链
+      msg("d1", "user:waterbang", ["ethanai-developer"], {
+        ts: at(3),
+        dataExtra: { sg, text: "一次展开 354 条太长" },
+      }),
+      // 话题 1 延续：antigravity-1 提到 T1443
+      msg("t2", "antigravity-1", ["claude-1"], {
+        ts: at(4),
+        dataExtra: { sg, text: "T1443 已定位根因" },
+      }),
+      // 话题 1 延续：testagy 回复 t2 且正文顺口提了其他任务号 T1438/T1442，仍留在 T1443 不拆散
+      msg("t3", "testagy", ["claude-1"], {
+        ts: at(5),
+        dataExtra: { sg, reply_to: "t2", text: "顺便也确认了 T1438 和 T1442 没受影响" },
+      }),
+      // 话题 3 延续：ethanai-developer 回复 d1
+      msg("d2", "ethanai-developer", ["user:waterbang"], {
+        ts: at(6),
+        dataExtra: { sg, reply_to: "d1", text: "已改成渐进展开并交补丁" },
+      }),
+      // 话题 4：dev <-> dev-foreman 两人对话
+      msg("f1", "claude-1", ["dev-foreman"], {
+        ts: at(7),
+        dataExtra: { sg, text: "补丁已验绿合入" },
+      }),
+      msg("f2", "dev-foreman", ["claude-1"], {
+        ts: at(8),
+        dataExtra: { sg, text: "收到，我准备切版" },
+      }),
+      // 话题 1 末条：waterbang 提到 T1443（最后活跃）
+      msg("t4", "user:waterbang", ["claude-1"], {
+        ts: at(9),
+        dataExtra: { sg, text: "T1443 修完再统一发版" },
+      }),
+    ];
+
+    const collapsed = collapseInternalAgentChatter(events, {
+      enabled: true,
+      localUserHandle: "ethanai",
+    });
+    // 按各话题末条原始索引升序排列：s1(idx 1) -> d1..d2(idx 5) -> f1..f2(idx 7) -> t1..t4(idx 8)
+    expect(collapsed.map((row) => row.id)).toEqual([
+      "s1",
+      "chatter:d1",
+      "chatter:f1",
+      "chatter:t1",
+    ]);
+    expect(collapsed[0]._chatterMember).toEqual({ key: "detail:s1", open: false, solo: true });
+    expect(collapsed[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["d1", "d2"]);
+    expect(collapsed[1]._chatterGroup?.topicLabel).toBeUndefined();
+    expect(collapsed[1]._chatterGroup?.multiParty).toBeUndefined();
+    expect(collapsed[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["f1", "f2"]);
+    expect(collapsed[2]._chatterGroup?.multiParty).toBeUndefined();
+    expect(collapsed[3]._chatterGroup?.events.map((e) => e.id)).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(collapsed[3]._chatterGroup?.topicLabel).toBe("T1443");
+    expect(collapsed[3]._chatterGroup?.multiParty).toBe(true);
+
+    // 展开后：4 人话题 T1443 的成员带 showRoute: true，2 人话题不带 showRoute
+    const expanded = collapseInternalAgentChatter(events, {
+      enabled: true,
+      localUserHandle: "ethanai",
+      choices: new Map([
+        ["chatter:d1", true],
+        ["chatter:t1", true],
+      ]),
+    });
+    const d1Row = expanded.find((row) => row.id === "d1");
+    const t2Row = expanded.find((row) => row.id === "t2");
+    const t4Row = expanded.find((row) => row.id === "t4");
+    expect(d1Row?._chatterMember?.showRoute).toBeUndefined();
+    expect(t2Row?._chatterMember?.showRoute).toBe(true);
+    expect(t4Row?._chatterMember?.showRoute).toBe(true);
+    expect(t4Row?._chatterMember?.last).toBe(true);
+  });
+
+  it("splits sideband runs on >= 15 minute silence gaps or interrupting main-thread messages", () => {
+    expect(CHATTER_TOPIC_GAP_MS).toBe(15 * 60 * 1000);
+    const events: LedgerEvent[] = [
+      msg("g1", "claude-1", ["design"], {
+        ts: "2026-12-30T08:00:00Z",
+        dataExtra: { text: "T1443 第一步" },
+      }),
+      // 14m59s 后：仍在同一连续旁路区内 -> 合并
+      msg("g2", "design", ["claude-1"], {
+        ts: "2026-12-30T08:14:59Z",
+        dataExtra: { text: "T1443 第二步" },
+      }),
+      // 间隔正好 15m00s -> 自动隔开成新一段
+      msg("g3", "claude-1", ["design"], {
+        ts: "2026-12-30T08:29:59Z",
+        dataExtra: { text: "T1443 十五分钟后继续" },
+      }),
+      msg("g4", "design", ["claude-1"], {
+        ts: "2026-12-30T08:31:00Z",
+        dataExtra: { text: "T1443 紧接着回复" },
+      }),
+      // 主线消息插在中间（即使仅隔 10 秒）也强制隔开
+      msg("u1", "user", ["claude-1"], { ts: "2026-12-30T08:31:10Z", dataExtra: { text: "收到" } }),
+      msg("g5", "claude-1", ["design"], {
+        ts: "2026-12-30T08:31:20Z",
+        dataExtra: { text: "T1443 主线之后补一句" },
+      }),
+    ];
+
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:g1", "chatter:g3", "u1", "g5"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["g1", "g2"]);
+    expect(rows[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["g3", "g4"]);
+    expect(rows[3]._chatterMember).toEqual({ key: "detail:g5", open: false, solo: true });
+  });
+
+  it("groups sideband replies sharing an external root and backfills task_ref onto parent reply chains", () => {
+    const events: LedgerEvent[] = [
+      // 同一外部主线消息 root-1 的两条旁路回复聚为一桶
+      msg("r1", "claude-1", ["design"], {
+        ts: "2026-12-30T09:00:00Z",
+        dataExtra: { reply_to: "root-1", text: "我来查渲染" },
+      }),
+      msg("r2", "testagy", ["claude-1"], {
+        ts: "2026-12-30T09:01:00Z",
+        dataExtra: { reply_to: "root-1", text: "我来补回归" },
+      }),
+      // 父消息无任务号，子回复带显式 task_ref: T1500，后续直接提 T1500 的消息自动并入
+      msg("p1", "claude-1", ["antigravity-1"], {
+        ts: "2026-12-30T09:02:00Z",
+        dataExtra: { text: "先排查下列表抖动" },
+      }),
+      msg("p2", "antigravity-1", ["claude-1"], {
+        ts: "2026-12-30T09:03:00Z",
+        dataExtra: {
+          reply_to: "p1",
+          text: "已建任务跟进",
+          refs: [{ kind: "task_ref", task_id: "T1500" }],
+        },
+      }),
+      msg("p3", "testagy", ["claude-1"], {
+        ts: "2026-12-30T09:04:00Z",
+        dataExtra: { text: "T1500 复测通过" },
+      }),
+    ];
+
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:r1", "chatter:p1"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["r1", "r2"]);
+    expect(rows[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["p1", "p2", "p3"]);
+    expect(rows[1]._chatterGroup?.topicLabel).toBe("T1500");
   });
 });

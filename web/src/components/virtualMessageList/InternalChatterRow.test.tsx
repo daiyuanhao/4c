@@ -54,7 +54,7 @@ describe("InternalChatterRow", () => {
       {
         id: "m2",
         kind: "chat.message",
-        ts: "2026-12-29T11:54:00Z",
+        ts: "2026-12-29T11:42:00Z",
         by: "g_270b888bc63e::developer",
         group_id: "g_local",
         data: {
@@ -189,7 +189,7 @@ describe("InternalChatterRow", () => {
     expect(badges[0].textContent).toBe("核");
   });
 
-  it("renders a single fold header with distinct avatars when local chatter and external dispatch alternate", async () => {
+  it("separates interleaved external dispatch and local chatter into clean topic rows with distinct avatars", async () => {
     const events: LedgerEvent[] = [
       {
         id: "f1",
@@ -205,7 +205,12 @@ describe("InternalChatterRow", () => {
         ts: "2026-12-29T11:31:00Z",
         by: "dingtalk-bridge-949404",
         group_id: "g_local",
-        data: { source_platform: "dispatch", to: ["@foreman"], text: "From: Orca · Dispatch" },
+        data: {
+          source_platform: "dispatch",
+          source_user_name: "Orca · Dispatch",
+          to: ["@foreman"],
+          text: "From: Orca · Dispatch",
+        },
       },
       {
         id: "f3",
@@ -267,11 +272,17 @@ describe("InternalChatterRow", () => {
       ),
     );
 
+    // 外部派单 f2 单层独立显示，本群 developer ↔ 助手-2 聚成 1 个 2 条折叠头
     expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(1);
     expect(host.querySelectorAll("[data-update-member]")).toHaveLength(3);
+    const soloDispatch = host.querySelector('[data-update-member="detail:f2"]')!;
+    expect(soloDispatch.textContent).toContain("Orca · Dispatch");
     const header = host.querySelector('[data-update-fold="chatter:f1"]')!;
-    expect(header.textContent).toContain("3 timelineUpdates.send");
+    expect(header.textContent).toContain("2 timelineUpdates.send");
     expect(header.textContent).toContain("All three OK");
+    // 两人对话展开后的子行不重复展示 → 收件人
+    const member1 = host.querySelector('[data-update-member="detail:f1"]')!;
+    expect(member1.textContent).not.toContain("→");
   });
 
   it("renders a single foldable message as one flat layer without a '1 message' group wrapper", async () => {
@@ -526,5 +537,113 @@ describe("InternalChatterRow", () => {
     );
     expect(host.querySelector('[data-update-fold-more-step="chatter:p1"]')).not.toBeNull();
     expect(host.querySelector('[data-update-fold-more-all="chatter:p1"]')).toBeNull();
+  });
+
+  it("prefixes fold headers with topicLabel without duplicating channel names and shows member routes only for >2-party topics", async () => {
+    const events: LedgerEvent[] = [
+      // 3 人任务话题 T1443：折叠头应前置 T1443，展开后二级子行显示 → 收件人
+      {
+        id: "t1",
+        kind: "chat.message",
+        ts: "2026-12-30T08:00:00Z",
+        by: "claude-1",
+        group_id: "g_local",
+        data: {
+          to: ["antigravity-1"],
+          text: "请先看下 T1443 渲染",
+          refs: [{ kind: "task_ref", task_id: "T1443" }],
+        },
+      },
+      {
+        id: "t2",
+        kind: "chat.message",
+        ts: "2026-12-30T08:01:00Z",
+        by: "antigravity-1",
+        group_id: "g_local",
+        data: { to: ["testagy"], text: "T1443 已修完请复测" },
+      },
+      {
+        id: "t3",
+        kind: "chat.message",
+        ts: "2026-12-30T08:02:00Z",
+        by: "testagy",
+        group_id: "g_local",
+        data: { to: ["claude-1"], reply_to: "t2", text: "复测通过" },
+      },
+      // 外部派单多条话题：participants 已含 Orca · Dispatch，不应重复前缀
+      {
+        id: "o1",
+        kind: "chat.message",
+        ts: "2026-12-30T08:03:00Z",
+        by: "user",
+        group_id: "g_local",
+        data: {
+          source_platform: "dispatch",
+          source_user_name: "Orca · Dispatch",
+          to: ["@foreman"],
+          text: "派单 1",
+        },
+      },
+      {
+        id: "o2",
+        kind: "chat.message",
+        ts: "2026-12-30T08:04:00Z",
+        by: "user",
+        group_id: "g_local",
+        data: {
+          source_platform: "dispatch",
+          source_user_name: "Orca · Dispatch",
+          to: ["@foreman"],
+          text: "派单 2",
+        },
+      },
+    ];
+    const choices = new Map<string, boolean>([["chatter:t1", true]]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+    const displayNameMap = new Map([
+      ["claude-1", "dev"],
+      ["antigravity-1", "antigravity-1"],
+      ["testagy", "testagy"],
+    ]);
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={new Map()}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    const taskHeader = host.querySelector('[data-update-fold="chatter:t1"]')!;
+    const taskPreview = taskHeader.querySelector("[data-update-preview]")?.textContent || "";
+    expect(taskPreview.startsWith("T1443 · ")).toBe(true);
+    expect(taskPreview).toContain("复测通过");
+
+    // 多人话题展开后二级子行显示 → 收件人
+    const m1 = host.querySelector('[data-update-member="detail:t1"]')!;
+    const m2 = host.querySelector('[data-update-member="detail:t2"]')!;
+    const m3 = host.querySelector('[data-update-member="detail:t3"]')!;
+    expect(m1.textContent).toContain("→ antigravity-1");
+    expect(m2.textContent).toContain("→ testagy");
+    expect(m3.textContent).toContain("→ dev");
+
+    // 外部派单折叠头去重：Orca · Dispatch 只出现一次
+    const dispatchHeader = host.querySelector('[data-update-fold="chatter:o1"]')!;
+    const dispatchPreview =
+      dispatchHeader.querySelector("[data-update-preview]")?.textContent || "";
+    expect(dispatchPreview.split("Orca · Dispatch").length - 1).toBe(1);
+    expect(dispatchPreview).toContain("派单 2");
   });
 });
