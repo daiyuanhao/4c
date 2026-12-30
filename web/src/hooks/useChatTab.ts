@@ -71,6 +71,8 @@ import {
   buildComposerSendRecipientTokens,
   buildComposerSendRoutingSnapshot,
   captureSendComposerState,
+  composerRecipientText,
+  exclusiveRecipient,
   clearSendComposerState,
   describeSendFailure,
   restoreFailedSendComposerState,
@@ -296,7 +298,6 @@ export function useChatTab({
     setComposerAgentMentionTokens,
     activeGroupId,
     composerFiles,
-    toText,
     replyTarget,
     quotedPresentationRef,
     quotedVoiceDocumentRef,
@@ -319,7 +320,6 @@ export function useChatTab({
       setComposerAgentMentionTokens: s.setComposerAgentMentionTokens,
       activeGroupId: s.activeGroupId,
       composerFiles: s.composerFiles,
-      toText: s.toText,
       replyTarget: s.replyTarget,
       quotedPresentationRef: s.quotedPresentationRef,
       quotedVoiceDocumentRef: s.quotedVoiceDocumentRef,
@@ -481,6 +481,9 @@ export function useChatTab({
     !replyTarget?.crossGroup &&
     !replyTarget?.connectInstanceId;
 
+  const toText = useComposerStore((s) =>
+    isCrossGroupDraft || lockedDirectRecipient ? s.toText : composerRecipientText(s, sharedChat),
+  );
   // Parse toText into validated tokens
   const toTokens = useMemo(() => {
     if (replyTarget?.crossGroup || replyTarget?.connectInstanceId) return [];
@@ -838,46 +841,52 @@ export function useChatTab({
     (token: string) => {
       const t = token.trim();
       if (!t) return;
-      // Do not discard an unavailable recipient when another chip is toggled.
-      const cur = [
-        ...new Set(
-          useComposerStore
-            .getState()
-            .toText.split(",")
-            .map((item) => item.trim())
-            .filter(Boolean),
-        ),
-      ];
-      const idx = cur.findIndex((x) => x === t);
-      if (idx >= 0) {
-        const next = cur.slice(0, idx).concat(cur.slice(idx + 1));
+      const state = useComposerStore.getState();
+      const local = !isCrossGroupDraft && !lockedDirectRecipient;
+      // Keep explicit choices separate, including any unavailable recipient.
+      const manual = state.toText
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+      const audience = local ? composerRecipientText(state, sharedChat) : state.toText;
+      const removing = audience.split(",").some((id) => id.trim() === t);
+      if (!removing && t.startsWith("user:")) return;
+      const exclusive = exclusiveRecipient(t, sharedChat);
+      if (local && state.composerAgentMentionTokens.length) {
         setComposerAgentMentionTokens((tokens) =>
-          tokens.filter((mention) => mention.scope !== "selected" || mention.actorId !== t),
+          tokens.filter((m) => {
+            if (m.scope !== "selected") return true;
+            if (removing) return m.actorId !== t;
+            return (
+              !m.addressesRecipient || (!exclusive && !exclusiveRecipient(m.actorId, sharedChat))
+            );
+          }),
         );
-        setToText(next.join(", "));
-      } else {
-        // A legacy person target can be removed from a draft, never added.
-        if (t.startsWith("user:")) return;
-        const next =
-          t === CHET_SELECTOR || (sharedChat && t === "@all")
-            ? [t]
-            : cur
-                .filter(
-                  (item) =>
-                    item !== CHET_SELECTOR &&
-                    !(sharedChat && item === "@all") &&
-                    !item.startsWith("user:"),
-                )
-                .concat(t);
-        setToText(next.join(", "));
       }
+      const next = removing
+        ? manual.filter((id) => id !== t)
+        : exclusive
+          ? [t]
+          : manual
+              .filter((id) => !exclusiveRecipient(id, sharedChat) && !id.startsWith("user:"))
+              .concat(t);
+      setToText([...new Set(next)].join(", "));
     },
-    [setToText, setComposerAgentMentionTokens, sharedChat],
+    [
+      setToText,
+      setComposerAgentMentionTokens,
+      sharedChat,
+      isCrossGroupDraft,
+      lockedDirectRecipient,
+    ],
   );
 
   const clearRecipients = useCallback(() => {
+    if (!isCrossGroupDraft && !lockedDirectRecipient) {
+      setComposerAgentMentionTokens((tokens) => tokens.filter((m) => !m.addressesRecipient));
+    }
     setToText("");
-  }, [setToText]);
+  }, [setToText, setComposerAgentMentionTokens, isCrossGroupDraft, lockedDirectRecipient]);
 
   const syncMentionRecipientsFromComposerText = useCallback(
     (textOrUpdater: string | ((prev: string) => string)) => {
@@ -1359,7 +1368,11 @@ export function useChatTab({
     const fixedReply = !!thread || !!replyTargetSnapshot?.connectInstanceId;
     const directRecipientId = directMember?.id ?? "";
     const lockedDirectRecipient = !fixedReply && !isCrossGroup && Boolean(directRecipientId);
-    const toTextSnapshot = fixedReply ? "" : composerStateSnapshot.toText;
+    const toTextSnapshot = fixedReply
+      ? ""
+      : isCrossGroup || lockedDirectRecipient
+        ? composerStateSnapshot.toText
+        : composerRecipientText(composerStateSnapshot, sharedChat);
     const localToTokensSnapshot = lockedDirectRecipient
       ? [directRecipientId]
       : buildComposerSendRecipientTokens({

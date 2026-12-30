@@ -463,6 +463,10 @@ export function ChatComposer({
     }),
     [composerRef, isSmallScreen, mentionMenuLeft, showSlashMenu],
   );
+  const thread = replyTarget?.crossGroup;
+  const fixedReply = !!thread || !!replyTarget?.connectInstanceId;
+  const canSyncMentionRecipient =
+    !directRecipientId && !fixedReply && (!destGroupId || destGroupId === selectedGroupId);
   const { clearActiveMention, rememberSelection, selectMention, updateMenu, updateText } =
     useComposerMentionInput({
       text: composerText,
@@ -485,6 +489,7 @@ export function ChatComposer({
       setTargetGroupId: setMentionTargetGroupId,
       setTriggerIndex: setMentionTriggerIndex,
       updateMenuPosition: updateMentionMenuPosition,
+      addressSelectedAgents: canSyncMentionRecipient,
     });
   const taskFilter =
     showMentionMenu &&
@@ -550,8 +555,6 @@ export function ChatComposer({
     return { people: sharedPeople, agents: sharedAgents };
   }, [sharedAgents, sharedChat, sharedPeople, storeSharedGroup]);
   const memberNames = useActorDisplayNameMap(actors, sharedDisplayGroup);
-  const thread = replyTarget?.crossGroup;
-  const fixedReply = !!thread || !!replyTarget?.connectInstanceId;
   // A remote reply can carry a display name rather than a local member ID.
   const replyByDisplayName = useMemo(() => {
     if (thread) {

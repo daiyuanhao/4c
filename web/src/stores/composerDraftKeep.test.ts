@@ -166,6 +166,25 @@ describe("which drafts are kept", () => {
     expect(entry("g-a", draft(overrides))).toBeUndefined();
   });
 
+  it("restores only intentional mention targets and preserves unmarked legacy mentions", () => {
+    const mention = {
+      actorId: "agent",
+      token: "@demo",
+      start: 0,
+      end: 5,
+      scope: "selected" as const,
+    };
+    for (const value of [mention, { ...mention, addressesRecipient: true as const }]) {
+      const raw = entry(
+        "g-a",
+        draft({ composerText: "@demo hello", composerAgentMentionTokens: [value] }),
+      );
+      expect(parseComposerDraftEntry(raw ?? null, KEY, "g-a")?.composerAgentMentionTokens).toEqual([
+        value,
+      ]);
+    }
+  });
+
   it("does not keep an untouched task prefix in the active composer", () => {
     useComposerStore.setState({
       activeGroupId: "g-a",

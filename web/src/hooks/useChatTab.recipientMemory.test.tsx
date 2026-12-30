@@ -239,6 +239,100 @@ describe("composer recipient isolation through actual send callbacks", () => {
     }
   });
 
+  function mention(id: string) {
+    useComposerStore.setState({
+      composerText: "@Demo hello",
+      composerAgentMentionTokens: [
+        {
+          actorId: id,
+          token: "@Demo",
+          start: 0,
+          end: 5,
+          scope: "selected",
+          addressesRecipient: true,
+        },
+      ],
+    });
+  }
+
+  it("addresses a remote agent by ID only in the draft in which it was picked", async () => {
+    const agent = { handle: "alice", id: "alice-dev", title: "Demo", enabled: true };
+    vi.mocked(api.sendMessage).mockResolvedValue({ ok: true, result: {} });
+    await act(async () => {
+      useGroupStore.setState({
+        groupDoc: { group_id: "g-a", shared_group: { ...shared, agents: [agent] } },
+      });
+      useComposerStore.getState().setToText("");
+      mention(agent.id);
+    });
+    expect(chat.toTokens).toEqual([agent.id]);
+    await act(async () => chat.sendMessage());
+    expect(vi.mocked(api.sendMessage).mock.calls[0][2]).toEqual([agent.id]);
+    expect(chat.toTokens).toEqual([]);
+    expect(useComposerStore.getState().normalToTextByGroup["g-a"]).toBe("");
+  });
+
+  it("retains manual selections, including a manually chosen mention target", async () => {
+    await act(async () => mention("peer-2"));
+    expect(chat.toTokens).toEqual(["peer-1", "peer-2"]);
+    await act(async () => chat.setComposerText("another message"));
+    expect(chat.toTokens).toEqual(["peer-1"]);
+    await act(async () => mention("peer-1"));
+    expect(chat.toTokens).toEqual(["peer-1"]);
+    await act(async () => chat.setComposerText("another message"));
+    expect(chat.toTokens).toEqual(["peer-1"]);
+  });
+
+  it("removes a picked recipient on chip deselection or clear without erasing text", async () => {
+    await act(async () => mention("peer-2"));
+    await act(async () => chat.toggleRecipient("peer-2"));
+    expect(chat.toTokens).toEqual(["peer-1"]);
+    expect(useComposerStore.getState().composerText).toBe("@Demo hello");
+    await act(async () => mention("peer-2"));
+    await act(async () => chat.clearRecipients());
+    expect(chat.toTokens).toEqual([]);
+  });
+
+  it("never carries a selected-group mention into a direct, remote or fixed reply", async () => {
+    await act(async () => {
+      mention("peer-2");
+      root.render(<Harness direct="peer-1" />);
+    });
+    expect(chat.toTokens).toEqual(["peer-1"]);
+    await act(async () => {
+      root.render(<Harness />);
+      useComposerStore.getState().setDestGroupId("g-b");
+    });
+    expect(chat.toTokens).toEqual([]);
+    await act(async () =>
+      useComposerStore
+        .getState()
+        .setReplyTarget({
+          eventId: "m1",
+          by: "remote",
+          text: "hello",
+          crossGroup: { groupId: "g-b", to: ["peer-1"], direction: "outgoing" },
+        }),
+    );
+    expect(chat.toTokens).toEqual([]);
+  });
+
+  it("does not keep implicitly addressed agents when explicitly choosing all or Chet", async () => {
+    await act(async () => {
+      useGroupStore.setState({ groupDoc: { group_id: "g-a", shared_group: shared } });
+      mention("peer-2");
+    });
+    await act(async () => chat.toggleRecipient("@all"));
+    expect(chat.toTokens).toEqual(["@all"]);
+    await act(async () => chat.toggleRecipient("@all"));
+    expect(chat.toTokens).toEqual([]);
+    await act(async () => mention("peer-2"));
+    await act(async () => chat.toggleRecipient("@chet"));
+    expect(chat.toTokens).toEqual(["@chet"]);
+    await act(async () => chat.toggleRecipient("@chet"));
+    expect(chat.toTokens).toEqual([]);
+  });
+
   it("uses a shared broadcast once, never reusing it for the following conversation", async () => {
     vi.mocked(api.sendMessage).mockResolvedValue({ ok: true, result: {} });
     await act(async () => {

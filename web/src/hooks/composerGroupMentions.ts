@@ -15,6 +15,8 @@ export interface ComposerAgentMentionToken {
   start: number;
   end: number;
   scope: "selected" | "destination";
+  // Only an explicit choice in the local Group addresses a recipient.
+  addressesRecipient?: true;
 }
 
 function cleanTokenText(value: string): string {

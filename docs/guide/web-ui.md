@@ -2123,7 +2123,11 @@ the Groups a message refers to; a removed agent or an old name may no longer be 
 reference to an agent takes the colour of that agent's name in message headers, a Group the link
 colour, and selectors such as `@all` stay neutral. Links, common email addresses, and code keep their
 normal formatting.
-Message-body references provide context rather than changing the recipient controls. A `#` Group
+In Group messages, choosing an agent from the `@` menu adds that agent to the
+recipients for this draft. Removing the last matching mention also removes that
+recipient unless you selected them separately. Typing or pasting a name alone
+does not select anyone. A mention in a direct chat or a cross-Group reply
+does not change its recipients. A `#` Group
 reference is a delegation hint, not a direct cross-Group send.
 
 Available Actor references include:

@@ -2,6 +2,7 @@
 import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { composerRecipientText } from "../../hooks/chat/chatComposerState";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { useGroupStore, useModalStore } from "../../stores";
 import type { Actor } from "../../types";
@@ -339,6 +340,8 @@ describe("ChatComposer desktop slim layout", () => {
     expect(useComposerStore.getState().composerText).toBe("@design ");
     expect(toggleRecipient).not.toHaveBeenCalled();
 
+    expect(composerRecipientText(useComposerStore.getState(), true)).toBe("");
+
     // 同一成员 Tab 下通过键盘选择 @ 同样插入正文
     await act(async () => {
       useComposerStore.setState({ composerText: "", composerAgentMentionTokens: [] });
@@ -355,7 +358,11 @@ describe("ChatComposer desktop slim layout", () => {
     expect(useComposerStore.getState().composerText).toBe("@design ");
     expect(toggleRecipient).not.toHaveBeenCalled();
 
-    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员同样作为正文提及插入，不改收件人栏
+    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员在正文保留提及并同步勾选真实 ID 到收件人栏
+    const remoteSuggestions: ComposerMentionSuggestion[] = [
+      ...suggestions,
+      { kind: "agent", value: "demo-codex-1", label: "codex-1", description: "demo" },
+    ];
     await act(async () => {
       useComposerStore.setState({ composerText: "", composerAgentMentionTokens: [] });
       root.render(
@@ -363,21 +370,40 @@ describe("ChatComposer desktop slim layout", () => {
           key="shared-group"
           sharedChat
           directRecipientId={null}
-          mentionSuggestions={suggestions}
+          mentionSuggestions={remoteSuggestions}
           onToggleRecipient={toggleRecipient}
         />,
       );
     });
     const groupTextarea = host.querySelector("textarea")!;
     await typeText(groupTextarea, "@");
-    const groupDesignOption = [
+    const remoteCodexOption = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ].find((el) => el.textContent?.includes("design"));
-    expect(groupDesignOption).toBeTruthy();
+    ].find((el) => el.textContent?.includes("codex-1"));
+    expect(remoteCodexOption).toBeTruthy();
     await act(async () => {
-      groupDesignOption!.click();
+      remoteCodexOption!.click();
     });
-    expect(useComposerStore.getState().composerText).toBe("@design ");
+    expect(useComposerStore.getState().composerText).toBe("@codex-1 ");
+    const audience = () => composerRecipientText(useComposerStore.getState(), true);
+    expect(audience()).toBe("demo-codex-1");
+
+    // 同一草稿里再次 @ 已选中的同一成员不会把它反向取消
+    await typeText(groupTextarea, "@codex-1 @");
+    const remoteCodexOptionAgain = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((el) => el.textContent?.includes("codex-1"));
+    await act(async () => {
+      remoteCodexOptionAgain!.click();
+    });
+    expect(useComposerStore.getState().composerText).toBe("@codex-1 @codex-1 ");
+    expect(audience()).toBe("demo-codex-1");
+    await typeText(groupTextarea, "@codex-1 ");
+    expect(audience()).toBe("demo-codex-1");
+    await typeText(groupTextarea, "another message");
+    expect(audience()).toBe("");
+    await typeText(groupTextarea, "@codex-1 ");
+    expect(audience()).toBe("");
     expect(toggleRecipient).not.toHaveBeenCalled();
   });
 

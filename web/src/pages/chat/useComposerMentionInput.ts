@@ -48,6 +48,7 @@ type Options = {
   maxUniqueGroups?: number;
   reservedGroupIds?: readonly string[];
   onGroupLimitReached?: () => void;
+  addressSelectedAgents?: boolean;
 };
 
 export function useComposerMentionInput({
@@ -70,6 +71,7 @@ export function useComposerMentionInput({
   maxUniqueGroups,
   reservedGroupIds,
   onGroupLimitReached,
+  addressSelectedAgents = false,
 }: Options) {
   const selectionRef = useRef<ComposerInputSelection | null>(null);
   const pendingCaretRef = useRef<{ text: string; caret: number } | null>(null);
@@ -231,7 +233,10 @@ export function useComposerMentionInput({
         start: next.tokenStart,
         scope: context.scope,
       });
-      if (token) agents = [...agents, token];
+      if (token) {
+        if (addressSelectedAgents && context.scope === "selected") token.addressesRecipient = true;
+        agents = [...agents, token];
+      }
     } else if (selected.kind === "group") {
       const token = createComposerGroupMentionToken({
         groupId: selected.value,

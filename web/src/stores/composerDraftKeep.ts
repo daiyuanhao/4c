@@ -78,7 +78,14 @@ function storedDraftFor(
     toText: draft.toText,
     messageMode: draft.messageMode,
     agentMentions: (draft.composerAgentMentionTokens ?? []).map(
-      ({ actorId, token, start, end, scope }) => ({ actorId, token, start, end, scope }),
+      ({ actorId, token, start, end, scope, addressesRecipient }) => ({
+        actorId,
+        token,
+        start,
+        end,
+        scope,
+        ...(addressesRecipient ? { addressesRecipient } : {}),
+      }),
     ),
     groupMentions: groupMentions.map(({ groupId: mentionGroupId, token, start, end }) => ({
       groupId: mentionGroupId,
@@ -137,6 +144,9 @@ function agentMentions(value: unknown): ComposerAgentMentionToken[] | null {
       start: item.start,
       end: item.end,
       scope: item.scope,
+      ...(item.scope === "selected" && item.addressesRecipient === true
+        ? { addressesRecipient: true as const }
+        : {}),
     });
   }
   return mentions;
