@@ -74,4 +74,15 @@ describe("Voice Analyst settings model", () => {
     ).toBe(true);
     expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
   });
+  it("asks about a new session for an Antigravity change only when more than its model changes", () => {
+    const loaded = normalizeVoiceAnalystSettings({
+      runtime: "antigravity",
+      command: ["agy", "--model", "neon-low"],
+    });
+    const asks = (command: string) =>
+      voiceAnalystIdentityChanged({ ...loaded, command }, loaded, "custom", [], false);
+    expect(asks("agy --model neon-high")).toBe(false);
+    expect(asks("agy")).toBe(true);
+    expect(asks("other-agy --model neon-high")).toBe(true);
+  });
 });

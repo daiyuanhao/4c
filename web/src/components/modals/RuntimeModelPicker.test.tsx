@@ -4,10 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { resetComposerModelListingCache } from "./useRuntimeModelListing";
 import { ComposerModelQuickSwitch } from "./ComposerModelQuickSwitch";
+import { useGroupStore } from "../../stores";
 import { useUIStore } from "../../stores/useUIStore";
 import { clearAuthToken } from "../../services/api/base";
 import { RuntimeModelPicker } from "./RuntimeModelPicker";
 import type { ModelRuntime } from "./runtimeModelCommand";
+import { StructuredRuntimeSettingsFields } from "./StructuredRuntimeSettingsFields";
+import { chetSettingsFormStub } from "../../features/chet/chetTestSupport";
 
 const { fetchRuntimeModels } = vi.hoisted(() => ({ fetchRuntimeModels: vi.fn() }));
 vi.mock("../../services/api/system", async (original) => ({
@@ -231,4 +234,34 @@ it("lists Antigravity models and writes only --model", async () => {
   expect(onChange).toHaveBeenCalledWith(
     "agy --dangerously-skip-permissions --model gemini-4-neon-high",
   );
+});
+
+it("chooses a model while editing Chet and returns to its default command", async () => {
+  fetchRuntimeModels.mockResolvedValue({
+    ok: true,
+    result: {
+      complete: true,
+      models: [{ id: "neon", label: "Neon", efforts: [], is_default: false }],
+    },
+  });
+  useGroupStore.setState({ runtimeDetectionStatus: "ready" });
+  const form = chetSettingsFormStub({ defaultCommand: "agy" });
+  const settings = { ...form.settings, runtime: "antigravity" };
+  const show = (command: string) =>
+    act(async () =>
+      root.render(
+        <StructuredRuntimeSettingsFields
+          form={{ ...form, settings: { ...settings, command } }}
+          role="chet"
+        />,
+      ),
+    );
+  await show("");
+  await openModels();
+  await choose("Neon");
+  expect(form.setCommand).toHaveBeenCalledWith("agy --model neon");
+  await show("agy --model neon");
+  await openModels();
+  await choose("runtimeModelDefault");
+  expect(form.setUseDefaultCommand).toHaveBeenCalledWith(true);
 });
