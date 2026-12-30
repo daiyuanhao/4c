@@ -826,6 +826,12 @@
   "usageBar": {
     "signedInAs": "ログイン中のアカウントは {{email}} です",
     "used": "使用",
+    "remaining": "残り",
+    "toggleMetricHint": "使用量と残量の表示を切り替え",
+    "metricLabel": "使用量の表示形式",
+    "densityLabel": "ステータスバーの詳細度",
+    "compact": "簡易",
+    "detailed": "詳細",
     "refresh": "使用量を更新",
     "passive": "受動取得",
     "error": "取得失敗",

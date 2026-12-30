@@ -6,7 +6,9 @@ import {
   formatDurationUntil,
   isUsageWindowStale,
   usageBarPercent,
+  usageDisplayPercent,
   usageWindowLabel,
+  type UsageDisplayMetric,
 } from "../../utils/actorUsageLimits";
 import { classNames } from "../../utils/classNames";
 import { formatMessageTimestamp, formatTime } from "../../utils/time";
@@ -22,12 +24,14 @@ export function ActorUsageSummary({
   usage,
   accountEmail,
   variant = "full",
+  metric = "used",
   className,
 }: {
   usage: ActorUsageLimits | null | undefined;
   /** Provided only by the global usage popover, never by an agent record. */
   accountEmail?: string | null;
   variant?: Variant;
+  metric?: UsageDisplayMetric;
   className?: string;
 }) {
   const { t, i18n } = useTranslation("actors");
@@ -69,7 +73,13 @@ export function ActorUsageSummary({
         )}
       >
         {windows.map((window) => (
-          <UsageWindowRow key={window.id} window={window} variant={variant} now={now} />
+          <UsageWindowRow
+            key={window.id}
+            window={window}
+            variant={variant}
+            metric={metric}
+            now={now}
+          />
         ))}
       </ul>
       <div
@@ -108,10 +118,12 @@ export function ActorUsageSummary({
 function UsageWindowRow({
   window,
   variant,
+  metric,
   now,
 }: {
   window: ActorUsageWindow;
   variant: Variant;
+  metric: UsageDisplayMetric;
   now: number;
 }) {
   const { t } = useTranslation("actors");
@@ -158,7 +170,9 @@ function UsageWindowRow({
     );
   }
 
-  const percent = Math.round(window.used_percent);
+  const usedPercent = usageDisplayPercent(window.used_percent, "used");
+  const percent = usageDisplayPercent(window.used_percent, metric);
+  const barWidth = usageBarPercent(window, metric);
   const until = formatDurationUntil(window.resets_at, now);
   const reset =
     window.resets_at && until
@@ -168,14 +182,14 @@ function UsageWindowRow({
           defaultValue: `resets ${formatMessageTimestamp(window.resets_at)} (in ${until})`,
         })
       : "";
-  const tone = window.reached ? "reached" : percent >= 80 ? "high" : "ok";
+  const tone = window.reached || usedPercent >= 100 ? "reached" : usedPercent >= 80 ? "high" : "ok";
   const bar = (
     <span
       className="relative block h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--glass-tab-bg-hover)]"
       role="meter"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={usageBarPercent(window)}
+      aria-valuenow={barWidth}
       aria-label={name}
     >
       <span
@@ -186,7 +200,7 @@ function UsageWindowRow({
           tone === "high" && "bg-amber-500 dark:bg-amber-300",
           tone === "ok" && "bg-[var(--color-text-secondary)]",
         )}
-        style={{ width: `${usageBarPercent(window)}%` }}
+        style={{ width: `${barWidth}%` }}
       />
     </span>
   );

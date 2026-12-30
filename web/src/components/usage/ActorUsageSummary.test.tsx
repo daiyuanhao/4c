@@ -154,3 +154,44 @@ it("transitions a window to stale once its resets_at passes on the client clock"
   expect(row.querySelector("[data-usage-bar]")).toBeNull();
   expect(row.textContent).not.toContain("2%");
 });
+
+it("renders remaining percentages and bar widths when metric is remaining", async () => {
+  const usage: ActorUsageLimits = {
+    windows: [
+      {
+        id: "gemini_5h",
+        label_key: "five_hour",
+        display_label: "Gemini · 5h",
+        window_minutes: 300,
+        used_percent: 18,
+        resets_at: "2026-12-11T15:00:00Z",
+        reached: false,
+      },
+      {
+        id: "claude_5h",
+        label_key: "five_hour",
+        display_label: "Claude / GPT · 5h",
+        window_minutes: 300,
+        used_percent: 100,
+        resets_at: "2026-12-11T15:00:00Z",
+        reached: true,
+      },
+    ],
+    plan: null,
+    source: "antigravity_cli",
+    updated_at: "2026-12-11T10:00:00Z",
+  };
+
+  await act(async () =>
+    root.render(<ActorUsageSummary usage={usage} variant="full" metric="remaining" />),
+  );
+  const geminiRow = host.querySelector('[data-usage-window="gemini_5h"]')!;
+  expect(geminiRow.getAttribute("data-usage-tone")).toBe("ok");
+  expect(geminiRow.textContent).toContain("82%");
+  expect((geminiRow.querySelector("[data-usage-bar]") as HTMLElement).style.width).toBe("82%");
+
+  const claudeRow = host.querySelector('[data-usage-window="claude_5h"]')!;
+  expect(claudeRow.getAttribute("data-usage-tone")).toBe("reached");
+  expect(claudeRow.textContent).toContain("0%");
+  expect((claudeRow.querySelector("[data-usage-bar]") as HTMLElement).style.width).toBe("0%");
+});
