@@ -46,7 +46,7 @@ impl AnalystSession {
                 (
                     "",
                     "user",
-                    Some("full"),
+                    task_tool_profile(purpose, &environment, Some("full")),
                     claude::analyst_settings_owner(home),
                 )
             },

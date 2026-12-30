@@ -630,6 +630,44 @@ async fn chet_runs_without_a_terminal_and_resumes_its_conversation() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_clone_of_a_member_knows_its_role_and_acts_for_nobody() {
+    let Some(root) = isolated("a_clone_of_a_member_knows_its_role_and_acts_for_nobody") else {
+        return;
+    };
+    let member = Member::new(root, true);
+    let store = cccc_core::GroupStore::new(member.home.clone()).expect("store");
+    let help = "## @actor: member\n\nReviews every change twice.\n";
+    cccc_core::group_prompts::write_help(&store, &member.group, help).expect("role notes");
+    let mut event = cccc_contracts::Event::new("chat.message", &member.group);
+    event.by = "member".into();
+    event.data.insert("text".into(), "hi".into());
+    cccc_core::ledger::append(&store.ledger_path(&member.group).expect("ledger"), &event)
+        .expect("append");
+    let id = uuid::Uuid::new_v4();
+    cccc_core::group_clones::create(&member.home, &member.group, id, &event.id, "").expect("clone");
+    let home = member.home.for_group_clones(&member.group).for_session(id);
+
+    let mut config = super::super::LaunchConfig::new(&member.config.workdir);
+    config.runtime = ActorRuntime::Claude;
+    config.runtime_mode = RuntimeMode::Structured;
+    config.command = member.config.command.clone();
+    config.environment = member.config.environment.clone();
+    config.environment.remove("CLAUDECODE");
+    let clone = AnalystSession::launch(&home, config).await.expect("start");
+    let arguments = member.arguments();
+    let role = option(&arguments, "--append-system-prompt").expect("role");
+    assert!(role.contains("private copy"), "{role}");
+    assert!(role.contains("Reviews every change twice."), "{role}");
+    let tools: Value =
+        serde_json::from_str(option(&arguments, "--mcp-config").expect("MCP")).expect("MCP JSON");
+    let tools = &tools["mcpServers"]["cccc"]["env"];
+    assert_eq!(tools["CCCC_MCP_TOOL_PROFILE"], "none");
+    assert!(tools["CCCC_VOICE_ORIGIN"].is_null());
+    assert_eq!(member.recorded(), None, "the member's own conversation");
+    clone.stop(clone.generation()).await.expect("stop");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_runs_in_a_workspace_the_user_has_not_trusted() {
     let Some(root) = isolated("nothing_runs_in_a_workspace_the_user_has_not_trusted") else {
         return;

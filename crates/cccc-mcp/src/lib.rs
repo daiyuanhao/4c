@@ -415,7 +415,7 @@ async fn handle(
                 "serverInfo": {"name": "cccc-mcp", "version": env!("CARGO_PKG_VERSION")},
                 "_meta": {"cccc/build": cccc_core::build_info::current()},
             });
-            if !secretary_task_mode() {
+            if !secretary_task_mode() && !no_tools_mode() {
                 result["instructions"] = json!(CAPABILITY_INSTRUCTIONS);
             }
             result
@@ -515,6 +515,11 @@ pub(crate) async fn visible_tools_for_actor(
     .await
 }
 
+/// A private clone of a member has no CCCC tools.
+pub(crate) fn no_tools_mode() -> bool {
+    std::env::var("CCCC_MCP_TOOL_PROFILE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("none"))
+}
+
 pub(crate) fn secretary_task_mode() -> bool {
     std::env::var("CCCC_MCP_TOOL_PROFILE")
         .is_ok_and(|v| v.trim().eq_ignore_ascii_case("secretary-task"))
@@ -564,6 +569,9 @@ async fn visible_tools_with_context(
     client: &DaemonClient,
     context: Option<RequestContext<'_>>,
 ) -> Vec<Value> {
+    if no_tools_mode() {
+        return Vec::new();
+    }
     let is_chets = |tool: &Value| {
         tool["name"]
             .as_str()

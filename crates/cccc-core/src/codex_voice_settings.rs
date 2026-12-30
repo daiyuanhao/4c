@@ -345,6 +345,7 @@ pub fn ensure_initial_runtime(home: &HomeLayout) -> io::Result<AgentRuntimeSetti
 }
 
 pub fn save(home: &HomeLayout, value: &AgentRuntimeSettings) -> io::Result<()> {
+    refuse_clone(home)?;
     let value = normalize(value.clone())?;
     if let Some(id) = home.chet() {
         return crate::chets::save_settings(home, id, value);
@@ -485,7 +486,21 @@ fn session_model(home: &HomeLayout) -> io::Result<Option<crate::chet_session_mod
     }
 }
 
+/// A clone's settings are those of the member it was made from.
+fn refuse_clone(home: &HomeLayout) -> io::Result<()> {
+    if home.clone_group().is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "A clone has no settings of its own to change",
+        ));
+    }
+    Ok(())
+}
+
 pub fn private_environment(home: &HomeLayout) -> io::Result<BTreeMap<String, String>> {
+    if home.clone_group().is_some() {
+        return crate::group_clones::environment(home);
+    }
     let path = secret_path(home);
     match read_json(&path) {
         Ok(values) => Ok(values),
@@ -498,6 +513,7 @@ pub fn replace_private_environment(
     home: &HomeLayout,
     values: &BTreeMap<String, String>,
 ) -> io::Result<()> {
+    refuse_clone(home)?;
     validation::validate_private_environment(values)?;
     let path = secret_path(home);
     let lock = lock_path(&path);
@@ -705,6 +721,9 @@ fn claude_launch_file_fingerprint(
 
 /// Where Chet's own folder is, whether or not it exists yet.
 pub fn workdir_path(home: &HomeLayout) -> io::Result<PathBuf> {
+    if home.clone_group().is_some() {
+        return crate::group_clones::workdir(home);
+    }
     Ok(match crate::chets::scoped(home)? {
         Some(chet) => crate::chets::folder(home, &chet.id),
         None => home.root().join("state/codex_voice/analyst-workdir"),
@@ -715,6 +734,10 @@ pub fn workdir_path(home: &HomeLayout) -> io::Result<PathBuf> {
 /// Runtime's trust decision are tied to it.
 pub fn workdir(home: &HomeLayout) -> io::Result<PathBuf> {
     let path = workdir_path(home)?;
+    if home.clone_group().is_some() {
+        // The Group's own folder: CCCC adds nothing to it.
+        return path.canonicalize();
+    }
     std::fs::create_dir_all(&path)?;
     crate::chet_home::prepare(&path, &crate::chets::name(home)?)?;
     path.canonicalize()

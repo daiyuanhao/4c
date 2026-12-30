@@ -37,6 +37,7 @@ pub(super) fn clear(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     super::actor_delivery::shutdown_group(&group_id);
     super::group_terminal::retire(home, &group_id)?;
     super::actor_runtime::stop_group(home, &group)?;
+    super::group_clones::remove(home, &group_id)?;
     let reaped = super::actor_runtime::reap_group(home, &group_id);
 
     let cleared = group_clear::clear(&store, &group_id).map_err(OpError::io)?;

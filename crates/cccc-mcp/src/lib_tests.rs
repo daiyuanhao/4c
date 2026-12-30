@@ -631,6 +631,31 @@ async fn secretary_profile_without_a_grant_never_falls_back_to_user_tools() {
 }
 
 #[tokio::test]
+async fn a_clone_of_a_member_has_no_tools() {
+    const CHILD: &str = "CCCC_TEST_CLONE_TOOLS";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().expect("test"))
+            .args(["--exact", "lib_tests::a_clone_of_a_member_has_no_tools"])
+            .env(CHILD, "1")
+            .env("CCCC_MCP_TOOL_PROFILE", "none")
+            .status()
+            .expect("fixture");
+        assert!(status.success());
+        return;
+    }
+    let temp = tempfile::tempdir().expect("temp");
+    let home = cccc_core::HomeLayout::from_path(temp.path()).expect("home");
+    home.initialize().expect("init");
+    let tools = crate::handle_request(&home, &json!({"id":1,"method":"tools/list"})).await;
+    assert_eq!(tools["result"]["tools"], json!([]));
+    for name in ["cccc_message_send", "cccc_chet_session"] {
+        let call = json!({"id":2,"method":"tools/call","params":{"name":name,"arguments":{}}});
+        let result = crate::handle_request(&home, &call).await;
+        assert!(result.to_string().contains("no CCCC tools"), "{result}");
+    }
+}
+
+#[tokio::test]
 async fn secretary_bootstrap_handles_sanitized_env_and_rejects_outside_paths() {
     const ENV: &str = "CCCC_SECRETARY_BOOTSTRAP_FIXTURE";
     if std::env::var_os(ENV).is_none() {

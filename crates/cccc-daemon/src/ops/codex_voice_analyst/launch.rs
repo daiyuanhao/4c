@@ -29,6 +29,16 @@ const OTHER_CHETS: &str =
 
 const OTHER_SESSIONS: &str = "The user can have several conversations with you at the same time, and this is one of them. They share your home directory and its files but not what is said in them: read a file again right before you change it, and change only what this conversation is about.";
 
+/// For a private copy of a Group's member (`cccc_core::group_clones`).
+const CLONE_INSTRUCTIONS: &str = r#"You are a private copy of {name}, a member of a CCCC Group. The user opened you from one of that Group's messages to talk with you alone. You know what is said in this conversation and the Group messages it starts with, nothing else: neither the Group nor the original member sees this conversation, and you do not learn what they do meanwhile.
+
+You have no CCCC tools. Do not send messages to a Group or change CCCC's tasks, also not with the cccc command; when something should reach the Group, tell the user what they could send. Rules in the project's files about working as a Group member do not apply to you.
+
+You work in the same folder as the original member, who may be changing it right now. Read and investigate freely. Change files, or run commands with lasting effects, only when the user asks for it in this conversation, and read a file again right before you change it. Answer clearly, from evidence, in the user's language."#;
+
+/// Set for a clone, whether or not its member has role notes.
+pub(super) const CLONE_PERSONA_ENV: &str = "CCCC_CLONE_PERSONA";
+
 /// The name of a further Chet, for the launch itself. The first Chet's main session has none.
 const CHET_NAME_ENV: &str = "CCCC_CHET_NAME";
 /// Set for a session other than the Chet's main one.
@@ -38,6 +48,15 @@ const CHET_SESSION_ENV: &str = "CCCC_CHET_SESSION";
 pub(crate) fn analyst_instructions(
     environment: &BTreeMap<String, String>,
 ) -> std::borrow::Cow<'static, str> {
+    if let Some(persona) = environment.get(CLONE_PERSONA_ENV) {
+        let name = environment.get(CHET_NAME_ENV).map_or("", String::as_str);
+        let mut instructions = CLONE_INSTRUCTIONS.replace("{name}", name);
+        if !persona.trim().is_empty() {
+            instructions.push_str("\n\nThe member's role notes. Follow them for expertise and style where they do not conflict with the above:\n");
+            instructions.push_str(persona.trim());
+        }
+        return instructions.into();
+    }
     environment
         .get(CHET_NAME_ENV)
         .map_or(ANALYST_INSTRUCTIONS.into(), |name| {
@@ -85,8 +104,14 @@ impl AnalystSession {
             .transpose()?;
         config.environment.remove(CHET_NAME_ENV);
         config.environment.remove(CHET_SESSION_ENV);
+        config.environment.remove(CLONE_PERSONA_ENV);
         if let Some(name) = name {
             config.environment.insert(CHET_NAME_ENV.into(), name);
+        }
+        if let Some((_, _, source)) = cccc_core::group_clones::scoped(home)? {
+            config
+                .environment
+                .insert(CLONE_PERSONA_ENV.into(), source.persona);
         }
         if let Some(session) = home.session() {
             config
@@ -185,8 +210,11 @@ impl AnalystSession {
                 let mut env = config.environment;
                 let prepared = super::launch_command::prepare(&config.command, &env)?;
                 let mut command = prepared.app_server;
+                let profile =
+                    task_tool_profile(SessionPurpose::VoiceAnalyst, &env, None).unwrap_or("full");
                 if !super::super::codex_mcp::configure_global_user_mcp(
                     home,
+                    profile,
                     &mut command,
                     &mut env,
                 )? {

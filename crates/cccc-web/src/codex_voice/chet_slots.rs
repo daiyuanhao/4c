@@ -223,6 +223,30 @@ async fn sleep_one(mut awake: Vec<(HomeLayout, Arc<CodexVoiceSessions>)>) -> boo
 mod tests {
     use super::*;
 
+    fn member_clone(home: &HomeLayout, number: usize) -> HomeLayout {
+        let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+        let group = store.create(&format!("Group {number}"), "").expect("group");
+        let group = group.group_id;
+        let folder = home.root().join(format!("project-{number}"));
+        std::fs::create_dir(&folder).expect("folder");
+        let scope = cccc_core::scope::detect(&folder).expect("scope");
+        cccc_core::group_scope::attach(&store, &group, scope).expect("attach");
+        store
+            .mutate(&group, |document| {
+                document.actors.push(cccc_contracts::Actor::new("lead"));
+                Ok(())
+            })
+            .expect("member");
+        let mut event = cccc_contracts::Event::new("chat.message", &group);
+        event.by = "lead".into();
+        event.data.insert("text".into(), "hi".into());
+        cccc_core::ledger::append(&store.ledger_path(&group).expect("ledger"), &event)
+            .expect("append");
+        let id = uuid::Uuid::new_v4();
+        cccc_core::group_clones::create(home, &group, id, &event.id, "").expect("clone");
+        home.for_group_clones(&group).for_session(id)
+    }
+
     #[tokio::test]
     async fn one_more_session_than_can_run_waits_for_a_place() {
         let temp = tempfile::tempdir().expect("temporary home");
@@ -253,5 +277,18 @@ mod tests {
         let sessions = root.further(&side).await.expect("manager");
         held.pop();
         assert!(sessions.claim_chet_slot(&side).await.is_ok());
+
+        // Clones of Group members have places of their own, shared by all Groups.
+        let mut clones = Vec::new();
+        for number in 0..=MAX_AWAKE {
+            let clone = member_clone(&home, number);
+            let sessions = root.further(&clone).await.expect("manager");
+            clones.push(sessions.claim_chet_slot(&clone).await);
+        }
+        assert!(matches!(
+            clones.pop(),
+            Some(Err(ChetAdmissionGate::SessionLimit))
+        ));
+        assert!(clones.iter().all(Result::is_ok));
     }
 }

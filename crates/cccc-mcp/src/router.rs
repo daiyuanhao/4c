@@ -75,6 +75,9 @@ async fn call_scoped(
             "This tool requires native local-session integration; use cccc sessions enable".into(),
         );
     }
+    if crate::no_tools_mode() {
+        return Err("permission_denied: This session has no CCCC tools.".into());
+    }
     arguments.remove("_cccc_secretary_token");
     if crate::secretary_task_mode() {
         let token = crate::secretary_task_token(home).ok_or(

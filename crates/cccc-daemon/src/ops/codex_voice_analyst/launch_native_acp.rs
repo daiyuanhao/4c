@@ -159,7 +159,7 @@ impl AnalystSession {
                 cccc_path,
                 group,
                 actor_id,
-                task_tool_profile(purpose, profile),
+                task_tool_profile(purpose, &env, profile),
             );
             add_mcp_session_identity(&mut server, &env, purpose, &generation);
             Some(server)

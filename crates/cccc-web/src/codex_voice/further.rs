@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 pub(super) type Managers = BTreeMap<String, Arc<CodexVoiceSessions>>;
 pub(super) type Further = Arc<StdMutex<Managers>>;
 
-/// The sessions of `home`'s Chet but its main one.
+/// The sessions of `home`'s Chet but its main one. For a clone of a Group's member they are
+/// the clones of every Group: those run beside the Chets and share their own places.
 pub(super) fn side_sessions(
     managers: &Managers,
     home: &HomeLayout,
@@ -19,7 +20,11 @@ pub(super) fn side_sessions(
     managers
         .iter()
         .filter_map(|(key, sessions)| Some((home.for_chet_key(key)?, Arc::clone(sessions))))
-        .filter(|(side, _)| side.session().is_some() && side.chet() == home.chet())
+        .filter(|(side, _)| {
+            side.session().is_some()
+                && side.chet() == home.chet()
+                && side.clone_group().is_some() == home.clone_group().is_some()
+        })
         .collect()
 }
 
@@ -121,6 +126,95 @@ impl CodexVoiceSessions {
             let _ = self.further(&home).await;
             self.attach_side_sessions(&home).await;
         }
+    }
+
+    /// Reconnect to every clone of a Group's member that kept running, and finish the
+    /// deletions that a restart interrupted.
+    pub(crate) async fn attach_group_clones(&self, home: &HomeLayout) {
+        let groups = match cccc_core::group_clones::groups(home) {
+            Ok(groups) => groups,
+            Err(error) => {
+                tracing::warn!(%error, "the clones of Group members could not be read");
+                return;
+            }
+        };
+        for group in groups {
+            let deleted = cccc_core::group_clones::group_is_gone(home, &group);
+            let home = home.for_group_clones(&group);
+            if deleted {
+                if let Err(error) = self.remove_orphans(&home, &group).await {
+                    tracing::warn!(%error, "the clones of a deleted Group remain");
+                }
+                continue;
+            }
+            self.attach_side_sessions(&home).await;
+            let sessions = cccc_core::chet_sessions::list(&home).map(|(_, sessions)| sessions);
+            for session in sessions.unwrap_or_default() {
+                if session.deleting
+                    && let Err(error) = self.remove_clone(&home.for_session(session.id)).await
+                {
+                    tracing::warn!(?error, "a clone is not deleted yet");
+                }
+            }
+        }
+    }
+
+    /// Clones whose Group was deleted while they could not be.
+    async fn remove_orphans(&self, home: &HomeLayout, group: &str) -> Result<()> {
+        for session in cccc_core::chet_sessions::list(home)?.1 {
+            let home = home.for_session(session.id);
+            if let Ok(manager) = self.further(&home).await {
+                manager.sleep_chet(&home, true).await?;
+            }
+            cccc_daemon::experimental_codex_voice::remove_claude_chet_settings(&home)?;
+        }
+        Ok(cccc_core::group_clones::purge(home, group)?)
+    }
+
+    /// Stop a clone of a Group's member and delete everything CCCC kept of it. `false`:
+    /// there is none. After a failure it is still listed, takes no message and can be
+    /// deleted again.
+    pub(crate) async fn remove_clone(&self, home: &HomeLayout) -> Result<bool, ApiError> {
+        let failed = |error: String| {
+            tracing::warn!(%error, "a clone could not be deleted");
+            ApiError::unavailable(
+                "group_clone_delete_failed",
+                "This clone is not deleted yet. Please try again.",
+            )
+        };
+        let id = home
+            .session()
+            .ok_or_else(|| failed("a clone needs a session".into()))?;
+        let sessions = self.clone();
+        let home = home.clone();
+        // Finish even if the browser disconnects.
+        tokio::spawn(async move {
+            if !cccc_core::group_clones::begin_delete(&home, id)
+                .map_err(|error| failed(error.to_string()))?
+            {
+                return Ok(false);
+            }
+            let manager = sessions
+                .further(&home)
+                .await
+                .map_err(VoiceGateError::into_api_error)?;
+            manager
+                .sleep_chet(&home, true)
+                .await
+                .map_err(|error| failed(error.to_string()))?;
+            cccc_daemon::experimental_codex_voice::remove_claude_chet_settings(&home)
+                .map_err(|error| failed(error.to_string()))?;
+            cccc_core::group_clones::finish_delete(&home, id)
+                .map_err(|error| failed(error.to_string()))?;
+            sessions
+                .further
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&home.chet_key().unwrap_or_default());
+            Ok(true)
+        })
+        .await
+        .map_err(|error| failed(error.to_string()))?
     }
 
     async fn attach_side_sessions(&self, home: &HomeLayout) {

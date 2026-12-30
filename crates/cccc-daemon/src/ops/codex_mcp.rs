@@ -44,15 +44,17 @@ pub(crate) fn configure_mcp_only(
     Ok(true)
 }
 
+/// `profile` is the set of tools (`CCCC_MCP_TOOL_PROFILE`).
 pub(crate) fn configure_global_user_mcp(
     home: &HomeLayout,
+    profile: &str,
     command: &mut Vec<String>,
     env: &mut BTreeMap<String, String>,
 ) -> io::Result<bool> {
     let Some(executable) = configure_actor_cli(home, env)? else {
         return Ok(false);
     };
-    append_global_user_mcp_overrides(command, home.root(), &executable);
+    append_global_user_mcp_overrides(command, home.root(), &executable, profile);
     for key in [
         cccc_core::voice_notifications::ORIGIN_ENV,
         cccc_contracts::group_terminal::CHET_INSTANCE_ENV,
@@ -67,7 +69,7 @@ pub(crate) fn configure_global_user_mcp(
     );
     env.insert("CCCC_GROUP_ID".into(), String::new());
     env.insert("CCCC_ACTOR_ID".into(), "user".into());
-    env.insert("CCCC_MCP_TOOL_PROFILE".into(), "full".into());
+    env.insert("CCCC_MCP_TOOL_PROFILE".into(), profile.into());
     Ok(true)
 }
 

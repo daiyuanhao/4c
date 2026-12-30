@@ -4977,3 +4977,71 @@ esac
     }
     f.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_groups_clones_stop_with_it_and_leave_no_process_when_it_is_deleted() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::a_groups_clones_stop_with_it_and_leave_no_process_when_it_is_deleted",
+    ) {
+        return;
+    }
+    let fixture = ChetHttpFixture::new().await;
+    let settings = cccc_core::codex_voice_settings::load(&fixture.home).expect("settings");
+    let env = cccc_core::codex_voice_settings::private_environment(&fixture.home).expect("env");
+    let store = cccc_core::GroupStore::new(fixture.home.clone()).expect("store");
+    let group = store.create("Project", "").expect("group").group_id;
+    let folder = fixture._temp.path().join("project");
+    std::fs::create_dir(&folder).expect("folder");
+    let scope = cccc_core::scope::detect(&folder).expect("scope");
+    cccc_core::group_scope::attach(&store, &group, scope).expect("attach");
+    store
+        .mutate(&group, |document| {
+            let mut actor = cccc_contracts::Actor::new("lead");
+            actor.runtime = settings.runtime;
+            actor.command = settings.command.clone();
+            actor.env = env.clone();
+            actor.enabled = false;
+            document.actors.push(actor);
+            Ok(())
+        })
+        .expect("member");
+    let mut event = cccc_contracts::Event::new("chat.message", &group);
+    event.by = "lead".into();
+    event.data.insert("text".into(), "hi".into());
+    cccc_core::ledger::append(&store.ledger_path(&group).expect("ledger"), &event).expect("append");
+
+    let id = uuid::Uuid::new_v4();
+    let clones = format!("/api/v1/groups/{group}/clones");
+    let body = json!({"id":id,"source_event_id":event.id});
+    let (status, body) = fixture.request("POST", &clones, body).await;
+    assert_eq!(status, 200, "{body}");
+    let clone = fixture.home.for_group_clones(&group).for_session(id);
+    let running = || async {
+        CodexVoiceAnalyst::discover(&clone)
+            .await
+            .expect("holder")
+            .is_some()
+    };
+    let start = format!("{clones}/{id}/chet/start");
+    let (status, body) = fixture.request("POST", &start, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(running().await);
+    let stop = format!("/api/v1/groups/{group}/stop");
+    let (status, body) = fixture.request("POST", &stop, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!running().await, "it sleeps while the Group is stopped");
+
+    let (status, body) = fixture.request("POST", &start, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(running().await);
+    let delete = format!("/api/v1/groups/{group}?confirm={group}");
+    let (status, body) = fixture.request("DELETE", &delete, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    let program = &settings.command[0];
+    let left = std::process::Command::new("pgrep")
+        .args(["-f", program.as_str()])
+        .output()
+        .expect("pgrep");
+    assert!(left.stdout.is_empty(), "its process outlived the Group");
+    fixture.stop().await;
+}

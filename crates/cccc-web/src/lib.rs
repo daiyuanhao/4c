@@ -846,6 +846,10 @@ where
             .codex_voice
             .attach_further_chets(&app_state.home)
             .await;
+        app_state
+            .codex_voice
+            .attach_group_clones(&app_state.home)
+            .await;
         chet_group_input::spawn(app_state.clone());
         chet_im_input::spawn(app_state.clone());
         chet_upkeep::spawn(app_state.clone());

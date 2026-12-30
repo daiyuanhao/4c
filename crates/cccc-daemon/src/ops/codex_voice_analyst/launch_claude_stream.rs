@@ -126,7 +126,7 @@ impl AnalystSession {
                 mcp_environment[cccc_core::owned_mcp::BINDING_FILE_ENV] = json!(file);
             }
         } else {
-            if let Some(profile) = task_tool_profile(purpose, Some("full")) {
+            if let Some(profile) = task_tool_profile(purpose, &environment, Some("full")) {
                 environment.insert("CCCC_MCP_TOOL_PROFILE".into(), profile.into());
             }
             for key in [

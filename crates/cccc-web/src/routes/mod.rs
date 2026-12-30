@@ -23,6 +23,7 @@ mod diagnostics;
 mod file_response;
 mod filesystem;
 mod grok_webhook;
+mod group_clones;
 mod group_copy;
 mod group_prompt_notify;
 mod group_prompts;
@@ -155,6 +156,7 @@ pub fn router() -> Router<AppState> {
         .merge(chet_children::routes())
         .merge(chet_sessions::routes())
         .merge(chets::routes())
+        .merge(group_clones::routes())
         .merge(streams::routes())
         .merge(realtime::routes())
         .merge(terminal::routes())

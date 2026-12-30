@@ -384,6 +384,7 @@ fn requires_admin(method: &Method, path: &str) -> bool {
         || path.starts_with("/api/v1/local_sessions")
         || path.starts_with("/api/v1/chet/")
         || is_chets_path(path)
+        || is_group_clones_path(path)
         || path.starts_with("/api/v1/process-recovery/")
         || path.starts_with("/api/v1/voice/asr/providers")
         || path.starts_with("/api/v1/voice/asr/models")
@@ -463,6 +464,16 @@ fn is_group_terminal_path(path: &str) -> bool {
 /// The user's further Chets: their list and everything under one of them.
 pub(crate) fn is_chets_path(path: &str) -> bool {
     path == "/api/v1/chets" || path.starts_with("/api/v1/chets/")
+}
+
+/// The user's private clones of a Group's members run with this instance's account, and the
+/// Group's other readers must not see them.
+pub(crate) fn is_group_clones_path(path: &str) -> bool {
+    path.strip_prefix("/api/v1/groups/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(group, tail)| {
+            !group.is_empty() && (tail == "clones" || tail.starts_with("clones/"))
+        })
 }
 
 fn is_codex_voice_path(path: &str) -> bool {

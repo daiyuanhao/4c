@@ -80,6 +80,7 @@ fn global_voice_mcp_has_user_authority_without_an_implicit_group() {
         &mut command,
         Path::new("/tmp/cccc home"),
         Path::new("/tmp/cccc bin/cccc"),
+        "full",
     );
 
     let app_server = command

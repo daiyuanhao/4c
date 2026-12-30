@@ -38,7 +38,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/chet/sessions/{sid}/{*rest}", any(forward))
 }
 
-fn api_error(error: Error) -> ApiError {
+pub(super) fn api_error(error: Error) -> ApiError {
     let message = error.to_string();
     match error {
         Error::NotFound => ApiError::not_found_code("chet_session_not_found", message),
@@ -59,7 +59,7 @@ fn api_error(error: Error) -> ApiError {
     }
 }
 
-async fn stored<T: Send + 'static>(
+pub(super) async fn stored<T: Send + 'static>(
     home: &HomeLayout,
     work: impl FnOnce(&HomeLayout) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, ApiError> {
@@ -73,7 +73,7 @@ async fn stored<T: Send + 'static>(
 }
 
 /// A session that has not been used since Web started is asleep.
-fn status(state: &AppState, home: &HomeLayout) -> Result<Value, ApiError> {
+pub(super) fn status(state: &AppState, home: &HomeLayout) -> Result<Value, ApiError> {
     let sessions = if home.is_first_chet() {
         Some(Arc::clone(&state.codex_voice))
     } else {
@@ -113,7 +113,7 @@ fn main_view(state: &AppState, title: &str) -> Result<Value, ApiError> {
 }
 
 /// Only a hint that there is something new; the conversation itself reports its errors.
-fn latest_result(home: &HomeLayout) -> Option<Uuid> {
+pub(super) fn latest_result(home: &HomeLayout) -> Option<Uuid> {
     Store::for_home(home).latest_result().ok().flatten()
 }
 
@@ -176,7 +176,7 @@ struct Change {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ModelChoice {
+pub(super) struct ModelChoice {
     #[serde(default)]
     model: String,
     #[serde(default)]
@@ -184,7 +184,9 @@ struct ModelChoice {
 }
 
 /// Tells `null` from a field that was left out.
-fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(value: D) -> Result<Option<T>, D::Error> {
+pub(super) fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    value: D,
+) -> Result<Option<T>, D::Error> {
     T::deserialize(value).map(Some)
 }
 
@@ -244,7 +246,7 @@ async fn change(
 }
 
 /// Saved first, since that is what the session starts with; put back if it cannot be used.
-async fn change_model(
+pub(super) async fn change_model(
     state: &AppState,
     home: &HomeLayout,
     choice: Option<ModelChoice>,

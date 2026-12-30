@@ -53,6 +53,7 @@ pub mod fs;
 pub mod group;
 pub mod group_bridge_retirement;
 pub mod group_clear;
+pub mod group_clones;
 pub mod group_copy;
 mod group_delete;
 pub mod group_disk;

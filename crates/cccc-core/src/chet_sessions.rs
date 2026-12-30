@@ -47,15 +47,21 @@ pub struct Session {
     /// `None` follows the Chet's settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<SessionModel>,
+    /// Only for a clone of a Group member: whom it was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone_of: Option<crate::group_clones::Source>,
+    /// Being deleted: it takes no more messages, and deleting it can be tried again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleting: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct Registry {
+pub(crate) struct Registry {
     v: u32,
     #[serde(default)]
     main_title: String,
     #[serde(default)]
-    sessions: Vec<Session>,
+    pub(crate) sessions: Vec<Session>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -86,6 +92,9 @@ pub struct Update {
 }
 
 pub(crate) fn sessions_root(home: &HomeLayout) -> PathBuf {
+    if let Some(group) = home.clone_group() {
+        return crate::group_clones::root(home, group);
+    }
     match home.chet() {
         Some(id) => crate::chets::state_dir(home, id),
         None => home.root().join("state").join("chet"),
@@ -118,12 +127,15 @@ fn read(home: &HomeLayout) -> io::Result<Registry> {
     Ok(registry)
 }
 
-fn update<T>(
+pub(crate) fn update<T>(
     home: &HomeLayout,
     change: impl FnOnce(&mut Registry) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    // A deleted Chet's late request must not bring its records back.
-    crate::chets::scoped(home)?;
+    // A deleted Chet's or Group's late request must not bring its records back.
+    match home.clone_group() {
+        Some(group) => drop(crate::group_clones::group(home, group)?),
+        None => drop(crate::chets::scoped(home)?),
+    }
     let root = sessions_root(home);
     private_dir(&root)?;
     let mut outcome = None;
@@ -177,7 +189,7 @@ pub fn scope(home: &HomeLayout, id: &str) -> Result<HomeLayout, Error> {
     Ok(home.for_session(parsed))
 }
 
-fn clean_title(title: &str) -> Result<String, Error> {
+pub(crate) fn clean_title(title: &str) -> Result<String, Error> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.chars().count() > MAX_TITLE_CHARS || title.chars().any(char::is_control) {
         return Err(Error::Invalid("the title is too long"));
@@ -248,6 +260,8 @@ pub fn create(
             archived: false,
             branched_from,
             model,
+            clone_of: None,
+            deleting: false,
         };
         registry.sessions.push(session.clone());
         Ok(session)

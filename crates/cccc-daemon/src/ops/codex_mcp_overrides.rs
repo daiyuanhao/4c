@@ -32,6 +32,7 @@ pub(super) fn append_global_user_mcp_overrides(
     command: &mut Vec<String>,
     home: &Path,
     executable: &Path,
+    profile: &str,
 ) {
     let executable_toml = toml_string(executable);
     let home = toml_string(home);
@@ -47,7 +48,7 @@ pub(super) fn append_global_user_mcp_overrides(
         "-c".into(),
         "mcp_servers.cccc.env.CCCC_ACTOR_ID=\"user\"".into(),
         "-c".into(),
-        "mcp_servers.cccc.env.CCCC_MCP_TOOL_PROFILE=\"full\"".into(),
+        format!("mcp_servers.cccc.env.CCCC_MCP_TOOL_PROFILE=\"{profile}\""),
     ];
     let index = command
         .iter()

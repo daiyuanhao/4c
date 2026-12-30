@@ -115,7 +115,21 @@ fn missing() -> io::Error {
 
 /// The scoped Chet, or None for the first one. A scope whose Chet was deleted is an error,
 /// so a late request never lands on another Chet.
+///
+/// A clone of a Group member answers as a Chet too: its settings, name and conversation
+/// are its own, never the first Chet's.
 pub fn scoped(home: &HomeLayout) -> io::Result<Option<Chet>> {
+    if home.clone_group().is_some() {
+        let missing = || io::Error::new(io::ErrorKind::NotFound, "This clone does not exist");
+        let (group_id, session, source) = crate::group_clones::scoped(home)?.ok_or_else(missing)?;
+        return Ok(Some(Chet {
+            id: format!("@{group_id}"),
+            name: source.actor_title,
+            settings: source.settings,
+            manually_stopped: false,
+            created_at: session.created_at,
+        }));
+    }
     home.chet().map(|id| get(home, id)).transpose()
 }
 

@@ -24,6 +24,7 @@ pub struct HomeLayout {
     root: PathBuf,
     chet: Option<String>,
     session: Option<uuid::Uuid>,
+    clone_group: Option<String>,
 }
 
 /// A CCCC context variable (CCCC_HOME, CCCC_GROUP_ID or CCCC_ACTOR_ID) as this
@@ -73,6 +74,7 @@ impl HomeLayout {
             root,
             chet: None,
             session: None,
+            clone_group: None,
         })
     }
 
@@ -110,7 +112,35 @@ impl HomeLayout {
             root: self.root.clone(),
             chet: Some(id.to_owned()),
             session: None,
+            clone_group: None,
         }
+    }
+
+    /// The same home, without any scope.
+    #[must_use]
+    pub fn root_layout(&self) -> Self {
+        Self {
+            root: self.root.clone(),
+            chet: None,
+            session: None,
+            clone_group: None,
+        }
+    }
+
+    /// The same home, as the private clones of one Group's members see it. `for_session`
+    /// names one of them. See `group_clones`.
+    #[must_use]
+    pub fn for_group_clones(&self, group_id: &str) -> Self {
+        Self {
+            clone_group: Some(group_id.to_owned()),
+            ..self.root_layout()
+        }
+    }
+
+    /// The Group whose clones this home is scoped to; None is a Chet.
+    #[must_use]
+    pub fn clone_group(&self) -> Option<&str> {
+        self.clone_group.as_deref()
     }
 
     /// The same Chet, in one of its other sessions. See `chet_sessions`.
@@ -141,14 +171,15 @@ impl HomeLayout {
     /// private IM chats and voice reach.
     #[must_use]
     pub fn is_first_chet(&self) -> bool {
-        self.chet.is_none() && self.session.is_none()
+        self.chet.is_none() && self.session.is_none() && self.clone_group.is_none()
     }
 
     /// Names a running Chet session on this instance: `ops`, `ops/<session>` or
-    /// `/<session>`. None is the first Chet's main session.
+    /// `/<session>`; a clone is `@<group>/<session>`. None is the first Chet's main session.
     #[must_use]
     pub fn chet_key(&self) -> Option<String> {
-        let chet = self.chet.as_deref();
+        let clones = self.clone_group.as_ref().map(|group| format!("@{group}"));
+        let chet = clones.as_deref().or(self.chet.as_deref());
         match self.session {
             None => chet.map(str::to_owned),
             Some(session) => Some(format!("{}/{session}", chet.unwrap_or_default())),
@@ -165,6 +196,10 @@ impl HomeLayout {
                 (chet, (id.to_string() == session).then_some(id).map(Some)?)
             }
         };
+        if let Some(group) = chet.strip_prefix('@') {
+            crate::group::validate_group_id(group).ok()?;
+            return Some(self.for_group_clones(group).for_session(session?));
+        }
         if !(crate::chets::valid_id(chet) || (chet.is_empty() && session.is_some())) {
             return None;
         }
@@ -172,6 +207,7 @@ impl HomeLayout {
             root: self.root.clone(),
             chet: (!chet.is_empty()).then(|| chet.to_owned()),
             session,
+            clone_group: None,
         })
     }
 

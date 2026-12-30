@@ -600,6 +600,7 @@ fn delete(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     actor_delivery::shutdown_group(&group.group_id);
     super::group_terminal::retire(home, &group.group_id)?;
     actor_runtime::stop_group(home, &group)?;
+    super::group_clones::remove(home, &group.group_id)?;
     // Complete the authorized stop before fallible settings/directory cleanup.
     // Escaped children must not survive a later filesystem error.
     let reaped = actor_runtime::reap_group(home, &group.group_id);
@@ -630,6 +631,7 @@ fn delete(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         super::local_headless::clear_group_confirmation_pauses(&group.group_id)
             .map_err(OpError::io)?;
         super::actor_secrets::remove_group(home, &group.group_id)?;
+        cccc_core::group_clones::purge(home, &group.group_id).map_err(OpError::io)?;
         super::voice_secretary::purge_deleted_group(home, &group.group_id).map_err(OpError::io)?;
         cccc_core::shared_group::SharedGroupStore::purge_local(home, &group.group_id)
             .map_err(OpError::io)?;
@@ -834,6 +836,7 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
             .map_err(OpError::io)?;
         }
         actor_delivery::shutdown_group(&group.group_id);
+        super::group_clones::stop(home, &group.group_id)?;
         (actor_runtime::stop_group(home, &group)?, Vec::new())
     };
     let updated = store(home)?

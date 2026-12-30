@@ -2,7 +2,6 @@ use cccc_contracts::DaemonRequest;
 use cccc_core::HomeLayout;
 use cccc_core::fs::{read_json, with_exclusive_lock, write_secret_json};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
@@ -323,34 +322,9 @@ fn path(home: &HomeLayout, group_id: &str, actor_id: &str) -> Result<PathBuf, Op
     if actor_id.trim().is_empty() {
         return Err(OpError::new("invalid_args", "actor_id is required"));
     }
-    Ok(home
-        .root()
-        .join("state/secrets/actors")
-        .join(group_id)
-        .join(actor_filename(actor_id)))
-}
-
-fn actor_filename(actor_id: &str) -> String {
-    let digest = format!("{:x}", Sha256::digest(actor_id.as_bytes()));
-    let slug = actor_id
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>()
-        .trim_matches(['.', '_', '-'])
-        .chars()
-        .take(24)
-        .collect::<String>();
-    format!(
-        "{}.{}.json",
-        if slug.is_empty() { "actor" } else { &slug },
-        &digest[..16]
-    )
+    Ok(cccc_core::group_clones::actor_secret_path(
+        home, group_id, actor_id,
+    ))
 }
 
 fn validate_component(value: &str, name: &str) -> Result<(), OpError> {

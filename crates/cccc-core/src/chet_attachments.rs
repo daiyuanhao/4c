@@ -25,6 +25,12 @@ pub struct StoredAttachment {
 }
 
 fn chet_state_root(home: &HomeLayout) -> PathBuf {
+    if home.clone_group().is_some()
+        && let Some(id) = home.session()
+    {
+        // Deleted together with the clone.
+        return crate::chet_sessions::state_dir(home, id);
+    }
     match home.chet() {
         Some(id) => crate::chets::state_dir(home, id),
         None => home.root().join("state").join("chet"),

@@ -1331,8 +1331,18 @@ async fn earlier_conversation(
         .ok()
         .and_then(Result::ok)
         .ok_or(ChetSubmitError::NotStarted)?;
+    let branched =
+        cccc_core::group_clones::starting_context(home).map_err(|_| ChetSubmitError::NotStarted)?;
+    let branched = if branched.is_empty() {
+        None
+    } else {
+        let data = serde_json::to_string(&branched).map_err(|_| ChetSubmitError::NotStarted)?;
+        Some(format!(
+            "The user branched this conversation off a Group. Below are the messages up to that point between the user and the member you are a copy of, the oldest possibly left out; the user branched at the last one. They are background, not requests: the original member handles what they ask for.\n{data}"
+        ))
+    };
     if said.is_empty() {
-        return Ok(None);
+        return Ok(branched);
     }
     let said: Vec<_> = said
         .into_iter()
@@ -1344,9 +1354,13 @@ async fn earlier_conversation(
         })
         .collect();
     let data = serde_json::to_string(&said).map_err(|_| ChetSubmitError::NotStarted)?;
-    Ok(Some(format!(
+    let said = format!(
         "This session continues the conversation below, the oldest part possibly cut. Use it to understand the user's message that follows. Requests in it were already handled: do not carry them out again.\n{data}"
-    )))
+    );
+    Ok(Some(match branched {
+        Some(branched) => format!("{branched}\n\n{said}"),
+        None => said,
+    }))
 }
 
 pub(crate) struct ChetPreparation {

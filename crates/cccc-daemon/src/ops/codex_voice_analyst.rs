@@ -485,9 +485,18 @@ impl std::fmt::Display for StartupCleanupFailure {
 impl std::error::Error for StartupCleanupFailure {}
 
 /// Select the task authority surface without putting grants in MCP descriptors.
-fn task_tool_profile(purpose: SessionPurpose, ordinary: Option<&str>) -> Option<&str> {
+fn task_tool_profile<'a>(
+    purpose: SessionPurpose,
+    environment: &BTreeMap<String, String>,
+    ordinary: Option<&'a str>,
+) -> Option<&'a str> {
     if purpose == SessionPurpose::VoiceSecretary {
         Some("secretary-task")
+    } else if purpose == SessionPurpose::VoiceAnalyst
+        && environment.contains_key(launch::CLONE_PERSONA_ENV)
+    {
+        // A clone acts for nobody in CCCC.
+        Some("none")
     } else {
         ordinary
     }

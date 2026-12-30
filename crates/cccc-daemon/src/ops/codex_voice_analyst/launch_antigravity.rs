@@ -83,7 +83,7 @@ impl AnalystSession {
             &cccc,
             group_id,
             actor_id,
-            task_tool_profile(purpose, profile),
+            task_tool_profile(purpose, &env, profile),
         );
         let generation = uuid::Uuid::new_v4().simple().to_string();
         add_mcp_session_identity(&mut mcp, &env, purpose, &generation);

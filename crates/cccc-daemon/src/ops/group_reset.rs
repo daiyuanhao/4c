@@ -51,7 +51,8 @@ pub(super) fn reset(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     super::actor_delivery::shutdown_group(&old.group_id);
     let stop_old = super::group_terminal::retire(home, &old.group_id)
-        .and_then(|()| super::actor_runtime::stop_group(home, &old));
+        .and_then(|()| super::actor_runtime::stop_group(home, &old).map(drop))
+        .and_then(|()| super::group_clones::remove(home, &old.group_id));
     if let Err(error) = stop_old {
         return Err(rollback_new(&store, &old, &replacement.group_id, error));
     }
@@ -67,6 +68,7 @@ pub(super) fn reset(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         super::local_headless::clear_group_confirmation_pauses(&old.group_id)
             .map_err(OpError::io)?;
         super::actor_secrets::remove_group(home, &old.group_id)?;
+        cccc_core::group_clones::purge(home, &old.group_id).map_err(OpError::io)?;
         super::voice_secretary::purge_deleted_group(home, &old.group_id).map_err(OpError::io)?;
         drop(browser_work);
         cccc_core::web_model_connectors::remove_browser_work_locks(home, &old.group_id);

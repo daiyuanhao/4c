@@ -40,6 +40,9 @@ struct LinkedGroupsRecord {
 }
 
 fn chet_state_root(home: &HomeLayout) -> PathBuf {
+    if home.clone_group().is_some() {
+        return crate::chet_sessions::sessions_root(home);
+    }
     match home.chet() {
         Some(id) => chets::state_dir(home, id),
         None => home.root().join("state").join("chet"),

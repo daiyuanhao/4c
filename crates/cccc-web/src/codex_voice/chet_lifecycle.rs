@@ -12,6 +12,7 @@ pub(crate) enum ChetAdmissionGate {
     SessionLimit,
     SessionArchived,
     SessionGone,
+    CloneSourceGone,
 }
 
 impl ChetAdmissionGate {
@@ -23,14 +24,17 @@ impl ChetAdmissionGate {
             Self::SessionLimit => "chet_session_limit",
             Self::SessionArchived => "chet_session_archived",
             Self::SessionGone => "chet_session_not_found",
+            Self::CloneSourceGone => "group_clone_source_gone",
         }
     }
 
     pub(crate) fn api_error(self) -> ApiError {
         match self {
-            Self::Stopped | Self::RestartRequired | Self::SessionLimit | Self::SessionArchived => {
-                ApiError::conflict(self.code(), self.to_string(), json!({}))
-            }
+            Self::Stopped
+            | Self::RestartRequired
+            | Self::SessionLimit
+            | Self::SessionArchived
+            | Self::CloneSourceGone => ApiError::conflict(self.code(), self.to_string(), json!({})),
             Self::SessionGone => ApiError::not_found_code(self.code(), self.to_string()),
             Self::SettingsUnavailable => ApiError::unavailable(self.code(), self.to_string()),
         }
@@ -47,6 +51,9 @@ impl std::fmt::Display for ChetAdmissionGate {
             Self::SettingsUnavailable => "CCCC could not confirm Chet's settings.",
             Self::SessionLimit => {
                 "Too many sessions are working at once. Wait for one to finish or stop it."
+            }
+            Self::CloneSourceGone => {
+                "The member this clone was made from is no longer in the Group."
             }
             Self::SessionArchived => "This session is closed. Restore it before sending.",
             Self::SessionGone => "This Chet session does not exist",
@@ -76,7 +83,12 @@ pub(super) fn require_session_open(home: &HomeLayout) -> Result<(), ChetAdmissio
     require_chet_enabled(home)?;
     match cccc_core::chet_sessions::get(home, id) {
         Ok(session) if session.archived => Err(ChetAdmissionGate::SessionArchived),
-        Ok(_) => Ok(()),
+        Ok(session) if session.deleting => Err(ChetAdmissionGate::SessionGone),
+        Ok(_) => match cccc_core::group_clones::has_source(home) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(ChetAdmissionGate::CloneSourceGone),
+            Err(_) => Err(ChetAdmissionGate::SettingsUnavailable),
+        },
         Err(cccc_core::chet_sessions::Error::NotFound) => Err(ChetAdmissionGate::SessionGone),
         Err(_) => Err(ChetAdmissionGate::SettingsUnavailable),
     }
