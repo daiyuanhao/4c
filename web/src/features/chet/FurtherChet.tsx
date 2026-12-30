@@ -19,6 +19,7 @@ export function FurtherChet({
   chetAttention,
   voiceMenuKey,
   voiceStatusBar,
+  settingsMenu,
   onOpenGroup,
   onOpenGroupTerminal,
 }: {
@@ -31,6 +32,7 @@ export function FurtherChet({
   chetAttention?: boolean;
   voiceMenuKey?: ReactNode;
   voiceStatusBar?: ReactNode;
+  settingsMenu?: ReactNode;
   onOpenGroup?: (groupId: string) => void;
   onOpenGroupTerminal?: (groupId: string, command: string, beforeLeave?: () => void) => void;
 }) {
@@ -73,6 +75,7 @@ export function FurtherChet({
         chetAttention={chetAttention}
         voiceMenuKey={voiceMenuKey}
         voiceStatusBar={voiceStatusBar}
+        settingsMenu={settingsMenu}
         onLeave={() => voice.closeDetails()}
         onOpenGroup={onOpenGroup}
         onOpenSource={voice.openSourceMessage}

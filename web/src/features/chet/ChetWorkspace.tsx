@@ -74,6 +74,8 @@ export type ChetWorkspaceProps = {
   chetAttention?: boolean;
   voiceMenuKey?: ReactNode;
   voiceStatusBar?: ReactNode;
+  /** 与工作组顶栏右上角统一的设置/外观菜单入口。 */
+  settingsMenu?: ReactNode;
   onLeave: () => void;
   onOpenGroup?: (groupId: string) => void;
   onOpenSource?: (groupId: string, eventId: string) => void;
@@ -96,6 +98,7 @@ export function ChetWorkspace({
   chetAttention,
   voiceMenuKey,
   voiceStatusBar,
+  settingsMenu,
   onLeave,
   onOpenGroup,
   onOpenSource,
@@ -702,6 +705,15 @@ export function ChetWorkspace({
                       lifecycle={chet.lifecycle}
                     />
                   ) : null}
+                </>
+              ) : null}
+              {settingsMenu ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
+                  />
+                  {settingsMenu}
                 </>
               ) : null}
             </div>

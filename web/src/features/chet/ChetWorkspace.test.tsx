@@ -424,4 +424,25 @@ describe("ChetWorkspace", () => {
     expect(profilePill).toContain("Max");
     expect(profilePill).toContain("Claude Code · Opus · max");
   });
+
+  it("renders the unified app settings menu at the right edge of the Chet header", () => {
+    const html = renderToStaticMarkup(
+      <ChetWorkspace
+        {...chetPanelSettingsProps()}
+        chet={chetConversationStub()}
+        isActive
+        isDark
+        isSmallScreen={false}
+        controller={controller()}
+        settingsMenu={<button type="button" data-app-settings-trigger />}
+        onOpenSidebar={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    const header = html.match(/<header[^>]*data-chet-header=""[\s\S]*?<\/header>/)?.[0] ?? "";
+    expect(header).toContain("data-app-settings-trigger");
+    expect(header.indexOf("data-chet-personal-toggle")).toBeLessThan(
+      header.indexOf("data-app-settings-trigger"),
+    );
+  });
 });

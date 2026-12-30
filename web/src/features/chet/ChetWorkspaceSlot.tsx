@@ -25,6 +25,7 @@ export type ChetWorkspaceSlotProps = {
   chetAttention?: boolean;
   voiceMenuKey?: ReactNode;
   voiceStatusBar?: ReactNode;
+  settingsMenu?: ReactNode;
   onLeave: () => void;
   onOpenGroup?: (groupId: string) => void;
   onOpenSource?: (groupId: string, eventId: string) => void;
@@ -47,6 +48,7 @@ export function ChetWorkspaceSlot({
   chetAttention,
   voiceMenuKey,
   voiceStatusBar,
+  settingsMenu,
   onLeave,
   onOpenGroup,
   onOpenSource,
@@ -155,6 +157,7 @@ export function ChetWorkspaceSlot({
           chetAttention={chetAttention}
           voiceMenuKey={voiceMenuKey}
           voiceStatusBar={voiceStatusBar}
+          settingsMenu={settingsMenu}
           onLeave={onLeave}
           onOpenGroup={onOpenGroup}
           onOpenSource={onOpenSource}
