@@ -391,106 +391,108 @@
   --preview-name-7: #d4b06a;
 }
 
-/* Light: warm paper canvas (#F3F3EF) paired with a soft warm-grey rail (#EBEBEA) and
-   pure-white elevated cards (#FFFFFF) — calm, tactile hierarchy inspired by Cindy. */
+/* Light: architectural crisp white canvas (#FFFFFF) framed by high-luminance cool-neutral
+   chrome (#F7F7F8), 1px hairlines, unified white-lift selections across all three rails,
+   and a tactile elevated composer — inspired by Codex, Linear, and native macOS. */
 :root[data-ui-style="preview"]:not(.dark) {
-  --color-body-bg: #ebebea;
-  --color-sidebar-bg: #ebebea;
-  --color-sidebar-border: rgba(28, 28, 25, 0.05);
-  --color-chat-bg: #f3f3ef;
+  --color-body-bg: #ffffff;
+  --color-sidebar-bg: #f7f7f8;
+  --color-sidebar-border: rgba(0, 0, 0, 0.065);
+  --color-chat-bg: #ffffff;
 
-  --color-bg-primary: #f3f3ef;
-  --color-bg-secondary: #ebebea;
-  --color-bg-tertiary: #e2e2de;
+  --color-bg-primary: #ffffff;
+  --color-bg-secondary: #f7f7f8;
+  --color-bg-tertiary: #f0f0f2;
   --color-bg-elevated: #ffffff;
 
   --glass-panel-bg: #ffffff;
-  --glass-panel-border: rgba(28, 28, 25, 0.075);
+  --glass-panel-border: rgba(0, 0, 0, 0.08);
 
   --glass-bubble-bg: #ffffff;
-  --glass-bubble-border: rgba(28, 28, 25, 0.038);
-  --glass-bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.018);
+  --glass-bubble-border: rgba(0, 0, 0, 0.06);
+  --glass-bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 
-  --color-border-primary: rgba(28, 28, 25, 0.075);
-  --color-border-secondary: rgba(28, 28, 25, 0.14);
+  --color-border-primary: rgba(0, 0, 0, 0.075);
+  --color-border-secondary: rgba(0, 0, 0, 0.13);
 
-  /* Three warm, legible steps of ink. */
-  --color-text-primary: #1d1d1b;
-  --color-text-secondary: #5f5f5b;
-  --color-text-tertiary: #8c8c85;
-  --color-text-muted: #a3a39c;
+  /* Three crisp neutral charcoal ink steps — legible without warm-grey muddiness. */
+  --color-text-primary: #141416;
+  --color-text-secondary: #52525b;
+  --color-text-tertiary: #71717a;
+  --color-text-muted: #8b8b94;
 
-  --color-sidebar-item-hover: rgba(28, 28, 25, 0.04);
+  --color-sidebar-item-hover: rgba(0, 0, 0, 0.04);
   --color-sidebar-item-active: #ffffff;
   --glass-bg: #ffffff;
-  --glass-bg-hover: #f2f2ef;
-  --glass-bg-active: #e8e8e4;
-  --color-border-focus: rgba(28, 28, 25, 0.35);
-  --focus-ring: 0 0 0 3px rgba(28, 28, 25, 0.06);
+  --glass-bg-hover: #f2f2f4;
+  --glass-bg-active: #eaeaee;
+  --color-border-focus: rgba(20, 20, 22, 0.3);
+  --focus-ring: 0 0 0 3px rgba(20, 20, 22, 0.055);
 
-  /* The one solid accent: warm near-black ink with crisp white text. */
-  --color-accent-primary: #1d1d1b;
+  /* The one solid accent: crisp charcoal ink with pure white foreground. */
+  --color-accent-primary: #18181b;
   --primary-foreground: #ffffff;
 
-  --glass-border: rgba(28, 28, 25, 0.09);
-  --glass-border-subtle: rgba(28, 28, 25, 0.055);
+  --glass-border: rgba(0, 0, 0, 0.095);
+  --glass-border-subtle: rgba(0, 0, 0, 0.06);
 
-  --preview-selected-bg: rgba(28, 28, 25, 0.05);
-  --preview-selected-border: rgba(28, 28, 25, 0.42);
-  --preview-selected-text: #1d1d1b;
-  /* The chosen segment of a switch: a white key raised off its grey track. */
+  --preview-selected-bg: rgba(0, 0, 0, 0.05);
+  --preview-selected-border: rgba(20, 20, 22, 0.36);
+  --preview-selected-text: #141416;
+  /* The chosen segment of a switch: a white key raised off its cool-grey track. */
   --preview-segment-bg: #ffffff;
-  --preview-segment-border: rgba(28, 28, 25, 0.07);
-  --preview-segment-shadow: 0 1px 2px rgba(28, 28, 25, 0.08);
+  --preview-segment-border: rgba(0, 0, 0, 0.07);
+  --preview-segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
 
-  --glass-tab-bg: rgba(28, 28, 25, 0.045);
-  --glass-tab-bg-hover: rgba(28, 28, 25, 0.075);
+  --glass-tab-bg: rgba(0, 0, 0, 0.045);
+  --glass-tab-bg-hover: rgba(0, 0, 0, 0.075);
   --glass-tab-bg-active: #ffffff;
-  --glass-tab-border-active: rgba(28, 28, 25, 0.07);
-  --glass-tab-shadow-active: 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(28, 28, 25, 0.055);
+  --glass-tab-border-active: rgba(0, 0, 0, 0.065);
+  --glass-tab-shadow-active: 0 1px 2px rgba(0, 0, 0, 0.045), 0 0 0 1px rgba(0, 0, 0, 0.055);
 
   --preview-modal-bg: #ffffff;
-  --preview-modal-border: rgba(28, 28, 25, 0.085);
-  --preview-modal-shadow: 0 24px 64px -16px rgba(28, 28, 25, 0.2), 0 2px 6px rgba(28, 28, 25, 0.05);
-  --preview-field-bg: #f6f6f3;
-  --preview-card-bg: #fbfbfa;
-  --preview-card-border: rgba(28, 28, 25, 0.07);
-  --preview-card-shadow: 0 1px 2px rgba(28, 28, 25, 0.03);
-  --preview-raised-shadow: 0 6px 24px rgba(0, 0, 0, 0.038), 0 1px 3px rgba(0, 0, 0, 0.02);
-  /* 方案 C 浅色双表面：AI 为温润纯白轻卡片，用户为深炭黑实心气泡，与纸感画布形成明快对比。 */
-  --preview-bubble-ai-bg: #ffffff;
-  --preview-bubble-ai-border: rgba(28, 28, 25, 0.065);
-  --preview-bubble-ai-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
-  --preview-bubble-user-bg: #252523;
-  --preview-bubble-user-border: rgba(28, 28, 25, 0.18);
-  --preview-bubble-user-shadow: 0 2px 8px rgba(28, 28, 25, 0.12);
-  --preview-bubble-user-fg: #f6f6f3;
-  --preview-sidebar-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(28, 28, 25, 0.05);
-  --preview-inline-code-bg: #f2f2ee;
-  --preview-inline-code-border: rgba(28, 28, 25, 0.045);
-  --preview-inline-code-fg: #363632;
-  --preview-code-block-bg: #f8f8f6;
-  --preview-code-block-border: rgba(28, 28, 25, 0.055);
-  --preview-code-header-bg: #f8f8f6;
-  --preview-code-header-border: rgba(28, 28, 25, 0.04);
-  --preview-quiet-key-bg: rgba(28, 28, 25, 0.045);
-  --preview-quiet-key-border: rgba(28, 28, 25, 0.13);
-  --preview-quiet-key-hover: rgba(28, 28, 25, 0.08);
-  --preview-mark-bg: #f1ead6;
-  --preview-mark-fg: #6b5a2e;
-  --preview-choice-border: rgba(28, 28, 25, 0.1);
-  --preview-choice-hover-bg: rgba(28, 28, 25, 0.03);
-  --preview-choice-hover-border: rgba(28, 28, 25, 0.18);
+  --preview-modal-border: rgba(0, 0, 0, 0.09);
+  --preview-modal-shadow: 0 20px 56px -12px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --preview-field-bg: #f7f7f8;
+  --preview-card-bg: #fafafa;
+  --preview-card-border: rgba(0, 0, 0, 0.065);
+  --preview-card-shadow: none;
+  /* 双层实体微影：近距接触影 + 柔扩散影，让纯白输入框成为整页材质焦点。 */
+  --preview-raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.045), 0 8px 24px -6px rgba(0, 0, 0, 0.075);
+  /* 方案 A 浅色通透排版：AI 消息在纯白画布上去掉厚重白盒子，用户气泡改为轻盈中性微灰实体表面，天然兼容全部富文本对比度。 */
+  --preview-bubble-ai-bg: transparent;
+  --preview-bubble-ai-border: transparent;
+  --preview-bubble-ai-shadow: none;
+  --preview-bubble-user-bg: #f2f3f5;
+  --preview-bubble-user-border: rgba(0, 0, 0, 0.06);
+  --preview-bubble-user-shadow: none;
+  --preview-bubble-user-fg: #141416;
+  --preview-sidebar-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.045), 0 0 0 1px rgba(0, 0, 0, 0.055);
+  --preview-inline-code-bg: #f4f4f5;
+  --preview-inline-code-border: rgba(0, 0, 0, 0.06);
+  --preview-inline-code-fg: #27272a;
+  --preview-code-block-bg: #f7f7f8;
+  --preview-code-block-border: rgba(0, 0, 0, 0.065);
+  --preview-code-header-bg: #f7f7f8;
+  --preview-code-header-border: rgba(0, 0, 0, 0.05);
+  --preview-quiet-key-bg: rgba(0, 0, 0, 0.04);
+  --preview-quiet-key-border: rgba(0, 0, 0, 0.12);
+  --preview-quiet-key-hover: rgba(0, 0, 0, 0.075);
+  --preview-mark-bg: #f4edda;
+  --preview-mark-fg: #6b5723;
+  --preview-choice-border: rgba(0, 0, 0, 0.09);
+  --preview-choice-hover-bg: rgba(0, 0, 0, 0.035);
+  --preview-choice-hover-border: rgba(0, 0, 0, 0.16);
 
-  /* Member names: eight muted inks that stay apart without shouting. */
-  --preview-name-0: #33638a;
-  --preview-name-1: #48569a;
-  --preview-name-2: #68509a;
-  --preview-name-3: #8c4a7c;
-  --preview-name-4: #2a7284;
-  --preview-name-5: #2a7566;
-  --preview-name-6: #487a40;
-  --preview-name-7: #8a6626;
+  /* Member names: eight crisp, balanced inks legible on pure white. */
+  --preview-name-0: #2563eb;
+  --preview-name-1: #4353a8;
+  --preview-name-2: #6d48b2;
+  --preview-name-3: #9b3e82;
+  --preview-name-4: #1d7187;
+  --preview-name-5: #1f7665;
+  --preview-name-6: #3d7a3c;
+  --preview-name-7: #96651c;
 }
 
 /* 阅读区与输入框响应式栏宽：随视口在 58rem(928px)–72rem(1152px) 间平滑舒展，窄屏贴合 100%，左右基准线贯通对齐。 */
@@ -500,7 +502,7 @@
   margin-inline: auto;
 }
 
-/* AI 回复：极轻哑光表面（左上微收角指向发言者），与画布和右侧用户气泡拉开层次。 */
+/* AI 回复：暗色保留极轻哑光轻卡片，浅色纯白画布下采用无盒通透排版（消除灰底白盒割裂）。 */
 :root[data-ui-style="preview"] .lcd-row-content {
   background: var(--preview-bubble-ai-bg) !important;
   border: 1px solid var(--preview-bubble-ai-border) !important;
@@ -514,6 +516,34 @@
     background-color 180ms ease,
     border-color 180ms ease,
     box-shadow 180ms ease;
+}
+
+/* 浅色纯白画布无盒通透排版：AI 正文去掉外框与多余内边距，与头像、折叠条共享笔直左基准线。 */
+:root[data-ui-style="preview"]:not(.dark) .lcd-row:not([data-lcd-user]) .lcd-row-content {
+  border-width: 0 !important;
+  padding: 0.125rem 0;
+  border-radius: 0;
+}
+
+/* 浅色 Chet 工作组来信保留一层极轻中性微灰表面，与 Chet 自身通透主回复拉开清晰主次。 */
+:root[data-ui-style="preview"]:not(.dark)
+  .lcd-row[data-chet-group-message]:not([data-lcd-user])
+  .lcd-row-content {
+  background: #f7f7f8 !important;
+  border: 1px solid rgba(0, 0, 0, 0.06) !important;
+  padding: 0.5625rem 0.875rem;
+  border-radius: 5px 14px 14px 14px;
+}
+
+/* 浅色定位/跳转高亮：恢复柔和淡灰底与聚焦环，无盒排版下定位依然清晰一眼可见。 */
+:root[data-ui-style="preview"]:not(.dark)
+  .lcd-row-highlighted:not([data-lcd-user])
+  .lcd-row-content {
+  background: #f4f4f5 !important;
+  border: 1px solid rgba(20, 20, 22, 0.14) !important;
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+  box-shadow: 0 0 0 3px rgba(20, 20, 22, 0.055) !important;
 }
 
 /* Chet 语音口述字幕保持轻柔无框，不加重视觉层级。 */
@@ -546,51 +576,55 @@
   line-height: 1.58;
 }
 
-/* 浅色模式用户深炭黑气泡内局部覆写语义变量，保证正文、引用、内联代码、@提及与任务编号均高对比可读。 */
+/* 浅色微灰用户气泡内部：行内代码与代码块提纯为白底，避免微灰叠微灰，天然保留深炭黑主墨高对比。 */
 :root[data-ui-style="preview"]:not(.dark) .lcd-row[data-lcd-user] .lcd-row-content {
-  --color-text-primary: #f6f6f3;
-  --color-text-secondary: rgba(246, 246, 243, 0.76);
-  --color-text-tertiary: rgba(246, 246, 243, 0.56);
-  --color-text-muted: rgba(246, 246, 243, 0.46);
-  --color-accent-primary: #f6f6f3;
-  --color-bg-secondary: rgba(255, 255, 255, 0.1);
-  --glass-border: rgba(255, 255, 255, 0.2);
-  --glass-border-subtle: rgba(255, 255, 255, 0.14);
-  --glass-tab-bg: rgba(255, 255, 255, 0.11);
-  --glass-tab-bg-hover: rgba(255, 255, 255, 0.18);
-  --preview-inline-code-bg: rgba(255, 255, 255, 0.13);
-  --preview-inline-code-border: rgba(255, 255, 255, 0.12);
-  --preview-inline-code-fg: #f6f6f3;
-  --preview-code-block-bg: rgba(0, 0, 0, 0.32);
-  --preview-code-block-border: rgba(255, 255, 255, 0.12);
-  --preview-code-header-bg: rgba(0, 0, 0, 0.24);
-  --preview-code-header-border: rgba(255, 255, 255, 0.08);
-  --preview-name-0: #7eb2dc;
-  --preview-name-1: #96a4e6;
-  --preview-name-2: #b49ce6;
-  --preview-name-3: #d696c6;
-  --preview-name-4: #72bccd;
-  --preview-name-5: #72c2b2;
-  --preview-name-6: #92c48a;
-  --preview-name-7: #d4b06a;
+  --preview-inline-code-bg: #ffffff;
+  --preview-inline-code-border: rgba(0, 0, 0, 0.08);
+  --preview-inline-code-fg: #141416;
+  --preview-code-block-bg: #ffffff;
+  --preview-code-block-border: rgba(0, 0, 0, 0.08);
+  --preview-code-header-bg: #fafafa;
+  --preview-code-header-border: rgba(0, 0, 0, 0.06);
+  --glass-tab-bg: rgba(0, 0, 0, 0.05);
+  --glass-tab-bg-hover: rgba(0, 0, 0, 0.085);
 }
 
-/* 深色气泡里的代码块也是深底，代码文字不能沿用浅色模式的近黑色。 */
-:root[data-ui-style="preview"]:not(.dark)
-  .lcd-row[data-lcd-user]
-  .lcd-row-content
-  .markdown-body
-  pre
-  code {
-  color: var(--color-text-primary);
+/* 消息内超链接（覆盖 Markdown 与纯文本 MessageMentionText 的 <a>）：明暗双色均保持明确可辨的高对比链接色。 */
+:root[data-ui-style="preview"]:not(.dark) .lcd-row-content a {
+  color: #1d4ed8 !important;
+  text-decoration: underline !important;
+  text-decoration-color: rgba(29, 78, 216, 0.42);
+  text-underline-offset: 2px;
 }
 
-:root[data-ui-style="preview"]:not(.dark)
-  .lcd-row[data-lcd-user]
-  .lcd-row-content
-  .code-block-header
-  > .copy-button {
-  color: var(--color-text-secondary);
+:root[data-ui-style="preview"]:not(.dark) .lcd-row-content a:hover {
+  color: #1e40af !important;
+  text-decoration-color: currentColor;
+  opacity: 1;
+}
+
+:root[data-ui-style="preview"].dark .lcd-row-content a {
+  color: #93c5fd !important;
+  text-decoration: underline !important;
+  text-decoration-color: rgba(147, 197, 253, 0.45);
+  text-underline-offset: 2px;
+}
+
+:root[data-ui-style="preview"].dark .lcd-row-content a:hover {
+  color: #bfdbfe !important;
+  text-decoration-color: currentColor;
+  opacity: 1;
+}
+
+/* 用户气泡内文本选中高亮：明暗双色保持清晰易读。 */
+:root[data-ui-style="preview"]:not(.dark) .lcd-row[data-lcd-user] .lcd-row-content ::selection {
+  background: rgba(29, 78, 216, 0.16);
+  color: #141416;
+}
+
+:root[data-ui-style="preview"].dark .lcd-row[data-lcd-user] .lcd-row-content ::selection {
+  background: rgba(147, 197, 253, 0.28);
+  color: #ffffff;
 }
 
 :root[data-ui-style="preview"] .lcd-row-highlighted[data-lcd-user] .lcd-row-content {
@@ -625,6 +659,41 @@
     z-index: 15;
     background: linear-gradient(to bottom, var(--color-chat-bg) 10%, transparent 100%);
   }
+
+  /* 浅色方案 A 建筑白：顶栏、右侧成员栏统一采用 #F7F7F8 + 1px 清晰丝线，环抱纯白阅读画布。 */
+  :root[data-ui-style="preview"]:not(.dark) :is([data-app-header], [data-chet-header]) {
+    background: var(--color-sidebar-bg) !important;
+    background-image: none !important;
+    border-bottom: 1px solid var(--color-sidebar-border) !important;
+  }
+
+  :root[data-ui-style="preview"]:not(.dark) [data-app-header]::after {
+    display: none;
+  }
+}
+
+/* 浅色右侧成员栏：与左侧栏统一 #F7F7F8 表面及纯白微浮选中态，终结左白/顶白/右灰割裂。 */
+:root[data-ui-style="preview"]:not(.dark) [data-chat-members-aside] {
+  background: var(--color-sidebar-bg);
+}
+
+:root[data-ui-style="preview"]:not(.dark)
+  [data-chat-members-aside]
+  button[data-agent-presence][aria-pressed="true"] {
+  background: var(--color-sidebar-item-active) !important;
+  box-shadow: var(--preview-sidebar-active-shadow);
+  border-radius: 10px;
+}
+
+/* 浅色底部状态栏：用清晰中性炭灰墨水 + 1px 顶线，消除褪色禁用感。 */
+:root[data-ui-style="preview"]:not(.dark) [data-app-status-bar] {
+  border-top-color: var(--color-sidebar-border);
+  color: var(--color-text-secondary);
+}
+
+:root[data-ui-style="preview"]:not(.dark) [data-app-status-bar] [data-app-version] {
+  opacity: 1;
+  color: var(--color-text-tertiary);
 }
 
 :root[data-ui-style="preview"] [data-sidebar-header],
@@ -1150,6 +1219,21 @@
   box-shadow: var(--preview-raised-shadow) !important;
   padding-inline: 0.625rem !important;
   padding-top: 0.375rem !important;
+}
+
+/* 浅色输入框材质焦点：清晰 1px 描边 + 双层柔光影，focus 态克制聚光。 */
+:root[data-ui-style="preview"]:not(.dark) :is([data-composer-surface], [data-chet-composer-box]) {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.11) !important;
+  box-shadow: var(--preview-raised-shadow) !important;
+}
+
+:root[data-ui-style="preview"]:not(.dark)
+  :is([data-composer-surface], [data-chet-composer-box]):focus-within {
+  border-color: rgba(20, 20, 22, 0.24) !important;
+  box-shadow:
+    0 0 0 3px rgba(20, 20, 22, 0.045),
+    0 8px 24px -6px rgba(0, 0, 0, 0.09) !important;
 }
 
 /* Single-agent groups have no routing ambiguity: hide the noisy @all/@foreman/@peers bar by default in preview mode */

@@ -583,6 +583,7 @@ export function ChatMembers({
       {wide ? (
         <aside
           aria-label={label}
+          data-chat-members-aside=""
           inert={!open}
           aria-hidden={!open}
           className={classNames(
