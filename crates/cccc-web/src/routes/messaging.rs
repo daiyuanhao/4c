@@ -594,7 +594,13 @@ async fn upload(
         (_, true) => "reply",
         (Some(destination), false) => {
             // Same rule as the JSON cross-group route, before any file is kept.
-            super::messaging_cross_group::ensure_access(principal, destination)?;
+            super::messaging_cross_group::ensure_send_access(
+                state,
+                principal,
+                group_id,
+                destination,
+                &args,
+            )?;
             "send_cross_group"
         }
         (None, false) => "send",
