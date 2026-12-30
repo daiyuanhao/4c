@@ -37,7 +37,7 @@ final class ChetCall: Identifiable {
     func start() async {
         let address = profile.id
         guard !started, !ended else { return }
-        guard address.hostID == client.endpoint.hostID else { stop(.invalid); return }
+        guard address.hostID == client.hostID else { stop(.invalid); return }
         started = true
         do {
             let active = try await client.perform(address.calls + "/active")

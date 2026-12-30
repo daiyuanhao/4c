@@ -13,12 +13,13 @@ struct ChetHome: View {
     let presented: Bool
 
     private var host: HostRecord? {
-        hosts.first { $0.hostId == hostID } ?? hosts.first
+        if let hostID { return hosts.first { $0.hostId == hostID } }
+        return hosts.first
     }
 
     var body: some View {
-        if let host, let endpoint = ChetEndpoint(host: host) {
-            ChetDirectory(endpoint: endpoint, query: $query, inConversation: $inConversation,
+        if let host {
+            ChetDirectory(host: host, query: $query, inConversation: $inConversation,
                           openWorkspace: openWorkspace, openGroup: openGroup) {
                 HStack(spacing: 8) {
                     if presented {
@@ -53,7 +54,16 @@ struct ChetHome: View {
                     .disabled(hosts.count < 2)
                 }
             }
-            .id(endpoint.base.absoluteString + host.hostId)
+            .id(host.hostId + "|" + host.deviceId + "|" + host.baseURL.absoluteString)
+        } else {
+            ContentUnavailableView {
+                Label(L10n.t("chet.error.missing"), systemImage: "desktopcomputer")
+            } actions: {
+                ForEach(hosts) { candidate in
+                    Button(candidate.displayName) { query = ""; hostID = candidate.hostId }
+                }
+                if presented { Button(L10n.t("chet.close")) { dismiss() } }
+            }
         }
     }
 }
@@ -78,11 +88,11 @@ private struct ChetDirectory<Header: View>: View {
     let header: Header
     @Environment(\.scenePhase) private var scenePhase
 
-    init(endpoint: ChetEndpoint, query: Binding<String>, inConversation: Binding<Bool>,
+    init(host: HostRecord, query: Binding<String>, inConversation: Binding<Bool>,
          openWorkspace: @escaping () -> Void, openGroup: @escaping (ChetAddress, String) -> Void,
          @ViewBuilder header: () -> Header) {
-        // Create the ephemeral session once for this host, not on each parent refresh.
-        _client = StateObject(wrappedValue: ChetClient(endpoint: endpoint))
+        // Recreate only when the host or its address changes.
+        _client = StateObject(wrappedValue: ChetClient(client: NativeWorkspaceClient(host: host)))
         _query = query
         _inConversation = inConversation
         self.openWorkspace = openWorkspace
