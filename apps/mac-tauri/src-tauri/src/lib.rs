@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -500,8 +501,21 @@ fn set_host_on_stage(
 // 应用入口与生命周期协调
 // ============================================================================
 
+// Wry 在没有权限处理器时直接允许网页采集。Default 让 WebKit 按来源询问用户。
+fn webview_permission(label: &str, kind: PermissionKind) -> PermissionResponse {
+    let workspace = label == MAIN_WINDOW_LABEL
+        || label.starts_with("workspace-")
+        || label.starts_with("detached-");
+    match kind {
+        PermissionKind::Camera => PermissionResponse::Deny,
+        PermissionKind::Microphone if !workspace => PermissionResponse::Deny,
+        _ => PermissionResponse::Default,
+    }
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
+        .on_permission_request(|view, kind| webview_permission(view.label(), kind))
         .register_uri_scheme_protocol(SHELL_PROTOCOL_SCHEME, |ctx, req| {
             handle_protocol_request(ctx.webview_label(), req.uri())
         })
@@ -1024,9 +1038,32 @@ fn append_pending_view_query(base_url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        HEALTH_POLL_INTERVAL, Instant, MissedTickBehavior, NEEDS_YOU_POLL_INTERVAL,
-        append_pending_view_query, fallback_interval,
+        HEALTH_POLL_INTERVAL, Instant, MissedTickBehavior, NEEDS_YOU_POLL_INTERVAL, PermissionKind,
+        PermissionResponse, append_pending_view_query, fallback_interval, hosts,
+        webview_permission,
     };
+
+    #[test]
+    fn voice_windows_prompt_for_microphone_and_never_grant_camera() {
+        for label in [
+            hosts::pool_window_label_for_host(hosts::LOCAL_HOST_ID),
+            hosts::pool_window_label_for_host("remote"),
+            hosts::detached_window_label_for_host("remote", 1),
+        ] {
+            assert_eq!(
+                webview_permission(&label, PermissionKind::Microphone),
+                PermissionResponse::Default
+            );
+            assert_eq!(
+                webview_permission(&label, PermissionKind::Camera),
+                PermissionResponse::Deny
+            );
+        }
+        assert_eq!(
+            webview_permission(hosts::HOST_MANAGER_WINDOW_LABEL, PermissionKind::Microphone),
+            PermissionResponse::Deny
+        );
+    }
 
     #[tokio::test]
     async fn fallback_polls_first_tick_one_period_after_startup() {

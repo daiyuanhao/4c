@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import plistlib
 import shutil
 import subprocess
 from pathlib import Path
@@ -50,6 +52,11 @@ case "$cmd" in
     [[ "${!#}" != [0-9]* ]]
     case "$1" in
       --display)
+        if [[ "$2" == --entitlements ]]; then
+          [[ "${!#}" == */4C.app ]]
+          echo "signed-app-entitlements"
+          exit 0
+        fi
         team=EXAMPLE
         if [[ "$SCENARIO" == other_team && "$*" == */MacOS/cccc ]]; then team=OTHER; fi
         echo "TeamIdentifier=$team"
@@ -76,6 +83,12 @@ case "$cmd" in
     esac ;;
   plutil)
     case "$2" in
+      NSMicrophoneUsageDescription)
+        [[ "$SCENARIO" != missing_usage ]] || exit 1
+        if [[ "$SCENARIO" == blank_usage ]]; then echo "  "; else echo "Voice chat"; fi ;;
+      'com\.apple\.security\.device\.audio-input')
+        [[ "$(cat)" == signed-app-entitlements ]]
+        if [[ "$SCENARIO" == no_audio_input ]]; then echo false; else echo true; fi ;;
       CFBundleIdentifier) echo ai.dweb.4c.mac ;;
       status) if [[ "$(cat)" == '{"status":"Accepted"}' ]]; then echo Accepted; else echo Invalid; fi ;;
       *) echo 1.2.3 ;;
@@ -151,6 +164,18 @@ def build(tmp_path: Path):
     return run
 
 
+def test_voice_capture_has_mic_permission_without_camera():
+    app = ROOT / "apps/mac-tauri/src-tauri"
+    mac = json.loads((app / "tauri.conf.json").read_text())["bundle"]["macOS"]
+    assert mac["hardenedRuntime"] is True
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    assert info["NSMicrophoneUsageDescription"].strip()
+    assert "NSCameraUsageDescription" not in info
+    entitlements = plistlib.loads((app / mac["entitlements"]).read_bytes())
+    assert entitlements["com.apple.security.device.audio-input"] is True
+    assert not entitlements.get("com.apple.security.device.camera")
+
+
 def test_local_build_never_submits_to_apple(build):
     result, log, dmg = build("local")
     assert result.returncode == 0, result.stderr
@@ -183,6 +208,9 @@ def test_only_verified_stapled_image_gets_checksum(build):
         "other_team",
         "no_timestamp",
         "no_runtime",
+        "missing_usage",
+        "blank_usage",
+        "no_audio_input",
         "wrong_arch",
     ],
 )

@@ -58,7 +58,7 @@ verify_signature() {
 }
 
 verify_contents() (
-  local volume app plist sidecar
+  local volume app plist sidecar usage
   volume="$(mktemp -d "${TMPDIR:-/tmp}/4c-check.XXXXXXXX")"
   trap 'rmdir "$volume"' EXIT
   hdiutil attach -nobrowse -readonly -mountpoint "$volume" "$dmg" >/dev/null
@@ -71,6 +71,12 @@ verify_contents() (
   codesign --verify --deep --strict "$app"
   verify_signature "$app"
   verify_signature "$sidecar"
+  # 检查打包后的应用。缺少用途说明时，WKWebView 会隐藏整个 mediaDevices 接口。
+  usage="$(plutil -extract NSMicrophoneUsageDescription raw -expect string -o - "$plist")" &&
+    [[ "$usage" =~ [^[:space:]] ]] || fail "应用缺少麦克风用途说明。"
+  [[ "$(codesign --display --entitlements - --xml "$app" 2>/dev/null |
+    plutil -extract 'com\.apple\.security\.device\.audio-input' raw -expect bool -o - -)" == true ]] ||
+    fail "应用签名缺少麦克风音频输入权限。"
   lipo -verify_arch arm64 "$app/Contents/MacOS/cccc-mac-tauri"
   lipo -verify_arch arm64 "$sidecar"
   [[ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" == ai.dweb.4c.mac &&

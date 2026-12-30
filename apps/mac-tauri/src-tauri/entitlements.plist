@@ -5,6 +5,9 @@
     <!-- WKWebView JavaScriptCore JIT 所需 -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
+    <!-- 实时语音由桌面壳内的 WKWebView 请求麦克风。 -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
     <!-- 本地与外部 daemon 通信及更新检查 -->
     <key>com.apple.security.network.client</key>
     <true/>
