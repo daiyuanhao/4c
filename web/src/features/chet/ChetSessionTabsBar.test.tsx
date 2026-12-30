@@ -4,6 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MessageActions } from "../../components/messageBubble/MessageActions";
 import type { ChetSessionSummary } from "../../services/api/chetSessions";
+import { useGroupStore } from "../../stores";
+import type { ActorProfile } from "../../types";
+import { ChetSessionRuntimeDialog } from "./ChetSessionRuntimeDialog";
 import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -157,6 +160,208 @@ describe("ChetSessionTabsBar", () => {
     );
     expect(onArchive).toHaveBeenCalledWith("s-2");
     expect(host.querySelector("[data-chet-session-archived]")).toBeNull();
+  });
+
+  it("provides ⋮ menu with rename/edit-settings on main and rename/switch-runtime/close on clones, plus runtime indicators", async () => {
+    const onRename = vi.fn();
+    const onArchive = vi.fn();
+    const onEditMainSettings = vi.fn();
+    const onChangeSessionRuntime = vi.fn();
+
+    const openSessions = [
+      makeSession({ id: "main", effective_runtime: "claude" }),
+      makeSession({
+        id: "s-codex",
+        title: "Codex 分身",
+        runtime: { runtime: "codex" },
+        effective_runtime: "codex",
+      }),
+      makeSession({
+        id: "s-broken",
+        title: "失效配置",
+        runtime: { profile_id: "p-gone", profile_scope: "global", profile_owner: "" },
+        effective_runtime: null,
+      }),
+    ];
+
+    await act(async () =>
+      root.render(
+        <ChetSessionTabsBar
+          chetName="nn"
+          chetDefaultRuntime="claude"
+          openSessions={openSessions}
+          activeSessionId="s-codex"
+          unreadSessionIds={new Set()}
+          onSelectSession={vi.fn()}
+          onCreateSession={vi.fn()}
+          onRenameSession={onRename}
+          onArchiveSession={onArchive}
+          onEditMainSettings={onEditMainSettings}
+          onChangeSessionRuntime={onChangeSessionRuntime}
+        />,
+      ),
+    );
+
+    // 独立 Runtime 分身展示 Runtime 图标；失效 Profile 分身展示琥珀点。
+    expect(
+      host.querySelector('[data-chet-session-tab="s-codex"] [data-runtime-logo]'),
+    ).not.toBeNull();
+    expect(
+      host.querySelector('[data-chet-session-tab="s-broken"] [data-chet-session-runtime-missing]'),
+    ).not.toBeNull();
+
+    // 1. main 分身 ⋮ 菜单：有重命名 + 编辑设置，无切换 Runtime 和关闭。
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-chet-session-menu="main"]')!.click();
+    });
+    expect(
+      document.body.querySelector('[role="menuitem"][data-menu-action="rename-session"]'),
+    ).not.toBeNull();
+    expect(
+      document.body.querySelector('[role="menuitem"][data-menu-action="switch-runtime"]'),
+    ).toBeNull();
+    expect(
+      document.body.querySelector('[role="menuitem"][data-menu-action="close-session"]'),
+    ).toBeNull();
+    const editMainItem = document.body.querySelector<HTMLButtonElement>(
+      '[role="menuitem"][data-menu-action="edit-chet-settings"]',
+    )!;
+    expect(editMainItem).not.toBeNull();
+    await act(async () => editMainItem.click());
+    expect(onEditMainSettings).toHaveBeenCalledTimes(1);
+
+    // 2. 子分身 ⋮ 菜单：点击「切换 Runtime」触发回调。
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-chet-session-menu="s-codex"]')!.click();
+    });
+    const switchItem = document.body.querySelector<HTMLButtonElement>(
+      '[role="menuitem"][data-menu-action="switch-runtime"]',
+    )!;
+    expect(switchItem).not.toBeNull();
+    expect(
+      document.body.querySelector('[role="menuitem"][data-menu-action="close-session"]'),
+    ).not.toBeNull();
+    await act(async () => switchItem.click());
+    expect(onChangeSessionRuntime).toHaveBeenCalledWith(openSessions[1]);
+
+    // 3. 子分身 ⋮ 菜单：点击「重命名」弹出内联框并保存。
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-chet-session-menu="s-codex"]')!.click();
+    });
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>('[role="menuitem"][data-menu-action="rename-session"]')!
+        .click();
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    const renameInput = host.querySelector<HTMLInputElement>(
+      '[data-chet-session-rename-input="s-codex"]',
+    )!;
+    expect(renameInput).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        renameInput,
+        "深度调研",
+      );
+      renameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      renameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onRename).toHaveBeenCalledWith("s-codex", "深度调研");
+  });
+});
+
+describe("ChetSessionRuntimeDialog", () => {
+  it("submits follow/runtime/profile overrides and handles 409 busy confirmation", async () => {
+    useGroupStore.setState({
+      runtimeDetectionStatus: "ready",
+      runtimes: [
+        { name: "claude", display_name: "Claude Code", available: true },
+        { name: "codex", display_name: "Codex", available: true },
+      ],
+    });
+    const session = makeSession({
+      id: "s-1",
+      title: "调研分身",
+      runtime: null,
+      effective_runtime: "claude",
+    });
+    const profiles: ActorProfile[] = [
+      {
+        id: "prof-codex",
+        name: "Codex Fast",
+        scope: "global",
+        owner_id: "",
+        runtime: "codex",
+        runner: "headless",
+        command: "codex",
+        submit: "enter",
+        env: {},
+        created_at: "2026-12-30T00:00:00Z",
+        updated_at: "2026-12-30T00:00:00Z",
+        revision: 1,
+      },
+    ];
+    const onSubmit = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, code: "codex_voice_settings_busy", message: "busy" })
+      .mockResolvedValueOnce({
+        ok: true,
+        session: {
+          ...session,
+          runtime: { profile_id: "prof-codex", profile_scope: "global", profile_owner: "" },
+          effective_runtime: "codex",
+        },
+      });
+    const onClose = vi.fn();
+
+    await act(async () =>
+      root.render(
+        <ChetSessionRuntimeDialog
+          isOpen
+          isDark={false}
+          chetName="nn"
+          chetDefaultRuntime="claude"
+          session={session}
+          profiles={profiles}
+          onSubmit={onSubmit}
+          onClose={onClose}
+        />,
+      ),
+    );
+
+    // 切到「使用配置」并点击保存：首次遇到 409 busy，展开内联确认按钮。
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>('[data-chet-session-runtime-mode="profile"]')!
+        .click();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>("[data-chet-session-runtime-save]")!.click();
+    });
+    expect(onSubmit).toHaveBeenNthCalledWith(
+      1,
+      "s-1",
+      { profile_id: "prof-codex", profile_scope: "global", profile_owner: "" },
+      false,
+    );
+    expect(document.body.querySelector("[data-chet-session-runtime-busy]")).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // 点击「停止当前工作并切换」携带 discardCurrentWork=true 重试并成功关闭弹窗。
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>("[data-chet-session-runtime-confirm-discard]")!
+        .click();
+    });
+    expect(onSubmit).toHaveBeenNthCalledWith(
+      2,
+      "s-1",
+      { profile_id: "prof-codex", profile_scope: "global", profile_owner: "" },
+      true,
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

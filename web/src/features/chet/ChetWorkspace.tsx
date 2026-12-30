@@ -22,7 +22,7 @@ import { useGroupTerminalAvailable } from "../groupTerminal/groupTerminalAccess"
 import { GroupTerminalTargetDialog } from "../groupTerminal/GroupTerminalTargetDialog";
 import { ChetTimersPanel } from "../timers/ChetTimersPanel";
 import { openTimerSettings } from "../timers/openTimerSettings";
-import { structuredVoiceRuntimeLabel } from "../voice/voiceRuntimeOptions";
+import { structuredVoiceRuntimeLabel, voiceRuntimeMode } from "../voice/voiceRuntimeOptions";
 import {
   ComposerModelQuickSwitch,
   type ComposerQuickSaveResult,
@@ -49,10 +49,14 @@ import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./
 import { ChetCoatPicker } from "./ChetCoatPicker";
 import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
+import { ChetSessionRuntimeDialog } from "./ChetSessionRuntimeDialog";
 import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
 import { chetSessionCommand, chetSessionModelChoice } from "./chetSessionModel";
 import { ChetSubSessionPane } from "./ChetSubSessionPane";
-import { MAIN_CHET_SESSION_ID } from "../../services/api/chetSessions";
+import {
+  MAIN_CHET_SESSION_ID,
+  type ChetSessionRuntimeChoice,
+} from "../../services/api/chetSessions";
 import { useChetSessions, type ChetSessionsActionResult } from "./useChetSessions";
 import { ChetUnattendedMenu } from "./ChetUnattendedMenu";
 import { ChetImChannelsBadge } from "./ChetImChannelsBadge";
@@ -126,6 +130,7 @@ export function ChetWorkspace({
   const [personalDrafts, setPersonalDrafts] = useState<ChetDrafts>({});
   const [linkedPickerOpen, setLinkedPickerOpen] = useState(false);
   const [sessionActionError, setSessionActionError] = useState("");
+  const [runtimeDialogSessionId, setRuntimeDialogSessionId] = useState<string | null>(null);
 
   const further = useChetScope();
   const controlKey = further?.id ?? DEFAULT_CHET_CONTROL_KEY;
@@ -373,28 +378,36 @@ export function ChetWorkspace({
     : "";
   const configured =
     settingsForm.mode === "profile" ? settingsForm.selectedProfile : settingsForm.settings;
-  const composerRuntime =
+  const chetDefaultRuntime =
     runningRuntime ||
     controller.readiness?.analyst_runtime ||
     configured?.runtime ||
     settingsForm.settings.runtime ||
     "";
-  const commandIsCurrent =
-    configured?.runtime === composerRuntime &&
-    !settingsForm.loading &&
-    !settingsForm.hasChanges &&
-    !settingsForm.settingsLoadFailed;
+  const sideSession =
+    chetSessions.activeSessionId === MAIN_CHET_SESSION_ID ? null : chetSessions.activeSession;
+  const sideSessionOverridesRuntime = Boolean(sideSession?.runtime);
+  const composerRuntime =
+    sideSession && sideSession.effective_runtime
+      ? sideSession.effective_runtime
+      : sideSessionOverridesRuntime && sideSession?.effective_runtime === null
+        ? ""
+        : chetDefaultRuntime;
+  const commandIsCurrent = sideSessionOverridesRuntime
+    ? Boolean(composerRuntime)
+    : configured?.runtime === composerRuntime &&
+      !settingsForm.loading &&
+      !settingsForm.hasChanges &&
+      !settingsForm.settingsLoadFailed;
   const chetRunning =
     chet.lifecycle === "running" ||
     Boolean(chet.status?.generation) ||
     Boolean(analyst?.tui_ready || analyst?.structured);
-  const sideSession =
-    chetSessions.activeSessionId === MAIN_CHET_SESSION_ID ? null : chetSessions.activeSession;
   const canQuickSwitchChetModel =
     !webReadOnly &&
     // A voice call only holds the main session.
     (sideSession !== null || !controller.isEngaged) &&
-    settingsForm.mode === "custom" &&
+    (sideSessionOverridesRuntime || settingsForm.mode === "custom") &&
     commandIsCurrent &&
     isModelRuntime(composerRuntime);
   const activeSessionStatus =
@@ -414,10 +427,34 @@ export function ChetWorkspace({
     },
     [chetSessions, settingsForm],
   );
-  const chetCommand =
-    formatRuntimeCommand(configured?.command) ||
-    defaultCommandForRuntime(composerRuntime, configured?.runtime_mode);
-  const { setSessionModel } = chetSessions;
+  const chetCommand = sideSessionOverridesRuntime
+    ? defaultCommandForRuntime(composerRuntime, voiceRuntimeMode(composerRuntime))
+    : formatRuntimeCommand(configured?.command) ||
+      defaultCommandForRuntime(composerRuntime, configured?.runtime_mode);
+  const { setSessionModel, setSessionRuntime } = chetSessions;
+  const handleSetSessionRuntime = useCallback(
+    async (
+      sessionId: string,
+      runtime: ChetSessionRuntimeChoice | null,
+      discardCurrentWork = false,
+    ): Promise<ChetSessionsActionResult> => {
+      const result = await setSessionRuntime(sessionId, runtime, { discardCurrentWork });
+      if (result.ok) {
+        void controller.refresh(false);
+        void chetSessions.refresh();
+      }
+      return result;
+    },
+    [chetSessions, controller, setSessionRuntime],
+  );
+  const runtimeDialogSession = useMemo(
+    () =>
+      runtimeDialogSessionId
+        ? (knownSessions.find((item) => item.id === runtimeDialogSessionId && !item.archived) ??
+          null)
+        : null,
+    [knownSessions, runtimeDialogSessionId],
+  );
   const saveSessionCommand = async (
     nextCommand: string,
     options?: { allowDiscardBusy?: boolean },
@@ -562,6 +599,8 @@ export function ChetWorkspace({
   const sessionTabsBar = showSessionTabs ? (
     <ChetSessionTabsBar
       chetName={name}
+      chetDefaultRuntime={chetDefaultRuntime}
+      isDark={isDark}
       openSessions={chetSessions.openSessions}
       activeSessionId={chetSessions.activeSessionId}
       unreadSessionIds={chetSessions.unreadSessionIds}
@@ -573,6 +612,10 @@ export function ChetWorkspace({
       onCreateSession={handleCreateSessionTab}
       onRenameSession={handleRenameSession}
       onArchiveSession={handleArchiveSession}
+      onEditMainSettings={webReadOnly ? undefined : () => setEditing(true)}
+      onChangeSessionRuntime={
+        webReadOnly ? undefined : (session) => setRuntimeDialogSessionId(session.id)
+      }
     />
   ) : null;
 
@@ -977,7 +1020,7 @@ export function ChetWorkspace({
                       mobilePane={effectiveMobilePane}
                       linkedGroupIds={linkedGroups.map((group) => group.group_id)}
                       runtimeControl={composerModelControl}
-                      onEditRuntime={openEditor}
+                      onEditRuntime={() => setRuntimeDialogSessionId(chetSessions.activeSessionId)}
                       onReviewRecovery={setRecoveryOwners}
                       onOpenGroup={onOpenGroup}
                       onOpenGroupMessage={openSource}
@@ -991,12 +1034,37 @@ export function ChetWorkspace({
                           : undefined
                       }
                       branchHeader={
-                        <ChetBranchOriginBanner
-                          chetName={name}
-                          session={chetSessions.activeSession}
-                          sessions={chetSessions.sessions}
-                          onSelectSession={chetSessions.selectSession}
-                        />
+                        <>
+                          {sideSessionOverridesRuntime &&
+                          sideSession?.effective_runtime === null ? (
+                            <div
+                              data-chet-session-profile-missing-banner=""
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+                              role="status"
+                            >
+                              <span>{t("chat:chetSessions.runtimeProfileMissing")}</span>
+                              {!webReadOnly ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 !min-h-0 px-2.5 text-xs"
+                                  onClick={() =>
+                                    setRuntimeDialogSessionId(chetSessions.activeSessionId)
+                                  }
+                                >
+                                  {t("chat:chetSessions.switchRuntime")}
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          <ChetBranchOriginBanner
+                            chetName={name}
+                            session={chetSessions.activeSession}
+                            sessions={chetSessions.sessions}
+                            onSelectSession={chetSessions.selectSession}
+                          />
+                        </>
                       }
                     />
                   ) : (
@@ -1112,6 +1180,18 @@ export function ChetWorkspace({
         onActiveChange={onSettingsActiveChange}
         onClose={() => setEditing(false)}
       />
+      {runtimeDialogSession ? (
+        <ChetSessionRuntimeDialog
+          isOpen
+          isDark={isDark}
+          chetName={name}
+          chetDefaultRuntime={chetDefaultRuntime}
+          session={runtimeDialogSession}
+          profiles={settingsForm.compatibleProfiles}
+          onSubmit={handleSetSessionRuntime}
+          onClose={() => setRuntimeDialogSessionId(null)}
+        />
+      ) : null}
       <ProcessRecoveryDialog
         isOpen={recoveryOwners !== null}
         owners={recoveryOwners || []}

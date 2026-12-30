@@ -13,6 +13,11 @@ export type ChetSessionModelChoice = { model: string; effort: string };
 /** 会话自己的模型；只在 Chet 仍使用同一运行时时生效。 */
 export type ChetSessionModel = ChetSessionModelChoice & { runtime: string };
 
+/** 单个分身独立的 Runtime 选择（二选一）：直接选默认 Runtime，或绑定已有 Runtime Profile。 */
+export type ChetSessionRuntimeChoice =
+  | { runtime: string }
+  | { profile_id: string; profile_scope: string; profile_owner: string };
+
 /** 单个 Chet 会话 Tab 的元数据与实时运行摘要（与 GET /api/v1/chet/sessions 对齐）。 */
 export type ChetSessionSummary = {
   id: string;
@@ -21,6 +26,10 @@ export type ChetSessionSummary = {
   archived: boolean;
   branched_from: ChetSessionBranchRef | null;
   latest_result_id: string | null;
+  /** null 或未提供表示跟随所属 Chet。 */
+  runtime?: ChetSessionRuntimeChoice | null;
+  /** 实际会使用的 Runtime 名；绑定的 Profile 已被删除时为 null。 */
+  effective_runtime?: string | null;
   /** null 表示跟随 Chet 的设置。 */
   model?: ChetSessionModel | null;
   /** Chet 从这个会话另开的会话；目前只有主会话会有。 */
@@ -38,9 +47,11 @@ export type CreateChetSessionParams = {
 export type UpdateChetSessionParams = {
   title?: string;
   archived?: boolean;
+  /** null 恢复为跟随所属 Chet 的 Runtime 设置。 */
+  runtime?: ChetSessionRuntimeChoice | null;
   /** null 恢复为跟随 Chet 的设置。 */
   model?: ChetSessionModelChoice | null;
-  /** 换模型需要重启会话时，放弃它没做完的工作。 */
+  /** 换模型或换 Runtime 需要重启会话时，放弃它没做完的工作。 */
   discardCurrentWork?: boolean;
 };
 
@@ -118,18 +129,45 @@ function parseSessionModel(value: unknown): ChetSessionModel | null {
   };
 }
 
+function parseSessionRuntime(value: unknown): ChetSessionRuntimeChoice | null {
+  if (!isObject(value)) return null;
+  if (typeof value.profile_id === "string" && value.profile_id.trim()) {
+    return {
+      profile_id: value.profile_id.trim(),
+      profile_scope:
+        typeof value.profile_scope === "string" && value.profile_scope.trim()
+          ? value.profile_scope.trim()
+          : "global",
+      profile_owner: typeof value.profile_owner === "string" ? value.profile_owner.trim() : "",
+    };
+  }
+  if (typeof value.runtime === "string" && value.runtime.trim()) {
+    return { runtime: value.runtime.trim() };
+  }
+  return null;
+}
+
 function parseSessionSummary(value: unknown): ChetSessionSummary | null {
   if (!isObject(value)) return null;
   const id = typeof value.id === "string" ? value.id.trim() : "";
   if (!id) return null;
   const status = parseChetStatusValue(value.status);
   if (!status) return null;
+  const hasEffectiveRuntime = Object.prototype.hasOwnProperty.call(value, "effective_runtime");
+  const effectiveRuntime =
+    typeof value.effective_runtime === "string" && value.effective_runtime.trim()
+      ? value.effective_runtime.trim()
+      : null;
   return {
     id,
     title: typeof value.title === "string" ? value.title : "",
     created_at: typeof value.created_at === "string" ? value.created_at : null,
     archived: value.archived === true,
     branched_from: parseBranchRef(value.branched_from),
+    ...(Object.prototype.hasOwnProperty.call(value, "runtime")
+      ? { runtime: parseSessionRuntime(value.runtime) }
+      : {}),
+    ...(hasEffectiveRuntime ? { effective_runtime: effectiveRuntime } : {}),
     model: parseSessionModel(value.model),
     latest_result_id:
       typeof value.latest_result_id === "string" && value.latest_result_id.trim()
@@ -210,6 +248,7 @@ export async function updateChetSession(
       body: JSON.stringify({
         ...(params.title !== undefined ? { title: params.title } : {}),
         ...(params.archived !== undefined ? { archived: params.archived } : {}),
+        ...(params.runtime !== undefined ? { runtime: params.runtime } : {}),
         ...(params.model !== undefined ? { model: params.model } : {}),
         ...(params.discardCurrentWork ? { discard_current_work: true } : {}),
       }),
