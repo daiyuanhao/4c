@@ -710,3 +710,32 @@ fn provenance_prevents_silent_overwrite_on_revert_double_agree_and_orthogonal_ex
         "must preserve ModeConflict when content merges cleanly alongside conflicting exec edits"
     );
 }
+
+#[test]
+fn adjacent_siblings_still_validate_files_and_parent_spellings() {
+    let entry = FileEntry {
+        blob: "a".repeat(64),
+        executable: false,
+    };
+    let mut tree = Tree::from([
+        ("src/café/a".into(), entry.clone()),
+        ("src/café/b".into(), entry.clone()),
+    ]);
+    validate_tree(&tree).expect("ordinary siblings");
+    for bad in [
+        "src/café/B",
+        "src/café",
+        "src/cafe\u{301}/c",
+        "Src/café/d",
+        "src/café/..",
+    ] {
+        tree.insert(bad.into(), entry.clone());
+        assert!(validate_tree(&tree).is_err(), "{bad}");
+        tree.remove(bad);
+    }
+    tree.get_mut("src/café/b")
+        .expect("second file")
+        .blob
+        .clear();
+    assert!(validate_tree(&tree).is_err());
+}

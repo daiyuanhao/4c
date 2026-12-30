@@ -743,6 +743,10 @@ Members exchange the folder over the same authenticated connection as the chat.
   A rescan can skip a dependency subtree only when the baseline shows no tracked
   entries there. Cached ignore rules apply only in their original directory while
   the file contents match. Changing or removing the file affects the next scan.
+  A cached file hash requires a matching file stamp on every scan. A fresh read
+  must still check the stamp again before caching its hash. Adjacent paths can
+  reuse parent checks only for exactly matching directory spellings. Every file
+  still undergoes path, digest and collision checks.
 - **Upgrade.** The owner imports the published version of the earlier store and the
   version each draft started from, and signs that list. A member continues a draft
   only after all imported versions arrived. The earlier store is not changed.

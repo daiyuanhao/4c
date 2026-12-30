@@ -164,12 +164,42 @@ pub fn instance(endpoint: &DirectEndpoint, created: &str) -> ConnectInstance {
         registered_at: created.into(),
     }
 }
-pub fn binding(
+/// Scheduling hints only. Read the grant list once per catalog sweep and
+/// check each distinct local resource once. Sending still calls `binding`.
+pub fn catalog_peers(home: &HomeLayout) -> io::Result<Vec<(String, String)>> {
+    let store = load(home)?;
+    let mut checked = std::collections::HashMap::new();
+    let mut peers = Vec::new();
+    for relation in &store.relations {
+        let Some(remote) = &relation.remote else {
+            continue;
+        };
+        if relation.state != DirectState::Active || !is_direct(&relation.id) {
+            continue;
+        }
+        let local = &relation.local;
+        let key = (
+            &local.instance_id,
+            &local.public_key,
+            &local.group_id,
+            &local.generation,
+        );
+        if *checked
+            .entry(key)
+            .or_insert_with(|| current(home, local).unwrap_or(false))
+        {
+            peers.push((remote.instance_id.clone(), relation.id.clone()));
+        }
+    }
+    Ok(peers)
+}
+
+fn authorized_pair<'a>(
     home: &HomeLayout,
+    store: &'a DirectStore,
     remote_id: &str,
     id: &str,
-) -> Result<crate::connect_peer::PeerBinding, String> {
-    let store = load(home).map_err(|e| e.to_string())?;
+) -> Result<(&'a DirectRelation, &'a DirectEndpoint), String> {
     let relation = store
         .relations
         .iter()
@@ -185,6 +215,26 @@ pub fn binding(
     {
         return Err("Direct connection is no longer authorized".into());
     }
+    Ok((relation, remote))
+}
+
+/// Check a live channel against a fresh, consistent view of grants and listener.
+pub fn check_channel(home: &HomeLayout, remote_id: &str, id: &str) -> Result<(), String> {
+    let store = load(home).map_err(|e| e.to_string())?;
+    let (relation, _) = authorized_pair(home, &store, remote_id, id)?;
+    if store.listener.is_none() && relation.invitation.is_none() {
+        return Err("Direct listener is disabled".into());
+    }
+    Ok(())
+}
+
+pub fn binding(
+    home: &HomeLayout,
+    remote_id: &str,
+    id: &str,
+) -> Result<crate::connect_peer::PeerBinding, String> {
+    let store = load(home).map_err(|e| e.to_string())?;
+    let (relation, remote) = authorized_pair(home, &store, remote_id, id)?;
     Ok(crate::connect_peer::PeerBinding {
         account_origin: String::new(),
         account_id: String::new(),

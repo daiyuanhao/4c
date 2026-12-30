@@ -292,13 +292,16 @@ fn read_file(
         .and_then(|(old, _)| old.files.get(name))
         .filter(|(known, _)| *known == before)
         .map(|(_, hash)| hash.clone());
+    // Only a disk read needs a second stamp to rule out a concurrent edit.
+    // On a hit the cached hash stays bound to the exact stamp we just checked.
+    let hit = known.is_some();
     let hash = match known {
         Some(hash) => hash,
         None => sink(read_no_link(path)?),
     };
     if let Some((_, new)) = caches
         && settled(&before)
-        && stamp(&fs::symlink_metadata(path)?)? == before
+        && (hit || stamp(&fs::symlink_metadata(path)?)? == before)
     {
         new.files.insert(name.to_owned(), (before, hash.clone()));
     }
@@ -559,6 +562,43 @@ mod tests {
             panic!("unexpected deletion");
         };
         scan.tree
+    }
+
+    #[test]
+    fn cached_file_still_detects_replacement_and_deletion() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let root = tmp.path();
+        let path = root.join("file");
+        fs::write(&path, "one").expect("file");
+        let mut cache = ScanCache::default();
+        let meta = fs::symlink_metadata(&path).expect("metadata");
+        let hash = sha256_hex(b"one");
+        let warm = || (stamp(&meta).expect("stamp"), hash.clone());
+        cache.files.insert("file".into(), warm());
+        let mut next = ScanCache::default();
+        let (found, _) = read_file(
+            &path,
+            "file",
+            &mut Some((&mut cache, &mut next)),
+            &mut |_| panic!("a hit must not read the body"),
+        )
+        .expect("hit");
+        assert_eq!(found, hash);
+        let other = root.join("other");
+        fs::write(&other, "two").expect("same length");
+        fs::File::options()
+            .write(true)
+            .open(&other)
+            .expect("replacement")
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .expect("distinct timestamp");
+        fs::rename(other, &path).expect("replace");
+        let changed = files(root, None, &mut cache);
+        assert_eq!(changed["file"].blob, sha256_hex(b"two"));
+        cache.files.insert("file".into(), warm());
+        fs::remove_file(path).expect("delete");
+        assert!(files(root, Some(&changed), &mut cache).is_empty());
+        assert!(cache.files.is_empty());
     }
 
     #[test]

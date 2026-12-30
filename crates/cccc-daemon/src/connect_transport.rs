@@ -153,17 +153,20 @@ async fn run_catalogs(home: HomeLayout, client: PeerClient) {
                         }
                     }
                 }
-                if let Ok(store)=cccc_core::direct::load(&home) {
-                    for relation in store.relations {
-                        if let Some(remote)=&relation.remote && cccc_core::direct::binding(&home,&remote.instance_id,&relation.id).is_ok() {
-                            peers.push((cccc_core::direct::instance(remote,&relation.created_at),Some(relation.id)));
-                        }
-                    }
-                }
-                for (peer,connection_id) in peers {
-                    let Ok(binding)=connect_peer::scoped_binding(&home,&peer.instance_id,connection_id.as_deref()) else {continue;};
+                let account = peers.into_iter().filter_map(|(peer, connection_id)| {
+                    let binding = connect_peer::scoped_binding(&home, &peer.instance_id, connection_id.as_deref()).ok()?;
                     let route = format!("{}\0{}\0{}\0{}\0{}", binding.account_origin,binding.account_id,binding.local.device_id,peer.device_id,peer.public_origin.as_deref().unwrap_or("direct"));
-                    let key=connection_id.clone().unwrap_or_else(||peer.instance_id.clone());
+                    Some((peer.instance_id, connection_id, route))
+                });
+                // Scheduling is local to this sweep. Each actual refresh calls
+                // confirm_peer_scoped against the current grant before sending.
+                let direct = cccc_core::direct::catalog_peers(&home).unwrap_or_default()
+                    .into_iter().map(|(peer, id)| {
+                        let route = format!("direct\0{peer}");
+                        (peer, Some(id), route)
+                    });
+                for (remote_id, connection_id, route) in account.chain(direct) {
+                    let key=connection_id.clone().unwrap_or_else(||remote_id.clone());
                     present.insert(key.clone());
                     let entry = schedule.entry(key.clone()).or_default();
                     if entry.route != route { *entry=PeerSchedule {route:route.clone(),..Default::default()}; }
@@ -171,7 +174,7 @@ async fn run_catalogs(home: HomeLayout, client: PeerClient) {
                     let instance_id=key.clone();
                     let home=home.clone(); let client=client.clone();
                     let task=work.spawn(async move {
-                        let result=tokio::time::timeout(Duration::from_secs(30), refresh_catalog_scoped(&home,&client,&peer.instance_id,connection_id.as_deref())).await.unwrap_or_else(|_|Err("peer catalog refresh timed out".into()));
+                        let result=tokio::time::timeout(Duration::from_secs(30), refresh_catalog_scoped(&home,&client,&remote_id,connection_id.as_deref())).await.unwrap_or_else(|_|Err("peer catalog refresh timed out".into()));
                         (key, route, result)
                     });
                     active.insert(task.id(),instance_id);

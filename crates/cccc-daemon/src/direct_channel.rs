@@ -55,6 +55,35 @@ impl Channels {
             .map_err(|_| "Direct channel closed")?
     }
 }
+// The status reader expires a sample after ten seconds. Leave room for
+// a late tick without rewriting and syncing an unchanged file every two seconds.
+const STATUS_HEARTBEAT: Duration = Duration::from_secs(6);
+
+#[derive(Default)]
+struct StatusWriter {
+    last: Option<(Instant, Value)>,
+}
+
+impl StatusWriter {
+    fn publish(&mut self, home: &HomeLayout, status: Value, now: Instant) -> std::io::Result<bool> {
+        if let Some((at, old)) = &self.last
+            && old == &status
+            && now.duration_since(*at) < STATUS_HEARTBEAT
+        {
+            return Ok(false);
+        }
+        let mut record = status.clone();
+        record["checked_at"] = json!(cccc_contracts::utc_now());
+        cccc_core::fs::write_secret_json(
+            &home.root().join("state/connect/direct_status.json"),
+            &record,
+        )?;
+        // Only a successful write suppresses a retry.
+        self.last = Some((now, status));
+        Ok(true)
+    }
+}
+
 pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channels) {
     let mut listener: Option<tokio::net::TcpListener> = None;
     let mut configured = None;
@@ -62,6 +91,7 @@ pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channe
     let mut retries: HashMap<String, RetryState> = HashMap::new();
     let mut work: JoinSet<ConnectionTaskResult> = JoinSet::new();
     let mut errors = serde_json::Map::new();
+    let mut status_writer = StatusWriter::default();
     let permits = Arc::new(Semaphore::new(64));
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -109,11 +139,20 @@ pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channe
                 }
                 dialing.retain(|id,(_,task)| { if keep.contains(id) {true} else {task.abort();false} });
                 retries.retain(|id,_|keep.contains(id));
-                let online={let mut channels=channels.0.lock().await;channels.retain(|_,s|!s.is_closed());channels.keys().cloned().collect::<Vec<_>>()};
+                let idle = store.listener.is_none() && store.relations.is_empty();
+                let mut online = {
+                    let mut channels = channels.0.lock().await;
+                    channels.retain(|_,s| !s.is_closed());
+                    channels.keys().cloned().collect::<Vec<_>>()
+                };
+                if idle && status_writer.last.is_none() { continue; }
+                if idle { online.clear(); }
+                online.sort_unstable();
                 errors.retain(|id,_|store.relations.iter().any(|r|&r.id==id));
-                if store.listener.is_none() && store.relations.is_empty() {continue;}
-                let status=json!({"checked_at":cccc_contracts::utc_now(),"listener":listener.is_some(),"bind":desired,"error":listener_error,"online":online,"errors":errors});
-                let _=cccc_core::fs::write_secret_json(&home.root().join("state/connect/direct_status.json"),&status);
+                let status=json!({"listener":listener.is_some(),"bind":desired,"error":listener_error,"online":online,"errors":errors});
+                if status_writer.publish(&home, status, Instant::now()).is_ok() && idle {
+                    status_writer.last = None;
+                }
             }
         }
     }
@@ -163,9 +202,7 @@ where
         loop {
             tokio::select! {
                 _=tick.tick()=> {
-                    direct::binding(&home,&peer,&id)?;
-                    let store=direct::load(&home).map_err(|e|e.to_string())?;
-                    if store.listener.is_none() && store.relations.iter().any(|r|r.id==id && r.invitation.is_none()) {return Err("Direct listener is disabled".into());}
+                    direct::check_channel(&home, &peer, &id)?;
                     pending.retain(|_,reply|!reply.is_closed());
                     pulse+=1; if pulse%5==0 {write(&mut writer,&Frame::Ping).await?;}
                 }

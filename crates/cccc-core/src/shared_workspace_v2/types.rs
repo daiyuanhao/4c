@@ -540,6 +540,7 @@ pub fn validate_tree(tree: &Tree) -> Result<(), WorkspaceError> {
     // Map canonical parent dir path -> canonical child dir segment -> exact child dir spelling.
     let mut canon_dirs: BTreeMap<(String, String), &str> = BTreeMap::new();
 
+    let mut last_parent = None;
     for (path, entry) in tree {
         validate_path(path)?;
         if !is_sha256_hex(&entry.blob) {
@@ -554,6 +555,13 @@ pub fn validate_tree(tree: &Tree) -> Result<(), WorkspaceError> {
             )));
         }
 
+        // Siblings in this ordered tree share their exact ancestor spelling.
+        // Compare before normalization so a case or NFC variant is still checked.
+        let parent = path.rsplit_once('/').map(|(dir, _)| dir);
+        if parent == last_parent {
+            continue;
+        }
+        last_parent = parent;
         // Collect all ancestor directory prefixes and check directory-level case/NFC consistency.
         let mut parent_canon = String::new();
         let mut idx = 0;

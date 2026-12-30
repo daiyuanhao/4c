@@ -27,6 +27,45 @@ fn request(op: &str, args: Value) -> DaemonRequest {
         args: args.as_object().expect("args").clone(),
     }
 }
+#[test]
+fn stable_status_writes_only_a_heartbeat_and_retries_failed_changes() {
+    let tmp = tempfile::tempdir().expect("temp");
+    let home = HomeLayout::from_path(tmp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let path = home.root().join("state/connect/direct_status.json");
+    let mut writer = StatusWriter::default();
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    let online = json!({"listener":true,"online":["peer"],"errors":{}});
+    let mut writes = Vec::new();
+    for second in (0..30).step_by(2) {
+        if writer
+            .publish(&home, online.clone(), at(second))
+            .expect("status")
+        {
+            writes.push(second);
+        }
+    }
+    assert_eq!(writes, [0, 6, 12, 18, 24]);
+    let offline = json!({"listener":true,"online":[],"errors":{}});
+    assert!(
+        writer
+            .publish(&home, offline.clone(), at(29))
+            .expect("disconnect")
+    );
+    let saved: Value = cccc_core::fs::read_json(&path).expect("saved status");
+    assert!(saved["checked_at"].is_string());
+    assert_eq!(saved["online"], json!([]));
+    let mut error = offline;
+    error["errors"]["peer"] = json!("unavailable");
+    // A failed atomic replacement cannot suppress the next attempt.
+    std::fs::remove_file(&path).expect("remove fixture");
+    std::fs::create_dir(&path).expect("block status write");
+    assert!(writer.publish(&home, error.clone(), at(31)).is_err());
+    std::fs::remove_dir(&path).expect("unblock status write");
+    assert!(writer.publish(&home, error, at(33)).expect("retry"));
+}
+
 #[tokio::test]
 async fn two_homes_pair_and_exchange_files_replies_reconnect_and_revoke_without_web_or_account() {
     exercise_direct_delivery(false).await;

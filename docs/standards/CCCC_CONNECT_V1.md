@@ -931,6 +931,13 @@ is checked against the current key, exact pair, resource generation, digest and
 request. A live channel is not continuing authorization. The dispatcher uses the
 same Group locks as other ports; network waits hold no dispatcher permits.
 
+The background catalog scheduler reads the Direct grant list once per sweep.
+It can reuse a local Group check within that sweep for the same instance key
+and Group generation. Each refresh still checks the current grant before sending.
+The local status file reflects changes on the next two-second poll. When unchanged,
+it is refreshed every six seconds and readers still discard samples ten seconds old.
+This display signal grants no authority and does not control channel keepalives.
+
 Frames are a four-byte big-endian length followed by JSON, bounded to 14 MiB;
 the initial hello is bounded to 8 KiB. Handshakes and writes have 10-second
 budgets, idle reads 45 seconds, with idle keepalives. Queues and request

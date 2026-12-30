@@ -85,6 +85,39 @@ fn approve(a: &HomeLayout, b: &HomeLayout, ga: &str, id: &str) {
     .expect("confirm");
 }
 #[test]
+fn catalog_hints_never_substitute_for_a_current_channel_check() {
+    let (_temp, a, b, ga, _, id) = pair();
+    let peer = InstanceIdentity::load(&b)
+        .expect("joining identity")
+        .peer_id;
+    let host = InstanceIdentity::load(&a).expect("host identity").peer_id;
+    assert!(catalog_peers(&b).expect("pending").is_empty());
+    approve(&a, &b, &ga, &id);
+    // A current grant cannot make a second one for the old Group generation
+    // eligible during the same pass, even with identical endpoint identities.
+    update(&a, |store| {
+        let mut stale = store.relations[0].clone();
+        stale.id = format!("direct-{}", uuid::Uuid::new_v4());
+        stale.local.generation.push_str("-old");
+        store.relations.push(stale);
+        Ok(())
+    })
+    .expect("stale grant");
+    assert_eq!(
+        catalog_peers(&a).expect("approved"),
+        [(peer.clone(), id.clone())]
+    );
+    check_channel(&a, &peer, &id).expect("listener");
+    check_channel(&b, &host, &id).expect("initiator needs no listener");
+    assert!(check_channel(&a, &host, &id).is_err());
+    configure(&a, None, None).expect("stop listening");
+    assert!(check_channel(&a, &peer, &id).is_err());
+    set_state(&a, &ga, &id, false).expect("revoke");
+    assert!(catalog_peers(&a).expect("revoked").is_empty());
+    assert!(binding(&a, &peer, &id).is_err());
+}
+
+#[test]
 fn grants_need_both_approvals_bind_exact_groups_and_survive_reload() {
     let (_temp, a, b, ga, gb, id) = pair();
     let peer = InstanceIdentity::load(&b).expect("key").peer_id;
@@ -144,5 +177,7 @@ fn group_replacement_retires_authority_and_active_links_require_revocation_befor
     let mut group = store.load(&ga).expect("group");
     group.generation = uuid::Uuid::new_v4().to_string();
     store.save(&group).expect("replace");
+    assert!(catalog_peers(&a).expect("replaced group").is_empty());
+    assert!(check_channel(&a, &peer, &id).is_err());
     assert!(binding(&a, &peer, &id).is_err());
 }
