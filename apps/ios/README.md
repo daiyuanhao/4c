@@ -40,6 +40,15 @@ Sent text appears immediately with a sending indicator. If delivery fails,
 tap **Try again** beside that message to resend it with the same request ID.
 The response to a previous send leaves your next draft intact.
 
+The app loads contact previews when their rows appear. In an open chat, it
+uses the host's history cursor to fetch new messages and catch up after a
+burst. Hosts without cursors still return the latest page.
+
+The contact list loads previews as rows appear. While a conversation is open,
+the app requests new records using the host's history cursor. It also follows
+pages that contain only receipts. Older hosts without a cursor still use the
+latest history page.
+
 **Look around** and **Report** appear in the conversation alongside messages
 when the host supports briefings. Tap a Group name to open that Group on
 the same host. The app asks before discarding an unsent draft. Reports

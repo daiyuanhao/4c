@@ -59,10 +59,9 @@ struct ChetHome: View {
 }
 
 private struct ChetDirectory<Header: View>: View {
-    @Environment(\.locale) private var locale
     @StateObject private var client: ChetClient
     @State private var profiles: [ChetProfile] = []
-    @State private var previews: [ChetAddress: ChetLine] = [:]
+    @State private var previewID: UUID?
     @State private var selected: ChetProfile?
     @State private var loading = true
     @State private var problem: ChetProblem?
@@ -102,6 +101,7 @@ private struct ChetDirectory<Header: View>: View {
     var body: some View {
         // Read the capability here so rows already mounted by LazyVStack also update.
         let canCall = voiceAvailable && problem == nil
+        let visiblePreviews = scenePhase == .active && selected == nil && call == nil ? previewID : nil
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -119,7 +119,7 @@ private struct ChetDirectory<Header: View>: View {
                         ForEach(matches) { profile in
                             HStack(spacing: 6) {
                                 Button { searching = false; selected = profile } label: {
-                                    contact(profile)
+                                    ChetContact(profile: profile, client: client, refresh: visiblePreviews)
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
@@ -199,45 +199,21 @@ private struct ChetDirectory<Header: View>: View {
                 }
             }
         }
-        .task(id: refreshID) { await load() }
+        .task(id: scenePhase == .active ? refreshID : nil) {
+            guard scenePhase == .active, selected == nil, call == nil else { return }
+            await load()
+        }
         // One host-wide check per refresh/foreground, never one per visible contact.
         .task(id: scenePhase == .active && problem == nil ? refreshID : nil) { await checkVoice() }
         .onAppear { inConversation = selected != nil }
         .onChange(of: selected) {
             inConversation = selected != nil
             if selected == nil { refreshID = UUID() }
-        }
-        .onChange(of: scenePhase) {
-            if scenePhase == .active, selected == nil, call == nil { refreshID = UUID() }
+            else { previewID = nil }
         }
         .fullScreenCover(item: $call, onDismiss: { refreshID = UUID() }) { current in
             ChetCallView(call: current)
         }
-    }
-
-    private func contact(_ profile: ChetProfile) -> some View {
-        let line = previews[profile.id]
-        return HStack(spacing: 13) {
-            ChetFace(profile: profile, size: 46)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Text(profile.name).font(.body.weight(.semibold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if let date = line?.date {
-                        Text(date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated).locale(locale)))
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .lineLimit(1).layoutPriority(-1)
-                    }
-                }
-                Text(line.map { String($0.text.prefix(180)).replacingOccurrences(of: "\n", with: " ") } ??
-                     (profile.runtime.isEmpty ? L10n.t("chet.start") : profile.runtime))
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.vertical, 13)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
     private func dial(_ profile: ChetProfile) {
@@ -263,18 +239,53 @@ private struct ChetDirectory<Header: View>: View {
             try Task.checkCancellation()
             profiles = list
             problem = nil
-            loading = false
-            for profile in list {
-                try Task.checkCancellation()
-                let recent = try? await client.history(profile.id, limit: 12)
-                try Task.checkCancellation()
-                previews[profile.id] = recent?.lines.last
-            }
+            previewID = UUID()
         } catch {
             guard !Task.isCancelled else { return }
             profiles = []
-            previews = [:]
+            previewID = nil
             problem = (error as? ChetProblem) ?? .connection
+        }
+    }
+}
+
+/// Only mounted rows request a preview. Offscreen rows cannot delay opening a chat.
+private struct ChetContact: View {
+    let profile: ChetProfile
+    let client: ChetClient
+    let refresh: UUID?
+    @Environment(\.locale) private var locale
+    @State private var preview: String?
+    @State private var date: Date?
+
+    var body: some View {
+        HStack(spacing: 13) {
+            ChetFace(profile: profile, size: 46)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(profile.name).font(.body.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let date {
+                        Text(date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated).locale(locale)))
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .lineLimit(1).layoutPriority(-1)
+                    }
+                }
+                Text(preview ?? (profile.runtime.isEmpty ? L10n.t("chet.start") : profile.runtime))
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .task(id: refresh) {
+            guard refresh != nil, !Task.isCancelled else { return }
+            let recent = try? await client.history(profile.id, limit: 12)
+            guard !Task.isCancelled else { return }
+            let line = recent?.lines.last
+            preview = line.map { String($0.text.prefix(180)).replacingOccurrences(of: "\n", with: " ") }
+            date = line?.date
         }
     }
 }

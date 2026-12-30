@@ -24,7 +24,7 @@ public struct CompanionMarkdownText: View {
         .tint(isInverseSurface ? CompanionTheme.inkInverse : CompanionTheme.inkPrimary)
     }
 
-    private static func renderAttributed(_ raw: String) -> AttributedString? {
+    nonisolated static func renderAttributed(_ raw: String) -> AttributedString? {
         guard !raw.isEmpty else { return nil }
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace

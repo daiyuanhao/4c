@@ -4,6 +4,52 @@ import Testing
 
 @Suite("Native Chet")
 struct ChetTests {
+    @Test("Chet follows opaque cursors past receipts and only downloads the initial page once")
+    func incrementalHistory() async throws {
+        let initial = ChetHistoryPage(.object([
+            "before": .string("older"), "after": .string("head:0"), "records": .array([])
+        ]))
+        let page = try await ChetHistoryPage.updates(after: initial.after) { cursor in
+            let receipt = cursor == "head:0"
+            let item: JSONValue = receipt
+                ? .object(["kind": .string("receipt"), "id": .string("internal")])
+                : .object(["kind": .string("result"), "id": .string("answer"),
+                           "outcome": .object(["text": .string("Done")])])
+            return ChetHistoryPage(.object([
+                "records": .array([item]), "after": .string(receipt ? "head:1" : "head:2"),
+                "has_more": .bool(receipt)
+            ]), following: cursor)
+        }
+        #expect(page.lines.map(\.id) == ["answer"])
+        #expect(page.after == "head:2")
+        #expect(initial.before == "older")
+        #expect(!ChetHistoryPage(.object(["after": .string("head:2"), "has_more": .bool(true)]),
+                                  following: page.after).hasMore)
+        let legacy = ChetHistoryPage(.object(["records": .array([]), "has_more": .bool(true)]))
+        #expect(legacy.after == nil && !legacy.hasMore)
+    }
+
+    @Test("A burst spanning more than four pages resumes at the unconsumed boundary")
+    func historyBurst() async throws {
+        let read: @Sendable (String?) async throws -> ChetHistoryPage = { cursor in
+            let start = Int(cursor ?? "") ?? 0
+            let end = min(start + 60, 265)
+            let records: [JSONValue] = (start..<end).map { i in
+                .object(["kind": .string("input"), "id": .string("m\(i)"),
+                         "request": .object(["text": .string("test")])])
+            }
+            return ChetHistoryPage(.object([
+                "records": .array(records), "after": .string(String(end)), "has_more": .bool(end < 265)
+            ]), following: cursor)
+        }
+        let first = try await ChetHistoryPage.updates(after: "0", fetch: read)
+        #expect(first.lines.count == 240)
+        let second = try await ChetHistoryPage.updates(after: first.after, fetch: read)
+        #expect((first.lines + second.lines).map(\.id) == (0..<265).map { "m\($0)" })
+        let idle = try await ChetHistoryPage.updates(after: second.after, fetch: read)
+        #expect(idle.lines.isEmpty && idle.after == "265")
+    }
+
     @Test("Sending appears immediately, retries reuse the ID and a late reply cannot erase a newer send")
     func outbox() throws {
         var box = ChetOutbox()

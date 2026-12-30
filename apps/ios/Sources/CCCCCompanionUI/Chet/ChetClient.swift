@@ -87,7 +87,7 @@ final class ChetClient: ObservableObject, Sendable {
         switch payload?["error"]?["code"]?.stringValue {
         case "chet_stopped", "chet_manually_stopped": throw ChetProblem.stopped
         case "chet_not_found": throw ChetProblem.missing
-        case "chet_name_taken", "chet_invalid", "codex_voice_settings_invalid": throw ChetProblem.invalid
+        case "chet_name_taken", "chet_invalid", "codex_voice_settings_invalid", "invalid_args": throw ChetProblem.invalid
         case "codex_voice_busy", "recording_busy": throw ChetProblem.busy
         default: break
         }
@@ -95,6 +95,9 @@ final class ChetClient: ObservableObject, Sendable {
         case 401, 403: throw ChetProblem.login
         case 404, 405: throw ChetProblem.update
         case 409: throw ChetProblem.busy
+        case 400, 422:
+            if query.contains(where: { $0.name == "after" }) { throw ChetProblem.invalid }
+            throw ChetProblem.unavailable
         default: throw ChetProblem.unavailable
         }
     }
@@ -119,12 +122,15 @@ final class ChetClient: ObservableObject, Sendable {
         ]))
     }
 
-    func history(_ address: ChetAddress, limit: Int = 60, before: String? = nil) async throws -> (lines: [ChetLine], before: String?) {
-        guard address.hostID == endpoint.hostID else { throw ChetProblem.invalid }
+    func history(_ address: ChetAddress, limit: Int = 60, before: String? = nil,
+                 after: String? = nil) async throws -> ChetHistoryPage {
+        guard address.hostID == endpoint.hostID, before == nil || after == nil else { throw ChetProblem.invalid }
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
         let result = try await perform(address.prefix + "/chet/history", query: query)
-        return (ChetLine.read(result), result["before"]?.stringValue)
+        guard result["records"]?.arrayValue != nil else { throw ChetProblem.update }
+        return ChetHistoryPage(result, following: after)
     }
 
     func briefings(_ address: ChetAddress) async throws -> [ChetBriefing] {

@@ -119,6 +119,41 @@ public struct ChetLine: Identifiable, Sendable, Hashable {
     }
 }
 
+/// Cursors refer to journal boundaries, including records the UI doesn't display.
+/// Only a forward query can report a backlog. Never loop on a stalled cursor.
+public struct ChetHistoryPage: Sendable {
+    public let lines: [ChetLine]
+    public let before: String?
+    public let after: String?
+    public let hasMore: Bool
+
+    public init(_ response: JSONValue, following cursor: String? = nil) {
+        lines = ChetLine.read(response)
+        before = response["before"]?.stringValue
+        after = response["after"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        hasMore = cursor != nil && after != nil && cursor != after && response["has_more"]?.boolValue == true
+    }
+
+    /// Combine a burst into one UI update. The caller commits the cursor only
+    /// after a successful batch, so cancellation and retries cannot skip rows.
+    public static func updates(
+        after cursor: String?,
+        fetch: @Sendable (String?) async throws -> Self
+    ) async throws -> (lines: [ChetLine], before: String?, after: String?) {
+        var page = try await fetch(cursor)
+        var lines = page.lines
+        let before = page.before
+        // Bound a tick to four pages; continue at the next boundary on the next poll.
+        for _ in 1..<4 {
+            guard page.hasMore, let next = page.after else { break }
+            try Task.checkCancellation()
+            page = try await fetch(next)
+            lines.append(contentsOf: page.lines)
+        }
+        return (lines, before, page.after)
+    }
+}
+
 /// A history echo may arrive before the POST finishes. Only that specific request
 /// can clear its pending row; a retry must use the original request ID and text.
 public struct ChetOutbox: Sendable {
