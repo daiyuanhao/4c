@@ -2,41 +2,6 @@
 import CCCCCompanionCore
 import SwiftUI
 
-/// The same pair of eyes as the Chet mark in the desktop app.
-struct ChetFace: View {
-    let profile: ChetProfile
-    let size: CGFloat
-
-    var tint: Color {
-        let colors: [Color] = [
-            Color(red: 0.29, green: 0.51, blue: 0.99), Color(red: 0.93, green: 0.42, blue: 0.26),
-            Color(red: 0.38, green: 0.68, blue: 0.57), Color(red: 0.64, green: 0.47, blue: 0.91),
-            Color(red: 0.83, green: 0.41, blue: 0.60), Color(red: 0.16, green: 0.65, blue: 0.79)
-        ]
-        guard let key = profile.id.chetID else { return colors[0] }
-        let hash = key.utf8.reduce(0) { ($0 * 37 + Int($1)) % 65521 }
-        return colors[1 + hash % (colors.count - 1)]
-    }
-
-    var body: some View {
-        Circle()
-            .fill(tint)
-            .overlay {
-                Circle().fill(RadialGradient(
-                    colors: [.white.opacity(0.46), .clear, .black.opacity(0.16)],
-                    center: UnitPoint(x: 0.34, y: 0.22), startRadius: 0, endRadius: size * 0.8
-                ))
-                HStack(spacing: size * 0.15) {
-                    ForEach(0..<2) { _ in
-                        Capsule().fill(.white).frame(width: size * 0.11, height: size * 0.25)
-                    }
-                }.offset(y: -size * 0.02)
-            }
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-}
-
 struct ChetHome: View {
     let hosts: [HostRecord]
     @Binding var hostID: String?
@@ -101,6 +66,7 @@ private struct ChetDirectory<Header: View>: View {
     @State private var loading = true
     @State private var problem: ChetProblem?
     @State private var showCreate = false
+    @State private var editingCoat: ChetProfile?
     @FocusState private var searching: Bool
     @State private var call: ChetCall?
     @State private var refreshID = UUID()
@@ -148,6 +114,12 @@ private struct ChetDirectory<Header: View>: View {
                                     contact(profile)
                                 }
                                 .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button(L10n.t("chet.avatarColor"), systemImage: "paintpalette") {
+                                        searching = false
+                                        editingCoat = profile
+                                    }
+                                }
                                 Button { dial(profile) } label: {
                                     Image(systemName: "phone")
                                         .font(.system(size: 17, weight: .medium))
@@ -204,6 +176,7 @@ private struct ChetDirectory<Header: View>: View {
             .navigationDestination(item: $selected) { profile in
                 ChetConversation(client: client, profile: profile, dial: { dial(profile) })
             }
+            .sheet(item: $editingCoat) { ChetCoatPicker(profile: $0) }
             .sheet(isPresented: $showCreate) {
                 ChetCreation(client: client) {
                     query = ""

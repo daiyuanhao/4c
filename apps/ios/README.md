@@ -40,6 +40,18 @@ transmission and **End** to disconnect. Leaving the app or an audio interruption
 ends the call. Named Chets need a host with scoped call support. Update an old
 host if prompted. The phone never retries a named call with the default Chet.
 
+Tap the portrait in a conversation or press and hold a name in the Chet
+list to choose a coat color. The choice stays on this device, separately for
+each host and Chet. The default face has white fur and black eyes. The call
+view uses audio levels from the call and respects Reduce Motion.
+
+The app bundles the 12 transparent coats in `App/Bloub` only in the main
+iOS app. They were rendered with the Web project's
+`@meowsora/bloub-core` 3.0.1 Circle / Plush renderer (768 px WebP, quality
+0.91, size 330, scale 1.19, neutral body at time zero, eyes drawn separately
+in SwiftUI). The palette uses the dark theme presets plus light Ink for
+black. See [the included license](App/Bloub/LICENSE.txt).
+
 ### Check a native call
 
 1. With a test administrator and a separate test host, create two Chets.

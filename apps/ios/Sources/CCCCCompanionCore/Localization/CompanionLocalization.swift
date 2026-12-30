@@ -146,6 +146,19 @@ public enum L10n {
     // MARK: - English
 
     private static let en: [String: String] = [
+        "chet.avatarColor": "Avatar color",
+        "chet.coat.ink": "White",
+        "chet.coat.black": "Black",
+        "chet.coat.brown": "Brown",
+        "chet.coat.red": "Red",
+        "chet.coat.orange": "Orange",
+        "chet.coat.amber": "Amber",
+        "chet.coat.green": "Green",
+        "chet.coat.turquoise": "Turquoise",
+        "chet.coat.blue": "Blue",
+        "chet.coat.purple": "Purple",
+        "chet.coat.pink": "Pink",
+        "chet.coat.gray": "Gray",
         "chet.call": "Call %@",
         "chet.close": "Close",
         "chet.new": "New Chet",
@@ -485,6 +498,19 @@ public enum L10n {
     // MARK: - 简体中文
 
     private static let zhHans: [String: String] = [
+        "chet.avatarColor": "角色颜色",
+        "chet.coat.ink": "白色",
+        "chet.coat.black": "黑色",
+        "chet.coat.brown": "棕色",
+        "chet.coat.red": "红色",
+        "chet.coat.orange": "橙色",
+        "chet.coat.amber": "琥珀色",
+        "chet.coat.green": "绿色",
+        "chet.coat.turquoise": "青绿色",
+        "chet.coat.blue": "蓝色",
+        "chet.coat.purple": "紫色",
+        "chet.coat.pink": "粉色",
+        "chet.coat.gray": "灰色",
         "chet.call": "呼叫%@",
         "chet.close": "关闭",
         "chet.new": "新建 Chet",
@@ -824,6 +850,19 @@ public enum L10n {
     // MARK: - 日本語
 
     private static let ja: [String: String] = [
+        "chet.avatarColor": "アバターの色",
+        "chet.coat.ink": "白",
+        "chet.coat.black": "黒",
+        "chet.coat.brown": "ブラウン",
+        "chet.coat.red": "赤",
+        "chet.coat.orange": "オレンジ",
+        "chet.coat.amber": "アンバー",
+        "chet.coat.green": "緑",
+        "chet.coat.turquoise": "ターコイズ",
+        "chet.coat.blue": "青",
+        "chet.coat.purple": "紫",
+        "chet.coat.pink": "ピンク",
+        "chet.coat.gray": "グレー",
         "chet.call": "%@ に電話",
         "chet.close": "閉じる",
         "chet.new": "新しい Chet",

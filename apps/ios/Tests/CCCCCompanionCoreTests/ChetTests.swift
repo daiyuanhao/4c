@@ -108,4 +108,19 @@ struct ChetTests {
         let control: JSONValue = .object(["type": .string("other")])
         #expect(ChetVoiceCommands.frames(control) == [control])
     }
+
+    @Test("A coat follows a Chet on one host, including a Chet literally named default")
+    func coatPreferences() throws {
+        let a = try #require(ChetAddress(hostID: "mac", chetID: "studio"))
+        let b = try #require(ChetAddress(hostID: "mini", chetID: "studio"))
+        let primary = try #require(ChetAddress(hostID: "mac", chetID: nil))
+        let named = try #require(ChetAddress(hostID: "mac", chetID: "default"))
+        #expect(Set([a, b, primary, named].map(ChetCoat.preference(for:))).count == 4)
+        #expect(ChetCoat.ink.hex == "#FFFFFF")
+        #expect(ChetCoat.amber.hex == "#F79411")
+        #expect(Set(ChetCoat.allCases.map(\.hex)).count == ChetCoat.allCases.count)
+        for coat in ChetCoat.allCases {
+            #expect(L10n.allKeys.contains("chet.coat." + coat.rawValue))
+        }
+    }
 }

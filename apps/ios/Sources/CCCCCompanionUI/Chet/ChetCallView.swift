@@ -8,16 +8,24 @@ struct ChetCallView: View {
     @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+
+    private var pose: ChetFace.Pose {
+        if call.ended { return .still }
+        if call.connectedAt == nil { return .idle }
+        if call.speaking { return .speaking }
+        return call.muted ? .muted : .listening
+    }
 
     var body: some View {
         let compact = verticalSize == .compact
-        let face = ChetFace(profile: call.profile, size: 128)
         VStack(spacing: 0) {
             Spacer(minLength: compact ? 4 : 16)
-            Text(call.profile.name).font(compact ? .title2.bold() : .largeTitle.bold())
-                .lineLimit(compact ? 1 : 2).minimumScaleFactor(0.7)
+            HStack(spacing: 12) {
+                if compact { ChetFace(profile: call.profile, size: 46) }
+                Text(call.profile.name).font(compact ? .title2.bold() : .largeTitle.bold())
+                    .lineLimit(compact ? 1 : 2).minimumScaleFactor(0.7)
+            }
             HStack(spacing: 6) {
                 if let started = call.connectedAt, !call.ended {
                     Image(systemName: "phone.fill").font(.caption2)
@@ -29,16 +37,8 @@ struct ChetCallView: View {
             .foregroundStyle(.secondary).padding(.top, 7)
             if !compact {
                 Spacer(minLength: 12)
-                ZStack {
-                    Circle().fill(face.tint.opacity(0.08)).frame(width: 204)
-                    Circle().fill(face.tint.opacity(0.15)).frame(width: 163)
-                        .scaleEffect(reduceMotion ? 1 : 1 + call.level * 0.24)
-                    face.shadow(color: face.tint.opacity(0.34), radius: 28, y: 10)
-                        .scaleEffect(reduceMotion ? 1 : 1 + call.level * 0.075)
-                }
-                .frame(height: 215)
-                .animation(.easeOut(duration: 0.15), value: call.level)
-                .accessibilityHidden(true)
+                ChetFace(profile: call.profile, size: 204, pose: pose, level: call.level)
+                    .frame(height: 224)
             }
             VStack(spacing: 12) {
                 if let error = call.error {
@@ -76,11 +76,7 @@ struct ChetCallView: View {
         }
         .padding(.horizontal, 22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            RadialGradient(colors: [face.tint.opacity(0.16), CompanionTheme.canvas],
-                           center: UnitPoint(x: 0.5, y: 0.4), startRadius: 10, endRadius: 410)
-                .ignoresSafeArea()
-        }
+        .background(CompanionTheme.canvas.ignoresSafeArea())
         .interactiveDismissDisabled()
         .onAppear { Task { await call.start() } }
         .onDisappear { call.stop() }

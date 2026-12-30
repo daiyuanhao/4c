@@ -19,6 +19,7 @@ struct ChetConversation: View {
     @State private var scrollRequest = 0
     @Environment(\.scenePhase) private var phase
     @FocusState private var composing: Bool
+    @State private var editingCoat = false
 
     private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -70,13 +71,26 @@ struct ChetConversation: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    ChetFace(profile: profile, size: 32)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(profile.name).font(.headline).lineLimit(1)
-                        if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                Button {
+                    composing = false
+                    editingCoat = true
+                } label: {
+                    HStack(spacing: 8) {
+                        ChetFace(profile: profile, size: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 5) {
+                                Text(profile.name).font(.headline).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
+                            }
+                            if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
                     }
-                }.accessibilityElement(children: .combine)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(L10n.t("chet.avatarColor"))
+                .accessibilityIdentifier("chet.appearance")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { composing = false; dial() } label: { Image(systemName: "phone") }
@@ -84,6 +98,7 @@ struct ChetConversation: View {
                     .accessibilityIdentifier("chet.call")
             }
         }
+        .sheet(isPresented: $editingCoat) { ChetCoatPicker(profile: profile) }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
