@@ -125,8 +125,11 @@ async function load(runtime: ListedModelRuntime, identity: string | null, refres
 export function useRuntimeModelListing(runtime: ModelRuntime | null) {
   const listed = runtime === "claude" ? null : runtime;
   const identity = useUIStore((s) => (s.isWebAdmin ? s.webIdentityKey : null));
-  const listing = useSyncExternalStore(subscribe, () =>
-    listed ? getListing(listed, identity) : runtime === "claude" ? presets : empty,
+  const initial = runtime === "claude" ? presets : empty;
+  const listing = useSyncExternalStore(
+    subscribe,
+    () => (listed ? getListing(listed, identity) : initial),
+    () => initial,
   );
   return { listed, listing, load: (refresh: boolean) => listed && load(listed, identity, refresh) };
 }
