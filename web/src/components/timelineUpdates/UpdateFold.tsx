@@ -6,6 +6,8 @@ import type { UpdateKind } from "../../utils/timelineUpdates";
 
 export type ToggleUpdate = (key: string, open: boolean) => void;
 
+export type ShowMoreUpdates = (groupId: string, nextCount: number) => void;
+
 export type UpdateSenderItem = string | { key: string; name: string; avatar?: ReactNode };
 
 type Head = { count: number; senders: readonly UpdateSenderItem[]; preview: string };
@@ -258,6 +260,63 @@ export function UpdateMember({
           </div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** Progressive reveal bar inside large expanded folds so hundreds of items never flood the stream at once. */
+export function UpdateFoldMore({
+  groupId,
+  hiddenCount,
+  stepCount,
+  nextVisibleCount,
+  totalCount,
+  onShowMore,
+}: {
+  groupId: string;
+  hiddenCount: number;
+  stepCount: number;
+  nextVisibleCount: number;
+  totalCount: number;
+  onShowMore?: ShowMoreUpdates;
+}) {
+  const { t } = useTranslation("chat");
+  const showAllAvailable = hiddenCount > stepCount;
+  const label = showAllAvailable
+    ? t("internalChatter.showEarlier", {
+        count: stepCount,
+        remaining: hiddenCount,
+        defaultValue: `Show ${stepCount} earlier (${hiddenCount} hidden)`,
+      })
+    : t("internalChatter.showEarlierRemaining", {
+        count: hiddenCount,
+        defaultValue: `Show ${hiddenCount} earlier`,
+      });
+  return (
+    <div
+      data-update-fold-more={groupId}
+      className="ml-3 flex min-h-8 min-w-0 items-center gap-2 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3"
+    >
+      <button
+        type="button"
+        data-update-fold-more-step={groupId}
+        disabled={!onShowMore}
+        onClick={() => onShowMore?.(groupId, nextVisibleCount)}
+        className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left text-[0.8125rem] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] motion-reduce:transition-none"
+      >
+        <span className="truncate tabular-nums">{label}</span>
+      </button>
+      {showAllAvailable ? (
+        <button
+          type="button"
+          data-update-fold-more-all={groupId}
+          disabled={!onShowMore}
+          onClick={() => onShowMore?.(groupId, totalCount)}
+          className="shrink-0 rounded-md px-2 py-1 text-[0.75rem] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] motion-reduce:transition-none"
+        >
+          {t("internalChatter.showAll", { defaultValue: "Show all" })}
+        </button>
+      ) : null}
     </div>
   );
 }

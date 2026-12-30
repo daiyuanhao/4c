@@ -448,4 +448,83 @@ describe("InternalChatterRow", () => {
       /:root\[data-ui-style="preview"\]\s+\[data-update-member\]\s+\.lcd-row\s+\.lcd-row-name\s*\{\s*color:\s*var\(--color-text-primary\);\s*\}/,
     );
   });
+
+  it("renders a progressive load-earlier bar for large expanded folds and triggers step/all callbacks", async () => {
+    const events: LedgerEvent[] = Array.from({ length: 50 }, (_, idx) => ({
+      id: `p${idx + 1}`,
+      kind: "chat.message",
+      ts: `2026-12-30T07:00:${String(idx % 60).padStart(2, "0")}Z`,
+      by: idx % 2 === 0 ? "helper-2" : "developer",
+      group_id: "g_local",
+      data: { to: [idx % 2 === 0 ? "developer" : "helper-2"], text: `step ${idx + 1}` },
+    }));
+    const onShowMore = vi.fn();
+    const choices = new Map<string, boolean>([["chatter:p1", true]]);
+
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={new Map()}
+              displayNameMap={new Map()}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+              onShowMore={onShowMore}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    const stepBtn = host.querySelector<HTMLButtonElement>(
+      '[data-update-fold-more-step="chatter:p1"]',
+    )!;
+    const allBtn = host.querySelector<HTMLButtonElement>(
+      '[data-update-fold-more-all="chatter:p1"]',
+    )!;
+    expect(stepBtn).not.toBeNull();
+    expect(allBtn).not.toBeNull();
+    expect(host.querySelectorAll("[data-update-member]")).toHaveLength(12);
+
+    await act(async () => stepBtn.click());
+    expect(onShowMore).toHaveBeenCalledWith("chatter:p1", 42);
+    await act(async () => allBtn.click());
+    expect(onShowMore).toHaveBeenCalledWith("chatter:p1", 50);
+
+    // 剩余条数不超过步长（8 <= 30）时，只保留单一步进按钮，不重复渲染 Show all
+    const almostDone = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices,
+      visibleCounts: new Map([["chatter:p1", 42]]),
+    });
+    await act(async () =>
+      root.render(
+        <>
+          {almostDone.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={new Map()}
+              displayNameMap={new Map()}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+              onShowMore={onShowMore}
+            />
+          ))}
+        </>,
+      ),
+    );
+    expect(host.querySelector('[data-update-fold-more-step="chatter:p1"]')).not.toBeNull();
+    expect(host.querySelector('[data-update-fold-more-all="chatter:p1"]')).toBeNull();
+  });
 });

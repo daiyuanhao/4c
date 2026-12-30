@@ -10,7 +10,7 @@ import type {
 } from "../../types";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 import { MessageBubble, type MessageBubbleProps } from "../MessageBubble";
-import type { ToggleUpdate } from "../timelineUpdates/UpdateFold";
+import type { ShowMoreUpdates, ToggleUpdate } from "../timelineUpdates/UpdateFold";
 import { InternalChatterRow } from "./InternalChatterRow";
 import { resolveMessageRowPaddingClass } from "./grouping";
 
@@ -52,6 +52,7 @@ type VirtualMessageRowProps = {
   onOpenTaskRef?: (ref: TaskMessageRef, event: LedgerEvent) => void;
   onOpenReplyTarget?: (replyToEventId: string) => void;
   onToggleUpdate: ToggleUpdate;
+  onShowMoreUpdates?: ShowMoreUpdates;
   measureElement: (node: Element | null) => void;
 };
 
@@ -72,13 +73,14 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
   onReply,
   onShowRecipients,
   onToggleUpdate,
+  onShowMoreUpdates,
   ...messageBubbleProps
 }: VirtualMessageRowProps) {
   const attachMeasuredRow = useCallback(
     (node: HTMLDivElement | null) => measureElement(node),
     [measureElement],
   );
-  const grouped = message._chatterGroup || message._chatterMember;
+  const grouped = message._chatterGroup || message._chatterMore || message._chatterMember;
   const visible = !grouped || message._chatterMember?.open;
   const bubble = visible ? (
     <MessageBubble
@@ -143,6 +145,7 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
           isDark={messageBubbleProps.isDark}
           taskById={messageBubbleProps.taskById}
           onToggle={onToggleUpdate}
+          onShowMore={onShowMoreUpdates}
         >
           {bubble}
         </InternalChatterRow>

@@ -5,7 +5,9 @@ import { ActorAvatar } from "../ActorAvatar";
 import { resolveSenderAvatarProps } from "../messageBubble/model";
 import {
   UpdateFoldHeader,
+  UpdateFoldMore,
   UpdateMember,
+  type ShowMoreUpdates,
   type ToggleUpdate,
   type UpdateSenderItem,
 } from "../timelineUpdates/UpdateFold";
@@ -106,6 +108,7 @@ export function InternalChatterRow({
   isDark,
   taskById,
   onToggle,
+  onShowMore,
   children,
 }: {
   message: ChatDisplayEvent;
@@ -116,6 +119,7 @@ export function InternalChatterRow({
   isDark: boolean;
   taskById: ReadonlyMap<string, Task>;
   onToggle: ToggleUpdate;
+  onShowMore?: ShowMoreUpdates;
   children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("chat");
@@ -160,6 +164,19 @@ export function InternalChatterRow({
           title={title}
         />
       </div>
+    );
+  }
+  const more = message._chatterMore;
+  if (more) {
+    return (
+      <UpdateFoldMore
+        groupId={more.groupId}
+        hiddenCount={more.hiddenCount}
+        stepCount={more.stepCount}
+        nextVisibleCount={more.nextVisibleCount}
+        totalCount={more.totalCount}
+        onShowMore={onShowMore}
+      />
     );
   }
   const member = message._chatterMember!;

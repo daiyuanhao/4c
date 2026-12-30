@@ -27,9 +27,23 @@ export interface InternalChatterGroupMeta {
   hasSharedGroup?: boolean;
 }
 
+/** Number of latest folded messages shown when expanding a large chatter group. */
+export const INITIAL_VISIBLE_FOLD_MEMBERS = 12;
+/** Incremental batch size when revealing earlier messages inside an expanded fold. */
+export const LOAD_MORE_FOLD_MEMBERS = 30;
+
+export interface InternalChatterMoreMeta {
+  groupId: string;
+  hiddenCount: number;
+  stepCount: number;
+  nextVisibleCount: number;
+  totalCount: number;
+}
+
 export type ChatDisplayEvent = LedgerEvent & {
   /** A header keeps its own row while expanded members keep their original event IDs. */
   _chatterGroup?: InternalChatterGroupMeta;
+  _chatterMore?: InternalChatterMoreMeta;
   _chatterMember?: { key: string; open: boolean; solo?: boolean; last?: boolean };
 };
 
@@ -380,6 +394,7 @@ export function collapseInternalAgentChatter(
   options: {
     enabled: boolean;
     choices?: ReadonlyMap<string, boolean>;
+    visibleCounts?: ReadonlyMap<string, number>;
     keepVisibleIds?: ReadonlySet<string>;
     deliveryById?: Readonly<Record<string, WebModelDeliveryStatus>>;
     localUserHandle?: string | null;
@@ -388,6 +403,7 @@ export function collapseInternalAgentChatter(
 ): ChatDisplayEvent[] {
   if (!options.enabled || !messages.length) return messages as ChatDisplayEvent[];
   const choices = options.choices ?? new Map<string, boolean>();
+  const visibleCounts = options.visibleCounts;
   const visible = options.keepVisibleIds;
   const viewer: ChatterViewerContext = {
     localUserHandle: options.localUserHandle,
@@ -430,7 +446,44 @@ export function collapseInternalAgentChatter(
         },
       ];
       if (open) {
-        for (let i = 0; i < events.length; i += 1) {
+        let startIndex = 0;
+        if (events.length > INITIAL_VISIBLE_FOLD_MEMBERS) {
+          const requestedCount = Math.max(
+            INITIAL_VISIBLE_FOLD_MEMBERS,
+            visibleCounts?.get(groupId) ?? INITIAL_VISIBLE_FOLD_MEMBERS,
+          );
+          let earliestPinned = events.length;
+          for (let i = 0; i < events.length; i += 1) {
+            const eventId = events[i].id!;
+            if (visible?.has(eventId) || choices.get(updateDetailKey(eventId)) === true) {
+              earliestPinned = i;
+              break;
+            }
+          }
+          const requiredCount = earliestPinned < events.length ? events.length - earliestPinned : 0;
+          const visibleCount = Math.min(events.length, Math.max(requestedCount, requiredCount));
+          startIndex = events.length - visibleCount;
+          if (startIndex > 0) {
+            const hiddenCount = startIndex;
+            const stepCount = Math.min(LOAD_MORE_FOLD_MEMBERS, hiddenCount);
+            rows.push({
+              id: `${groupId}:more`,
+              ts: events[startIndex - 1].ts ?? first.ts,
+              kind: "chat.message",
+              group_id: first.group_id,
+              by: first.by,
+              data: { text: "", to: group.recipients },
+              _chatterMore: {
+                groupId,
+                hiddenCount,
+                stepCount,
+                nextVisibleCount: visibleCount + stepCount,
+                totalCount: events.length,
+              },
+            });
+          }
+        }
+        for (let i = startIndex; i < events.length; i += 1) {
           const event = events[i];
           const key = updateDetailKey(event.id!);
           rows.push({

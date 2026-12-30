@@ -8,7 +8,7 @@ import {
   isAdjacentReply,
   shouldSuppressDirectRoute,
 } from "../virtualMessageListHelpers";
-import type { ToggleUpdate } from "../timelineUpdates/UpdateFold";
+import type { ShowMoreUpdates, ToggleUpdate } from "../timelineUpdates/UpdateFold";
 import { VirtualMessageRow } from "./VirtualMessageRow";
 import {
   computeMessageTurnDurations,
@@ -53,6 +53,7 @@ type MessageRowsProps = Pick<
   effectiveHighlightEventId?: string;
   onOpenReplyTarget: (eventId: string) => void;
   onToggleUpdate: ToggleUpdate;
+  onShowMoreUpdates?: ShowMoreUpdates;
   measureElement: (node: Element | null) => void;
 };
 
@@ -89,6 +90,7 @@ export function MessageRows({
   onOpenTaskRef,
   onOpenReplyTarget,
   onToggleUpdate,
+  onShowMoreUpdates,
   measureElement,
 }: MessageRowsProps) {
   const common = {
@@ -144,6 +146,7 @@ export function MessageRows({
         onReply={onReply}
         onShowRecipients={onShowRecipients}
         onToggleUpdate={onToggleUpdate}
+        onShowMoreUpdates={onShowMoreUpdates}
         measureElement={measureElement}
       />
     );

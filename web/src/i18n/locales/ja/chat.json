@@ -1396,7 +1396,10 @@
     "collapsedSharedGroup": "{{participants}} · グループ連携 {{count}} 件",
     "collapse": "内部連携 {{count}} 件を折りたたむ",
     "modeFolded": "内部連携を折りたたみ中",
-    "modeAll": "内部連携を折りたたむ"
+    "modeAll": "内部連携を折りたたむ",
+    "showEarlier": "さらに古い {{count}} 件を表示（残り {{remaining}} 件）",
+    "showEarlierRemaining": "古い {{count}} 件を表示",
+    "showAll": "すべて表示"
   },
   "crossGroupExpand": "全文を表示",
   "crossGroupCollapse": "折りたたむ",

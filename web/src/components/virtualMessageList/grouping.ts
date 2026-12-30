@@ -27,6 +27,8 @@ export function getMessageRowGrouping(
   if (
     previousMessage._chatterGroup ||
     message._chatterGroup ||
+    previousMessage._chatterMore ||
+    message._chatterMore ||
     previousMessage._chatterMember ||
     message._chatterMember
   ) {
@@ -68,6 +70,7 @@ export function shouldShowPreviewTimeDivider(
   if (
     !message ||
     message._chatterGroup ||
+    message._chatterMore ||
     message._chatterMember ||
     message.kind !== "chat.message" ||
     !message.ts
@@ -142,6 +145,7 @@ export function computeMessageTurnDurations(messages: readonly ChatDisplayEvent[
     if (
       !msg ||
       msg._chatterGroup ||
+      msg._chatterMore ||
       msg._chatterMember ||
       msg._streaming ||
       msg.kind !== "chat.message" ||
@@ -192,7 +196,7 @@ export function computeMessageTurnDurations(messages: readonly ChatDisplayEvent[
     let remaining = 8;
     for (let cursor = index - 1; cursor >= 0 && remaining > 0; cursor--) {
       const candidate = messages[cursor];
-      if (candidate?._chatterMember) continue;
+      if (candidate?._chatterMember || candidate?._chatterMore) continue;
       remaining--;
       if (!candidate || candidate._chatterGroup || candidate.kind !== "chat.message") continue;
       const candidateBy = String(candidate.by || "").trim();
@@ -225,7 +229,7 @@ export function resolveMessageRowPaddingClass(
   message: ChatDisplayEvent,
   compactSpacing?: boolean,
 ): string {
-  const grouped = Boolean(message._chatterGroup || message._chatterMember);
+  const grouped = Boolean(message._chatterGroup || message._chatterMore || message._chatterMember);
   if (!grouped) {
     return compactSpacing ? "pb-2" : "pb-4";
   }

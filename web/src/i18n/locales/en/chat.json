@@ -1396,7 +1396,10 @@
     "collapsedSharedGroup": "{{participants}} · {{count}} group updates",
     "collapse": "Collapse {{count}} internal updates",
     "modeFolded": "Internal chatter folded",
-    "modeAll": "Fold internal chatter"
+    "modeAll": "Fold internal chatter",
+    "showEarlier": "Show {{count}} earlier ({{remaining}} hidden)",
+    "showEarlierRemaining": "Show {{count}} earlier",
+    "showAll": "Show all"
   },
   "crossGroupExpand": "Show full message",
   "crossGroupCollapse": "Show less",

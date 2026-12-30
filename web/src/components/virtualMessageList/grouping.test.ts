@@ -337,5 +337,23 @@ describe("resolveMessageRowPaddingClass", () => {
     expect(resolveMessageRowPaddingClass(lastMemberExpanded[0], false)).toBe("!pb-0");
     expect(resolveMessageRowPaddingClass(lastMemberExpanded[1], false)).toBe("!pb-0");
     expect(resolveMessageRowPaddingClass(lastMemberExpanded[2], false)).toBe("!pb-4");
+
+    // 4. 超大折叠段的渐进加载行属于段内行：保持 !pb-0 且不插时间分隔线
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      ...message(
+        i % 2 === 0 ? "claude-1" : "ethanai-developer",
+        `2026-12-29T05:20:${String(i).padStart(2, "0")}Z`,
+        { to: [i % 2 === 0 ? "ethanai-developer" : "claude-1"], text: `m${i + 1}` },
+      ),
+      id: `big${i + 1}`,
+      group_id: "g_local",
+    }));
+    const expandedBig = collapseInternalAgentChatter(many, {
+      enabled: true,
+      choices: new Map([["chatter:big1", true]]),
+    });
+    expect(expandedBig[1]._chatterMore).toBeDefined();
+    expect(resolveMessageRowPaddingClass(expandedBig[1], false)).toBe("!pb-0");
+    expect(shouldShowPreviewTimeDivider(expandedBig[0], expandedBig[1])).toBe(false);
   });
 });

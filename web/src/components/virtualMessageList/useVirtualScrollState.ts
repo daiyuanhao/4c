@@ -39,7 +39,8 @@ export function useVirtualScrollState(
     (index: number) => {
       const message = messages[index];
       // A disclosure has a one-line height even if a previous visit cached its full bubble.
-      if (message._chatterGroup || message._chatterMember?.open === false) return 32;
+      if (message._chatterGroup || message._chatterMore || message._chatterMember?.open === false)
+        return 32;
       const messageKey = getStableMessageKey(message, index);
       const measuredHeight =
         getCachedMessageRowHeight(viewKey, messageKey) ??

@@ -163,7 +163,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   const captureScrollSnapshotRef = useRef<() => ChatScrollSnapshot | null>(() => null);
   const remeasureRafRef = useRef<number | null>(null);
   const contentWidthRef = useRef<number | null>(null);
-  const { choices, setOpen } = useUpdateDisclosure(() => {
+  const { choices, setOpen, visibleCounts, showMore } = useUpdateDisclosure(() => {
     if (!checkIsAtBottom()) return;
     setAtBottom(true);
     setFollowMode("follow");
@@ -198,6 +198,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       collapseInternalAgentChatter(messages, {
         enabled: collapseInternalChatter,
         choices,
+        visibleCounts,
         deliveryById: webModelDeliveryStatusByEventId,
         keepVisibleIds,
         localUserHandle,
@@ -206,6 +207,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     [
       collapseInternalChatter,
       choices,
+      visibleCounts,
       directMemberId,
       keepVisibleIds,
       localUserHandle,
@@ -276,7 +278,11 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         if (height === 0) return getEstimatedSize(index);
         // The compact preview and its nested body must not replace the full message's
         // cached height used by filters and direct links.
-        if (displayMessages[index]._chatterMember || displayMessages[index]._chatterGroup)
+        if (
+          displayMessages[index]._chatterMember ||
+          displayMessages[index]._chatterMore ||
+          displayMessages[index]._chatterGroup
+        )
           return height;
         const stableKey = getStableMessageKey(displayMessages[index], index);
         cacheMessageRowHeight(resetKey, stableKey, height);
@@ -1086,6 +1092,24 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       cancelPendingReplyFollow,
       detachForPendingReply,
       setOpen,
+      shouldVirtualize,
+      scrollToVirtualOffset,
+    ],
+  );
+
+  const showMoreUpdates = useCallback(
+    (foldGroupId: string, nextCount: number) => {
+      cancelPendingBottomScroll();
+      cancelPendingReplyFollow();
+      detachForPendingReply();
+      if (shouldVirtualize && parentRef.current) scrollToVirtualOffset(parentRef.current.scrollTop);
+      showMore(foldGroupId, nextCount);
+    },
+    [
+      cancelPendingBottomScroll,
+      cancelPendingReplyFollow,
+      detachForPendingReply,
+      showMore,
       shouldVirtualize,
       scrollToVirtualOffset,
     ],
@@ -2001,6 +2025,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
               onOpenTaskRef={onOpenTaskRef}
               onOpenReplyTarget={handleOpenReplyTarget}
               onToggleUpdate={toggleUpdate}
+              onShowMoreUpdates={showMoreUpdates}
               measureElement={measureElement}
             />
             {liveTurnFooter ? (

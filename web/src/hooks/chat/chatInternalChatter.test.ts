@@ -855,4 +855,65 @@ describe("chatInternalChatter", () => {
       }),
     ).toBe(false);
   });
+
+  it("progressively reveals large expanded folds (latest 12 first, +30 per step) and auto-expands for jump targets", () => {
+    const events = Array.from({ length: 50 }, (_, idx) =>
+      msg(`m${idx + 1}`, idx % 2 === 0 ? "helper-2" : "developer", [
+        idx % 2 === 0 ? "developer" : "helper-2",
+      ]),
+    );
+    const choices = new Map<string, boolean>([["chatter:m1", true]]);
+
+    // 1. 首次展开：1 个聚合头 + 1 条渐进加载行 + 最新 12 条（m39..m50）
+    const initial = collapseInternalAgentChatter(events, { enabled: true, choices });
+    expect(initial).toHaveLength(14);
+    expect(initial[0]._chatterGroup?.groupId).toBe("chatter:m1");
+    expect(initial[1]._chatterMore).toEqual({
+      groupId: "chatter:m1",
+      hiddenCount: 38,
+      stepCount: 30,
+      nextVisibleCount: 42,
+      totalCount: 50,
+    });
+    expect(initial[2].id).toBe("m39");
+    expect(initial[initial.length - 1].id).toBe("m50");
+    expect(initial[initial.length - 1]._chatterMember?.last).toBe(true);
+    expect(initial[2]._chatterMember?.last).toBeUndefined();
+
+    // 2. 点击加载更早 30 条 -> 显示 42 条（m9..m50），剩余 8 条
+    const afterStep = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices,
+      visibleCounts: new Map([["chatter:m1", 42]]),
+    });
+    expect(afterStep).toHaveLength(44);
+    expect(afterStep[1]._chatterMore).toEqual({
+      groupId: "chatter:m1",
+      hiddenCount: 8,
+      stepCount: 8,
+      nextVisibleCount: 50,
+      totalCount: 50,
+    });
+    expect(afterStep[2].id).toBe("m9");
+
+    // 3. 全部展开 -> 不再出现 _chatterMore 行
+    const allVisible = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices,
+      visibleCounts: new Map([["chatter:m1", 50]]),
+    });
+    expect(allVisible).toHaveLength(51);
+    expect(allVisible.some((row) => row._chatterMore)).toBe(false);
+    expect(allVisible[1].id).toBe("m1");
+
+    // 4. 跳转目标 m5 落在未展开区间时，自动扩窗纳入 m5..m50 且展开 m5
+    const jumped = collapseInternalAgentChatter(events, {
+      enabled: true,
+      keepVisibleIds: new Set(["m5"]),
+    });
+    expect(jumped[0]._chatterGroup?.open).toBe(true);
+    expect(jumped[1]._chatterMore?.hiddenCount).toBe(4);
+    expect(jumped[2].id).toBe("m5");
+    expect(jumped[2]._chatterMember?.open).toBe(true);
+  });
 });
