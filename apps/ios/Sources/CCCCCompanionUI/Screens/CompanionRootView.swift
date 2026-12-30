@@ -280,6 +280,7 @@ public struct CompanionRootView: View {
             await updateChecker.checkIfNeeded()
         }
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase != .active { store.flushDrafts() }
             switch newPhase {
             case .active:
                 appearance.refreshForForeground()
@@ -318,7 +319,9 @@ public struct CompanionRootView: View {
 
     /// 工作台给胶囊或键盘让出的高度，取较大的一个。
     private var workspaceBottomPadding: CGFloat {
-        max(isWide ? 0 : capsuleClearance, keyboard.height)
+        // The offscreen WebKit workspace need not reflow for the native chat keyboard.
+        let overlap = isWide || page == .workspace ? keyboard.height : 0
+        return max(isWide ? 0 : capsuleClearance, overlap)
     }
 
     /// iPhone：工作台与待处理左右相邻，由底部胶囊切换，两页都保活。iPad：待处理在左，工作台在右。

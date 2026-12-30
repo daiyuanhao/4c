@@ -702,6 +702,34 @@ struct CoreEngineTests {
         #expect(webSnapshots.load(hostId: otherHost.hostId, scheme: .dark) != nil)
     }
 
+    @Test("Typing coalesces draft writes; leaving flushes and sending cancels any pending draft")
+    @MainActor
+    func typedDrafts() async throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let store = CompanionStore(
+            adapter: CompositeClientAdapter(liveAdapter: StubMultiHostAdapter(), previewAdapter: PreviewClientAdapter()),
+            hostStore: HostStore(directoryURL: temp),
+            identityStore: DeviceIdentityStore(secretStore: InMemorySecretStore()),
+            offlineQueue: OfflineActionQueue(directoryURL: temp),
+            snapshotDirectoryURL: temp, seedDemoIfEmpty: true
+        )
+        await store.bootstrap()
+        let disk = CompanionPreferencesStore(directoryURL: temp)
+        for i in 1...200 { store.editDraft("输入 \(i)", for: "h::chat") }
+        #expect(store.draft(for: "h::chat") == "输入 200")
+        #expect(disk.loadDrafts().isEmpty)
+        store.editDraft("未发送", for: "h::reply")
+        store.flushDrafts()
+        #expect(disk.loadDrafts() == ["h::chat": "输入 200", "h::reply": "未发送"])
+        store.editDraft("即将发送", for: "h::chat")
+        store.clearDraft(for: "h::chat")
+        store.editDraft(" \n  ", for: "h::reply")
+        store.editDraft("最后一条", for: "h::other")
+        try await Task.sleep(for: .milliseconds(550))
+        #expect(disk.loadDrafts() == ["h::other": "最后一条"])
+    }
+
     @Test("Drafts persist across store reloads, clear on reply, and CompanionDeepLink round-trips widget items")
     @MainActor
     func draftsPersistenceAndWidgetDeepLink() async throws {

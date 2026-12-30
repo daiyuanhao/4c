@@ -1,5 +1,6 @@
 #if os(iOS)
 import CCCCCompanionCore
+import Combine
 import Foundation
 import WebKit
 
@@ -23,8 +24,7 @@ private final class ChetNetworkPolicy: NSObject, URLSessionTaskDelegate {
 }
 
 /// Chet requires the workspace's administrator login. Pairing alone never grants it.
-@MainActor
-final class ChetClient {
+final class ChetClient: ObservableObject, Sendable {
     let endpoint: ChetEndpoint
     private let session: URLSession
 
@@ -41,7 +41,8 @@ final class ChetClient {
 
     deinit { session.invalidateAndCancel() }
 
-    private func request(_ path: String, query: [URLQueryItem] = [], socket: Bool = false) async throws -> URLRequest {
+    // Only WebKit's cookie store needs the UI actor. Decode history and status off it.
+    @MainActor private func request(_ path: String, query: [URLQueryItem] = [], socket: Bool = false) async throws -> URLRequest {
         guard let url = endpoint.url(path: path, query: query, socket: socket) else { throw ChetProblem.invalid }
         var request = URLRequest(url: url)
         request.setValue(endpoint.origin, forHTTPHeaderField: "Origin")
@@ -96,6 +97,12 @@ final class ChetClient {
         case 409: throw ChetProblem.busy
         default: throw ChetProblem.unavailable
         }
+    }
+
+    func supportsCodexVoice() async -> Bool {
+        guard let host = ChetAddress(hostID: endpoint.hostID, chetID: nil),
+              let active = try? await perform(host.calls + "/active") else { return false }
+        return host.supportsCodexVoice(active)
     }
 
     func profiles() async throws -> [ChetProfile] {

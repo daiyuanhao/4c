@@ -60,7 +60,7 @@ struct ChetHome: View {
 
 private struct ChetDirectory<Header: View>: View {
     @Environment(\.locale) private var locale
-    @State private var client: ChetClient
+    @StateObject private var client: ChetClient
     @State private var profiles: [ChetProfile] = []
     @State private var previews: [ChetAddress: ChetLine] = [:]
     @State private var selected: ChetProfile?
@@ -70,6 +70,7 @@ private struct ChetDirectory<Header: View>: View {
     @State private var editingCoat: ChetProfile?
     @FocusState private var searching: Bool
     @State private var call: ChetCall?
+    @State private var voiceAvailable = false
     @State private var refreshID = UUID()
     @Binding var query: String
     @Binding var inConversation: Bool
@@ -81,7 +82,8 @@ private struct ChetDirectory<Header: View>: View {
     init(endpoint: ChetEndpoint, query: Binding<String>, inConversation: Binding<Bool>,
          openWorkspace: @escaping () -> Void, openGroup: @escaping (ChetAddress, String) -> Void,
          @ViewBuilder header: () -> Header) {
-        _client = State(initialValue: ChetClient(endpoint: endpoint))
+        // Create the ephemeral session once for this host, not on each parent refresh.
+        _client = StateObject(wrappedValue: ChetClient(endpoint: endpoint))
         _query = query
         _inConversation = inConversation
         self.openWorkspace = openWorkspace
@@ -98,6 +100,8 @@ private struct ChetDirectory<Header: View>: View {
     }
 
     var body: some View {
+        // Read the capability here so rows already mounted by LazyVStack also update.
+        let canCall = voiceAvailable && problem == nil
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -124,15 +128,17 @@ private struct ChetDirectory<Header: View>: View {
                                         editingCoat = profile
                                     }
                                 }
-                                Button { dial(profile) } label: {
-                                    Image(systemName: "phone")
-                                        .font(.system(size: 17, weight: .medium))
-                                        .foregroundStyle(CompanionTheme.inkSecondary)
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Circle())
+                                if canCall {
+                                    Button { dial(profile) } label: {
+                                        Image(systemName: "phone")
+                                            .font(.system(size: 17, weight: .medium))
+                                            .foregroundStyle(CompanionTheme.inkSecondary)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Circle())
+                                    }
+                                    .accessibilityLabel(L10n.f("chet.call", profile.name))
+                                    .accessibilityIdentifier("chet.dial." + (profile.id.chetID ?? "default"))
                                 }
-                                .accessibilityLabel(L10n.f("chet.call", profile.name))
-                                .accessibilityIdentifier("chet.dial." + (profile.id.chetID ?? "default"))
                             }
                             .padding(.leading, 20).padding(.trailing, 9)
                         }
@@ -140,7 +146,10 @@ private struct ChetDirectory<Header: View>: View {
                     .padding(.bottom, 16)
                 }
                 .scrollDismissesKeyboard(.immediately)
-                .refreshable { await load() }
+                .refreshable {
+                    await load()
+                    await checkVoice()
+                }
                 .overlay {
                     if loading && profiles.isEmpty {
                         ProgressView()
@@ -178,7 +187,7 @@ private struct ChetDirectory<Header: View>: View {
             .background(CompanionTheme.canvas)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $selected) { profile in
-                ChetConversation(client: client, profile: profile, dial: { dial(profile) },
+                ChetConversation(client: client, profile: profile, dial: canCall ? { dial(profile) } : nil,
                                  openGroup: { openGroup(profile.id, $0) })
                     .id(profile.id)
             }
@@ -191,6 +200,8 @@ private struct ChetDirectory<Header: View>: View {
             }
         }
         .task(id: refreshID) { await load() }
+        // One host-wide check per refresh/foreground, never one per visible contact.
+        .task(id: scenePhase == .active && problem == nil ? refreshID : nil) { await checkVoice() }
         .onAppear { inConversation = selected != nil }
         .onChange(of: selected) {
             inConversation = selected != nil
@@ -218,7 +229,7 @@ private struct ChetDirectory<Header: View>: View {
                             .lineLimit(1).layoutPriority(-1)
                     }
                 }
-                Text(line?.text.replacingOccurrences(of: "\n", with: " ") ??
+                Text(line.map { String($0.text.prefix(180)).replacingOccurrences(of: "\n", with: " ") } ??
                      (profile.runtime.isEmpty ? L10n.t("chet.start") : profile.runtime))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -230,9 +241,18 @@ private struct ChetDirectory<Header: View>: View {
     }
 
     private func dial(_ profile: ChetProfile) {
-        guard call == nil else { return }
+        guard voiceAvailable, call == nil else { return }
         searching = false
         call = ChetCall(profile: profile, client: client)
+    }
+
+    private func checkVoice() async {
+        guard !Task.isCancelled else { return }
+        voiceAvailable = false
+        guard scenePhase == .active, problem == nil else { return }
+        let available = await client.supportsCodexVoice()
+        guard !Task.isCancelled, scenePhase == .active, problem == nil else { return }
+        voiceAvailable = available
     }
 
     private func load() async {

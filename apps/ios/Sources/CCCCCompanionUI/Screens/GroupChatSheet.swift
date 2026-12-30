@@ -15,7 +15,7 @@ public struct GroupChatSheet: View {
     let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
-    @State private var messageText: String
+    @State private var draft: ComposerDraft
     @State private var dictationPrefix: String = ""
     @State private var selectedRecipient: String
     @State private var isSending: Bool = false
@@ -28,7 +28,7 @@ public struct GroupChatSheet: View {
         self.store = store
         self.onClose = onClose
         let draftKey = CompanionStore.groupChatDraftKey(hostId: group.hostId, groupId: group.groupId)
-        self._messageText = State(initialValue: store.draft(for: draftKey))
+        self._draft = State(initialValue: ComposerDraft(store.draft(for: draftKey)))
         self._selectedRecipient = State(
             initialValue: store.lastRecipient(forHostId: group.hostId, groupId: group.groupId)
         )
@@ -141,9 +141,6 @@ public struct GroupChatSheet: View {
                     .disabled(isLoading)
                     .accessibilityLabel(L10n.t("chat.refresh_a11y"))
                 }
-            }
-            .onChange(of: messageText) { _, newValue in
-                store.saveDraft(newValue, for: draftKey)
             }
             .onChange(of: selectedRecipient) { _, newValue in
                 store.saveLastRecipient(newValue, forHostId: group.hostId, groupId: group.groupId)
@@ -359,12 +356,12 @@ public struct GroupChatSheet: View {
                 Button {
                     CompanionHaptics.lightImpact()
                     if !dictation.isRecording {
-                        dictationPrefix = messageText
+                        dictationPrefix = draft.value
                     }
                     Task {
                         let base = dictationPrefix
                         await dictation.toggleRecording { text in
-                            messageText = Self.mergeDictation(prefix: base, spoken: text)
+                            draft.value = Self.mergeDictation(prefix: base, spoken: text)
                         }
                     }
                 } label: {
@@ -392,10 +389,9 @@ public struct GroupChatSheet: View {
                         : L10n.t("detail.dictate_start_a11y")
                 )
 
-                TextField(
-                    L10n.f("chat.message_placeholder", selectedRecipient),
-                    text: $messageText,
-                    axis: .vertical
+                SavedDraftField(
+                    title: L10n.f("chat.message_placeholder", selectedRecipient),
+                    draft: draft, store: store, key: draftKey
                 )
                 .lineLimit(1...4)
                 .font(.subheadline)
@@ -429,13 +425,13 @@ public struct GroupChatSheet: View {
                     .background(
                         Circle()
                             .fill(
-                                normalizedTextOrNil == nil || isSending
+                                !draft.canSend || isSending
                                     ? CompanionTheme.inkTertiary.opacity(0.35)
                                     : CompanionTheme.accentCharcoal
                             )
                     )
                 }
-                .disabled(normalizedTextOrNil == nil || isSending)
+                .disabled(!draft.canSend || isSending)
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel(L10n.t("chat.send_a11y"))
             }
@@ -446,7 +442,7 @@ public struct GroupChatSheet: View {
     }
 
     private var normalizedTextOrNil: String? {
-        let trimmed = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = draft.trimmed
         return trimmed.isEmpty ? nil : trimmed
     }
 
@@ -465,8 +461,12 @@ public struct GroupChatSheet: View {
                 text: text
             )
             if accepted {
-                messageText = ""
-                dictationPrefix = ""
+                if draft.trimmed == text {
+                    draft.value = ""
+                    dictationPrefix = ""
+                } else {
+                    store.editDraft(draft.value, for: draftKey)
+                }
             } else {
                 suppressNextAutoRefresh = false
             }

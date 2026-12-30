@@ -41,9 +41,7 @@ final class ChetCall: Identifiable {
             let active = try await client.perform(address.calls + "/active")
             guard address.accepts(active) else { throw ChetProblem.update }
             guard active["call"] == .null else { throw ChetProblem.busy }
-            guard active["readiness"]?["realtime_credentials_available"]?.boolValue != false else {
-                throw ChetProblem.voice
-            }
+            guard address.supportsCodexVoice(active) else { throw ChetProblem.voice }
             guard !ended else { return }
             guard await AVAudioApplication.requestRecordPermission() else { throw ChetProblem.microphone }
             guard !ended else { return }

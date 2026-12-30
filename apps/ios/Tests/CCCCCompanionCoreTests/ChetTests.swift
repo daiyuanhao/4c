@@ -4,6 +4,68 @@ import Testing
 
 @Suite("Native Chet")
 struct ChetTests {
+    @Test("Sending appears immediately, retries reuse the ID and a late reply cannot erase a newer send")
+    func outbox() throws {
+        var box = ChetOutbox()
+        #expect(box.begin("  \n ") == nil)
+        let started = box.begin("  hello ")
+        let first = try #require(started)
+        #expect(box.items.map(\.line.text) == ["hello"])
+        #expect(box.begin("ignored") == nil)
+        let failed = box.finish(first.id, accepted: false)
+        #expect(failed)
+        let retried = box.retry(first.id)
+        let retry = try #require(retried)
+        #expect(retry.id == first.id && retry.line == first.line)
+        #expect(box.items.count == 1)
+        box.reconcile([ChetLine(id: "other", outgoing: true, text: "hello", date: nil)])
+        #expect(box.sending == first.id)
+        box.reconcile([first.line])
+        #expect(box.sending == nil && box.items.isEmpty)
+        let next = box.begin("next")
+        let second = try #require(next)
+        let lateFailure = box.finish(first.id, accepted: false)
+        #expect(!lateFailure)
+        #expect(box.sending == second.id)
+        let confirmed = box.finish(second.id, accepted: true)
+        #expect(confirmed)
+        #expect(box.retry(second.id) == nil && box.items.isEmpty)
+    }
+
+    @Test("Codex voice needs positive host readiness, and cannot borrow a different provider or Chet")
+    func voiceAvailability() throws {
+        let main = try #require(ChetAddress(hostID: "mac", chetID: nil))
+        let ops = try #require(ChetAddress(hostID: "mac", chetID: "ops"))
+        let yes: JSONValue = .object(["realtime_credentials_available": .bool(true)])
+        let no: JSONValue = .object(["realtime_credentials_available": .bool(false)])
+        func provider(_ name: String, enabled: Bool) -> JSONValue {
+            .object(["id": .string(name), "credentials_available": .bool(enabled)])
+        }
+        let ready: JSONValue = .array([provider("codex", enabled: true)])
+        #expect(!main.supportsCodexVoice(.object([:])))
+        #expect(!main.supportsCodexVoice(.object(["readiness": no, "providers": ready])))
+        #expect(!main.supportsCodexVoice(.object(["providers": ready])))
+        #expect(!main.supportsCodexVoice(.object(["readiness": yes, "providers": .array([])])))
+        #expect(!main.supportsCodexVoice(.object(["readiness": yes, "providers": .array([
+            provider("grok", enabled: true), provider("codex", enabled: false)
+        ])])))
+        #expect(main.supportsCodexVoice(.object(["readiness": yes])))
+        #expect(main.supportsCodexVoice(.object(["readiness": yes, "providers": ready])))
+        let named: JSONValue = .object(["chet_id": .string("ops"), "readiness": yes, "providers": ready])
+        #expect(ops.supportsCodexVoice(named))
+        #expect(!main.supportsCodexVoice(named))
+        #expect(!ops.supportsCodexVoice(.object(["readiness": yes])))
+    }
+
+    @Test("Conversation times accept fractional seconds and UTC offsets")
+    func conversationDates() throws {
+        let whole = try #require(ISO8601DateParser.parse("2026-12-01T01:02:03Z"))
+        let fraction = try #require(ISO8601DateParser.parse("2026-12-01T09:02:03.123456+08:00"))
+        #expect(abs(fraction.timeIntervalSince(whole) - 0.123456) < 0.001)
+        #expect(ISO8601DateParser.parse(ISO8601DateParser.format(whole)) == whole)
+        #expect(ISO8601DateParser.parse("not a timestamp") == nil)
+    }
+
     private func endpoint(_ url: String) throws -> ChetEndpoint {
         let host = HostRecord(hostId: "local", displayName: "Test", baseURL: try #require(URL(string: url)),
                               hostPublicKey: "", deviceId: "test", deviceName: "Test", scopes: [])

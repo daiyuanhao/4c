@@ -5,14 +5,13 @@ import SwiftUI
 struct ChetConversation: View {
     let client: ChetClient
     let profile: ChetProfile
-    let dial: () -> Void
+    let dial: (() -> Void)?
     let openGroup: (String) -> Void
     @State private var lines: [ChetLine] = []
     @State private var briefings: [ChetBriefing] = []
     @State private var requestedGroup: String?
-    @State private var draft = ""
-    @State private var pending: (id: UUID, text: String)?
-    @State private var sending = false
+    @State private var draft = ComposerDraft()
+    @State private var outbox = ChetOutbox()
     @State private var issue: ChetProblem?
     @State private var status = ""
     @State private var loading = true
@@ -24,8 +23,6 @@ struct ChetConversation: View {
     @FocusState private var composing: Bool
     @State private var editingCoat = false
 
-    private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     var body: some View {
         VStack(spacing: 0) {
             timeline
@@ -33,42 +30,22 @@ struct ChetConversation: View {
                 HStack {
                     Text(issue.localizedDescription)
                     Spacer()
-                    Button(L10n.t(issue == .stopped ? "chet.resume" : "chet.retry")) {
-                        Task {
-                            if issue == .stopped {
-                                do {
-                                    try await client.perform(profile.id.prefix + "/chet/start", method: "POST", body: .object([:]))
-                                    self.issue = nil
-                                } catch { self.issue = (error as? ChetProblem) ?? .connection }
-                            } else if pending != nil { send() }
-                            else { await refresh() }
+                    if issue == .stopped || outbox.items.isEmpty {
+                        Button(L10n.t(issue == .stopped ? "chet.resume" : "chet.retry")) {
+                            Task {
+                                if issue == .stopped {
+                                    do {
+                                        try await client.perform(profile.id.prefix + "/chet/start", method: "POST", body: .object([:]))
+                                        self.issue = nil
+                                    } catch { self.issue = (error as? ChetProblem) ?? .connection }
+                                } else { await refresh() }
+                            }
                         }
                     }
                 }.font(.footnote).padding(.horizontal).padding(.top, 6)
             }
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField(L10n.t("chet.input"), text: $draft, axis: .vertical)
-                    .lineLimit(1...6).focused($composing)
-                    .accessibilityIdentifier("chet.input")
-                    .padding(.leading, 16).padding(.vertical, 10)
-                if text.isEmpty && !sending {
-                    Button { composing = false; dial() } label: {
-                        Image(systemName: "waveform").font(.body.weight(.semibold))
-                            .frame(width: 40, height: 40).background(.secondary.opacity(0.12), in: Circle())
-                    }.accessibilityLabel(L10n.f("chet.call", profile.name))
-                } else {
-                    Button(action: send) {
-                        Group {
-                            if sending { ProgressView().tint(CompanionTheme.inkInverse) }
-                            else { Image(systemName: "arrow.up").font(.body.bold()) }
-                        }.frame(width: 40, height: 40).foregroundStyle(CompanionTheme.inkInverse).background(CompanionTheme.inkPrimary, in: Circle())
-                    }.accessibilityLabel(L10n.t("chet.send")).disabled(sending)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(4)
-            .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 24))
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            ChetComposer(draft: draft, composing: $composing, sending: outbox.sending != nil,
+                         name: profile.name, dial: dial, send: send)
         }
         .background(CompanionTheme.canvas)
         .navigationBarTitleDisplayMode(.inline)
@@ -95,10 +72,12 @@ struct ChetConversation: View {
                 .accessibilityHint(L10n.t("chet.avatarColor"))
                 .accessibilityIdentifier("chet.appearance")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { composing = false; dial() } label: { Image(systemName: "phone") }
-                    .accessibilityLabel(L10n.f("chet.call", profile.name))
-                    .accessibilityIdentifier("chet.call")
+            if let dial {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { composing = false; dial() } label: { Image(systemName: "phone") }
+                        .accessibilityLabel(L10n.f("chet.call", profile.name))
+                        .accessibilityIdentifier("chet.call")
+                }
             }
         }
         .sheet(isPresented: $editingCoat) { ChetCoatPicker(profile: profile) }
@@ -151,9 +130,25 @@ struct ChetConversation: View {
                             message(line).id(entry.id)
                         case .briefing(let report):
                             ChetBriefingCard(report: report) { group in
-                                if text.isEmpty && pending == nil { openGroup(group) }
+                                if draft.trimmed.isEmpty && outbox.items.isEmpty { openGroup(group) }
                                 else { requestedGroup = group }
                             }.id(entry.id)
+                        }
+                    }
+                    ForEach(outbox.items) { item in
+                        VStack(alignment: .trailing, spacing: 4) {
+                            message(item.line)
+                            if outbox.sending == item.id {
+                                HStack(spacing: 5) {
+                                    ProgressView().controlSize(.mini)
+                                    Text(L10n.t("chet.sending"))
+                                }.font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Button(L10n.t("chet.retry"), systemImage: "arrow.clockwise") {
+                                    if let retry = outbox.retry(item.id) { deliver(retry) }
+                                }
+                                .font(.caption).disabled(outbox.sending != nil)
+                            }
                         }
                     }
                     Color.clear.frame(height: 1).id("tail")
@@ -164,13 +159,15 @@ struct ChetConversation: View {
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .overlay {
-                if loading && entries.isEmpty { ProgressView() }
-                else if entries.isEmpty && issue == nil {
+                if loading && entries.isEmpty && outbox.items.isEmpty { ProgressView() }
+                else if entries.isEmpty && issue == nil && outbox.items.isEmpty {
                     VStack(spacing: 16) {
                         ChetFace(profile: profile, size: 74)
                         Text(profile.name).font(.title2.bold())
-                        Button(L10n.f("chet.call", profile.name), systemImage: "phone.fill", action: dial)
-                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        if let dial {
+                            Button(L10n.f("chet.call", profile.name), systemImage: "phone.fill", action: dial)
+                                .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        }
                     }
                 }
             }
@@ -205,25 +202,27 @@ struct ChetConversation: View {
     }
 
     private func refresh() async {
-        defer { if !Task.isCancelled { loading = false } }
+        defer { if !Task.isCancelled && loading { loading = false } }
         do {
             let page = try await client.history(profile.id)
             try Task.checkCancellation()
-            if lines.isEmpty { lines = page.lines; before = page.before }
-            else {
+            if lines.isEmpty {
+                if !page.lines.isEmpty { lines = page.lines }
+                if before != page.before { before = page.before }
+            } else {
                 let known = Set(lines.map(\.id))
-                lines.append(contentsOf: page.lines.filter { !known.contains($0.id) })
+                let fresh = page.lines.filter { !known.contains($0.id) }
+                if !fresh.isEmpty { lines.append(contentsOf: fresh) }
             }
-            if let pending, lines.contains(where: { $0.id == pending.id.uuidString.lowercased() }) {
-                if text == pending.text { draft = "" }
-                self.pending = nil
-            }
+            if !outbox.items.isEmpty { outbox.reconcile(page.lines) }
             let state = try await client.perform(profile.id.prefix + "/chet/status")
             try Task.checkCancellation()
             let working = ["working", "preparing", "queued"].contains { !(state[$0]?.arrayValue ?? []).isEmpty }
             let stopped = state["manually_stopped"]?.boolValue == true
-            status = L10n.t(stopped ? "chet.stopped" : working ? "chet.working" : "chet.ready")
-            if pending == nil { issue = stopped ? .stopped : nil }
+            let newStatus = L10n.t(stopped ? "chet.stopped" : working ? "chet.working" : "chet.ready")
+            if status != newStatus { status = newStatus }
+            let newIssue: ChetProblem? = stopped ? .stopped : nil
+            if outbox.items.isEmpty && issue != newIssue { issue = newIssue }
         } catch {
             if !Task.isCancelled {
                 issue = (error as? ChetProblem) ?? .connection
@@ -233,25 +232,61 @@ struct ChetConversation: View {
     }
 
     private func send() {
-        guard !text.isEmpty, !sending else { return }
-        let id = pending.flatMap { $0.text == text ? $0.id : nil } ?? UUID()
-        let outgoing = text
-        pending = (id, outgoing)
-        sending = true
+        guard let item = outbox.begin(draft.value) else { return }
+        draft.value = ""
+        scrollRequest += 1
+        deliver(item)
+    }
+
+    private func deliver(_ item: ChetOutbox.Item) {
+        issue = nil
         Task {
-            defer { sending = false }
             do {
-                try await client.send(outgoing, id: id, to: profile.id)
-                if text == outgoing { draft = "" }
-                pending = nil
-                issue = nil
-                if !lines.contains(where: { $0.id == id.uuidString.lowercased() }) {
-                    lines.append(ChetLine(id: id.uuidString.lowercased(), outgoing: true, text: outgoing, date: Date()))
-                }
-                scrollRequest += 1
+                try await client.send(item.line.text, id: item.id, to: profile.id)
+                guard outbox.finish(item.id, accepted: true) else { return }
+                if !lines.contains(where: { $0.id == item.line.id }) { lines.append(item.line) }
                 await refresh()
-            } catch { issue = (error as? ChetProblem) ?? .connection }
+            } catch {
+                guard outbox.finish(item.id, accepted: false) else { return }
+                issue = (error as? ChetProblem) ?? .connection
+            }
         }
+    }
+}
+
+private struct ChetComposer: View {
+    @Bindable var draft: ComposerDraft
+    let composing: FocusState<Bool>.Binding
+    let sending: Bool
+    let name: String
+    let dial: (() -> Void)?
+    let send: () -> Void
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            TextField(L10n.t("chet.input"), text: $draft.value, axis: .vertical)
+                .lineLimit(1...6).focused(composing)
+                .accessibilityIdentifier("chet.input")
+                .padding(.leading, 16).padding(.vertical, 10)
+            if sending || draft.canSend {
+                Button(action: send) {
+                    Group {
+                        if sending { ProgressView().tint(CompanionTheme.inkInverse) }
+                        else { Image(systemName: "arrow.up").font(.body.bold()) }
+                    }.frame(width: 40, height: 40).foregroundStyle(CompanionTheme.inkInverse)
+                        .background(CompanionTheme.inkPrimary, in: Circle())
+                }.accessibilityLabel(L10n.t("chet.send")).disabled(sending)
+            } else if let dial {
+                Button { composing.wrappedValue = false; dial() } label: {
+                    Image(systemName: "waveform").font(.body.weight(.semibold))
+                        .frame(width: 40, height: 40).background(.secondary.opacity(0.12), in: Circle())
+                }.accessibilityLabel(L10n.f("chet.call", name))
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(4)
+        .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 24))
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 }
 #endif

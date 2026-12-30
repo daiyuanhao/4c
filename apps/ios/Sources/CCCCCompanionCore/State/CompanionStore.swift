@@ -94,6 +94,10 @@ public final class CompanionStore {
     public private(set) var dismissingItemIds: Set<String> = []
     // 按条目 ID 自动持久化的未发送回复草稿（防切页/误下滑丢失）
     public private(set) var draftsByItemId: [String: String] = [:]
+    @ObservationIgnored private var pendingDrafts: [String: String] = [:]
+    @ObservationIgnored private var draftSave: Task<Void, Never>?
+    @ObservationIgnored private var liveRefresh: Task<Void, Never>?
+    @ObservationIgnored private var liveRefreshPending = false
     // 按群记住上次选中的收件人
     @ObservationIgnored private var lastRecipientByGroupKey: [String: String] = [:]
     // 用户自定义主机别名（合并 Rust 托管主机时保留，避免重启被覆盖）
@@ -206,10 +210,36 @@ public final class CompanionStore {
     // MARK: - Draft, Recipient & Host Alias Persistence
 
     public func draft(for itemId: String) -> String {
-        draftsByItemId[itemId] ?? ""
+        pendingDrafts[itemId] ?? draftsByItemId[itemId] ?? ""
+    }
+
+    /// Keep keystrokes local until a pause. Explicit saves and sends still take effect immediately.
+    public func editDraft(_ text: String, for itemId: String) {
+        pendingDrafts[itemId] = text
+        draftSave?.cancel()
+        draftSave = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.flushDrafts()
+        }
+    }
+
+    public func flushDrafts() {
+        guard !pendingDrafts.isEmpty else { return }
+        draftSave?.cancel()
+        draftSave = nil
+        var saved = draftsByItemId
+        for (key, text) in pendingDrafts {
+            saved[key] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        }
+        pendingDrafts.removeAll()
+        guard saved != draftsByItemId else { return }
+        draftsByItemId = saved
+        preferencesStore.saveDrafts(saved)
     }
 
     public func saveDraft(_ text: String, for itemId: String) {
+        pendingDrafts.removeValue(forKey: itemId)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             if draftsByItemId.removeValue(forKey: itemId) != nil {
@@ -224,6 +254,7 @@ public final class CompanionStore {
     }
 
     public func clearDraft(for itemId: String) {
+        pendingDrafts.removeValue(forKey: itemId)
         if draftsByItemId.removeValue(forKey: itemId) != nil {
             preferencesStore.saveDrafts(draftsByItemId)
         }
@@ -262,9 +293,7 @@ public final class CompanionStore {
     public func bootstrap() async {
         await loadInitialHostsAndQueue()
         await adapter.setOnLiveEvent { [weak self] in
-            Task { @MainActor [weak self] in
-                await self?.syncFromManagedCache()
-            }
+            Task { @MainActor [weak self] in self?.scheduleLiveRefresh() }
         }
         await refreshAll()
         await adapter.startLiveSync()
@@ -278,7 +307,26 @@ public final class CompanionStore {
     }
 
     public func stopLiveSync() async {
+        liveRefresh?.cancel()
+        liveRefresh = nil
+        liveRefreshPending = false
         await adapter.stopLiveSync()
+    }
+
+    // Core events announce changes to a complete snapshot. Read once per burst, including
+    // another pass if an event arrived while the previous read was in flight.
+    private func scheduleLiveRefresh() {
+        liveRefreshPending = true
+        guard liveRefresh == nil else { return }
+        liveRefresh = Task { [weak self] in
+            while let self, self.liveRefreshPending {
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                self.liveRefreshPending = false
+                await self.syncFromManagedCache()
+                guard !Task.isCancelled else { return }
+            }
+            self?.liveRefresh = nil
+        }
     }
 
     /// 供主机页对单台离线主机发起原地重试连接。
@@ -295,7 +343,7 @@ public final class CompanionStore {
 
     /// 收到 Rust `CoreEvent`（SSE 实时推送/动作状态变更）时，直接从本地 SQLite 缓存无阻塞重投影 UI。
     public func syncFromManagedCache() async {
-        guard let outcomes = await adapter.cachedRefreshOutcomes(for: hosts) else {
+        guard let outcomes = await adapter.cachedRefreshOutcomes(for: hosts), !Task.isCancelled else {
             return
         }
         applyRefreshOutcomes(outcomes)
@@ -306,9 +354,10 @@ public final class CompanionStore {
         if adapter.managesOfflineQueue,
            let managed = await adapter.loadManagedPendingActions(for: hosts)
         {
-            pendingOfflineActions = managed
+            if pendingOfflineActions != managed { pendingOfflineActions = managed }
         } else {
-            pendingOfflineActions = await offlineQueue.pendingActions()
+            let actions = await offlineQueue.pendingActions()
+            if pendingOfflineActions != actions { pendingOfflineActions = actions }
         }
     }
 
@@ -336,43 +385,49 @@ public final class CompanionStore {
     private func applyRefreshOutcomes(_ outcomes: [HostRefreshOutcome]) {
         var newlyAppeared: [InboxRowModel] = []
 
+        var updatedHosts = hosts
         for outcome in outcomes {
-            hostStates[outcome.hostId] = outcome.connectionState
-            if let idx = hosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
+            if hostStates[outcome.hostId] != outcome.connectionState {
+                hostStates[outcome.hostId] = outcome.connectionState
+            }
+            if let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
                 if let mode = outcome.transportMode {
-                    hosts[idx].transportMode = mode
+                    updatedHosts[idx].transportMode = mode
                     // Rust 核心返回完整 HostView 时同步覆写 relay/指纹，避免清空远端中转后残留旧值
                     let normalizedRelay = outcome.relayUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    hosts[idx].relayUrl = (normalizedRelay?.isEmpty == false) ? normalizedRelay : nil
+                    updatedHosts[idx].relayUrl = (normalizedRelay?.isEmpty == false) ? normalizedRelay : nil
                     let normalizedFP = outcome.e2eeFingerprint?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    hosts[idx].e2eeFingerprint = (normalizedFP?.isEmpty == false) ? normalizedFP : nil
+                    updatedHosts[idx].e2eeFingerprint = (normalizedFP?.isEmpty == false) ? normalizedFP : nil
                 } else {
                     if !outcome.connectionState.isHealthy {
-                        hosts[idx].transportMode = .offline
+                        updatedHosts[idx].transportMode = .offline
                     }
                     if let relay = outcome.relayUrl {
-                        hosts[idx].relayUrl = relay.isEmpty ? nil : relay
+                        updatedHosts[idx].relayUrl = relay.isEmpty ? nil : relay
                     }
                     if let fp = outcome.e2eeFingerprint {
-                        hosts[idx].e2eeFingerprint = fp.isEmpty ? nil : fp
+                        updatedHosts[idx].e2eeFingerprint = fp.isEmpty ? nil : fp
                     }
                 }
             }
             if let summary = outcome.summary {
-                summaries[outcome.hostId] = summary
-                if let idx = hosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
-                    hosts[idx].lastSyncedAt = Date()
+                if summaries[outcome.hostId] != summary { summaries[outcome.hostId] = summary }
+                if let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
+                    updatedHosts[idx].lastSyncedAt = Date()
                 }
                 let serverResolved = Set(summary.items.filter(\.isResolved).map(\.id))
                 optimisticallyResolvedIds.subtract(serverResolved)
             } else if outcome.connectionState == .revoked,
-                      let idx = hosts.firstIndex(where: { $0.hostId == outcome.hostId })
+                      let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId })
             {
-                hosts[idx].isRevoked = true
+                updatedHosts[idx].isRevoked = true
             }
         }
 
-        scheduleSaveHosts()
+        if updatedHosts != hosts {
+            hosts = updatedHosts
+            scheduleSaveHosts()
+        }
         lastUpdatedAt = Date()
 
         let currentNeedsYou = allRows(for: .needsYou)
@@ -392,7 +447,7 @@ public final class CompanionStore {
         knownNeedsYouIds = currentIds
         hasCompletedInitialSync = true
 
-        publishWidgetSnapshot()
+        publishWidgetSnapshot(activeRows: currentNeedsYou)
         if !newlyAppeared.isEmpty {
             onNeedsYouItemsAppeared?(newlyAppeared)
         }
@@ -789,13 +844,15 @@ public final class CompanionStore {
         )
         let accepted = await submitAction(action, successMessage: L10n.t("banner.message_sent"))
         if accepted {
-            clearDraft(for: draftKey)
-            await loadGroupContextIfNeeded(hostId: hostId, groupId: groupId, limit: 24, force: true, silent: true)
-            // 若离线排队中，服务端尚未返回刚发的消息，保留本地乐观气泡让用户清晰看到已发出内容
-            if let current = threadMessagesByKey[threadKey],
-               !current.contains(where: { $0.isUser && $0.text == trimmed })
-            {
-                threadMessagesByKey[threadKey] = current + [optimisticMessage]
+            if draft(for: draftKey).trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                clearDraft(for: draftKey)
+            }
+            // Acknowledgement unlocks the composer. A slower history reply must never
+            // replace another message sent in the meantime.
+            Task { [weak self] in
+                guard let self, self.threadMessagesByKey[threadKey]?.last?.id == optimisticId else { return }
+                await self.loadGroupContextIfNeeded(hostId: hostId, groupId: groupId, limit: 24,
+                                                    force: true, silent: true, preserving: optimisticMessage)
             }
         } else {
             threadMessagesByKey[threadKey]?.removeAll { $0.id == optimisticId }
@@ -945,9 +1002,12 @@ public final class CompanionStore {
            let host = hosts.first(where: { $0.hostId == action.hostId }),
            !host.isDemo
         {
-            optimisticallyResolvedIds.insert(action.targetItemId)
+            let groupPost = action.targetItemId == Self.groupChatDraftKey(hostId: action.hostId, groupId: action.groupId)
             submittedActionTargets[action.idempotencyKey] = action.targetItemId
-            publishWidgetSnapshot()
+            if !groupPost {
+                optimisticallyResolvedIds.insert(action.targetItemId)
+                publishWidgetSnapshot()
+            }
             do {
                 let receipt = try await adapter.executeAction(action, host: host)
                 if let rustActionId = receipt.receipt.objectValue?["action_id"]?.stringValue, !rustActionId.isEmpty {
@@ -959,18 +1019,18 @@ public final class CompanionStore {
                 } else {
                     submittedActionTargets.removeValue(forKey: action.idempotencyKey)
                     showBanner(successMessage, tone: .success)
-                    if let refreshed = try? await adapter.fetchNeedsYou(host: host) {
+                    if !groupPost, let refreshed = try? await adapter.fetchNeedsYou(host: host) {
                         summaries[host.hostId] = refreshed
                     }
                 }
-                publishWidgetSnapshot()
+                if !groupPost { publishWidgetSnapshot() }
                 return true
             } catch {
                 optimisticallyResolvedIds.remove(action.targetItemId)
                 submittedActionTargets.removeValue(forKey: action.idempotencyKey)
                 await reloadPendingOfflineActions()
                 handleActionFailure(error, targetItemId: action.targetItemId, host: host)
-                publishWidgetSnapshot()
+                if !groupPost { publishWidgetSnapshot() }
                 return false
             }
         }
@@ -1107,7 +1167,8 @@ public final class CompanionStore {
         groupId: String,
         limit: Int = 12,
         force: Bool = false,
-        silent: Bool = false
+        silent: Bool = false,
+        preserving optimistic: ThreadMessage? = nil
     ) async {
         let key = "\(hostId)::\(groupId)"
         if !force && threadMessagesByKey[key] != nil { return }
@@ -1124,9 +1185,15 @@ public final class CompanionStore {
             }
         }
 
+        let previous = threadMessagesByKey[key]
         do {
-            let messages = try await adapter.fetchGroupContext(host: host, groupId: groupId, limit: limit)
-            threadMessagesByKey[key] = messages
+            var messages = try await adapter.fetchGroupContext(host: host, groupId: groupId, limit: limit)
+            guard !Task.isCancelled, threadMessagesByKey[key] == previous,
+                  hosts.contains(where: { $0.hostId == hostId && !$0.isRevoked }) else { return }
+            if let optimistic, !messages.contains(where: { $0.isUser && $0.text == optimistic.text }) {
+                messages.append(optimistic)
+            }
+            if messages != previous { threadMessagesByKey[key] = messages }
         } catch {
             if !silent {
                 showBanner(error.localizedDescription, tone: .warning)
@@ -1211,6 +1278,7 @@ public final class CompanionStore {
         summaries.removeValue(forKey: host.hostId)
         hostStates.removeValue(forKey: host.hostId)
         let hostPrefix = "\(host.hostId)::"
+        pendingDrafts = pendingDrafts.filter { !$0.key.hasPrefix(hostPrefix) }
         let removedDrafts = draftsByItemId.keys.filter { $0.hasPrefix(hostPrefix) }
         if !removedDrafts.isEmpty {
             for key in removedDrafts { draftsByItemId.removeValue(forKey: key) }
@@ -1288,8 +1356,8 @@ public final class CompanionStore {
 
     // MARK: - Snapshot Sync (WidgetKit & ActivityKit)
 
-    private func publishWidgetSnapshot() {
-        let activeRows = allRows(for: .needsYou)
+    private func publishWidgetSnapshot(activeRows rows: [InboxRowModel]? = nil) {
+        let activeRows = rows ?? allRows(for: .needsYou)
         let approvalCount = activeRows.filter { $0.item.kind == .waitingApproval }.count
         let replyCount = activeRows.filter { $0.item.kind == .waitingReply }.count
         let errorCount = activeRows.filter { $0.item.kind == .memberError }.count

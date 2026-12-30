@@ -12,7 +12,7 @@ public struct ActionDetailSheet: View {
     let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
-    @State private var replyText: String = ""
+    @State private var draft: ComposerDraft
     @State private var dictationPrefix: String = ""
     @State private var showGroupContext: Bool = false
     @State private var isSubmitting: Bool = false
@@ -30,7 +30,7 @@ public struct ActionDetailSheet: View {
         self.store = store
         self.onOpenGroupChat = onOpenGroupChat
         self.onClose = onClose
-        self._replyText = State(initialValue: store.draft(for: row.id))
+        self._draft = State(initialValue: ComposerDraft(store.draft(for: row.id)))
     }
 
     private var threadKey: String {
@@ -162,9 +162,6 @@ public struct ActionDetailSheet: View {
                 Button(L10n.t("common.cancel"), role: .cancel) {}
             } message: {
                 Text(L10n.t("detail.dismiss_confirm_message"))
-            }
-            .onChange(of: replyText) { _, newValue in
-                store.saveDraft(newValue, for: row.id)
             }
             .onDisappear {
                 dictation.stop()
@@ -539,12 +536,12 @@ public struct ActionDetailSheet: View {
                 Button {
                     CompanionHaptics.lightImpact()
                     if !dictation.isRecording {
-                        dictationPrefix = replyText
+                        dictationPrefix = draft.value
                     }
                     Task {
                         let base = dictationPrefix
                         await dictation.toggleRecording { text in
-                            replyText = Self.mergeDictation(prefix: base, spoken: text)
+                            draft.value = Self.mergeDictation(prefix: base, spoken: text)
                         }
                     }
                 } label: {
@@ -572,12 +569,11 @@ public struct ActionDetailSheet: View {
                         : L10n.t("detail.dictate_start_a11y")
                 )
 
-                TextField(
-                    row.item.kind == .waitingApproval
+                SavedDraftField(
+                    title: row.item.kind == .waitingApproval
                         ? L10n.t("detail.optional_note")
                         : L10n.f("detail.reply_placeholder", row.item.actorId),
-                    text: $replyText,
-                    axis: .vertical
+                    draft: draft, store: store, key: row.id
                 )
                 .lineLimit(1...4)
                 .font(.subheadline)
@@ -621,13 +617,13 @@ public struct ActionDetailSheet: View {
                     .background(
                         Circle()
                             .fill(
-                                normalizedReplyOrNil == nil || isSubmitting
+                                !draft.canSend || isSubmitting
                                     ? CompanionTheme.inkTertiary.opacity(0.35)
                                     : CompanionTheme.accentCharcoal
                             )
                     )
                 }
-                .disabled(normalizedReplyOrNil == nil || isSubmitting)
+                .disabled(!draft.canSend || isSubmitting)
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel(L10n.t("detail.reply_a11y_send"))
             }
@@ -659,7 +655,7 @@ public struct ActionDetailSheet: View {
     }
 
     private var normalizedReplyOrNil: String? {
-        let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = draft.trimmed
         return trimmed.isEmpty ? nil : trimmed
     }
 

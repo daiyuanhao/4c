@@ -28,10 +28,16 @@ Strict companion boundary: no daemon, no local agent runtime, and no transcript 
 ## Native Chet on iPhone and iPad
 
 Open **Chet** from the bottom control on iPhone or the inbox sidebar on iPad.
-Choose a host and tap a name for its main conversation. Tap the phone beside
-the name or in the conversation to call that Chet. Use **+** to create a Chet.
+Choose a host and tap a name for its main conversation. Use **+** to create a Chet.
+When the host reports that Codex realtime voice is available, tap the phone
+beside a name or in the conversation to call that Chet. Otherwise the app
+keeps text chat available and hides the call controls.
 The session uses that host's existing administrator login in the workspace.
 Pairing and inbox permissions by themselves do not grant Chet access.
+
+Sent text appears immediately with a sending indicator. If delivery fails,
+tap **Try again** beside that message to resend it with the same request ID.
+The response to a previous send leaves your next draft intact.
 
 **Look around** and **Report** appear in the conversation alongside messages
 when the host supports briefings. Tap a Group name to open that Group on

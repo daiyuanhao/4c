@@ -506,20 +506,15 @@ public struct NeedsYouSummary: Codable, Sendable, Equatable {
 
 /// 支持带微秒与不带微秒的 RFC3339 / ISO8601 解析工具。
 public enum ISO8601DateParser {
+    private static let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let standard = Date.ISO8601FormatStyle()
+
     public static func parse(_ string: String) -> Date? {
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFraction.date(from: string) {
-            return date
-        }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: string)
+        let style = string.contains(".") ? precise : standard
+        return try? style.parse(string)
     }
 
     public static func format(_ date: Date = Date()) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        precise.format(date)
     }
 }

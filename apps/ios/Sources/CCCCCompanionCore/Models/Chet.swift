@@ -30,6 +30,19 @@ public struct ChetAddress: Sendable, Hashable, Identifiable {
         if let chetID { return response["chet_id"]?.stringValue == chetID }
         return response["chet_id"] == nil || response["chet_id"] == .null
     }
+
+    /// Voice uses the host's Codex transport, independently of the Chet's text runtime.
+    public func supportsCodexVoice(_ active: JSONValue) -> Bool {
+        guard accepts(active),
+              active["readiness"]?["realtime_credentials_available"]?.boolValue == true
+        else { return false }
+        // Older hosts report readiness without the per-provider roster.
+        guard let providers = active["providers"] else { return true }
+        guard let codex = providers.arrayValue?.first(where: { $0["id"]?.stringValue == "codex" })
+        else { return false }
+        return codex["credentials_available"]?.boolValue == true
+            && codex["native_runtime_available"]?.boolValue != false
+    }
 }
 
 public struct ChetProfile: Sendable, Identifiable, Hashable {
@@ -103,6 +116,52 @@ public struct ChetLine: Identifiable, Sendable, Hashable {
             return Self(id: id, outgoing: isMine, text: text,
                         date: item["created_at"]?.stringValue.flatMap(ISO8601DateParser.parse), voice: voice)
         }
+    }
+}
+
+/// A history echo may arrive before the POST finishes. Only that specific request
+/// can clear its pending row; a retry must use the original request ID and text.
+public struct ChetOutbox: Sendable {
+    public struct Item: Identifiable, Sendable {
+        public let id: UUID
+        public let line: ChetLine
+    }
+
+    public private(set) var items: [Item] = []
+    public private(set) var sending: UUID?
+
+    public init() {}
+
+    public mutating func begin(_ text: String) -> Item? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, sending == nil else { return nil }
+        let id = UUID()
+        let item = Item(id: id, line: ChetLine(id: id.uuidString.lowercased(), outgoing: true,
+                                               text: text, date: Date()))
+        items.append(item)
+        sending = id
+        return item
+    }
+
+    public mutating func retry(_ id: UUID) -> Item? {
+        guard sending == nil, let item = items.first(where: { $0.id == id }) else { return nil }
+        sending = id
+        return item
+    }
+
+    @discardableResult
+    public mutating func finish(_ id: UUID, accepted: Bool) -> Bool {
+        guard sending == id else { return false }
+        sending = nil
+        if accepted { items.removeAll { $0.id == id } }
+        return true
+    }
+
+    public mutating func reconcile(_ lines: [ChetLine]) {
+        guard !items.isEmpty else { return }
+        let confirmed = Set(lines.filter(\.outgoing).map(\.id))
+        if let sending, confirmed.contains(sending.uuidString.lowercased()) { self.sending = nil }
+        items.removeAll { confirmed.contains($0.line.id) }
     }
 }
 
