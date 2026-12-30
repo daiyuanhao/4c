@@ -21,10 +21,18 @@ Command.displayName = CommandPrimitive.displayName;
 
 const CommandInput = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Input>,
-  React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
->(({ className, style, ...props }, ref) => (
-  <div className="border-b border-[var(--glass-border-subtle)] p-2">
-    <div className="flex items-center gap-2 rounded-xl bg-[var(--glass-tab-bg)] px-3">
+  React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input> & {
+    wrapperClassName?: string;
+    fieldClassName?: string;
+  }
+>(({ className, wrapperClassName, fieldClassName, style, ...props }, ref) => (
+  <div className={cn("border-b border-[var(--glass-border-subtle)] p-2", wrapperClassName)}>
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-xl bg-[var(--glass-tab-bg)] px-3",
+        fieldClassName,
+      )}
+    >
       <SearchIcon
         size={24}
         strokeWidth={2}

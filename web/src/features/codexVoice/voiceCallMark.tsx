@@ -1,4 +1,5 @@
 import { AlertIcon, VoiceWaveformIcon, WindowViewIcon } from "../../components/Icons";
+import { classNames } from "../../utils/classNames";
 import type { VoiceCallState } from "./voiceCallView";
 
 /**
@@ -10,17 +11,19 @@ export function VoiceCallMark({
   state,
   size = 16,
   silent = false,
+  className,
 }: {
   state: VoiceCallState;
   size?: number;
   /** Playback is blocked: the voice may be speaking, but nothing is heard, so nothing moves. */
   silent?: boolean;
+  className?: string;
 }) {
   if (state === "failed" || state === "attention")
     return (
       <AlertIcon
         size={size}
-        className="flex-none text-amber-700 dark:text-amber-300"
+        className={classNames("flex-none text-amber-700 dark:text-amber-300", className)}
         aria-hidden="true"
       />
     );
@@ -28,7 +31,7 @@ export function VoiceCallMark({
     return (
       <WindowViewIcon
         size={size}
-        className="flex-none text-[var(--color-text-muted)]"
+        className={classNames("flex-none text-[var(--color-text-muted)]", className)}
         aria-hidden="true"
       />
     );
@@ -38,11 +41,12 @@ export function VoiceCallMark({
         aria-hidden="true"
         data-voice-call-mark={state}
         data-status-motion={state === "speaking" && !silent ? "working" : undefined}
-        className={
+        className={classNames(
           state === "switching"
-            ? "flex h-5 w-5 flex-none items-center justify-center border border-dashed border-amber-600 text-amber-700 dark:border-amber-400 dark:text-amber-300"
-            : "flex h-5 w-5 flex-none items-center justify-center bg-emerald-700 text-white dark:bg-emerald-500"
-        }
+            ? "flex h-5 w-5 flex-none items-center justify-center rounded-md border border-dashed border-amber-600/70 text-amber-700 dark:border-amber-400/70 dark:text-amber-300"
+            : "flex h-5 w-5 flex-none items-center justify-center rounded-md bg-emerald-700 text-white dark:bg-emerald-500",
+          className,
+        )}
       >
         <VoiceWaveformIcon size={13} />
       </span>
@@ -50,13 +54,14 @@ export function VoiceCallMark({
   return (
     <VoiceWaveformIcon
       size={size}
-      className={
+      className={classNames(
         state === "idle"
           ? "flex-none"
           : state === "connecting"
             ? "flex-none animate-pulse text-[var(--color-text-muted)] motion-reduce:animate-none"
-            : "flex-none text-[var(--color-text-muted)]"
-      }
+            : "flex-none text-[var(--color-text-muted)]",
+        className,
+      )}
       aria-hidden="true"
     />
   );

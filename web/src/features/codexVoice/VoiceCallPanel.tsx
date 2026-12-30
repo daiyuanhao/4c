@@ -5,6 +5,7 @@ import { CodexVoiceMessageSources } from "./CodexVoiceMessageSources";
 import {
   AlertIcon,
   CloseIcon,
+  SettingsIcon,
   StopIcon,
   VoiceWaveformIcon,
   VolumeIcon,
@@ -227,10 +228,11 @@ function PanelBody({
     <button
       type="button"
       onClick={openSettings}
-      className="flex-none text-xs text-[var(--color-text-primary)] underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]"
+      className="inline-flex h-8 !min-h-0 !min-w-0 flex-none items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--color-text-secondary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]"
       data-voice-settings-link
     >
-      {t("voiceCall.voiceSettings")}
+      <SettingsIcon size={13} aria-hidden="true" className="opacity-75" />
+      <span>{t("voiceCall.voiceSettings")}</span>
     </button>
   ) : null;
   const ownedCall = engaged && Boolean(controller.owned);
@@ -264,7 +266,7 @@ function PanelBody({
             type="button"
             variant="ghost"
             size="sm"
-            className="ml-auto"
+            className="ml-auto -mr-1 h-7 w-7 !min-h-0 !min-w-0 rounded-lg !border-0 !bg-transparent !shadow-none text-[var(--color-text-tertiary)] hover:!bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
             label={t("common:close")}
             onClick={onClose}
           >
@@ -274,11 +276,11 @@ function PanelBody({
       ) : null}
       {/* 失败详情固定在滚动区之上：从「点开看详情」进来时总能直接看到。 */}
       {controller.error ? (
-        // 一行说清：图标 + 原因 + 可选操作，右侧 × 关闭；淡红底只用来标出这是失败。
+        // 统一圆角与细边界，与标题栏 × 右缘对齐；淡红底仅用于表达失败。
         <div className="flex-none px-4 pt-3" role="alert" data-voice-call-error>
-          <div className="flex items-start gap-2 rounded-lg bg-rose-500/[0.08] py-1.5 pl-3 pr-1 text-[13px] leading-5 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300">
-            <AlertIcon size={15} aria-hidden="true" className="mt-[5px] flex-none" />
-            <p className="scrollbar-subtle max-h-40 min-w-0 flex-1 overflow-y-auto break-words py-[3px]">
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/20 bg-rose-500/[0.07] py-2 pl-3 pr-2 text-[13px] leading-5 text-rose-700 dark:border-rose-400/20 dark:bg-rose-400/[0.09] dark:text-rose-300">
+            <AlertIcon size={15} aria-hidden="true" className="mt-[3px] flex-none" />
+            <p className="scrollbar-subtle max-h-40 min-w-0 flex-1 overflow-y-auto break-words">
               {controller.error}
             </p>
             {controller.recoveryOwners.length > 0 ? (
@@ -287,7 +289,7 @@ function PanelBody({
                 variant="ghost"
                 size="sm"
                 data-lcd-key
-                className="flex-none"
+                className="h-6 !min-h-0 flex-none px-2 text-xs"
                 onClick={() => onReviewRecovery(controller.recoveryOwners)}
               >
                 {t("modals:codexVoiceReviewRecoveryRecords")}
@@ -299,7 +301,7 @@ function PanelBody({
               type="button"
               variant="ghost"
               size="sm"
-              className="flex-none text-current hover:bg-rose-500/10"
+              className="h-6 w-6 !min-h-0 !min-w-0 flex-none rounded-md text-current hover:bg-rose-500/12"
               label={t("modals:codexVoiceDismissError")}
               onClick={controller.clearError}
             >
@@ -311,7 +313,7 @@ function PanelBody({
       <div className="scrollbar-subtle min-h-0 flex-1 overflow-y-auto" data-voice-call-panel-scroll>
         {engaged ? (
           <div
-            className="mx-4 mt-3 flex items-center gap-2.5 border border-[var(--color-text-primary)] bg-[var(--color-bg-primary)] px-3 py-2.5"
+            className="mx-4 mt-3 flex items-center gap-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-tab-bg)]/55 px-3 py-2.5"
             data-voice-call-current
           >
             {chetVoiceBehavior ? (
@@ -360,7 +362,7 @@ function PanelBody({
         ) : null}
         {state === "switching" && controller.switching ? (
           <p
-            className="mx-4 mt-2 border border-dashed border-amber-600 px-2 py-1 text-xs text-amber-800 dark:border-amber-400 dark:text-amber-300"
+            className="mx-4 mt-2 rounded-lg border border-dashed border-amber-600/45 bg-amber-500/[0.06] px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-400/40 dark:bg-amber-400/[0.08] dark:text-amber-300"
             data-voice-call-switching
           >
             {t("voiceTarget.switching", {
@@ -436,7 +438,7 @@ function PanelBody({
         {/* Another tab's call is switched from that tab; here it can only be ended. */}
         {controller.externalCall ? null : (
           <>
-            <div className="mt-3 px-4 text-xs text-[var(--color-text-muted)]">
+            <div className="mt-3 px-4 text-xs font-medium text-[var(--color-text-tertiary)]">
               {engaged ? t("voiceCall.switchTo") : t("voiceCall.talkTo")}
             </div>
             {!engaged && idleReset ? (
@@ -519,28 +521,31 @@ function PanelBody({
       </div>
       {!engaged ? (
         <div
-          className="space-y-2 border-t border-[var(--glass-border-subtle)] px-4 pb-3 pt-3"
+          className="space-y-2.5 border-t border-[var(--glass-border-subtle)] px-4 pb-3.5 pt-3"
           data-voice-call-start-bar
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <VoiceProviderSelect controller={controller} className="min-h-9 max-w-full text-xs" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <VoiceProviderSelect
+              controller={controller}
+              className="h-8 !min-h-8 max-w-full rounded-lg border-[var(--glass-border)] px-2.5 text-xs"
+            />
             <SpeakingVoiceSelect
               controller={controller}
-              className="min-h-9 max-w-full rounded-lg border border-[var(--color-border-secondary)] bg-[var(--color-bg-primary)] px-2 text-xs text-[var(--color-text-primary)]"
+              className="h-8 !min-h-8 max-w-full rounded-lg border border-[var(--glass-border)] bg-[var(--color-bg-primary)] px-2.5 text-xs text-[var(--color-text-primary)]"
             />
-            {settingsLink}
+            {settingsLink ? <span className="ml-auto flex-none">{settingsLink}</span> : null}
           </div>
           <Button
             type="button"
-            variant="secondary"
-            className="min-h-11 w-full"
+            variant="default"
+            className="min-h-10 w-full rounded-xl font-semibold"
             // A stale readiness snapshot must not block a start; the start checks again and says why.
             disabled={controller.checking || controller.isStarting || insecure}
             onClick={onStart}
             data-voice-call-start
             title={startLabel}
           >
-            <VoiceWaveformIcon size={17} aria-hidden="true" className="flex-none" />
+            <VoiceWaveformIcon size={16} aria-hidden="true" className="flex-none" />
             {/* A long Group or member name shortens here; the whole label is in the tooltip. */}
             <span className="min-w-0 truncate">{startLabel}</span>
           </Button>

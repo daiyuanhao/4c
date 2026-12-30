@@ -198,6 +198,10 @@ export function GroupComboboxList({
   ariaLabel,
   descriptionClassName,
   wrapOptionLabels = false,
+  trailingCheck = false,
+  searchWrapperClassName,
+  searchFieldClassName,
+  searchInputClassName,
   notice,
   listRef,
   className,
@@ -212,6 +216,11 @@ export function GroupComboboxList({
   ariaLabel: string;
   descriptionClassName?: string;
   wrapOptionLabels?: boolean;
+  /** 将选中勾放到行尾并让头像直接左对齐分组标题，适合嵌入式成员选择面板。 */
+  trailingCheck?: boolean;
+  searchWrapperClassName?: string;
+  searchFieldClassName?: string;
+  searchInputClassName?: string;
   notice?: ReactNode;
   listRef?: Ref<HTMLDivElement>;
   className?: string;
@@ -234,7 +243,14 @@ export function GroupComboboxList({
       className={className}
       filter={(value, search, keywords) => defaultFilter(value.slice(1, -1), search, keywords)}
     >
-      {searchable ? <CommandInput placeholder={searchPlaceholder} /> : null}
+      {searchable ? (
+        <CommandInput
+          placeholder={searchPlaceholder}
+          wrapperClassName={searchWrapperClassName}
+          fieldClassName={searchFieldClassName}
+          className={searchInputClassName}
+        />
+      ) : null}
       {notice}
       <CommandList ref={listRef} label={ariaLabel} className={listClassName}>
         <CommandEmpty>{emptyText}</CommandEmpty>
@@ -249,32 +265,42 @@ export function GroupComboboxList({
                   // ours so empty strings and whitespace stay distinct.
                   value={`=${item.value}=`}
                   disabled={item.disabled}
+                  data-checked={selected ? "true" : undefined}
                   keywords={[item.label, item.description || "", ...(item.keywords || [])]}
-                  className={wrapOptionLabels ? "items-start" : undefined}
+                  className={cn(
+                    wrapOptionLabels && !trailingCheck && "items-start",
+                    trailingCheck && "gap-2.5 rounded-lg px-2.5 py-2",
+                    trailingCheck &&
+                      selected &&
+                      "bg-[var(--glass-tab-bg)] ring-1 ring-inset ring-[var(--glass-border-subtle)]",
+                  )}
                   onSelect={() => {
                     if (item.disabled) return;
                     onSelect(item.value);
                   }}
                 >
-                  <CheckIcon
-                    size={24}
-                    absoluteStrokeWidth={false}
-                    className={cn(
-                      "h-4 w-4 shrink-0",
-                      wrapOptionLabels && "mt-0.5",
-                      selected ? "opacity-100" : "opacity-0",
-                    )}
-                  />
+                  {!trailingCheck ? (
+                    <CheckIcon
+                      size={24}
+                      absoluteStrokeWidth={false}
+                      className={cn(
+                        "h-4 w-4 shrink-0",
+                        wrapOptionLabels && "mt-0.5",
+                        selected ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                  ) : null}
                   {item.icon ? (
                     <span className="flex shrink-0 items-center">{item.icon}</span>
                   ) : null}
                   <div className="min-w-0 flex-1">
                     <div
-                      className={
+                      className={cn(
                         wrapOptionLabels
                           ? "whitespace-normal break-words text-sm leading-5"
-                          : "truncate text-sm"
-                      }
+                          : "truncate text-sm",
+                        trailingCheck && selected && "font-medium",
+                      )}
                     >
                       {item.label}
                     </div>
@@ -289,6 +315,16 @@ export function GroupComboboxList({
                       </div>
                     ) : null}
                   </div>
+                  {trailingCheck ? (
+                    <CheckIcon
+                      size={16}
+                      strokeWidth={2.2}
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-[var(--color-text-primary)] transition-opacity",
+                        selected ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                  ) : null}
                 </CommandItem>
               );
             })}

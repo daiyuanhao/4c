@@ -31,10 +31,10 @@ export function VoiceMuteKey({
       title={label}
       data-voice-mute={muted ? "muted" : "live"}
       className={classNames(
-        "flex flex-none items-center justify-center border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)] disabled:opacity-50",
+        "flex flex-none items-center justify-center rounded-lg border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)] disabled:opacity-50",
         muted
-          ? "border-amber-600 bg-amber-600/10 text-amber-800 dark:border-amber-400 dark:text-amber-300"
-          : "border-[var(--color-border-secondary)] text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg-hover)]",
+          ? "border-amber-600/40 bg-amber-500/10 text-amber-800 dark:border-amber-400/35 dark:bg-amber-400/12 dark:text-amber-300"
+          : "border-[var(--glass-border)] text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]",
         big ? "h-11 w-11" : classNames("h-8 w-8", framedTouchIconKey),
       )}
     >

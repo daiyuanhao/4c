@@ -110,7 +110,12 @@ export function VoiceTargetList({ value, onChange, isDark, chetDim = null }: Pic
       emptyText={t("voiceTarget.empty")}
       ariaLabel={t("voiceTarget.pick")}
       wrapOptionLabels
+      trailingCheck
+      searchWrapperClassName="border-b-0 px-4 pb-1 pt-2"
+      searchFieldClassName="rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/80 px-2.5"
+      searchInputClassName="h-9 text-[13px]"
       notice={notice}
+      className="rounded-none [&_[cmdk-group]]:px-4 [&_[cmdk-group]]:py-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-[var(--color-text-tertiary)]"
       // The call panel's body is the one scroll area; a second one inside it gave two scrollbars.
       listClassName="max-h-none overflow-visible"
     />

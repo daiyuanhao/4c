@@ -789,9 +789,9 @@
   "codexVoiceErrors": {
     "unknown": "Voice で予期しないエラーが発生しました。作業状況を確認するか、再試行してください。",
     "permission_denied": "この音声操作には管理者権限が必要です。",
-    "microphone_unsupported": "このブラウザーまたは接続環境ではマイクを利用できません。",
-    "microphone_secure_context_required": "マイクを使うには、HTTPS で CCCC を開いてください。",
-    "microphone_permission_denied": "マイクの使用が拒否されました。ブラウザーで許可してから再試行してください。",
+    "microphone_unsupported": "この環境ではマイクを利用できません。システムのマイク権限を確認するか、対応ブラウザーで開いてください。",
+    "microphone_secure_context_required": "マイクを使うには安全な接続が必要です。HTTPS または localhost で CCCC を開いてください。",
+    "microphone_permission_denied": "マイクの権限が拒否されています。ブラウザーまたはシステム設定で許可してから再試行してください。",
     "microphone_unavailable": "選択したマイクを利用できません。Voice 設定で別の機器を選んでください。",
     "microphone_failed": "マイクを起動できませんでした。",
     "speaker_unavailable": "選択したスピーカーを利用できません。Voice 設定で別の機器を選んでください。",

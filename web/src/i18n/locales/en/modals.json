@@ -789,9 +789,9 @@
   "codexVoiceErrors": {
     "unknown": "Voice encountered an unexpected error. Check the activity or try again.",
     "permission_denied": "This voice action needs an administrator.",
-    "microphone_unsupported": "This browser or connection cannot access a microphone.",
-    "microphone_secure_context_required": "Open CCCC over HTTPS to use the microphone.",
-    "microphone_permission_denied": "Microphone access was denied. Allow it in your browser, then try again.",
+    "microphone_unsupported": "Microphone isn't available here. Check system microphone permissions or open CCCC in a supported browser.",
+    "microphone_secure_context_required": "Microphone requires a secure connection. Open CCCC over HTTPS or localhost.",
+    "microphone_permission_denied": "Microphone access is blocked. Allow microphone permission in your browser or system settings, then try again.",
     "microphone_unavailable": "The selected microphone is unavailable. Choose another one in Voice settings.",
     "microphone_failed": "The microphone could not be started.",
     "speaker_unavailable": "The selected speaker is unavailable. Choose another one in Voice settings.",

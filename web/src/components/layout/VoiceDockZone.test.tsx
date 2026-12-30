@@ -190,12 +190,24 @@ describe("VoiceDockZone", () => {
   it("says a call that failed, at the start or later, failed and opens the panel for why", () => {
     const html = markup(voiceController({ phase: "failed", error: "Microphone blocked" }));
     expect(html).toContain('data-voice-dock-zone="failed"');
+    expect(html).toContain("rounded-lg");
+    expect(html).toContain("border-amber-600/35");
     expect(html).toContain("chat:voiceCall.failed");
     expect(html).toContain("chat:voiceCall.failedOpen");
     expect(html).toContain('aria-label="chat:voiceCall.failedLabel"');
     expect(html).not.toContain("data-voice-end-call");
     // The reason itself stays in the panel, not in the narrow row.
     expect(html).not.toContain("Microphone blocked");
+    // 面板已打开展示报错详情时，左下角失败卡片弱化为中性承接态，不再双重高亮。
+    const openedHtml = renderToStaticMarkup(
+      <VoiceDockZone
+        controller={voiceController({ phase: "failed", error: "Microphone blocked" })}
+        panelOpen
+        onOpenPanel={vi.fn()}
+      />,
+    );
+    expect(openedHtml).toContain('data-voice-panel-open="true"');
+    expect(openedHtml).not.toContain("border-amber-600");
     // A call the host ended after a problem leaves the phase idle; the reason still shows.
     expect(markup(voiceController({ phase: "idle", error: "Ended by the host" }))).toContain(
       'data-voice-dock-zone="failed"',

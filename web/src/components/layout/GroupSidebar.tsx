@@ -757,7 +757,12 @@ function SidebarToolRow({
           className="flex shrink-0 flex-col items-center gap-1.5 border-t border-[var(--glass-border-subtle)] px-2 py-2"
           data-sidebar-tool-row="collapsed"
         >
-          <VoiceDockZone controller={controller} variant="collapsed" onOpenPanel={togglePanel} />
+          <VoiceDockZone
+            controller={controller}
+            variant="collapsed"
+            panelOpen={voice.callPanelOpen}
+            onOpenPanel={togglePanel}
+          />
         </div>
       ) : (
         <div
@@ -765,7 +770,12 @@ function SidebarToolRow({
           className="flex h-14 shrink-0 items-center border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
           data-sidebar-tool-row="row"
         >
-          <VoiceDockZone controller={controller} variant="row" onOpenPanel={togglePanel} />
+          <VoiceDockZone
+            controller={controller}
+            variant="row"
+            panelOpen={voice.callPanelOpen}
+            onOpenPanel={togglePanel}
+          />
         </div>
       )}
     </CodexVoiceCallSurface>

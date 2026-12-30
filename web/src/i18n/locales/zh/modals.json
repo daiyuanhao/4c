@@ -789,9 +789,9 @@
   "codexVoiceErrors": {
     "unknown": "语音遇到意外错误。请查看工作过程或重试。",
     "permission_denied": "这项语音操作需要管理员权限。",
-    "microphone_unsupported": "当前浏览器或连接环境无法访问麦克风。",
-    "microphone_secure_context_required": "请通过 HTTPS 打开 CCCC，以使用麦克风。",
-    "microphone_permission_denied": "麦克风权限被拒绝。请在浏览器中允许后重试。",
+    "microphone_unsupported": "当前窗口无法调用麦克风。请检查系统麦克风权限，或改用支持语音的浏览器打开。",
+    "microphone_secure_context_required": "需要安全连接才能使用麦克风。请通过 HTTPS 或 localhost 打开 CCCC。",
+    "microphone_permission_denied": "麦克风权限已被拒绝。请在系统或浏览器设置中允许麦克风访问后重试。",
     "microphone_unavailable": "选中的麦克风不可用，请在 语音设置中更换设备。",
     "microphone_failed": "无法启动麦克风。",
     "speaker_unavailable": "选中的扬声器不可用，请在 语音设置中更换设备。",
