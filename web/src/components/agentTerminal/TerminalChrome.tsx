@@ -4,7 +4,7 @@ import { ActorAvatar, type ActorAvatarProps } from "../ActorAvatar";
 import { ScrollFade } from "../ScrollFade";
 
 type HeaderProps = HTMLAttributes<HTMLDivElement> &
-  Pick<ActorAvatarProps, "isDark" | "runtime" | "avatarUrl" | "avatarBadge"> & {
+  Pick<ActorAvatarProps, "isDark" | "runtime" | "avatarUrl" | "avatarBadge" | "chetId"> & {
     name: string;
     nameId?: string;
     badge?: ReactNode;
@@ -21,6 +21,7 @@ export function TerminalHeader({
   runtime,
   avatarUrl,
   avatarBadge,
+  chetId,
   name,
   nameId,
   badge,
@@ -56,6 +57,7 @@ export function TerminalHeader({
             <ActorAvatar
               avatarUrl={avatarUrl}
               avatarBadge={avatarBadge}
+              chetId={chetId}
               runtime={runtime}
               title={name}
               isDark={isDark}

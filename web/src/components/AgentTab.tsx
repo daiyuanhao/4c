@@ -982,6 +982,7 @@ export function AgentTab({
                 <ActorAvatar
                   avatarUrl={actor.avatar_url || undefined}
                   avatarBadge={actor.avatar_badge || undefined}
+                  chetId={actor.chet?.id}
                   runtime={actor.runtime}
                   title={actor.title || actor.id}
                   isDark={isDark}
@@ -1077,6 +1078,7 @@ export function AgentTab({
         runtime={actor.runtime}
         avatarUrl={actor.avatar_url}
         avatarBadge={actor.avatar_badge}
+        chetId={actor.chet?.id}
         name={actorTitle}
         nameId={compact ? undefined : `runtime-inspector-${groupId}-${actor.id}`}
         transitioning={fallbackTransitioning}

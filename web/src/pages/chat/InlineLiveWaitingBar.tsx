@@ -270,6 +270,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                         <ActorAvatar
                           avatarUrl={turn.avatarUrl || undefined}
                           avatarBadge={badge || undefined}
+                          chetId={turn.chetId}
                           runtime={turn.runtime || undefined}
                           title={turn.actorLabel}
                           isDark={isDark}
@@ -335,6 +336,7 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                         key={turn.actorId}
                         avatarUrl={turn.avatarUrl || undefined}
                         avatarBadge={normalizeAvatarBadge(turn.avatarBadge) || undefined}
+                        chetId={turn.chetId}
                         runtime={turn.runtime || undefined}
                         title={turn.actorLabel}
                         isDark={isDark}
@@ -366,6 +368,8 @@ export const InlineLiveWaitingBar = memo(function InlineLiveWaitingBar({
                   <ActorAvatar
                     avatarUrl={single.avatarUrl || undefined}
                     avatarBadge={normalizeAvatarBadge(single.avatarBadge) || undefined}
+                    chetId={single.chetId}
+                    chetWorking={single.phase !== "error" && single.phase !== "waiting"}
                     runtime={single.runtime || undefined}
                     title={single.actorLabel}
                     isDark={isDark}

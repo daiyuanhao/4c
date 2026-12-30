@@ -378,6 +378,7 @@ export function ChatFilterPopover({
                     <ActorAvatar
                       avatarUrl={actor?.avatar_url}
                       avatarBadge={actor?.avatar_badge}
+                      chetId={actor?.chet?.id}
                       runtime={actor?.runtime}
                       title={label}
                       isDark={isDark}

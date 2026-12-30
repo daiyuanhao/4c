@@ -39,6 +39,7 @@ type ActorAvatarFieldProps = {
   avatarUrl?: string | null;
   avatarBadge?: ActorAvatarBadge | null;
   previewUrl?: string | null;
+  chetId?: string | null;
   runtime?: string | null;
   title?: string | null;
   isDark: boolean;
@@ -66,6 +67,7 @@ export function ActorAvatarField({
   avatarUrl,
   avatarBadge,
   previewUrl,
+  chetId,
   runtime,
   title,
   isDark,
@@ -89,10 +91,11 @@ export function ActorAvatarField({
   const [choicesOpen, setChoicesOpen] = useState(false);
   const collapsible = aside != null;
 
+  const isChetMember = chetId !== undefined && chetId !== null;
   // In Create mode there is no persisted avatar; keep local draft state decoupled from parent props.
   const savedBadge = useMemo(
-    () => (mode === "edit" ? normalizeAvatarBadge(avatarBadge) : null),
-    [avatarBadge, mode],
+    () => (mode === "edit" && !isChetMember ? normalizeAvatarBadge(avatarBadge) : null),
+    [avatarBadge, isChetMember, mode],
   );
   const hasImage = Boolean(String(previewUrl || "").trim() || String(avatarUrl || "").trim());
   const savedMode: AvatarFieldMode = hasImage ? "image" : savedBadge ? "initials" : "default";
@@ -215,17 +218,22 @@ export function ActorAvatarField({
     setSelectedModeOverride("image");
   };
 
-  const modeButtons: { id: AvatarFieldMode; text: string }[] = [
-    { id: "default", text: t("avatarModeDefault") },
-    { id: "initials", text: t("avatarModeInitials") },
-    { id: "image", text: t("avatarModeImage") },
-  ];
+  const modeButtons: { id: AvatarFieldMode; text: string }[] = isChetMember
+    ? [
+        { id: "default", text: t("avatarModeDefault") },
+        { id: "image", text: t("avatarModeImage") },
+      ]
+    : [
+        { id: "default", text: t("avatarModeDefault") },
+        { id: "initials", text: t("avatarModeInitials") },
+        { id: "image", text: t("avatarModeImage") },
+      ];
 
   const segmented = (
     <div
       role="group"
       aria-label={t("avatarTitle")}
-      className={`${MODE_CHOICE_GROUP_CLASS} grid-cols-3 max-w-xs`}
+      className={`${MODE_CHOICE_GROUP_CLASS} ${isChetMember ? "grid-cols-2" : "grid-cols-3"} max-w-xs`}
     >
       {modeButtons.map((option) => {
         const choice = modeChoiceProps(activeMode === option.id);
@@ -402,6 +410,7 @@ export function ActorAvatarField({
               avatarUrl={previewAvatarUrl}
               avatarBadge={previewBadge}
               previewUrl={previewImageUrl}
+              chetId={chetId}
               runtime={runtime}
               title={title}
               isDark={isDark}
@@ -464,6 +473,7 @@ export function ActorAvatarField({
                 avatarUrl={previewAvatarUrl}
                 avatarBadge={previewBadge}
                 previewUrl={previewImageUrl}
+                chetId={chetId}
                 runtime={runtime}
                 title={title}
                 isDark={isDark}

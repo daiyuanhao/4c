@@ -43,6 +43,7 @@ export type InlineDelegationRow = {
   actorId: string;
   actorLabel: string;
   runtime: string;
+  chetId?: string | null;
   status: "dispatched" | "completed";
   summary: string;
   fullText: string;
@@ -73,6 +74,7 @@ export type InlineLiveActorTurn = {
   turnEventId: string;
   avatarUrl?: string;
   avatarBadge?: Actor["avatar_badge"];
+  chetId?: string | null;
   mode: "structured" | "pty";
   phase: "thinking" | "working" | "queued" | "waiting" | "error";
   startedAtMs: number | null;
@@ -477,6 +479,7 @@ function buildDelegations(
           actorId: peerId,
           actorLabel: String(peer.title || peerId),
           runtime: String(peer.runtime || "custom"),
+          chetId: peer.chet?.id,
           status: "dispatched",
           summary: truncateText(rawText, 96),
           fullText: rawText,
@@ -852,6 +855,7 @@ export function buildInlineLiveTurnModel(args: {
           live?.pendingEventId || String(card?.pendingEventId || "").trim() || effectiveTurnUser.id,
         avatarUrl: String(actor.avatar_url || "").trim() || undefined,
         avatarBadge: actor.avatar_badge,
+        chetId: actor.chet?.id,
         mode: "structured",
         phase,
         startedAtMs,
@@ -912,6 +916,7 @@ export function buildInlineLiveTurnModel(args: {
       turnEventId: lastUser.id,
       avatarUrl: String(actor.avatar_url || "").trim() || undefined,
       avatarBadge: actor.avatar_badge,
+      chetId: actor.chet?.id,
       mode: "pty",
       phase: ptyPhase,
       startedAtMs: parseTsMs(actor.effective_working_updated_at) ?? lastUser.tsMs,
@@ -952,6 +957,7 @@ export function buildInlineLiveTurnModel(args: {
         turnEventId: lastUser.id,
         avatarUrl: String(target.avatar_url || "").trim() || undefined,
         avatarBadge: target.avatar_badge,
+        chetId: target.chet?.id,
         mode: managed ? "structured" : "pty",
         phase: "thinking",
         startedAtMs: lastUser.tsMs,

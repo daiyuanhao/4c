@@ -165,7 +165,12 @@ export function resolveSenderAvatarProps({
   event: LedgerEvent;
   groupId: string;
   senderActor: Actor | null;
-}): { avatarUrl: string; avatarBadge: ActorAvatarBadge | null; runtime: string } {
+}): {
+  avatarUrl: string;
+  avatarBadge: ActorAvatarBadge | null;
+  runtime: string;
+  chetId: string | null;
+} {
   const data = event.data as ChatMessageData | undefined;
   const blobGroupId = String(event.group_id || "").trim() || groupId;
   const snapshotAvatarPath =
@@ -187,7 +192,13 @@ export function resolveSenderAvatarProps({
   const snapshotRuntime =
     typeof data?.sender_runtime === "string" ? String(data.sender_runtime || "").trim() : "";
   const runtime = snapshotRuntime || String(senderActor?.runtime || "").trim();
-  return { avatarUrl, avatarBadge, runtime };
+  const chetId =
+    senderActor?.chet !== undefined
+      ? senderActor.chet.id
+      : String(event.by || "").trim() === CHET_PRINCIPAL
+        ? ""
+        : null;
+  return { avatarUrl, avatarBadge, runtime, chetId };
 }
 
 export function getSenderDisplayName({

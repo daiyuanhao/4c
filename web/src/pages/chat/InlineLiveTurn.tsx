@@ -230,6 +230,7 @@ function DelegationInlineRow({ row, isDark }: { row: InlineDelegationRow; isDark
             <Check className="h-3.5 w-3.5 text-[var(--color-text-primary)]" strokeWidth={2} />
           ) : (
             <ActorAvatar
+              chetId={row.chetId}
               runtime={row.runtime}
               title={row.actorLabel}
               isDark={isDark}
@@ -406,6 +407,8 @@ const ActorLiveTurnRow = memo(function ActorLiveTurnRow({
             <ActorAvatar
               avatarUrl={turn.avatarUrl || undefined}
               avatarBadge={badge || undefined}
+              chetId={turn.chetId}
+              chetWorking={turn.phase !== "error" && turn.phase !== "waiting"}
               runtime={turn.runtime || undefined}
               title={turn.actorLabel}
               isDark={isDark}
@@ -728,6 +731,7 @@ const CompactMultiTurnRow = memo(function CompactMultiTurnRow({
                         key={turn.actorId}
                         avatarUrl={turn.avatarUrl || undefined}
                         avatarBadge={badge || undefined}
+                        chetId={turn.chetId}
                         runtime={turn.runtime || undefined}
                         title={turn.actorLabel}
                         isDark={isDark}
@@ -806,6 +810,7 @@ const CompactMultiTurnRow = memo(function CompactMultiTurnRow({
                       <ActorAvatar
                         avatarUrl={turn.avatarUrl || undefined}
                         avatarBadge={badge || undefined}
+                        chetId={turn.chetId}
                         runtime={turn.runtime || undefined}
                         title={turn.actorLabel}
                         isDark={isDark}

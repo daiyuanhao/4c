@@ -1,15 +1,21 @@
 import { memo, useMemo, useState } from "react";
+import type { StateId } from "@meowsora/bloub-react";
 import type { ActorAvatarBadge } from "../types";
 import { classNames } from "../utils/classNames";
 import { isWideTwoCharBadge, normalizeAvatarBadge } from "../utils/actorAvatarBadge";
 import { withAuthToken } from "../services/api/base";
 import { getRuntimeLogoSrc } from "../utils/runtimeLogos";
+import { ChetHead } from "../features/chet/ChetHead";
 import { ClaudeLogo } from "./runtimeLogos/ClaudeLogo";
 
 export type ActorAvatarProps = {
   avatarUrl?: string | null;
   avatarBadge?: ActorAvatarBadge | null;
   previewUrl?: string | null;
+  /** 群内 Chet 成员或主 Chet 对应的 chetId（空串 "" 表示主 Chet）；存在且无自定义图片时展示对应的 Bloub 毛绒头像。 */
+  chetId?: string | null;
+  chetWorking?: boolean;
+  chetState?: StateId;
   runtime?: string | null;
   title?: string | null;
   isUser?: boolean;
@@ -24,6 +30,9 @@ export const ActorAvatar = memo(function ActorAvatar({
   avatarUrl,
   avatarBadge,
   previewUrl,
+  chetId,
+  chetWorking = false,
+  chetState,
   runtime,
   title,
   isUser = false,
@@ -53,7 +62,9 @@ export const ActorAvatar = memo(function ActorAvatar({
     [avatarBadge, isUser],
   );
   const showCustomImage = Boolean(!previewSrc && customAvatarSrc && !customAvatarFailed);
-  const showBadge = Boolean(!previewSrc && !showCustomImage && resolvedBadge);
+  const hasChetHead = !isUser && chetId !== undefined && chetId !== null;
+  const showChetHead = Boolean(!previewSrc && !showCustomImage && hasChetHead);
+  const showBadge = Boolean(!previewSrc && !showCustomImage && !showChetHead && resolvedBadge);
   const badgeTwoChars =
     showBadge && resolvedBadge ? Array.from(resolvedBadge.text).length >= 2 : false;
   const badgeWideTwoChars =
@@ -61,6 +72,7 @@ export const ActorAvatar = memo(function ActorAvatar({
 
   const usesInlineClaudeLogo =
     !isUser &&
+    !showChetHead &&
     String(runtime || "")
       .trim()
       .toLowerCase() === "claude";
@@ -83,11 +95,16 @@ export const ActorAvatar = memo(function ActorAvatar({
                 : "h-full w-full object-contain";
 
   const logoSrc = useMemo(() => {
-    if (isUser || usesInlineClaudeLogo) return null;
+    if (isUser || showChetHead || usesInlineClaudeLogo) return null;
     return getRuntimeLogoSrc(runtime);
-  }, [isUser, runtime, usesInlineClaudeLogo]);
+  }, [isUser, showChetHead, runtime, usesInlineClaudeLogo]);
   const showRuntimeLogo = Boolean(
-    !previewSrc && !showCustomImage && !showBadge && !usesInlineClaudeLogo && logoSrc,
+    !previewSrc &&
+    !showCustomImage &&
+    !showChetHead &&
+    !showBadge &&
+    !usesInlineClaudeLogo &&
+    logoSrc,
   );
 
   const fallbackText = isUser ? "U" : (String(title || "").trim() || "?")[0].toUpperCase();
@@ -95,23 +112,27 @@ export const ActorAvatar = memo(function ActorAvatar({
   return (
     <div
       data-avatar-badge-color={showBadge && resolvedBadge ? resolvedBadge.color : undefined}
+      data-avatar-chet={showChetHead ? (chetId === "" ? "default" : chetId) : undefined}
       className={classNames(
-        "flex flex-shrink-0 items-center justify-center overflow-hidden rounded-full font-bold shadow-sm",
+        "flex flex-shrink-0 items-center justify-center rounded-full font-bold",
+        showChetHead ? "overflow-visible" : "overflow-hidden shadow-sm",
         sizeClassName,
         textClassName,
-        isUser
-          ? isDark
-            ? "bg-[linear-gradient(135deg,#1f2937_0%,#111827_100%)] text-gray-200 border border-white/10"
-            : "bg-[linear-gradient(135deg,rgb(245,245,245)_0%,rgb(232,234,236)_100%)] text-[rgb(35,36,37)] border border-black/6"
-          : showBadge
-            ? "border border-[var(--lcd-rule-strong)]"
-            : showRuntimeLogo
-              ? isDark
-                ? "border border-white/10 bg-white text-gray-700"
-                : "border border-gray-200 bg-white text-gray-700"
-              : isDark
-                ? "bg-[linear-gradient(135deg,var(--glass-tab-bg-hover)_0%,var(--glass-tab-bg-active)_100%)] text-[var(--color-text-secondary)] border border-[var(--glass-border-subtle)]"
-                : "border border-gray-200 bg-white text-gray-700",
+        showChetHead
+          ? ""
+          : isUser
+            ? isDark
+              ? "bg-[linear-gradient(135deg,#1f2937_0%,#111827_100%)] text-gray-200 border border-white/10"
+              : "bg-[linear-gradient(135deg,rgb(245,245,245)_0%,rgb(232,234,236)_100%)] text-[rgb(35,36,37)] border border-black/6"
+            : showBadge
+              ? "border border-[var(--lcd-rule-strong)]"
+              : showRuntimeLogo
+                ? isDark
+                  ? "border border-white/10 bg-white text-gray-700"
+                  : "border border-gray-200 bg-white text-gray-700"
+                : isDark
+                  ? "bg-[linear-gradient(135deg,var(--glass-tab-bg-hover)_0%,var(--glass-tab-bg-active)_100%)] text-[var(--color-text-secondary)] border border-[var(--glass-border-subtle)]"
+                  : "border border-gray-200 bg-white text-gray-700",
         !isUser && accentRingClassName ? `ring-1 ring-inset ${accentRingClassName}` : "",
         className,
       )}
@@ -124,6 +145,14 @@ export const ActorAvatar = memo(function ActorAvatar({
           alt=""
           className="h-full w-full object-contain"
           onError={() => setFailedCustomAvatarSrc(customAvatarSrc)}
+        />
+      ) : showChetHead ? (
+        <ChetHead
+          chetId={chetId ?? ""}
+          size={24}
+          working={chetWorking}
+          state={chetState}
+          className="h-full w-full"
         />
       ) : showBadge && resolvedBadge ? (
         <span

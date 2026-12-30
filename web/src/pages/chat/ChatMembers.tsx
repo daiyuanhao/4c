@@ -42,6 +42,7 @@ type Entry = {
   runtime?: string | null;
   avatar_url?: string | null;
   avatar_badge?: ActorAvatarBadge | null;
+  chet?: Actor["chet"];
 };
 
 type AgentTaskProgress = { taskId?: string; focus?: string };
@@ -372,6 +373,8 @@ export function ChatMembers({
               runtime={entry.runtime}
               avatarUrl={entry.avatar_url}
               avatarBadge={entry.avatar_badge}
+              chetId={localActor?.chet?.id ?? entry.chet?.id}
+              chetWorking={isWorking}
               title={label}
               disabled={isDisabled || isStopped}
               sizeClassName="h-5 w-5"

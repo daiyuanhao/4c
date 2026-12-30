@@ -44,6 +44,8 @@ export function SharedAgentAvatar({
   runtime,
   avatarUrl,
   avatarBadge,
+  chetId,
+  chetWorking = false,
   title,
   disabled = false,
   isDark,
@@ -54,6 +56,8 @@ export function SharedAgentAvatar({
   runtime?: string | null;
   avatarUrl?: string | null;
   avatarBadge?: ActorAvatarBadge | null;
+  chetId?: string | null;
+  chetWorking?: boolean;
   title?: string | null;
   disabled?: boolean;
   isDark?: boolean;
@@ -62,8 +66,10 @@ export function SharedAgentAvatar({
   botStrokeWidth?: number;
 }) {
   const dark = useDocumentDark(isDark);
+  const hasChetHead = chetId !== undefined && chetId !== null;
   const hasCustomVisual =
     Boolean(String(avatarUrl || "").trim()) ||
+    hasChetHead ||
     Boolean(normalizeAvatarBadge(avatarBadge)) ||
     hasKnownRuntimeLogo(runtime);
 
@@ -87,6 +93,9 @@ export function SharedAgentAvatar({
     <ActorAvatar
       avatarUrl={avatarUrl}
       avatarBadge={avatarBadge}
+      chetId={chetId}
+      chetWorking={chetWorking}
+      chetState={disabled ? "sleep" : chetWorking ? "work" : "idle"}
       runtime={runtime}
       title={title}
       isDark={dark}

@@ -341,4 +341,37 @@ describe("GroupTopTabsBar", () => {
     });
     expect(host.querySelector('[data-group-tab-member-menu="dev"]')).toBeNull();
   });
+
+  it("renders ChetHead plush avatar for group Chet members instead of fallback initials badge", async () => {
+    const chetActors: Actor[] = [
+      {
+        id: "chet-1",
+        title: "我的 Chet",
+        runtime: "claude",
+        running: true,
+        effective_working_state: "idle",
+        avatar_badge: { text: "我", color: "slate" },
+        chet: { id: "", name: "Chet", waiting: false },
+      } as Actor,
+      {
+        id: "nn",
+        title: "nn",
+        runtime: "codex",
+        running: false,
+        avatar_badge: { text: "N", color: "amber" },
+        chet: { id: "nn", name: "nn", waiting: false },
+      } as Actor,
+    ];
+    await renderBar({ actors: chetActors, messagesActive: false, activeMemberId: "chet-1" });
+
+    const myChetTab = host.querySelector<HTMLButtonElement>('[data-group-tab-member="chet-1"]')!;
+    expect(myChetTab.querySelector('[data-avatar-chet="default"]')).not.toBeNull();
+    expect(myChetTab.querySelector('[data-chet-head="idle"]')).not.toBeNull();
+    expect(myChetTab.querySelector("[data-avatar-badge]")).toBeNull();
+
+    const nnTab = host.querySelector<HTMLButtonElement>('[data-group-tab-member="nn"]')!;
+    expect(nnTab.querySelector('[data-avatar-chet="nn"]')).not.toBeNull();
+    expect(nnTab.querySelector('[data-chet-state="sleep"]')).not.toBeNull();
+    expect(nnTab.querySelector("[data-avatar-badge]")).toBeNull();
+  });
 });

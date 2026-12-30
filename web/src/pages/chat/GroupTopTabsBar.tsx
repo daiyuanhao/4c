@@ -297,13 +297,19 @@ function GroupTopMemberTabView({
       <ActorAvatar
         avatarUrl={item.actor.avatar_url || undefined}
         avatarBadge={item.actor.avatar_badge || undefined}
+        chetId={item.actor.chet?.id}
+        chetWorking={working}
+        chetState={isStopped ? "sleep" : working ? "work" : "idle"}
         runtime={item.runtime}
         title={item.actorLabel}
         isDark={isDark}
         sizeClassName="h-7 w-7"
         textClassName="text-xs"
         className={classNames(
-          "shrink-0 rounded-lg ring-1 ring-black/[0.06] dark:ring-white/[0.08]",
+          "shrink-0",
+          item.actor.chet
+            ? "rounded-full"
+            : "rounded-lg ring-1 ring-black/[0.06] dark:ring-white/[0.08]",
           isStopped && "opacity-60 grayscale-[35%]",
         )}
       />
@@ -418,6 +424,9 @@ function GroupTopMemberTabView({
                 <ActorAvatar
                   avatarUrl={item.actor.avatar_url || undefined}
                   avatarBadge={item.actor.avatar_badge || undefined}
+                  chetId={item.actor.chet?.id}
+                  chetWorking={working}
+                  chetState={isStopped ? "sleep" : working ? "work" : "idle"}
                   runtime={item.runtime}
                   title={item.actorLabel}
                   isDark={isDark}

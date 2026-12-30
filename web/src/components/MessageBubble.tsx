@@ -634,6 +634,7 @@ export const MessageBubble = memo(
       avatarUrl: senderAvatarUrl,
       avatarBadge: senderAvatarBadge,
       runtime: senderRuntime,
+      chetId: senderChetId,
     } = useMemo(
       () => resolveSenderAvatarProps({ event: ev, groupId, senderActor }),
       [ev, groupId, senderActor],
@@ -1047,6 +1048,7 @@ export const MessageBubble = memo(
                 <ActorAvatar
                   avatarUrl={senderAvatarUrl || undefined}
                   avatarBadge={senderAvatarBadge || undefined}
+                  chetId={senderChetId}
                   runtime={senderRuntime || undefined}
                   title={
                     senderDisplayName.startsWith("user:")

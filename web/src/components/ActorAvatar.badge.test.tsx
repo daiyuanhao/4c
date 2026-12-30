@@ -62,4 +62,53 @@ describe("ActorAvatar badge rendering and precedence", () => {
       host.remove();
     }
   });
+
+  it("renders ChetHead for Chet members over default avatarBadge, while still respecting uploaded images", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      // 主 Chet（chetId=""）即使后端预填了默认首字徽章，也优先展示 Bloub 毛绒头像。
+      await act(async () =>
+        root.render(
+          <ActorAvatar
+            chetId=""
+            chetWorking
+            runtime="claude"
+            title="我的 Chet"
+            avatarBadge={{ text: "我", color: "slate" }}
+            isDark={false}
+          />,
+        ),
+      );
+      expect(host.querySelector('[data-avatar-chet="default"]')).not.toBeNull();
+      expect(host.querySelector('[data-chet-head="working"]')).not.toBeNull();
+      expect(host.querySelector("[data-avatar-badge]")).toBeNull();
+
+      // 自定义上传图片仍然高于 ChetHead；加载失败后回退到 ChetHead。
+      await act(async () =>
+        root.render(
+          <ActorAvatar
+            chetId="nn"
+            runtime="claude"
+            title="nn"
+            avatarUrl="/api/v1/groups/g/blobs/custom"
+            avatarBadge={{ text: "N", color: "amber" }}
+            isDark={false}
+          />,
+        ),
+      );
+      const img = host.querySelector("img");
+      expect(img).not.toBeNull();
+      expect(host.querySelector("[data-chet-head]")).toBeNull();
+      await act(async () => img!.dispatchEvent(new Event("error")));
+      expect(host.querySelector('[data-avatar-chet="nn"]')).not.toBeNull();
+      expect(host.querySelector("[data-chet-head]")).not.toBeNull();
+      expect(host.querySelector("[data-avatar-badge]")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
 });

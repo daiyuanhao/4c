@@ -69,6 +69,7 @@ export function EditActorIdentitySection({
         actorId={actorId}
         avatarUrl={avatarUrl}
         avatarBadge={avatarBadge}
+        chetId={savedActor?.chet?.id}
         runtime={runtime}
         title={title || actorId}
         isDark={isDark}

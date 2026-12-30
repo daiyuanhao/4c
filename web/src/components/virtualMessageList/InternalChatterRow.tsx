@@ -52,7 +52,7 @@ function renderChatterAvatar(
   const senderId = String(event.by || "").trim();
   const senderActor =
     senderId && senderId !== "user" ? (options.actorById.get(senderId) ?? null) : null;
-  const { avatarUrl, avatarBadge, runtime } = resolveSenderAvatarProps({
+  const { avatarUrl, avatarBadge, runtime, chetId } = resolveSenderAvatarProps({
     event,
     groupId: options.groupId,
     senderActor,
@@ -70,6 +70,7 @@ function renderChatterAvatar(
     <ActorAvatar
       avatarUrl={avatarUrl || null}
       avatarBadge={avatarBadge}
+      chetId={chetId}
       runtime={runtime || null}
       title={senderName}
       isUser={senderId === "user" && !isExternalUser}

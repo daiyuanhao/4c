@@ -12,6 +12,7 @@ import { useChetsStore } from "../../stores/useChetsStore";
 import type { GroupDoc } from "../../types";
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { CHET_NAME_MAX } from "./chetErrors";
+import { ChetHead } from "./ChetHead";
 
 const FIRST_CHET = "";
 
@@ -126,8 +127,16 @@ export function AddChetMemberPanel({
               setError("");
             }}
             items={[
-              { value: FIRST_CHET, label: "Chet" },
-              ...chets.map((item) => ({ value: item.id, label: item.name })),
+              {
+                value: FIRST_CHET,
+                label: "Chet",
+                icon: <ChetHead chetId={FIRST_CHET} size={18} />,
+              },
+              ...chets.map((item) => ({
+                value: item.id,
+                label: item.name,
+                icon: <ChetHead chetId={item.id} size={18} />,
+              })),
             ]}
           />
           {gone ? (
