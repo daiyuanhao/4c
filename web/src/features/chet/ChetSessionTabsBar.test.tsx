@@ -51,12 +51,11 @@ afterEach(async () => {
 });
 
 describe("ChetSessionTabsBar", () => {
-  it("renders concurrent working dots, unread dots, inline rename, close/archive, and archived restore", async () => {
+  it("renders concurrent working dots, unread dots, inline rename, and close/archive without archived menu", async () => {
     const onSelect = vi.fn();
     const onCreate = vi.fn();
     const onRename = vi.fn();
     const onArchive = vi.fn();
-    const onRestore = vi.fn();
 
     const openSessions = [
       makeSession({ id: "main" }),
@@ -68,14 +67,12 @@ describe("ChetSessionTabsBar", () => {
       }),
       makeSession({ id: "s-2", title: "" }),
     ];
-    const archivedSessions = [makeSession({ id: "s-old", title: "历史排查", archived: true })];
 
     await act(async () =>
       root.render(
         <ChetSessionTabsBar
           chetName="Chet"
           openSessions={openSessions}
-          archivedSessions={archivedSessions}
           activeSessionId="main"
           unreadSessionIds={new Set(["s-1"])}
           mainWorking
@@ -83,7 +80,6 @@ describe("ChetSessionTabsBar", () => {
           onCreateSession={onCreate}
           onRenameSession={onRename}
           onArchiveSession={onArchive}
-          onRestoreSession={onRestore}
         />,
       ),
     );
@@ -155,22 +151,12 @@ describe("ChetSessionTabsBar", () => {
     });
     expect(onRename).toHaveBeenCalledWith("s-1", "并发会话设计");
 
-    // 点击关闭按钮归档会话
+    // 点击关闭按钮归档会话，顶栏不再渲染已归档历史菜单按钮
     await act(async () =>
       host.querySelector<HTMLButtonElement>('[data-chet-session-close="s-2"]')!.click(),
     );
     expect(onArchive).toHaveBeenCalledWith("s-2");
-
-    // 点开归档列表并一键恢复
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>("[data-chet-session-archived]")!.click(),
-    );
-    const restoreBtn = document.body.querySelector<HTMLButtonElement>(
-      '[data-chet-session-restore="s-old"]',
-    );
-    expect(restoreBtn).not.toBeNull();
-    await act(async () => restoreBtn!.click());
-    expect(onRestore).toHaveBeenCalledWith("s-old");
+    expect(host.querySelector("[data-chet-session-archived]")).toBeNull();
   });
 });
 

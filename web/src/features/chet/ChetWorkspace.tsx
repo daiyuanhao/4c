@@ -563,7 +563,6 @@ export function ChetWorkspace({
     <ChetSessionTabsBar
       chetName={name}
       openSessions={chetSessions.openSessions}
-      archivedSessions={chetSessions.archivedSessions}
       activeSessionId={chetSessions.activeSessionId}
       unreadSessionIds={chetSessions.unreadSessionIds}
       openedByChetIds={openedByChetIds}
@@ -574,7 +573,6 @@ export function ChetWorkspace({
       onCreateSession={handleCreateSessionTab}
       onRenameSession={handleRenameSession}
       onArchiveSession={handleArchiveSession}
-      onRestoreSession={handleRestoreSession}
     />
   ) : null;
 

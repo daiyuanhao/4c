@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { CornerDownRight, History, X } from "lucide-react";
+import { CornerDownRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PlusIcon } from "../../components/Icons";
 import { ScrollFade } from "../../components/ScrollFade";
-import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import {
   isChetSessionWorking,
   MAIN_CHET_SESSION_ID,
@@ -14,7 +13,6 @@ import { classNames } from "../../utils/classNames";
 export interface ChetSessionTabsBarProps {
   chetName: string;
   openSessions: readonly ChetSessionSummary[];
-  archivedSessions: readonly ChetSessionSummary[];
   activeSessionId: string;
   unreadSessionIds: ReadonlySet<string>;
   /** Chet 自己开的会话。 */
@@ -26,17 +24,15 @@ export interface ChetSessionTabsBarProps {
   onCreateSession: () => void;
   onRenameSession: (sessionId: string, title: string) => void;
   onArchiveSession: (sessionId: string) => void;
-  onRestoreSession: (sessionId: string) => void;
 }
 
 /**
  * Chet 顶部多 Session Tab 栏：沿用工作组 GroupTopTabsBar 的无边框下划线风格，
- * 支持多会话并发工作绿点、未读微点、一键新建、双击行内重命名、归档关闭与误关找回。
+ * 支持多会话并发工作绿点、未读微点、一键新建、双击行内重命名与关闭归档。
  */
 export function ChetSessionTabsBar({
   chetName,
   openSessions,
-  archivedSessions,
   activeSessionId,
   unreadSessionIds,
   openedByChetIds,
@@ -47,12 +43,10 @@ export function ChetSessionTabsBar({
   onCreateSession,
   onRenameSession,
   onArchiveSession,
-  onRestoreSession,
 }: ChetSessionTabsBarProps) {
   const { t } = useTranslation(["chat", "actors", "common"]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
-  const [archivedOpen, setArchivedOpen] = useState(false);
   const editInputRef = useRef<HTMLInputElement | null>(null);
   const tabListRef = useRef<HTMLDivElement | null>(null);
 
@@ -227,8 +221,8 @@ export function ChetSessionTabsBar({
         })}
       </ScrollFade>
 
-      <div className="flex h-full shrink-0 items-center gap-0.5">
-        {!readOnly ? (
+      {!readOnly ? (
+        <div className="flex h-full shrink-0 items-center">
           <button
             type="button"
             disabled={busy}
@@ -240,56 +234,8 @@ export function ChetSessionTabsBar({
           >
             <PlusIcon size={14} strokeWidth={1.65} aria-hidden="true" />
           </button>
-        ) : null}
-
-        {archivedSessions.length > 0 && !readOnly ? (
-          <Popover open={archivedOpen} onOpenChange={setArchivedOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                data-chet-session-archived=""
-                aria-label={t("chat:chetSessions.archived")}
-                title={t("chat:chetSessions.archived")}
-                className={classNames(
-                  "relative inline-flex h-7 w-7 !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-md border-0 shadow-none transition-colors after:absolute after:-inset-1 after:content-['']",
-                  archivedOpen
-                    ? "bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-                    : "bg-transparent text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]",
-                )}
-              >
-                <History size={14} strokeWidth={1.6} aria-hidden="true" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" side="bottom" className="w-60 p-1.5" data-lcd-menu>
-              <div className="px-2 py-1 text-[11px] font-medium text-[var(--color-text-tertiary)]">
-                {t("chat:chetSessions.archived")}
-              </div>
-              <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
-                {archivedSessions.map((session) => {
-                  const title = session.title.trim() || t("chat:chetSessions.untitled");
-                  return (
-                    <button
-                      key={session.id}
-                      type="button"
-                      data-chet-session-restore={session.id}
-                      onClick={() => {
-                        setArchivedOpen(false);
-                        onRestoreSession(session.id);
-                      }}
-                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)]"
-                    >
-                      <span className="min-w-0 flex-1 truncate">{title}</span>
-                      <span className="shrink-0 text-[11px] text-[var(--color-text-tertiary)]">
-                        {t("chat:chetSessions.restore")}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </PopoverContent>
-          </Popover>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
