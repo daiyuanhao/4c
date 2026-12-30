@@ -1050,12 +1050,12 @@ pub(super) fn serve(home: &HomeLayout, peer: &str, group_id: &str, ask: Ask) -> 
             } => {
                 let mut records = Vec::new();
                 let mut size = 0;
-                for record in engine.author_records(&author, from).take(limit) {
-                    size += serde_json::to_vec(record)?.len();
+                for record in engine.export_author_records(&author, from).take(limit) {
+                    size += serde_json::to_vec(&record)?.len();
                     if size > PAGE && !records.is_empty() {
                         break;
                     }
-                    records.push(record.clone());
+                    records.push(record);
                 }
                 Reply::Records { records }
             }

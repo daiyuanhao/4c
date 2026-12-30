@@ -1,7 +1,7 @@
 {
   "sharedChat": {
-    "placeholder": "发到群聊，输入 @ 选择智能体",
-    "placeholderDefault": "默认发给 {{name}}，输入 @ 选择智能体",
+    "placeholder": "发到群聊…",
+    "placeholderDefault": "默认发给 {{name}}…",
     "all": "全体成员",
     "count_one": "{{count}} 个 Agent",
     "count_other": "{{count}} 个 Agent",
@@ -644,6 +644,8 @@
   "nextShort": "下一步：{{value}}",
   "changedShort": "变化：{{value}}",
   "reply": "回复",
+  "quoteSelection": "引用",
+  "quoteSelectionTitle": "将选中文本作为引用添加到聊天",
   "replyTargetUnavailable": "这条消息暂时还不能回复。",
   "crossGroupReplyUnavailable": "原消息或收件人不可用，回复未送达。请取消回复，核对收件人后再发。",
   "sourceMessageNotLocal": "原消息在远端工作组里，本地没有打开：{{groupId}}",
@@ -1646,5 +1648,10 @@
       "chetStopped": "{{name}} 已停止。",
       "other": "出错了，打开会话看看。"
     }
+  },
+  "chetWaiting": {
+    "text": "{{name}} 连续收到很多智能体消息，先停下来等你。",
+    "separator": "、",
+    "resume": "继续"
   }
 }

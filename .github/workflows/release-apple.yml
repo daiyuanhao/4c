@@ -50,7 +50,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Confirm the release tag before signing
         if: env.PUBLISH_DMG == 'true'
@@ -62,7 +62,7 @@ jobs:
           git fetch --quiet --no-tags --depth=1 origin "refs/tags/$TARGET_TAG"
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24.19.0"
           cache: npm
@@ -71,14 +71,14 @@ jobs:
       - name: Build shared Web UI
         run: node scripts/prepare_rust_web_assets.mjs --install-deps
 
-      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: dtolnay/rust-toolchain@62b06d8e4ae0728df1020d4e7e75e9a881fca394 # 1.91.0
         with:
           targets: aarch64-apple-darwin
 
       - name: Install Rust 1.94.0 for Tauri 2 shell
         run: rustup toolchain install 1.94.0 --profile minimal
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: apple-release-cccc-aarch64
 
@@ -160,7 +160,7 @@ jobs:
             hdiutil verify "dist-mac/$dmg"
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ env.PUBLISH_DMG == 'true' && 'cccc-mac-desktop-aarch64' || 'cccc-mac-test-only-aarch64' }}
           path: dist-mac/*
@@ -193,9 +193,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: dtolnay/rust-toolchain@62b06d8e4ae0728df1020d4e7e75e9a881fca394 # 1.91.0
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 

@@ -464,11 +464,17 @@ it("shows a saved unattended copy again after turning the mode off and reopening
       },
     },
   };
-  vi.mocked(fetchChetUnattended)
-    .mockResolvedValueOnce({ ok: true, result: { enabled: true, since: "2026-11-01T09:00:00Z" } })
-    .mockResolvedValueOnce({ ok: true, result: { enabled: false, since: null } });
   const reads: boolean[] = [];
   let unattendedEnabled = true;
+  const since = "2026-11-01T09:00:00Z";
+  vi.mocked(fetchChetUnattended).mockImplementation(async () => ({
+    ok: true,
+    result: {
+      enabled: unattendedEnabled,
+      since: unattendedEnabled ? since : null,
+      group_since: Object.fromEntries(unattendedEnabled ? [["g1", since]] : []),
+    },
+  }));
   const respond = (result: unknown) => new Response(JSON.stringify({ ok: true, result }));
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = new URL(String(input), "http://localhost").pathname;
@@ -486,10 +492,11 @@ it("shows a saved unattended copy again after turning the mode off and reopening
       reads.push(unattendedEnabled);
       return respond(history);
     }
+    if (path === "/api/v1/chet/linked_groups") return respond({ group_ids: ["g1"] });
     if (path === "/api/v1/chet/unattended" && init?.method === "PUT") {
-      expect(init.body).toBe(JSON.stringify({ enabled: false }));
+      expect(JSON.parse(String(init.body))).toEqual({ enabled: false, group_ids: ["g1"] });
       unattendedEnabled = false;
-      return respond({ unattended: { enabled: false } });
+      return respond({ unattended: { enabled: false, group_since: {} } });
     }
     throw new Error(`Unexpected request: ${path}`);
   });
@@ -520,9 +527,11 @@ it("shows a saved unattended copy again after turning the mode off and reopening
     const quote = host.querySelector('[data-chet-group-message="available"]');
     expect(quote?.textContent).toContain(copyText);
     expect(quote?.textContent).toContain("chet.groupMessageCopy");
-    return host.querySelector<HTMLInputElement>(
-      '[role="switch"][aria-label="modals:chet.unattended"]',
-    )!;
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("button[data-unattended]")!.click(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    return document.querySelector<HTMLInputElement>('[data-unattended-group="g1"]')!;
   };
 
   vi.useFakeTimers();

@@ -145,6 +145,30 @@ describe("reconcileLedgerTail", () => {
     },
   );
 
+  it.each([200, 1000])(
+    "fills a 2000-message gap on hosts serving %i events per page",
+    async (hostLimit) => {
+      const rows = Array.from({ length: 2000 }, (_, i) => event(String(i + 1)));
+      fetchBoundary.mockResolvedValue({
+        ok: true,
+        result: { events: rows.slice(-1), count: 1, has_more: true },
+      });
+      searchMessages.mockImplementation(async (_gid, _text, opts) => {
+        const start = opts?.after === "anchor" ? 0 : Number(opts?.after);
+        const end = Math.min(start + Math.min(opts?.limit ?? 0, hostLimit), 1999);
+        const events = rows.slice(start, end);
+        return { ok: true, result: { events, count: events.length, has_more: end < 1999 } };
+      });
+      const settled = vi.fn();
+      expect(await reconcileLedgerTail("g-test", () => true, "anchor", settled)).toBe("2000");
+      expect(searchMessages).toHaveBeenCalledTimes(2000 / hostLimit);
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(settled.mock.calls[0][1].map((row: LedgerEvent) => row.id)).toEqual(
+        rows.map((row) => row.id),
+      );
+    },
+  );
+
   it("bounds receipt reads when the ledger has not moved", async () => {
     testState.chatByGroup["g-test"].events = Array.from({ length: 10001 }, (_, i) =>
       event(String(i)),

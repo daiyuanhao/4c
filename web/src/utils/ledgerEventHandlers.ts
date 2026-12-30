@@ -407,6 +407,10 @@ export function getActorRefreshMode(ev: unknown): ActorRefreshMode {
   if (ACTOR_UNREAD_REFRESH_EVENTS.has(kind)) return "unread";
   if (ACTOR_READONLY_REFRESH_EVENTS.has(kind)) return "readonly";
   if (kind.startsWith("actor.")) return "readonly";
+  if (kind === "system.notify") {
+    const context = (event.data as { context?: { kind?: unknown } } | undefined)?.context;
+    return context?.kind === "chet_member_waiting" ? "readonly" : "none";
+  }
   if (kind === "chat.message") {
     const notice = (event.data as { fallback_notice?: { kind?: unknown } } | undefined)
       ?.fallback_notice;

@@ -9,6 +9,7 @@ import {
   updateChetSession,
   type ChetOpenedSession,
   type ChetSessionBranchRef,
+  type ChetSessionModelChoice,
   type ChetSessionSummary,
 } from "../../services/api/chetSessions";
 import { newClientId } from "../../utils/clientId";
@@ -201,6 +202,26 @@ export function useChetSessions({
     [chet],
   );
 
+  const setSessionModel = useCallback(
+    async (
+      sessionId: string,
+      model: ChetSessionModelChoice | null,
+      discardCurrentWork = false,
+    ): Promise<ChetSessionsActionResult> => {
+      const response = await updateChetSession(sessionId, { model, discardCurrentWork }, chet);
+      if (!mountedRef.current) {
+        return { ok: false, code: "unmounted", message: "Component unmounted" };
+      }
+      if (!response.ok) {
+        return { ok: false, code: response.error.code, message: response.error.message };
+      }
+      const updated = response.result;
+      setSessions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      return { ok: true, session: updated };
+    },
+    [chet],
+  );
+
   const archiveSession = useCallback(
     async (sessionId: string): Promise<ChetSessionsActionResult> => {
       if (sessionId === MAIN_CHET_SESSION_ID) {
@@ -293,6 +314,7 @@ export function useChetSessions({
     selectSession,
     createSession,
     renameSession,
+    setSessionModel,
     archiveSession,
     restoreSession,
   };

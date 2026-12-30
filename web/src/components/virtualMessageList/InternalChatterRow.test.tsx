@@ -186,4 +186,249 @@ describe("InternalChatterRow", () => {
     expect(badges).toHaveLength(1);
     expect(badges[0].textContent).toBe("核");
   });
+
+  it("renders a single fold header with distinct avatars when local chatter and external dispatch alternate", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "f1",
+        kind: "chat.message",
+        ts: "2026-12-29T11:30:00Z",
+        by: "developer",
+        group_id: "g_local",
+        data: { to: ["helper-2"], text: "Thank you for T-5548" },
+      },
+      {
+        id: "f2",
+        kind: "chat.message",
+        ts: "2026-12-29T11:31:00Z",
+        by: "dingtalk-bridge-949404",
+        group_id: "g_local",
+        data: { source_platform: "dispatch", to: ["@foreman"], text: "From: Orca · Dispatch" },
+      },
+      {
+        id: "f3",
+        kind: "chat.message",
+        ts: "2026-12-29T11:32:00Z",
+        by: "helper-2",
+        group_id: "g_local",
+        data: { to: ["developer"], text: "All three OK" },
+      },
+    ];
+    const choices = new Map<string, boolean>([["chatter:f1", true]]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+    const actorById = new Map<string, Actor>([
+      [
+        "developer",
+        {
+          id: "developer",
+          title: "developer",
+          runtime: "claude",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+      [
+        "helper-2",
+        {
+          id: "helper-2",
+          title: "助手-2",
+          runtime: "antigravity",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+    ]);
+    const displayNameMap = new Map([
+      ["developer", "developer"],
+      ["helper-2", "助手-2"],
+    ]);
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(1);
+    expect(host.querySelectorAll("[data-update-member]")).toHaveLength(3);
+    const header = host.querySelector('[data-update-fold="chatter:f1"]')!;
+    expect(header.textContent).toContain("3 timelineUpdates.send");
+    expect(header.textContent).toContain("All three OK");
+  });
+
+  it("renders a single foldable message as one flat layer without a '1 message' group wrapper", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "solo1",
+        kind: "chat.message",
+        ts: "2026-12-29T00:50:00Z",
+        by: "ethanai-developer",
+        group_id: "g_local",
+        data: { to: ["user:waterbang"], text: "你好，在线的！现在用显式回复已经正常啦。" },
+      },
+    ];
+    const actorById = new Map<string, Actor>([
+      [
+        "ethanai-developer",
+        {
+          id: "ethanai-developer",
+          title: "developer",
+          runtime: "antigravity",
+          role: "peer",
+          enabled: true,
+          running: true,
+        },
+      ],
+    ]);
+    const displayNameMap = new Map([["ethanai-developer", "developer"]]);
+
+    // 1. 折叠态：只有 1 层，没有 1 message 聚合头，也没有嵌套竖线缩进
+    const collapsedRows = collapseInternalAgentChatter(events, { enabled: true });
+    await act(async () =>
+      root.render(
+        <>
+          {collapsedRows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            />
+          ))}
+        </>,
+      ),
+    );
+
+    expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(0);
+    const collapsedRow = host.querySelector('[data-update-member="detail:solo1"]')!;
+    expect(collapsedRow.className).not.toContain("border-l");
+    expect(collapsedRow.className).not.toContain("ml-3");
+    expect(collapsedRow.textContent).toContain("developer");
+    expect(collapsedRow.textContent).toContain("→ waterbang");
+    expect(collapsedRow.textContent).toContain("你好，在线的！");
+    expect(collapsedRow.textContent).not.toContain("timelineUpdates.send");
+    expect(collapsedRow.querySelector("button")?.className).toContain("text-[13px]");
+    expect(collapsedRow.querySelector("button")?.className).toContain("-mx-1");
+    expect(collapsedRow.querySelector(".size-\\[18px\\]")).not.toBeNull();
+
+    // 2. 展开态：原地替换成消息正文，不重复显示发件人/预览行，仅保留收起按钮
+    const expandedRows = collapseInternalAgentChatter(events, {
+      enabled: true,
+      choices: new Map([["detail:solo1", true]]),
+    });
+    await act(async () =>
+      root.render(
+        <>
+          {expandedRows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={actorById}
+              displayNameMap={displayNameMap}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={vi.fn()}
+            >
+              <div data-solo-bubble>完整消息体</div>
+            </InternalChatterRow>
+          ))}
+        </>,
+      ),
+    );
+
+    expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(0);
+    const expandedRow = host.querySelector('[data-update-member="detail:solo1"]')!;
+    expect(expandedRow.className).not.toContain("border-l");
+    expect(expandedRow.querySelector("[data-solo-bubble]")?.textContent).toBe("完整消息体");
+    const toggleBtn = expandedRow.querySelector("button")!;
+    expect(toggleBtn.textContent?.trim()).toBe("");
+    // 展开态整行头部都可悬停高亮与点击收起，且与收起态共享相同的左基准线（-inset-x-1）
+    expect(toggleBtn.className).toContain("-inset-x-1");
+    expect(toggleBtn.className).toContain("hover:bg-[var(--glass-tab-bg-hover)]");
+    expect(toggleBtn.className).not.toContain("max-w-8");
+  });
+
+  it("keeps the full header row hoverable and clickable to collapse on expanded multi-message member rows", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "n1",
+        kind: "chat.message",
+        ts: "2026-12-29T03:59:00Z",
+        by: "ethanai-developer",
+        group_id: "g_local",
+        data: { to: ["claude-1"], text: "第一条协作消息" },
+      },
+      {
+        id: "n2",
+        kind: "chat.message",
+        ts: "2026-12-29T04:00:00Z",
+        by: "claude-1",
+        group_id: "g_local",
+        data: { to: ["ethanai-developer"], text: "第二条协作消息" },
+      },
+    ];
+    const onToggle = vi.fn();
+    const choices = new Map<string, boolean>([
+      ["chatter:n1", true],
+      ["detail:n1", true],
+    ]);
+    const rows = collapseInternalAgentChatter(events, { enabled: true, choices });
+
+    await act(async () =>
+      root.render(
+        <>
+          {rows.map((row) => (
+            <InternalChatterRow
+              key={row.id}
+              message={row}
+              actorById={new Map()}
+              displayNameMap={new Map([["ethanai-developer", "developer"]])}
+              groupId="g_local"
+              groupLabelById={{}}
+              isDark
+              taskById={new Map()}
+              onToggle={onToggle}
+            >
+              <div data-expanded-body>展开正文</div>
+            </InternalChatterRow>
+          ))}
+        </>,
+      ),
+    );
+
+    const expandedMember = host.querySelector('[data-update-member="detail:n1"]')!;
+    const toggleBtn = expandedMember.querySelector("button")!;
+    expect(toggleBtn.className).toContain("inset-x-0");
+    expect(toggleBtn.className).toContain("w-full");
+    expect(toggleBtn.className).toContain("hover:bg-[var(--glass-tab-bg-hover)]");
+    expect(toggleBtn.className).not.toContain("max-w-8");
+
+    await act(async () => {
+      toggleBtn.click();
+    });
+    expect(onToggle).toHaveBeenCalledWith("detail:n1", false);
+  });
 });

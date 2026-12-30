@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Smartphone } from "lucide-react";
+import { classNames } from "../../utils/classNames";
 import { AccountIcon, SettingsIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -13,6 +14,7 @@ export function AppSettingsMenu({
   onOpenAccount,
   onOpenSettings,
   onOpenConnectPhone,
+  triggerClassName,
   ...appearance
 }: AppearancePreferencesProps & {
   canAccessAccount: boolean;
@@ -21,6 +23,7 @@ export function AppSettingsMenu({
   onOpenAccount: () => void;
   onOpenSettings: () => void;
   onOpenConnectPhone?: () => void;
+  triggerClassName?: string;
 }) {
   const { t } = useTranslation("layout");
   const [open, setOpen] = useState(false);
@@ -65,7 +68,10 @@ export function AppSettingsMenu({
           variant="ghost"
           size="sm"
           label={t("settingsAndMore")}
-          className="relative text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] data-[state=open]:bg-[var(--glass-tab-bg)] data-[state=open]:text-[var(--color-text-primary)]"
+          className={classNames(
+            "relative text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] data-[state=open]:bg-[var(--glass-tab-bg)] data-[state=open]:text-[var(--color-text-primary)]",
+            triggerClassName,
+          )}
           data-app-settings-trigger
         >
           <SettingsIcon size={18} strokeWidth={1.25} />

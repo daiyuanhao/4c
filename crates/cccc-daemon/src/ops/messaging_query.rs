@@ -5,6 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, store, string_arg};
 
+const SEARCH_LIMIT: usize = 200;
+const CATCHUP_LIMIT: usize = 1000;
+const CATCHUP_BYTES: usize = 2 * 1024 * 1024;
+
 pub fn tail(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let kind = kind(request, "all");
     if matches!(kind, Kind::Messages) {
@@ -40,7 +44,7 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .filter(|value| !value.is_empty())
         .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok());
     let member_echo = member.clone();
-    let query = Query {
+    let mut query = Query {
         kind: kind(request, "all"),
         text: string_arg(request, "q").unwrap_or_default(),
         task_id: task_filter(request)?,
@@ -56,8 +60,27 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         until: timestamp(request, "until_ts")?,
         before: nonempty(request, "before"),
         after: nonempty(request, "after"),
-        limit: integer(request, "limit", 50).clamp(1, 200),
+        limit: integer(request, "limit", 50).clamp(1, SEARCH_LIMIT),
     };
+    // Only plain chat replay between two fixed ledger positions can use
+    // larger pages. Searches and receipt decoration keep their original cap.
+    if matches!(query.kind, Kind::Chat)
+        && query.before.is_some()
+        && query.after.is_some()
+        && query.text.trim().is_empty()
+        && query.task_id.is_none()
+        && query.by.is_empty()
+        && query.by_any.is_empty()
+        && query.member.is_none()
+        && !query.has_attachments
+        && query.recipient.is_none()
+        && query.since.is_none()
+        && query.until.is_none()
+        && !boolean_filter(request, "with_read_status")?
+        && !boolean_filter(request, "with_obligation_status")?
+    {
+        query.limit = integer(request, "limit", 50).clamp(1, CATCHUP_LIMIT);
+    }
     if include_task_replies
         && (!matches!(query.kind, Kind::Chat)
             || query.task_id.is_none()
@@ -274,14 +297,27 @@ fn page(
     };
     let take_limit = query.limit.saturating_add(1);
     if query.after.is_some() {
-        let mut matches = range
-            .filter(matches_query)
-            .take(take_limit)
-            .map(|index| events[index].clone())
-            .collect::<Vec<_>>();
-        let has_more = matches.len() > query.limit;
-        if has_more {
-            matches.truncate(query.limit);
+        let mut matches = Vec::new();
+        let mut has_more = false;
+        let mut encoded = Vec::new();
+        let mut remaining = CATCHUP_BYTES;
+        for index in range.filter(matches_query) {
+            if matches.len() == query.limit {
+                has_more = true;
+                break;
+            }
+            if query.limit > SEARCH_LIMIT {
+                encoded.clear();
+                serde_json::to_writer(&mut encoded, &events[index])
+                    .map_err(|err| OpError::io(std::io::Error::other(err)))?;
+                // A single large event must still advance the cursor.
+                if !matches.is_empty() && encoded.len() > remaining {
+                    has_more = true;
+                    break;
+                }
+                remaining = remaining.saturating_sub(encoded.len());
+            }
+            matches.push(events[index].clone());
         }
         return Ok(Page {
             events: matches,

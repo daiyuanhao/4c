@@ -12,6 +12,7 @@ import {
 } from "react";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { AppHeader } from "../layout/AppHeader";
+import { AppSettingsMenu } from "../layout/AppSettingsMenu";
 import { AppStatusBar } from "../layout/AppStatusBar";
 const GroupConnectionsControl = lazy(() =>
   import("../../features/connect/GroupConnectionsControl").then((module) => ({
@@ -628,6 +629,22 @@ export function AppShell({
               chetAttention={chetAttention}
               voiceMenuKey={voiceMenuKey}
               voiceStatusBar={voiceStatusBar}
+              settingsMenu={
+                <AppSettingsMenu
+                  theme={theme}
+                  textScale={textScale}
+                  onThemeChange={onThemeChange}
+                  onTextScaleChange={onTextScaleChange}
+                  canAccessAccount={canAccessAccount}
+                  accountLabel={accountLabel}
+                  canOpenSettings={Boolean(selectedGroupId) || canAccessAccount}
+                  onOpenAccount={onOpenAccount}
+                  onOpenSettings={onOpenSettings}
+                  onOpenConnectPhone={onOpenConnectPhone}
+                  statusBarChoices={hostStatusAllowed}
+                  triggerClassName="h-7 w-7 !min-h-0 !min-w-0 rounded-md after:absolute after:-inset-1.5 after:content-['']"
+                />
+              }
               onOpenGroup={openGroupFromInbox}
               onOpenGroupTerminal={onOpenGroupTerminal}
             />

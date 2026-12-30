@@ -56,7 +56,12 @@ import type {
 } from "./groupStoreTypes";
 import { useComposerStore } from "./useComposerStore";
 import { beginGroupLayoutRead } from "./groupLayoutSync";
-import { firstChatId, isSharedHistory, mergeOlderLedgerEvents } from "./groupHistoryMerge";
+import {
+  firstChatId,
+  isSharedHistory,
+  mergeOlderLedgerEvents,
+  tailHistoryBoundary,
+} from "./groupHistoryMerge";
 import { getGroupWarmupRead, startGroupWarmupRead } from "./groupWarmupRead";
 import { recordMessageJumpFailure } from "../features/pushNotifications/messageJumpTrace";
 import {
@@ -591,15 +596,12 @@ export function createGroupStoreAsyncActions(
             commitChatPatch({ hasLoadedTail: true });
             return;
           }
-          const mergedEvents = mergeLedgerEvents(
-            getGroupChatBucket(get().chatByGroup, gid).events,
-            filterUiEvents(tail.result.events || []),
-            Number.MAX_SAFE_INTEGER,
-          );
+          // Paging may have advanced since this delayed read was scheduled.
+          const current = getGroupChatBucket(get().chatByGroup, gid);
+          const page = filterUiEvents(tail.result.events || []);
           commitChatPatch({
-            events: mergedEvents,
-            hasMoreHistory: !!tail.result.has_more,
-            historyBefore: firstChatId(tail.result.events),
+            events: mergeLedgerEvents(current.events, page, Number.MAX_SAFE_INTEGER),
+            ...tailHistoryBoundary(current, page, !!tail.result.has_more),
             hasLoadedTail: true,
           });
           void hydrateTailStatuses(tail.result.events || []).catch((error) => {
@@ -816,7 +818,11 @@ export function createGroupStoreAsyncActions(
             failed = true;
             break;
           }
-          const merged = mergeOlderLedgerEvents(current.events, page, bucket.historyBefore);
+          const merged = mergeOlderLedgerEvents(
+            current.events,
+            page,
+            bucket.historyBefore === undefined ? undefined : before,
+          );
           if (merged.added === 0 && resp.result.has_more && cursor) {
             before = cursor;
             continue;

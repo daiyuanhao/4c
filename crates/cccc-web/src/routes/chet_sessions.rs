@@ -10,9 +10,11 @@ use axum::{
 use cccc_core::{
     HomeLayout,
     chet_history::Store,
+    chet_session_model::SessionModel,
     chet_sessions::{self, BranchSource, Error, MAIN, Session, Update},
+    codex_voice_settings,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -21,7 +23,10 @@ use super::{chet::require_interactive_web, chets::redispatch};
 use crate::{
     AppState,
     api::{ApiError, ApiResult, success},
-    codex_voice::{CodexVoiceSessions, chet_lifecycle::ChetAdmissionGate, restart::VoiceGateError},
+    codex_voice::{
+        CodexVoiceSessions, analyst_settings::ModelRejected, chet_lifecycle::ChetAdmissionGate,
+        restart::VoiceGateError,
+    },
 };
 
 /// Their state has the scope of one Chet and always the first Chet's manager, which keeps
@@ -88,6 +93,7 @@ fn view(state: &AppState, session: &Session) -> Result<Value, ApiError> {
         "created_at":session.created_at,
         "archived":session.archived,
         "branched_from":session.branched_from,
+        "model":session.model,
         "latest_result_id":latest_result(&home),
         "status":status(state, &home)?,
     }))
@@ -160,6 +166,26 @@ struct Change {
     title: Option<String>,
     #[serde(default)]
     archived: Option<bool>,
+    /// `null` follows the Chet's settings again.
+    #[serde(default, deserialize_with = "given")]
+    model: Option<Option<ModelChoice>>,
+    /// Stop unfinished work of this session if the model needs it to start again.
+    #[serde(default)]
+    discard_current_work: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelChoice {
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    effort: String,
+}
+
+/// Tells `null` from a field that was left out.
+fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(value: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(value).map(Some)
 }
 
 async fn change(
@@ -172,9 +198,20 @@ async fn change(
     let id = home.session();
     let update = |title, archived| {
         stored(&state.home, move |home| {
-            chet_sessions::change(home, id, Update { title, archived })
+            chet_sessions::change(
+                home,
+                id,
+                Update {
+                    title,
+                    archived,
+                    model: None,
+                },
+            )
         })
     };
+    if let Some(choice) = body.model {
+        change_model(&state, &home, choice, body.discard_current_work).await?;
+    }
     update(body.title, body.archived).await?;
     if body.archived == Some(true)
         && let Some(sessions) = state.codex_voice.known(&home)
@@ -204,6 +241,68 @@ async fn change(
         )?,
     };
     Ok(success(json!({"session":session})))
+}
+
+/// Saved first, since that is what the session starts with; put back if it cannot be used.
+async fn change_model(
+    state: &AppState,
+    home: &HomeLayout,
+    choice: Option<ModelChoice>,
+    discard_current_work: bool,
+) -> Result<(), ApiError> {
+    let id = home.session();
+    let previous = stored(&state.home, move |home| {
+        let model = choice
+            .map(|choice| {
+                let settings = codex_voice_settings::load_with_auto_default(home)?;
+                let runtime = codex_voice_settings::configured_runtime(home, &settings)?;
+                SessionModel::new(runtime, &choice.model, &choice.effort).map_err(Error::Invalid)
+            })
+            .transpose()?;
+        let previous = id
+            .map(|id| chet_sessions::get(home, id))
+            .transpose()?
+            .and_then(|session| session.model);
+        set_model(home, id, model)?;
+        Ok(previous)
+    })
+    .await?;
+    // One that has not been used since Web started simply starts with it.
+    let Some(sessions) = state.codex_voice.known(home) else {
+        return Ok(());
+    };
+    let refused = match sessions.use_session_model(home, discard_current_work).await {
+        Ok(true) => return Ok(()),
+        Ok(false) => ApiError::conflict(
+            "codex_voice_settings_busy",
+            "This session still has active or queued work.",
+            json!({}),
+        ),
+        Err(error) => match error.downcast_ref::<ModelRejected>() {
+            Some(rejected) => ApiError::bad_code("model_rejected", rejected.0.clone(), json!({})),
+            None => {
+                tracing::warn!(%error, "a Chet session could not change its model");
+                ApiError::unavailable(
+                    "chet_stop_failed",
+                    "This session has not finished stopping. Please try again.",
+                )
+            }
+        },
+    };
+    stored(&state.home, move |home| set_model(home, id, previous)).await?;
+    Err(refused)
+}
+
+fn set_model(
+    home: &HomeLayout,
+    id: Option<Uuid>,
+    model: Option<SessionModel>,
+) -> Result<(), Error> {
+    let next = Update {
+        model: Some(model),
+        ..Update::default()
+    };
+    chet_sessions::change(home, id, next)
 }
 
 async fn scope(state: &AppState, sid: &str) -> Result<HomeLayout, ApiError> {

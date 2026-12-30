@@ -297,11 +297,14 @@ takes its model from the Profile, so its toolbar has no model key.
   aliases, which always point to the newest model of each family, and the
   `low` to `max` efforts. It writes `--model <alias>` and `--effort <effort>`.
 
-A newly released Codex or Antigravity model appears without a CCCC update. A
-complete listing is kept for 15 minutes; **Refresh** reads it again. Choosing
-the default removes the argument. A model already in the command stays
-selectable even when the CLI no longer lists it. Only administrators can read
-the listings.
+Only administrators can read the installed model lists. The composer and agent
+editor share the list for each runtime. A complete list stays available in
+the same tab across reloads. After 15 minutes, opening the menu updates it
+in the background. **Refresh** checks for new models immediately and keeps
+the current choices visible while it checks.
+
+Choosing the default removes the argument. A model already in the command
+stays selectable even when the CLI no longer lists it.
 
 If a member or Chet is still running with a different runtime than the one
 saved in settings, the composer shows only the active runtime. Apply or
@@ -686,8 +689,10 @@ same name does not restore its saved conversations.
 | A model or reasoning setting the runtime can confirm | CCCC requests the same conversation and checks the new setting before sending waiting messages. |
 | The workspace, account, session storage, a recognised provider or endpoint, or a setting whose effect CCCC cannot check | CCCC explains what changed and keeps the conversation and messages. Restore the setting and start again, or choose **New session**. |
 
-**Save** applies your settings on the next start. **Save & Restart** saves
-first. If CCCC detects an incompatible change before restarting, the running
+**Save** applies your settings on the next start. When you use **Save & Restart**
+to edit a running agent's command, confirm the restart in the editor. Cancel
+keeps your changes in the editor without saving them. After confirmation,
+4C saves the changes first. If CCCC detects an incompatible change before restarting, the running
 agent stays on its previous settings and keeps receiving messages. If CCCC
 detects the conflict only at launch and it also prevents the previous session
 from restarting, the Web app tells you that the agent has stopped. Messages

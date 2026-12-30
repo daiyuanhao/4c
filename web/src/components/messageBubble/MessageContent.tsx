@@ -12,6 +12,9 @@ import { MessageMentionText } from "./MessageMentionText";
 import { isModifiedClick } from "./messageMedia";
 import type { MessagePathTarget } from "./messagePathContext";
 
+/** A blank line, possibly holding spaces, that separates two paragraphs. */
+const PARAGRAPH_BREAK = /\r?\n(?:[ \t]*\r?\n)+/;
+
 function PlainMessageText({
   text,
   className,
@@ -25,6 +28,7 @@ function PlainMessageText({
   taskTokens?: readonly MessageTaskToken[];
   pathRoot?: string;
 }) {
+  const paragraphs = text.split(PARAGRAPH_BREAK);
   return (
     <div
       className={classNames(
@@ -32,12 +36,17 @@ function PlainMessageText({
         className,
       )}
     >
-      <MessageMentionText
-        text={text}
-        mentionTokens={mentionTokens}
-        taskTokens={taskTokens}
-        pathRoot={pathRoot}
-      />
+      {/* Same gap as Markdown paragraphs; a kept blank line would be a whole line tall. */}
+      {paragraphs.map((paragraph, index) => (
+        <p key={index} className={index > 0 ? "mt-[0.75em]" : undefined}>
+          <MessageMentionText
+            text={paragraph}
+            mentionTokens={mentionTokens}
+            taskTokens={taskTokens}
+            pathRoot={pathRoot}
+          />
+        </p>
+      ))}
     </div>
   );
 }

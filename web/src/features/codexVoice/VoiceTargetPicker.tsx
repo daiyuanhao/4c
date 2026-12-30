@@ -31,10 +31,14 @@ function useVoiceTargetOptions(isDark: boolean, chetDim: ChetDim | null) {
         // member's that is not running; its word is the head's tooltip.
         icon: chetDim ? (
           <span className="flex" data-chet-dim={chetDim} title={t(chetDimTipKey(chetDim))}>
-            <ChetHead size={32} className="opacity-[0.45] grayscale" />
+            <ChetHead
+              size={30}
+              state={chetDim === "stopped" ? "sleep" : "idle"}
+              className="opacity-[0.45] grayscale"
+            />
           </span>
         ) : (
-          <ChetHead size={32} />
+          <ChetHead size={30} />
         ),
       },
     ];

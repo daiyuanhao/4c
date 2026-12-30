@@ -199,7 +199,7 @@ export type RuntimeModel = {
 };
 export type RuntimeModelListing = { models: RuntimeModel[]; complete: boolean; fetched_at: string };
 
-function isRuntimeModel(value: unknown): value is RuntimeModel {
+export function isRuntimeModel(value: unknown): value is RuntimeModel {
   const model = asRecord(value);
   return (
     !!model &&

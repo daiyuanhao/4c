@@ -46,6 +46,7 @@ import {
 } from "./codexVoiceProtocol";
 import { CodexVoiceProviderChannel } from "./codexVoiceProviderChannel";
 import { CodexVoicePeerMonitor } from "./codexVoicePeerMonitor";
+import { voiceAudioMeter } from "./voiceAudioMeter";
 import { bridgeAudioSupported } from "./codexVoiceBridgeAudio";
 import { CodexVoiceBridgeMedia, offerHasZeroIceCandidates } from "./codexVoiceBridgeMedia";
 import { GrokVoiceTransport } from "./grokVoiceTransport";
@@ -195,6 +196,13 @@ export class CodexVoiceBrowserSession {
       }
       if (this.providerChannel instanceof GrokVoiceTransport) {
         this.providerChannel.prepareAudio(this.audio);
+        if (
+          this.audio.srcObject &&
+          typeof MediaStream !== "undefined" &&
+          this.audio.srcObject instanceof MediaStream
+        ) {
+          voiceAudioMeter.attachOutput(this.audio.srcObject);
+        }
       } else if (initialTransport === "bridge") {
         this.prepareBridgeMedia();
       }
@@ -206,6 +214,7 @@ export class CodexVoiceBrowserSession {
         return;
       }
       this.stream = stream;
+      voiceAudioMeter.attachInput(stream);
 
       if (isGrok) {
         await this.establishCall("webrtc", stream, undefined);
@@ -278,6 +287,7 @@ export class CodexVoiceBrowserSession {
       peer,
       audio: this.audio,
       resumeAudio: () => this.resumeAudio(),
+      onRemoteStream: (remoteStream) => voiceAudioMeter.attachOutput(remoteStream),
       onPhase: (phase) => this.callbacks.onPhase(phase),
       onFailure: (code) => void this.fail(code),
       isStopping: () => this.stopping,
@@ -344,6 +354,13 @@ export class CodexVoiceBrowserSession {
       this.bridgeMedia = bridge;
     }
     this.bridgeMedia.prepareAudio(this.audio);
+    if (
+      this.audio.srcObject &&
+      typeof MediaStream !== "undefined" &&
+      this.audio.srcObject instanceof MediaStream
+    ) {
+      voiceAudioMeter.attachOutput(this.audio.srcObject);
+    }
     return this.bridgeMedia;
   }
 
@@ -544,6 +561,7 @@ export class CodexVoiceBrowserSession {
     this.stream = null;
     this.audio.pause();
     this.audio.srcObject = null;
+    voiceAudioMeter.clear();
     this.callbacks.onPlaybackBlocked(false);
     this.call = null;
     this.callbacks.onCall(null);

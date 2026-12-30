@@ -50,6 +50,14 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/groups/{group_id}/actors/{actor_id}/terminal_ready",
             post(terminal_ready),
         )
+        .route(
+            "/api/v1/groups/{group_id}/chet_members",
+            post(add_chet_member),
+        )
+        .route(
+            "/api/v1/groups/{group_id}/chet_members/resume",
+            post(resume_chet_members),
+        )
         .merge(super::actor_assets::routes())
         .merge(super::actor_profiles::routes())
 }
@@ -173,6 +181,62 @@ fn terminal_ready_args(
         "by": "user",
         "generation": generation,
     })))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChetMember {
+    /// Empty for the first Chet.
+    #[serde(default)]
+    chet: String,
+    title: String,
+    /// Empty to follow the Group's folder.
+    #[serde(default)]
+    default_scope_key: String,
+    #[serde(default)]
+    memory_when_shared: bool,
+}
+
+/// Chets belong to this instance's administrator, so only they bring one into a Group.
+fn require_chet_owner(state: &AppState, principal: &Principal) -> Result<(), ApiError> {
+    if state.web_mode.is_read_only() || !principal.current_admin(&state.home).unwrap_or(false) {
+        return Err(ApiError::forbidden(
+            "Chets are available only to this instance's administrator",
+        ));
+    }
+    Ok(())
+}
+
+async fn add_chet_member(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(group_id): Path<String>,
+    Json(body): Json<ChetMember>,
+) -> ApiResult {
+    require_chet_owner(&state, &principal)?;
+    let args = json!({
+        "group_id":group_id,
+        "chet":body.chet,
+        "title":body.title,
+        "default_scope_key":body.default_scope_key,
+        "memory_when_shared":body.memory_when_shared,
+    });
+    call(
+        &state,
+        "chet_member_add",
+        super::actor_profiles::auth_args(&principal, object(args)),
+    )
+    .await
+}
+
+async fn resume_chet_members(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(group_id): Path<String>,
+) -> ApiResult {
+    require_chet_owner(&state, &principal)?;
+    let args = json!({"group_id":group_id,"by":"user"});
+    call(&state, "chet_members_resume", object(args)).await
 }
 
 fn require_runtime_switch_admin(state: &AppState, principal: &Principal) -> Result<(), ApiError> {

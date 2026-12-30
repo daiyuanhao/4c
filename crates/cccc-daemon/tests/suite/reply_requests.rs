@@ -676,6 +676,7 @@ fn chet_answers_once_for_the_current_period_and_followups_stay_in_the_thread() {
     use cccc_core::voice_notifications::{ORIGIN_ARG, register_origin};
 
     let f = Fixture::new();
+    cccc_core::chet_linked_groups::set(&f.home, std::slice::from_ref(&f.group_id)).expect("link");
     let origin = uuid::Uuid::new_v4().simple().to_string();
     register_origin(
         &f.home,
@@ -787,6 +788,35 @@ fn chet_answers_once_for_the_current_period_and_followups_stay_in_the_thread() {
         f.fail("reply", answer_args(&later, "previous-period")).code,
         "unattended_unavailable"
     );
+    // A different project can stay enabled while this one's requests
+    // belong exclusively to the user, including requests already waiting.
+    let pending = f.ask(choice());
+    let other = GroupStore::new(f.home.clone())
+        .expect("store")
+        .create("Other", "")
+        .expect("group")
+        .group_id;
+    cccc_core::chet_linked_groups::set(&f.home, &[f.group_id.clone(), other.clone()])
+        .expect("links");
+    set_unattended(true);
+    let partial = f.ok(
+        "unattended_update",
+        json!({"by":"user","enabled":false,"group_ids":[f.group_id]}),
+    );
+    assert_eq!(partial["unattended"]["enabled"], true);
+    assert!(partial["unattended"]["group_since"][&other].is_string());
+    for source in [pending, f.ask(choice())] {
+        assert_eq!(
+            f.fail("reply", answer_args(&source, &source)).code,
+            "unattended_unavailable"
+        );
+    }
+    let summary = f.ok(
+        "user_reply_requests_summary",
+        json!({"by":"user","group_ids":[f.group_id,other],"include_chet_breakdown":true}),
+    );
+    assert!(summary["groups"][0].get("chet_breakdown").is_none());
+    assert_eq!(summary["groups"][1]["chet_breakdown"]["state"], "fresh");
 }
 
 #[test]
@@ -1311,6 +1341,7 @@ fn a_question_reuses_its_client_id_only_for_the_same_question() {
 #[test]
 fn summary_unattended_breakdown_classifies_waiting_handed_back_rebuilt_and_corrupt() {
     let f = Fixture::new();
+    cccc_core::chet_linked_groups::set(&f.home, std::slice::from_ref(&f.group_id)).expect("link");
     f.add_actor("peer");
     f.add_actor("rebuilt");
 

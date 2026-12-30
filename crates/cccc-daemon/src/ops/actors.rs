@@ -89,7 +89,7 @@ fn list(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({"actors": super::actor_listing::list(home, &group, request)?}))
 }
 
-fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+pub(super) fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_arg(request, "group_id")?;
     let group = store(home)?.load(&group_id).map_err(OpError::not_found)?;
     authorize(home, &group, request, ActorAction::Add, "")?;
@@ -129,33 +129,9 @@ fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             home, &group_id, &added.id, error,
         ));
     }
-    if let Err(error) = remove_persisted_headless_state(home, &group_id, &added.id) {
-        return Err(super::actor_saga::rollback_added(
-            home,
-            &group_id,
-            &added.id,
-            OpError::io(error),
-        ));
-    }
     // A member re-created under an earlier name starts without the
     // conversations saved for it on any runtime.
-    if let Err(error) = runtime_session::retire_all(home, &group_id, &added.id) {
-        return Err(super::actor_saga::rollback_added(
-            home,
-            &group_id,
-            &added.id,
-            OpError::io(error),
-        ));
-    }
-    if let Err(error) = runtime_session::antigravity::remove(home, &group_id, &added.id) {
-        return Err(super::actor_saga::rollback_added(
-            home,
-            &group_id,
-            &added.id,
-            OpError::io(error),
-        ));
-    }
-    if let Err(error) = runtime_session::native_acp::retire_all(home, &group_id, &added.id) {
+    if let Err(error) = forget_conversations(home, &group_id, &added.id) {
         return Err(super::actor_saga::rollback_added(
             home,
             &group_id,
@@ -318,6 +294,13 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .iter()
         .find(|actor| actor.id == actor_id)
         .ok_or_else(|| OpError::new("actor_not_found", "actor not found"))?;
+    if let Some(title) = patch.get("title").and_then(Value::as_str)
+        && cccc_core::chet_members::find(home, &group_id, current)
+            .map_err(OpError::io)?
+            .is_some()
+    {
+        super::chet_members::require_free_name(title)?;
+    }
     // Accept an echoed classification without recording a visibility edit.
     if patch
         .remove("internal_kind")
@@ -846,7 +829,7 @@ fn actor_process_running(group: &GroupDoc, actor: &Actor) -> bool {
     actor_runtime::actor_is_running(group, actor)
 }
 
-fn observe_actor_process_running(
+pub(super) fn observe_actor_process_running(
     home: &HomeLayout,
     group: &GroupDoc,
     actor: &Actor,
@@ -930,6 +913,7 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_arg(request, "group_id")?;
     let actor_id = required_arg(request, "actor_id")?;
     let group = store(home)?.load(&group_id).map_err(OpError::not_found)?;
+    super::chet_members::require_user_to_remove(home, &group, request, &actor_id)?;
     authorize(home, &group, request, ActorAction::Remove, &actor_id)?;
     // Its switch audit must not be lost with the member, and its Retry,
     // not a removal that may still fail, completes and resumes it.
@@ -1094,6 +1078,9 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     {
         tracing::warn!(%error, %group_id, %actor_id, "post-commit terminal conversation cleanup failed");
     }
+    if let Err(error) = cccc_core::chet_members::unlink(home, &group_id, &actor_id) {
+        tracing::warn!(%error, %group_id, %actor_id, "post-commit Chet record cleanup failed");
+    }
     let (closed, failed) = super::actor_retirement::settle(home, &group_id, &actor_id, &event.by);
     // Not with the removal itself: a removal that fails restores the member,
     // which still needs its records. A leftover record names no member and
@@ -1180,6 +1167,18 @@ fn runtime_state<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {
         .get(RUNTIME_STATES_KEY)
         .and_then(Value::as_object)
         .and_then(|states| states.get(actor_id))
+}
+
+/// Drop the conversations saved for this member, so its next session is a new one.
+pub(super) fn forget_conversations(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+) -> std::io::Result<()> {
+    remove_persisted_headless_state(home, group_id, actor_id)?;
+    runtime_session::retire_all(home, group_id, actor_id)?;
+    runtime_session::antigravity::remove(home, group_id, actor_id)?;
+    runtime_session::native_acp::retire_all(home, group_id, actor_id)
 }
 
 fn remove_persisted_headless_state(

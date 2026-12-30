@@ -73,7 +73,7 @@ Open **Settings → This instance → Voice** for shared voice preferences. Real
 speaking voice, response detail and speaking style, and call announcements; they apply to every
 call, whoever it talks to. **Voice Secretary** has two sections, **Capture and recognition** and
 **Document processing**. In Chet's own panel, select **Edit** to edit its Runtime
-or the switch in the header to change Unattended mode. Chet and the Secretary
+or **Unattended** in the header to choose which linked Groups Chet can handle. Chet and the Secretary
 have the same direct/Profile choices. Their credentials, contexts and results
 stay separate.
 The shared **Audio devices** tab, beside **Realtime** and **Secretary**, owns microphone and speaker

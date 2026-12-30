@@ -993,3 +993,22 @@ it("loads earlier history through a replied-to record and stops there", async ()
   expect(pages).toHaveBeenCalledTimes(3);
   expect(chet.hasOlder).toBe(true);
 });
+
+it("rechecks the selected Chet after a settings change racing an older status read", async () => {
+  const older = deferred<ApiResponse<ChetStatus>>();
+  vi.mocked(api.fetchChetStatus)
+    .mockReturnValueOnce(older.promise)
+    .mockResolvedValueOnce(
+      status({ generation: "g2", runtime: "claude", effective_model: "sonnet" }),
+    );
+  await render(null, true, false, "ops");
+  await act(async () => {
+    chet.refreshAfterSettings();
+    chet.refreshAfterSettings();
+    older.resolve(status({ generation: "g1", runtime: "codex", effective_model: "previous" }));
+  });
+  await flush();
+  expect(chet.status?.effective_model).toBe("sonnet");
+  expect(api.fetchChetStatus).toHaveBeenCalledTimes(2);
+  expect(api.fetchChetStatus).toHaveBeenLastCalledWith("ops");
+});

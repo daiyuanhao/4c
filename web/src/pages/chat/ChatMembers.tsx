@@ -12,6 +12,9 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
 import type { Actor, ActorAvatarBadge, SharedAgentPresenceState } from "../../types";
 import { classNames } from "../../utils/classNames";
+import { getRuntimeRingTone } from "../../utils/runtimeRingTone";
+import { resolveActorAttentionIssue } from "./actorAttentionIssue";
+import type { LiveWorkCard } from "./liveWorkCards";
 import { fetchGroup } from "../../services/api/groups";
 import "./chatMembers.css";
 
@@ -21,6 +24,9 @@ const CLOSED_POLL_INTERVAL_MS = 15_000;
 type Props = {
   groupId: string;
   actors: Actor[];
+  /** 与顶栏 GroupTopTabsBar 共享同一份实时流卡片和回合收敛态，防止左右状态分裂。 */
+  liveWorkCards?: LiveWorkCard[];
+  liveTurnSync?: { activeActorIds: ReadonlySet<string>; settledActorIds: ReadonlySet<string> };
   header: HTMLElement;
   compact: boolean;
   canSelect: boolean;
@@ -81,41 +87,71 @@ function agentStatesEqual(
   return true;
 }
 
+function resolveLiveSyncState(
+  actorId: string,
+  liveTurnSync?: { activeActorIds: ReadonlySet<string>; settledActorIds: ReadonlySet<string> },
+): "active" | "settled" | null {
+  if (!liveTurnSync) return null;
+  if (liveTurnSync.activeActorIds.has(actorId)) return "active";
+  if (liveTurnSync.settledActorIds.has(actorId)) return "settled";
+  return null;
+}
+
 /**
- * 优先按本机 SSE 实时 Actor 状态推导工作进度（与后端 working_state::readiness 保持一致），
- * 缺失或尚在启动过渡态时回退到 group_show 返回的 agent_states。
+ * 复用与顶栏 GroupTopTabsBar 完全一致的 getRuntimeRingTone + liveTurnSync 状态规则，
+ * 保证本机成员在顶栏与右侧成员栏同一帧呈现一致的空闲/工作中/待处理/已停止态；
+ * 若尚未拿到本机运行时态则回退到 group_show 返回的 agent_states。
  */
 function resolveLocalActorPresence(
   actor: Actor,
+  liveWorkCard: LiveWorkCard | undefined,
+  liveSyncState: "active" | "settled" | null,
   fallback?: SharedAgentPresenceState,
 ): SharedAgentPresenceState | undefined {
-  if (actor.enabled === false || actor.running === false) return "stopped";
-  const ws = String(actor.effective_working_state || "")
-    .trim()
-    .toLowerCase();
-  const terminalState = String(actor.terminal_program_status?.state || "")
-    .trim()
-    .toLowerCase();
-  if (actor.fallback_switching === true || ws === "working" || terminalState === "working") {
-    return "working";
-  }
-  if (
+  if (actor.enabled === false) return "stopped";
+  const hasLocalRuntimeState =
+    typeof actor.running === "boolean" ||
+    Boolean(String(actor.effective_working_state || "").trim()) ||
+    Boolean(actor.terminal_program_status?.state) ||
+    actor.fallback_switching === true ||
     actor.runtime_confirmation_required === true ||
     actor.runtime_confirmation_paused === true ||
-    terminalState === "blocked" ||
-    ws === "stuck" ||
-    ws === "error"
-  ) {
-    return "blocked";
+    Boolean(liveWorkCard) ||
+    liveSyncState !== null;
+  if (!hasLocalRuntimeState) return fallback;
+
+  const isRunning = actor.running === true;
+  const workingState = String(actor.effective_working_state || (isRunning ? "idle" : "stopped"))
+    .trim()
+    .toLowerCase();
+  const baseRingTone = getRuntimeRingTone(
+    { actor, liveWorkCard: liveWorkCard ?? null },
+    isRunning,
+    workingState,
+  );
+  const ringTone =
+    liveSyncState === "settled" && baseRingTone === "active"
+      ? "idle"
+      : liveSyncState === "active" && isRunning && baseRingTone === "idle"
+        ? "active"
+        : baseRingTone;
+  switch (ringTone) {
+    case "active":
+      return "working";
+    case "attention":
+      return "blocked";
+    case "stopped":
+      return "stopped";
+    case "idle":
+      return "free";
   }
-  if (ws === "stopped") return "stopped";
-  if (ws === "idle" || terminalState === "idle" || terminalState === "done") return "free";
-  return fallback;
 }
 
 export function ChatMembers({
   groupId,
   actors,
+  liveWorkCards,
+  liveTurnSync,
   header,
   compact,
   canSelect,
@@ -123,7 +159,7 @@ export function ChatMembers({
   composer,
   onSelect,
 }: Props) {
-  const { t } = useTranslation(["chat", "layout"]);
+  const { t } = useTranslation(["chat", "layout", "actors", "common"]);
   const shared = useGroupStore((s) =>
     s.groupDoc?.group_id === groupId ? s.groupDoc.shared_group : undefined,
   );
@@ -156,6 +192,15 @@ export function ChatMembers({
     }
     return map;
   }, [groupContext]);
+
+  const liveWorkCardByActorId = useMemo(() => {
+    const map = new Map<string, LiveWorkCard>();
+    for (const card of liveWorkCards ?? []) {
+      const id = String(card?.actorId || "").trim();
+      if (id) map.set(id, card);
+    }
+    return map;
+  }, [liveWorkCards]);
 
   useChatObscuringView(!wide && open);
   useEffect(() => {
@@ -251,7 +296,14 @@ export function ChatMembers({
     localActor?: Actor,
   ): SharedAgentPresenceState | undefined {
     const fallback = normalizePresenceState(agentStates[entry.id]);
-    if (localActor) return resolveLocalActorPresence(localActor, fallback);
+    if (localActor) {
+      return resolveLocalActorPresence(
+        localActor,
+        liveWorkCardByActorId.get(localActor.id),
+        resolveLiveSyncState(localActor.id, liveTurnSync),
+        fallback,
+      );
+    }
     if (entry.enabled === false) return "stopped";
     return fallback;
   }
@@ -275,6 +327,8 @@ export function ChatMembers({
     const isWorking = !isDisabled && presence === "working";
     const isBlocked = !isDisabled && presence === "blocked";
     const isStopped = !isDisabled && presence === "stopped";
+    const attentionIssue =
+      !person && localActor && isBlocked ? resolveActorAttentionIssue(localActor, t) : null;
     const taskProgress = isWorking || isBlocked ? taskProgressByAgentId.get(entry.id) : undefined;
     const statusLabel = isDisabled ? t("memberList.disabled") : statusTextFor(presence);
     const inlineStatusText = isDisabled
@@ -284,9 +338,16 @@ export function ChatMembers({
         : isBlocked || isStopped
           ? statusLabel
           : "";
-    const statusDetail = [statusLabel, taskProgress?.taskId, taskProgress?.focus]
+    const statusDetail = [
+      statusLabel,
+      attentionIssue?.detail,
+      taskProgress?.taskId,
+      taskProgress?.focus,
+    ]
       .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
       .join(" · ");
+    const sublineReason =
+      attentionIssue && attentionIssue.summary !== statusLabel ? attentionIssue.summary : "";
 
     const content = (
       <>
@@ -321,10 +382,25 @@ export function ChatMembers({
         )}
         <span className="min-w-0 flex-1">
           <span className={classNames("block truncate", person && "font-medium")}>{label}</span>
-          {entry.title && label !== entry.id && (
-            <span className="block truncate text-xs text-[var(--color-text-secondary)]">
-              {entry.id}
+          {sublineReason ? (
+            <span
+              data-agent-attention-reason
+              className={classNames(
+                "block truncate text-[11px]",
+                attentionIssue?.tone === "error"
+                  ? "text-rose-600/90 dark:text-rose-300/90"
+                  : "text-amber-700/90 dark:text-amber-300/90",
+              )}
+            >
+              {sublineReason}
             </span>
+          ) : (
+            entry.title &&
+            label !== entry.id && (
+              <span className="block truncate text-xs text-[var(--color-text-secondary)]">
+                {entry.id}
+              </span>
+            )
           )}
         </span>
         {person?.self && (

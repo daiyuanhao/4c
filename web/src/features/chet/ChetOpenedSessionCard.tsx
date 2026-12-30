@@ -96,6 +96,7 @@ export function ChetOpenedSessionCard({
               variant="ghost"
               size="sm"
               data-lcd-key
+              className="relative !h-7 !min-h-0 !min-w-0 !px-2 text-xs after:absolute after:-inset-y-2 after:-inset-x-0.5 after:content-['']"
               onClick={() => opened.onOpen(session.id)}
             >
               {t("chetSessions.open")}
@@ -107,6 +108,7 @@ export function ChetOpenedSessionCard({
               variant="ghost"
               size="sm"
               data-lcd-key
+              className="relative !h-7 !min-h-0 !min-w-0 !px-2 text-xs after:absolute after:-inset-y-2 after:-inset-x-0.5 after:content-['']"
               disabled={stopping}
               onClick={() => void stop()}
             >

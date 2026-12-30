@@ -377,7 +377,7 @@ it("uses consistent shared-group names in recipient chips and reply headers with
     const buttons = () => [
       ...host.querySelectorAll<HTMLButtonElement>(row + " button[aria-pressed]"),
     ];
-    const order = ["@all", "@foreman", "@peers", "@chet", "@开发", "@测试"];
+    const order = ["@all", "@foreman", "@peers", "@开发", "@测试"];
     expect(buttons().map((button) => button.textContent)).toEqual(order);
     const local = buttons().find((button) => button.textContent === "@开发")!;
     expect(selected()).toEqual([]);
@@ -555,6 +555,48 @@ it("uses a native sr-only file input label so compact mobile attach never drops 
     expect(sendBtn.disabled).toBe(false);
     await act(async () => sendBtn.click());
     expect(onSend).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    useGroupStore.setState({ refreshSettings: originalRefreshSettings });
+    host.remove();
+  }
+});
+
+it("keeps the mobile action bar on a single row and opens the model popover without expanding the compact composer", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  useComposerStore.setState({ composerText: "" });
+  const originalRefreshSettings = useGroupStore.getState().refreshSettings;
+  useGroupStore.setState({ refreshSettings: async () => {} });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const foreman: Actor = {
+    id: "dev",
+    title: "dev",
+    role: "foreman",
+    runtime: "claude",
+    command: ["claude", "--model", "opus", "--effort", "high"],
+  };
+  try {
+    await act(async () =>
+      root.render(<Harness sharedChat sharedDefaultRecipient="dev" actors={[foreman]} />),
+    );
+    const footer = host.querySelector("footer")!;
+    const actionBar = host.querySelector<HTMLElement>("[data-composer-action-bar]")!;
+    const trailing = host.querySelector<HTMLElement>("[data-composer-trailing]")!;
+    const pill = host.querySelector<HTMLButtonElement>("button[data-composer-runtime-pill]")!;
+
+    expect(footer.getAttribute("data-composer-compact")).toBe("true");
+    expect(actionBar.className).toContain("flex-nowrap");
+    expect(actionBar.className).not.toContain("flex-wrap");
+    expect(trailing.contains(pill)).toBe(true);
+    expect(pill.className).toContain("!min-h-0");
+    expect(pill.className).toContain("!min-w-0");
+
+    // 紧凑态点击模型快切胶囊直接原位弹出浮层，不触发输入框展开跳动。
+    await act(async () => pill.click());
+    expect(footer.getAttribute("data-composer-compact")).toBe("true");
+    expect(document.querySelector("[data-composer-model-popover]")).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     useGroupStore.setState({ refreshSettings: originalRefreshSettings });

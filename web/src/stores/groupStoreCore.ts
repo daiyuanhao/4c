@@ -1,3 +1,4 @@
+import { shallow } from "zustand/vanilla/shallow";
 import {
   GroupViewCache,
   retainRecentChatBuckets,
@@ -1084,20 +1085,29 @@ export function resolveChatGroupId(
   return String(groupId || state.selectedGroupId || "").trim();
 }
 
+function sameObligations(
+  a: LedgerEvent["_obligation_status"],
+  b: LedgerEvent["_obligation_status"],
+) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => shallow(a[key], b[key]));
+}
+
 export function mergeLedgerEventStatuses(
   events: LedgerEvent[],
   statuses: Record<string, LedgerEventStatusPayload>,
 ): LedgerEvent[] {
   if (!events.length || !Object.keys(statuses).length) return events;
-  let changed = false;
-  const next = events.map((event) => {
+  let next = events;
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
     const eventId = String(event.id || "").trim();
-    if (!eventId) return event;
+    if (!eventId || !Object.prototype.hasOwnProperty.call(statuses, eventId)) continue;
     const patch = statuses[eventId];
-    if (!patch) return event;
-    changed = true;
-    return {
-      ...event,
+    if (!patch) continue;
+    const merged = {
       _read_status:
         (event.data as ChatMessageData | undefined)?.message_mode === "mail"
           ? mergeReadStatus(patch.read_status, event._read_status)
@@ -1119,8 +1129,20 @@ export function mergeLedgerEventStatuses(
         event._web_model_delivery_status,
       ),
     };
-  });
-  return changed ? next : events;
+    if (
+      merged._retired_bridge === event._retired_bridge &&
+      shallow(merged._read_status, event._read_status) &&
+      sameObligations(merged._obligation_status, event._obligation_status) &&
+      shallow(merged._user_request, event._user_request) &&
+      shallow(merged._connect_delivery, event._connect_delivery) &&
+      shallow(merged._connect_cancellation, event._connect_cancellation) &&
+      shallow(merged._web_model_delivery_status, event._web_model_delivery_status)
+    )
+      continue;
+    if (next === events) next = events.slice();
+    next[i] = { ...event, ...merged };
+  }
+  return next;
 }
 
 export function updateReadThroughIndex(messages: LedgerEvent[], endIndex: number, actorId: string) {

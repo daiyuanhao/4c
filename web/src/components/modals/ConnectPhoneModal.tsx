@@ -48,6 +48,7 @@ import {
   formatPairingCountdown,
   isReachActive,
   isValidPhoneReachableUrl,
+  normalizePairingBaseUrl,
   resolveConfiguredReachableUrl,
   secondsUntilIso,
 } from "./settings/qrMatrixUtils";
@@ -245,11 +246,14 @@ export function ConnectPhoneModal({
       setError("");
       setCopiedLink(false);
       try {
+        const normalizedOverride = options?.baseUrlOverride?.trim()
+          ? normalizePairingBaseUrl(options.baseUrlOverride)
+          : "";
         const resp = await createCompanionPairing({
           label: "",
           scopes,
           ttl_seconds: PAIRING_TTL_SECONDS,
-          ...(options?.baseUrlOverride?.trim() ? { base_url: options.baseUrlOverride.trim() } : {}),
+          ...(normalizedOverride ? { base_url: normalizedOverride } : {}),
         });
         if (!openRef.current || seq !== requestSeqRef.current) return false;
         if (!resp.ok) {

@@ -368,16 +368,21 @@ it("only offers group creation and join tabs without a Chet tab", async () => {
   useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
   const onCancelAndReset = vi.fn();
   await mount({ onSelectGroup: vi.fn(), onCancelAndReset });
-  const tabs = [
-    ...document.querySelectorAll(
+  const tabButtons = [
+    ...document.querySelectorAll<HTMLButtonElement>(
       `[role="tablist"][aria-label="${enModals.createGroup.title}"] [role="tab"]`,
     ),
-  ].map((tab) => tab.textContent);
-  expect(tabs).toEqual([
+  ];
+  expect(tabButtons.map((tab) => tab.textContent)).toEqual([
     enModals.createGroup.blankStart,
     enModals.createGroup.fromExistingSessions,
     enModals.joinShared.tab,
   ]);
+  for (const tab of tabButtons) {
+    expect(tab.className).toContain("overflow-hidden");
+    expect(tab.className).toContain("flex-auto");
+    expect(tab.querySelector("span")?.className).toContain("truncate");
+  }
   expect(document.getElementById("create-group-title")?.textContent).toContain(
     enModals.createGroup.title,
   );

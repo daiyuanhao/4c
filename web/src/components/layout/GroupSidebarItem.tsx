@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { HoverTooltip } from "../HoverTooltip";
 import { defaultAvatarBadgeColor } from "../../utils/actorAvatarBadge";
 import { GroupActorStatusBars } from "./GroupActorStatusBars";
@@ -43,7 +44,7 @@ interface GroupSidebarItemProps {
   onWarm?: () => void;
 }
 
-export function GroupSidebarItem({
+export const GroupSidebarItem = memo(function GroupSidebarItem({
   group,
   isActive,
   isCollapsed,
@@ -201,4 +202,4 @@ export function GroupSidebarItem({
       {menu.menu}
     </div>
   );
-}
+});

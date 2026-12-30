@@ -899,3 +899,83 @@ fn large_text_exceeding_byte_or_line_limit_falls_back_deterministically_to_confl
         );
     }
 }
+
+/// Measure the test executable directly, without the memory cost of Cargo.
+#[test]
+#[ignore = "large on-disk workspace memory benchmark"]
+fn reopen_large_shared_history() {
+    measure_reopen(180, 1200);
+}
+
+/// About 4.3 million historical file entries, with synthetic contents only.
+#[test]
+#[ignore = "large shared history stress test, run in release mode"]
+fn reopen_multi_million_entry_history() {
+    measure_reopen(652, 6630);
+}
+
+fn measure_reopen(saves: usize, files: usize) {
+    use super::tests::save_on;
+    let alice = new_member("alice");
+    let roster = make_roster(&alice, &[]);
+    let dir = tempfile::tempdir().expect("test history");
+    let mut store = store::WorkspaceStore::open(dir.path(), roster.clone()).expect("empty store");
+    let mut tree = Tree::new();
+    for i in 0..files {
+        let path = format!(
+            "packages/components/folder_{:02}/test-data/file_{i:04}.txt",
+            i / 30
+        );
+        put_file(store.engine_mut(), &mut tree, &path, b"unchanged\n", false);
+    }
+    let mut base = Vec::new();
+    for step in 0..saves {
+        // Periodically save a second edit from the previous base, then merge.
+        let heads = if step % 3 == 2 {
+            base.clone()
+        } else {
+            base = store.engine().heads().to_vec();
+            base.clone()
+        };
+        let mut next = if step == 0 {
+            std::mem::take(&mut tree)
+        } else {
+            store.engine_mut().tree_at_heads(&heads).expect("base")
+        };
+        let path = format!(
+            "packages/components/folder_{:02}/test-data/file_{step:04}.txt",
+            step / 30
+        );
+        put_file(
+            store.engine_mut(),
+            &mut next,
+            &path,
+            format!("changed {step}\n").as_bytes(),
+            false,
+        );
+        save_on(
+            store.engine_mut(),
+            &alice.identity,
+            "alice",
+            "dev",
+            heads,
+            next,
+            vec![],
+        );
+        store.persist().expect("persist");
+    }
+    let expected = store.engine_mut().head_state().expect("latest");
+    assert_eq!(expected.tree.len(), files);
+    assert!(expected.conflicts.is_empty());
+    drop(store);
+    let start = Instant::now();
+    let mut reopened = store::WorkspaceStore::open(dir.path(), roster).expect("reopen");
+    assert_eq!(
+        reopened.engine_mut().head_state().expect("restored"),
+        expected
+    );
+    eprintln!(
+        "Restored {saves} saves × {files} files in {:?}",
+        start.elapsed()
+    );
+}

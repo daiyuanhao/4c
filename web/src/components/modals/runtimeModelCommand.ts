@@ -5,11 +5,7 @@
 // - Antigravity: `--model <model>`; a reasoning level is part of the model ID.
 
 import { RUNTIME_INFO, type Actor } from "../../types";
-import {
-  fetchRuntimeModels,
-  type ListedModelRuntime,
-  type RuntimeModel,
-} from "../../services/api/system";
+import type { RuntimeModel } from "../../services/api/system";
 import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import { runtimeModelArguments } from "./runtimeModelArguments";
 
@@ -347,55 +343,4 @@ export function formatComposerRuntimeSummary(args: {
   modelLabel?: string | null;
 }): string {
   return parseComposerRuntimeDisplay(args).summary;
-}
-
-const LISTING_CACHE_TTL_MS = 15 * 60 * 1000;
-const listingCache = new Map<ListedModelRuntime, { models: RuntimeModel[]; fetchedAt: number }>();
-const listingInFlight = new Map<
-  ListedModelRuntime,
-  Promise<{ ok: true; models: RuntimeModel[] } | { ok: false; notInstalled: boolean }>
->();
-
-/** 仅供测试清理模块级模型列表缓存，避免用例间串味。 */
-export function resetComposerModelListingCache(): void {
-  listingCache.clear();
-  listingInFlight.clear();
-}
-
-export function readCachedRuntimeModels(runtime: ListedModelRuntime): RuntimeModel[] | null {
-  const hit = listingCache.get(runtime);
-  if (!hit) return null;
-  if (Date.now() - hit.fetchedAt > LISTING_CACHE_TTL_MS) {
-    listingCache.delete(runtime);
-    return null;
-  }
-  return hit.models;
-}
-
-export async function fetchCachedRuntimeModels(
-  runtime: ListedModelRuntime,
-  refresh: boolean,
-): Promise<{ ok: true; models: RuntimeModel[] } | { ok: false; notInstalled: boolean }> {
-  if (!refresh) {
-    const cached = readCachedRuntimeModels(runtime);
-    if (cached) return { ok: true, models: cached };
-    const existing = listingInFlight.get(runtime);
-    if (existing) return existing;
-  }
-  const request = (async () => {
-    try {
-      const response = await fetchRuntimeModels(runtime, { refresh });
-      if (response.ok) {
-        listingCache.set(runtime, { models: response.result.models, fetchedAt: Date.now() });
-        return { ok: true as const, models: response.result.models };
-      }
-      return { ok: false as const, notInstalled: response.error.code === "runtime_not_installed" };
-    } catch {
-      return { ok: false as const, notInstalled: false };
-    } finally {
-      listingInFlight.delete(runtime);
-    }
-  })();
-  listingInFlight.set(runtime, request);
-  return request;
 }

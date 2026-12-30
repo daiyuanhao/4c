@@ -138,6 +138,20 @@ export function wasAtBottomBeforeContentChange(input: {
   return previousContentSize - scrollTop - clientHeight < thresholdPx;
 }
 
+/**
+ * Whether the reader was at the end before the page or its messages changed size.
+ * `end` is the furthest offset now: a taller page has already pulled the offset back to it.
+ */
+export function wasAtEndBeforeResize(input: {
+  height: number;
+  contentHeight: number;
+  scrollTop: number;
+  end: number;
+}): boolean {
+  const previousEnd = Math.max(0, input.contentHeight - input.height);
+  return input.scrollTop >= Math.min(previousEnd, input.end) - 8;
+}
+
 export function getStableMessageKey(
   message: LedgerEvent | undefined,
   index: number,

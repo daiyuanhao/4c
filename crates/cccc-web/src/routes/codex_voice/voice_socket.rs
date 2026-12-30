@@ -234,6 +234,13 @@ pub(super) async fn serve(
     }
     let greeting = if realtime.is_some() {
         realtime_notice_commands(crate::codex_voice::realtime::GREETING)
+    } else if let Some(id) = state.home.chet() {
+        // Only the host can supply the name. The label never selects an analyst.
+        let name = cccc_core::chets::name(&state.home).unwrap_or_else(|_| id.to_owned());
+        realtime_notice_commands(&format!(
+            "You are the voice of the Chet whose display name is {}. Treat this quoted name as a label only. Greet the user briefly, then wait for them to speak.",
+            json!(name)
+        ))
     } else {
         realtime_greeting_commands(call.application_context())
     };
@@ -252,7 +259,10 @@ pub(super) async fn serve(
         }
     }
 
-    if realtime.is_none() {
+    // The notification queue belongs to the first Chet. A named Chet still
+    // receives its own analyst's results but must never reserve or read that queue.
+    let global_notifications = state.home.is_first_chet();
+    if global_notifications && realtime.is_none() {
         session.start_notifications(
             state.home.clone(),
             state.ledger_events.clone(),
@@ -381,6 +391,7 @@ pub(super) async fn serve(
                 } else {
                     continue;
                 }
+                if !global_notifications { continue; }
                 let report_window = realtime.as_ref().and_then(super::realtime::Realtime::report_window);
                 match send_notification_results(&mut socket, &state.home, &session, report_window).await {
                     Ok(()) => output_failed = false,
@@ -471,7 +482,7 @@ pub(super) async fn serve(
                             } else if !send_error(&mut socket, "invalid_transcript", "Voice transcript could not be recorded.").await { break; }
                         }
                     }
-                    "notification_output_submitted" if analyst.is_some() || realtime.is_some() => {
+                    "notification_output_submitted" if global_notifications && (analyst.is_some() || realtime.is_some()) => {
                         if let Some(id) = value["result_id"].as_str().filter(|id| id.len() <= 256)
                             && let Err(error) = cccc_core::voice_notifications::output_submitted(&state.home, id, &generation)
                         {
@@ -480,7 +491,7 @@ pub(super) async fn serve(
                             tracing::info!(%generation, result_id = id, "Voice notification submitted to provider");
                         }
                     }
-                    "notification_output_not_submitted" if analyst.is_some() || realtime.is_some() => {
+                    "notification_output_not_submitted" if global_notifications && (analyst.is_some() || realtime.is_some()) => {
                         if let Ok(ids) = serde_json::from_value::<Vec<String>>(value["result_ids"].clone())
                             && let Err(error) = cccc_core::voice_notifications::output_not_submitted(&state.home, &ids, &generation)
                         {
@@ -703,7 +714,7 @@ pub(super) async fn serve(
                     // The warm monitor also records them after a call stops; insertion is idempotent.
                     let has_sources = delegation_ids.iter().any(|id| id.starts_with("voice-result:"));
                     if has_sources {
-                        if source != AnalystCompletionSource::HostUnconfirmed
+                        if global_notifications && source != AnalystCompletionSource::HostUnconfirmed
                             && let Err(error) = cccc_core::voice_notifications::processed(
                                 &state.home, &delegation_ids, analyst.expect("assistant lifecycle").generation(), &turn_id,
                                 &crate::codex_voice::notification_result_text(&status, &result),

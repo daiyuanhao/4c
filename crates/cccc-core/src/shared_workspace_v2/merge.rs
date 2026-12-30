@@ -31,7 +31,7 @@ pub const MAX_TEXT_MERGE_LINES: usize = 50_000;
 ///
 /// Each vector is a sorted, deduplicated join-semilattice of record IDs representing active
 /// independent edits not yet superseded by a descendant edit on that attribute.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PathProvenance {
     pub blob: Vec<String>,
     pub exec: Vec<String>,

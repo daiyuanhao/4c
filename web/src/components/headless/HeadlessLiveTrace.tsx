@@ -300,7 +300,8 @@ function getActivityRowClassName(
 ): string {
   if (density === "compact") return "min-w-0 border-b border-[var(--glass-border-subtle)] py-1.5";
   return classNames(
-    "min-w-0 border backdrop-blur-sm transition-colors",
+    // 思考步骤列表数量可达数十条，去掉单行 backdrop-blur-sm 避免创建大量独立模糊合成层。
+    "min-w-0 border transition-colors",
     "min-h-[32px] rounded-2xl px-3 py-2",
     live
       ? isDark
@@ -658,23 +659,21 @@ export function HeadlessLiveTrace({
           node.scrollTop + node.clientHeight >= node.scrollHeight - 24;
       }}
       className={classNames(
-        density === "compact" ? "min-h-0" : "rounded-[26px] border backdrop-blur-xl",
+        density === "compact" ? "min-h-0" : "rounded-[26px] border [contain:layout_style]",
         density === "expanded" &&
           (isDark
-            ? "border-white/10 bg-[linear-gradient(180deg,rgba(15,16,20,0.94),rgba(9,10,14,0.98))] shadow-[0_28px_80px_rgba(0,0,0,0.26)]"
-            : "border-black/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.99),rgba(248,250,252,0.95))] shadow-[0_24px_70px_rgba(15,23,42,0.08)]"),
+            ? "border-white/10 bg-[linear-gradient(180deg,rgba(15,16,20,0.97),rgba(9,10,14,0.99))] shadow-[0_28px_80px_rgba(0,0,0,0.26)]"
+            : "border-black/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.99),rgba(248,250,252,0.98))] shadow-[0_24px_70px_rgba(15,23,42,0.08)]"),
         className,
       )}
       data-headless-trace
     >
       <div
         className={classNames(
-          density === "compact"
-            ? "hidden"
-            : "sticky top-0 z-[1] border-b px-4 py-3 backdrop-blur-xl sm:px-5",
+          density === "compact" ? "hidden" : "sticky top-0 z-[1] border-b px-4 py-3 sm:px-5",
           isDark
-            ? "border-white/8 bg-[rgba(10,11,14,0.78)]"
-            : "border-black/6 bg-[rgba(255,255,255,0.78)]",
+            ? "border-white/8 bg-[rgba(12,13,17,0.96)]"
+            : "border-black/6 bg-[rgba(255,255,255,0.96)]",
         )}
         data-trace-head
       >

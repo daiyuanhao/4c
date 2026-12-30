@@ -110,6 +110,13 @@ export function codexVoiceErrorText(
   return t(`codexVoiceErrors.${normalized}`, { defaultValue: t("codexVoiceErrors.unknown") });
 }
 
+export function settingsConfirmationGeneration(code: string, details: unknown): string {
+  if (code !== "claude_workspace_untrusted" && code !== "claude_disclaimer_required") return "";
+  const generation = (details as { confirmation_generation?: unknown } | undefined)
+    ?.confirmation_generation;
+  return typeof generation === "string" && generation.startsWith("chet-confirm-") ? generation : "";
+}
+
 /** Voice Analyst settings errors; an unknown code shows the host's detail. */
 export function codexVoiceSettingsErrorText(
   t: (key: string, options?: Record<string, unknown>) => string,
@@ -117,6 +124,12 @@ export function codexVoiceSettingsErrorText(
   detail: string,
   details?: unknown,
 ) {
+  if (code === "claude_workspace_untrusted" || code === "claude_disclaimer_required") {
+    if (!settingsConfirmationGeneration(code, details)) return t("chet.reviewClaudeManually");
+    return t(
+      code === "claude_workspace_untrusted" ? "chet.reviewClaudeTrust" : "chet.reviewClaudePrompt",
+    );
+  }
   if (code === "codex_voice_call_active") return t("codexVoiceAnalystSettingsCallActive");
   if (code === "codex_voice_settings_busy") return t("codexVoiceAnalystSettingsWorkActive");
   if (code === "codex_voice_settings_unavailable") return t("codexVoiceAnalystSettingsUnavailable");

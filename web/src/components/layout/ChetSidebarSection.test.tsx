@@ -18,6 +18,7 @@ vi.mock("../../services/api/chets", async (original) => ({
 }));
 
 import { ChetSidebarSection } from "./ChetSidebarSection";
+import { chooseChetCoat } from "../../features/chet/chetCoat";
 
 const ops: FurtherChet = {
   id: "ops",
@@ -267,7 +268,7 @@ describe("ChetSidebarSection", () => {
       '[data-sidebar-chet-row="collapsed"]',
     );
     expect(collapsedRows).toHaveLength(3);
-    // Default Chet keeps its pixel avatar and active indicator.
+    // Default Chet keeps its Bloub portrait and active indicator.
     expect(collapsedRows[0].getAttribute("aria-current")).toBe("page");
     expect(collapsedRows[0].querySelector("[data-chet-head]")).not.toBeNull();
     expect(collapsedRows[0].querySelector("[data-sidebar-chet-initial]")).toBeNull();
@@ -330,6 +331,33 @@ describe("ChetSidebarSection", () => {
     const row = host.querySelector('[data-sidebar-chet-id="default"]')!;
     expect(row.textContent).toContain("layout:codexVoiceAttention");
     expect(row.querySelector("[data-chet-head]")).toBeNull();
+  });
+
+  it("keeps the named Chet coat separate and uses textured portraits without per-row canvases", async () => {
+    await act(async () =>
+      root.render(
+        <ChetSidebarSection
+          voice={makeVoice()}
+          isCollapsed={false}
+          isDark
+          onSelectChet={vi.fn()}
+        />,
+      ),
+    );
+    const face = (id: string) =>
+      host.querySelector(`[data-sidebar-chet-id="${id}"] [data-chet-coat]`);
+    const first = face("default");
+    expect(first?.querySelector("image")?.getAttribute("href")).toContain("bloub-coats");
+    expect(first?.querySelector("path")?.getAttribute("fill")).toBe("#000");
+    expect(host.querySelector("canvas")).toBeNull();
+    try {
+      await act(async () => chooseChetCoat("ops", "amber"));
+      expect(face("ops")?.getAttribute("data-chet-coat")).toBe("amber");
+      expect(face("ops")?.querySelector("path")?.getAttribute("fill")).toBe("#fff");
+      expect(first?.getAttribute("data-chet-coat")).toBe("ink");
+    } finally {
+      await act(async () => chooseChetCoat("ops", "ink"));
+    }
   });
 
   it("shows working state via animated ChetHead without rendering a second status text line", async () => {

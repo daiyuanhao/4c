@@ -12,37 +12,50 @@ interface UnattendedState {
   saving: boolean;
   error: string;
   refresh: () => Promise<void>;
-  setEnabled: (enabled: boolean) => Promise<void>;
+  setEnabled: (enabled: boolean, groupIds?: readonly string[]) => Promise<void>;
 }
 
 // Each change bumps the version. A read started before a change, or answered while one is in
 // flight, may carry the old setting, so it never replaces what the change stored.
 let version = 0;
-let changing = 0;
+let refreshAfterSave = false;
 
-/** Unattended mode belongs to the instance, so the Chet panel and the sidebar entry share one. */
-export const useUnattendedStore = create<UnattendedState>((set) => ({
+/** The first Chet's header and sidebar share the last confirmed selection. */
+export const useUnattendedStore = create<UnattendedState>((set, get) => ({
   unattended: null,
   saving: false,
   error: "",
   refresh: async () => {
-    const started = version;
+    if (get().saving) {
+      refreshAfterSave = true;
+      return;
+    }
+    const started = ++version;
     const response = await fetchChetUnattended();
-    if (response.ok && changing === 0 && started === version) {
-      set({ unattended: response.result, error: "" });
+    if (started === version) {
+      set(
+        response.ok
+          ? { unattended: response.result, error: "" }
+          : { error: response.error.message },
+      );
     }
   },
-  setEnabled: async (enabled) => {
+  setEnabled: async (enabled, groupIds) => {
+    if (get().saving || groupIds?.length === 0) return;
     version += 1;
-    changing += 1;
     set({ saving: true, error: "" });
     try {
-      const response = await updateChetUnattended(enabled);
+      const response = groupIds
+        ? await updateChetUnattended(enabled, groupIds)
+        : await updateChetUnattended(enabled);
       set(response.ok ? { unattended: response.result } : { error: response.error.message });
     } finally {
-      changing -= 1;
       version += 1;
-      set({ saving: changing > 0 });
+      set({ saving: false });
+      if (refreshAfterSave) {
+        refreshAfterSave = false;
+        await get().refresh();
+      }
     }
   },
 }));

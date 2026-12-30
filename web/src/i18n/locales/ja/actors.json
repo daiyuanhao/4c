@@ -5,6 +5,7 @@
   "running": "稼働中",
   "working": "作業中",
   "waiting": "待機中",
+  "connectionRefused": "接続が拒否されました。サービスのアドレスとプロキシ設定を確認してください。",
   "stuck": "停止気味",
   "stopped": "停止済み",
   "needsAttention": "対応が必要",
@@ -623,7 +624,8 @@
     "notDetected": "未検出",
     "command": "起動コマンド",
     "notAdmin": "ネイティブセッションの接続・解除は管理者のみが行えます。",
-    "managedChangeRequiresAdmin": "ランタイムを切り替えられるのは管理者のみです。"
+    "managedChangeRequiresAdmin": "ランタイムを切り替えられるのは管理者のみです。",
+    "chet": "Chet"
   },
   "workingDirectory": "作業ディレクトリ",
   "followGroupDirectory": "グループに従う",
@@ -752,5 +754,24 @@
     "requiredError": "先に ~/.cccc/acp-plugins/*.yaml に ACP プラグインを配置して選択してください。",
     "selectRequiredReason": "ACP プラグインを選択してください",
     "commandMissingReason": "プラグインのコマンドが見つかりません"
+  },
+  "chetMember": {
+    "pick": "Chet",
+    "name": "グループでの名前",
+    "defaultName": "マイ Chet",
+    "nameOf": "{{handle}} の Chet",
+    "nameReserved": "「Chet」は自分の Chet を指します。別の名前にしてください。",
+    "hint": "グループ内で独立したセッションを使います。目標、ソウル、記憶は引き継ぎ、個人チャットは引き継ぎません。ランタイム設定と非公開の環境変数はコピーされ、以後は別々に変更できます。",
+    "leads": "このグループで最初のメンバーなので、自分のほかのメンバーの追加、起動、停止、削除ができます。",
+    "gone": "この Chet は削除されました。選び直してください。",
+    "submit": "グループに追加",
+    "hintShared": "グループ内で独立したセッションを使います。ソウルは引き継ぎ、個人チャットは引き継ぎません。ランタイム設定と非公開の環境変数はコピーされ、以後は別々に変更できます。",
+    "memory": "目標と記憶も引き継ぐ",
+    "memoryHint": "このグループの同僚も話しかけられるため、内容を聞き出される可能性があります。",
+    "joined": "{{name}} が参加しました。",
+    "fileWithheld": "{{file}} に秘密情報らしき内容があるため、引き継いでいません。",
+    "fileCut": "{{file}} は最初の 8,000 文字だけ引き継ぎました。",
+    "fileTooLong": "{{file}} が 64 KB を超えるため、引き継いでいません。",
+    "fileUnreadable": "{{file}} を読み取れないため、引き継いでいません。"
   }
 }

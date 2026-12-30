@@ -1063,3 +1063,67 @@ fn wake_actor_interrupts_deferred_backoff_sleep_immediately_without_losing_early
         worker.shutdown();
     }
 }
+
+#[test]
+fn chet_recovery_limits_unread_and_gap_queues_before_claiming() {
+    use cccc_core::chet_members::{self, MAX_WITHOUT_A_PERSON};
+    for via_gap in [false, true] {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("Chet recovery", "").expect("group");
+        let gid = group.group_id.clone();
+        let _guard = GroupGuard(gid.clone());
+        let actor = Actor::new("reader");
+        group.actors.push(actor.clone());
+        store.save(&group).expect("membership");
+        chet_members::link(&home, &gid, &actor, "", false, vec![]).expect("Chet");
+        let path = store.ledger_path(&gid).expect("ledger");
+        let rx = install_stub_worker(&gid, &actor.id);
+        let mut ids = Vec::new();
+        for _ in 0..=MAX_WITHOUT_A_PERSON {
+            let mut event = Event::new("chat.message", &gid);
+            event.by = "peer".into();
+            event.data = json!({"to":[actor.id],"text":"pending","message_mode":"send"})
+                .as_object()
+                .expect("message")
+                .clone();
+            ledger::append(&path, &event).expect("save message");
+            ids.push(event.id);
+        }
+        // A retry of an already counted source leaves all remaining slots available.
+        chet_members::heard(&home, &gid, &actor, &ids[0]).expect("count first source");
+        if via_gap {
+            gaps::record(&group, &actor, None);
+            let prepared = gaps::prepare_group(
+                &home,
+                &group,
+                &crate::session_owner::OwnerObservations::default(),
+            );
+            gaps::apply_group(&home, &group, prepared);
+        } else {
+            dispatch_unread(&home, &group, &actor.id);
+        }
+        let held = ids.pop().expect("last message");
+        assert_eq!(
+            rx.try_iter().map(|job| job.event.id).collect::<Vec<_>>(),
+            ids,
+            "gap: {via_gap}"
+        );
+        assert!(
+            chet_members::find(&home, &gid, &actor)
+                .expect("load")
+                .expect("member")
+                .waits()
+        );
+        assert!(
+            inbox::latest_delivery_receipt(&home, &group, &actor.id, &held)
+                .expect("receipt")
+                .is_none()
+        );
+        assert_eq!(dispatch_unread(&home, &group, &actor.id), 0);
+        chet_members::resume(&home, &gid, None).expect("continue");
+        assert_eq!(dispatch_unread(&home, &group, &actor.id), 1);
+        assert_eq!(rx.try_recv().expect("last queued").event.id, held);
+    }
+}

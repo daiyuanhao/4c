@@ -190,12 +190,13 @@ pub fn history(
     let mut changes: Vec<Change> = Vec::new();
     let mut next = None;
     for (id, received_at) in order.into_iter().skip(start) {
-        let Some(record) = store.engine().record(&id).cloned() else {
+        let Some(version) = store.engine().records.get(&id) else {
             continue;
         };
-        if merges && record.resolved_conflicts.is_empty() {
+        if merges && version.resolved_conflicts.is_empty() {
             continue;
         }
+        let record = version.export();
         let files = changed(store, &record, &settled(&all, &record))?;
         if files.is_empty() {
             continue;
@@ -228,7 +229,7 @@ pub fn history(
 }
 
 fn find(store: &WorkspaceStore, id: &str) -> Result<SaveRecord, WorkspaceError> {
-    let record = store.engine().record(id).cloned();
+    let record = store.engine().export_record(id);
     record.ok_or(WorkspaceError::Malformed("this change is not known here"))
 }
 

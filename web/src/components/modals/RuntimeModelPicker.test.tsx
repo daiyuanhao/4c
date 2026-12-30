@@ -2,11 +2,21 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { resetComposerModelListingCache } from "./useRuntimeModelListing";
+import { ComposerModelQuickSwitch } from "./ComposerModelQuickSwitch";
+import { useGroupStore } from "../../stores";
+import { useUIStore } from "../../stores/useUIStore";
+import { clearAuthToken } from "../../services/api/base";
 import { RuntimeModelPicker } from "./RuntimeModelPicker";
 import type { ModelRuntime } from "./runtimeModelCommand";
+import { StructuredRuntimeSettingsFields } from "./StructuredRuntimeSettingsFields";
+import { chetSettingsFormStub } from "../../features/chet/chetTestSupport";
 
 const { fetchRuntimeModels } = vi.hoisted(() => ({ fetchRuntimeModels: vi.fn() }));
-vi.mock("../../services/api/system", () => ({ fetchRuntimeModels }));
+vi.mock("../../services/api/system", async (original) => ({
+  ...(await original<typeof import("../../services/api/system")>()),
+  fetchRuntimeModels,
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { name?: string }) =>
@@ -34,6 +44,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  resetComposerModelListingCache();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   fetchRuntimeModels
     .mockReset()
@@ -48,6 +59,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.restoreAllMocks();
+  resetComposerModelListingCache();
   host.remove();
 });
 
@@ -74,6 +87,86 @@ async function choose(label: string) {
   );
   await act(async () => option!.click());
 }
+
+it("shares one Antigravity read with the composer and keeps choices during refresh and temporary errors", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000000);
+  const result = {
+    models: [{ id: "neon", label: "Neon", efforts: [], is_default: true }],
+    complete: true,
+  };
+  fetchRuntimeModels.mockResolvedValue({ ok: true, result });
+  await render("antigravity", "agy");
+  await openModels();
+  await act(async () =>
+    root.render(
+      <ComposerModelQuickSwitch
+        runtime="antigravity"
+        canSwitch
+        pillAttribute="data-composer-runtime-pill"
+        onSaveCommand={vi.fn()}
+      />,
+    ),
+  );
+  const trigger = host.querySelector<HTMLButtonElement>("[data-composer-runtime-pill]")!;
+  await act(async () => trigger.click());
+  expect(document.body.textContent).toContain("Neon");
+  expect(fetchRuntimeModels).toHaveBeenCalledTimes(1);
+  await act(async () => trigger.click());
+  clock.mockReturnValue(2000000);
+  let finish!: (response: unknown) => void;
+  fetchRuntimeModels.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await act(async () => trigger.click());
+  expect(fetchRuntimeModels).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).toContain("Neon");
+  expect(document.body.textContent).not.toContain("runtimeModelsLoading");
+  await act(async () => finish({ ok: false, error: { code: "NETWORK_ERROR" } }));
+  expect(document.body.textContent).toContain("Neon");
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>("[data-composer-model-refresh]")!.click(),
+  );
+  expect(fetchRuntimeModels).toHaveBeenLastCalledWith("antigravity", { refresh: true });
+  expect(fetchRuntimeModels).toHaveBeenCalledTimes(3);
+});
+
+it("restores a complete listing only for its owner and ignores an outstanding read after sign-out", async () => {
+  const before = useUIStore.getState();
+  const key = "cccc.runtime-models.v1.codex";
+  try {
+    useUIStore.setState({ isWebAdmin: true, webIdentityKey: "fixture-a" });
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ identity: "fixture-a", models: codexModels, refreshAt: Date.now() + 5000 }),
+    );
+    await render("codex", "codex");
+    await openModels();
+    expect(host.textContent).toContain("GPT-6.3-Astra");
+    expect(fetchRuntimeModels).not.toHaveBeenCalled();
+    await act(async () => useUIStore.setState({ webIdentityKey: "fixture-b" }));
+    expect(host.textContent).not.toContain("GPT-6.3-Astra");
+    let finish!: (response: unknown) => void;
+    fetchRuntimeModels.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => root.render(null));
+    await render("codex", "codex");
+    await openModels();
+    expect(fetchRuntimeModels).toHaveBeenCalledTimes(1);
+    await act(async () => clearAuthToken());
+    await act(async () => finish({ ok: true, result: { models: codexModels, complete: true } }));
+    expect(host.textContent).not.toContain("GPT-6.3-Astra");
+    expect(sessionStorage.getItem(key)).toBeNull();
+  } finally {
+    await act(async () => useUIStore.setState(before, true));
+  }
+});
 
 it("lists Codex models only when a menu opens, then names the defaults", async () => {
   await render("codex", "codex --search");
@@ -141,4 +234,34 @@ it("lists Antigravity models and writes only --model", async () => {
   expect(onChange).toHaveBeenCalledWith(
     "agy --dangerously-skip-permissions --model gemini-4-neon-high",
   );
+});
+
+it("chooses a model while editing Chet and returns to its default command", async () => {
+  fetchRuntimeModels.mockResolvedValue({
+    ok: true,
+    result: {
+      complete: true,
+      models: [{ id: "neon", label: "Neon", efforts: [], is_default: false }],
+    },
+  });
+  useGroupStore.setState({ runtimeDetectionStatus: "ready" });
+  const form = chetSettingsFormStub({ defaultCommand: "agy" });
+  const settings = { ...form.settings, runtime: "antigravity" };
+  const show = (command: string) =>
+    act(async () =>
+      root.render(
+        <StructuredRuntimeSettingsFields
+          form={{ ...form, settings: { ...settings, command } }}
+          role="chet"
+        />,
+      ),
+    );
+  await show("");
+  await openModels();
+  await choose("Neon");
+  expect(form.setCommand).toHaveBeenCalledWith("agy --model neon");
+  await show("agy --model neon");
+  await openModels();
+  await choose("runtimeModelDefault");
+  expect(form.setUseDefaultCommand).toHaveBeenCalledWith(true);
 });

@@ -14,6 +14,34 @@ describe("useUnattendedStore", () => {
     vi.mocked(updateChetUnattended).mockReset();
   });
 
+  it("refreshes after a link changes during a save and rejects an empty target", async () => {
+    const store = useUnattendedStore.getState();
+    await store.setEnabled(true, []);
+    expect(updateChetUnattended).not.toHaveBeenCalled();
+    let finish!: (response: Awaited<ReturnType<typeof updateChetUnattended>>) => void;
+    vi.mocked(updateChetUnattended).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.mocked(fetchChetUnattended).mockResolvedValueOnce({
+      ok: true,
+      result: { enabled: false, since: null, group_since: {} },
+    });
+    const write = store.setEnabled(true, ["alpha"]);
+    expect(updateChetUnattended).toHaveBeenCalledWith(true, ["alpha"]);
+    await store.refresh();
+    expect(fetchChetUnattended).not.toHaveBeenCalled();
+    finish({
+      ok: true,
+      result: { enabled: true, since: "start", group_since: { alpha: "start" } },
+    });
+    await write;
+    expect(fetchChetUnattended).toHaveBeenCalledOnce();
+    expect(useUnattendedStore.getState().unattended?.enabled).toBe(false);
+  });
+
   it("shows what the host stored, and keeps the old state with the error when a change fails", async () => {
     vi.mocked(updateChetUnattended).mockResolvedValueOnce({
       ok: true,

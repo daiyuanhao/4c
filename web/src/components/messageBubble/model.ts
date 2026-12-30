@@ -223,8 +223,11 @@ export function getSenderDisplayName({
   if (externalName && !senderActor) return externalName;
   // 优先保留消息发送时记录的 sender_title 快照，后续改名不改写历史；不拼接 ID。
   const snapshot = String(senderTitle || "").trim();
-  if (snapshot) return memberLabel({ id: senderId, title: snapshot });
-  if (senderActor) return memberLabel(senderActor);
+  if (snapshot) {
+    const title = memberLabel({ id: senderId, title: snapshot });
+    if (!senderActor || memberLabel(senderActor) !== title) return title;
+  }
+  if (senderActor) return displayNameMap.get(senderId) || memberLabel(senderActor);
   return displayNameMap.get(senderId) || senderId;
 }
 

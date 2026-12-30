@@ -218,6 +218,7 @@ export function useChetConversation({
   const afterRef = useRef<string | null>(null);
   const statusSeqRef = useRef(0);
   const tickingRef = useRef(false);
+  const refreshQueued = useRef(false);
   const mountedRef = useRef(true);
   const lookedUpRef = useRef(new Set<string>());
   /** Numbers each read that can bring Group messages, in the order this page asked. */
@@ -399,6 +400,10 @@ export function useChetConversation({
       if (page.has_more) window.setTimeout(() => void tick(), 0);
     } finally {
       tickingRef.current = false;
+      if (refreshQueued.current) {
+        refreshQueued.current = false;
+        if (mountedRef.current && readSoonRef.current) void tick();
+      }
     }
   }, [applySources, applyStatus, dropPending, chet, scopedSessionId, keys]);
 
@@ -1051,6 +1056,12 @@ export function useChetConversation({
     }
     return "";
   }, [shownRecords]);
+  // A status poll started before a successful edit can still name the old model.
+  // Coalesce such updates into one new read instead of waiting for the idle timer.
+  const refreshAfterSettings = useCallback(() => {
+    if (tickingRef.current) refreshQueued.current = true;
+    else if (readSoonRef.current) void tick();
+  }, [tick]);
   const triggerReadSoon = useCallback(() => {
     readSoonRef.current?.();
   }, []);
@@ -1074,6 +1085,7 @@ export function useChetConversation({
     loadOlder,
     status,
     appliedStatusSeq,
+    refreshAfterSettings,
     statusError,
     /** Where Chet's session stands; see `chetLifecycle`. */
     lifecycle,

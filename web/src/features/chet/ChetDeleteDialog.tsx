@@ -11,16 +11,8 @@ import {
 import { deleteChet, type FurtherChet } from "../../services/api/chets";
 import { useChetsStore } from "../../stores/useChetsStore";
 
-/** The first Chet is never a FurtherChet. Both entry points confirm the same operation. */
-export function ChetDeleteDialog({
-  chet,
-  onClose,
-  onDeleted,
-}: {
-  chet: FurtherChet;
-  onClose: () => void;
-  onDeleted?: () => void;
-}) {
+/** The first Chet is never a FurtherChet. Only the sidebar menu opens this dialog. */
+export function ChetDeleteDialog({ chet, onClose }: { chet: FurtherChet; onClose: () => void }) {
   const { t } = useTranslation(["modals", "common"]);
   const description = useId();
   const pending = useRef(false);
@@ -48,7 +40,6 @@ export function ChetDeleteDialog({
     // The shell already closes a deleted workspace, but only if it's still selected.
     useChetsStore.getState().forget(chet.id);
     onClose();
-    onDeleted?.();
   };
 
   return (

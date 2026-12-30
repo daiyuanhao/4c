@@ -75,6 +75,8 @@ struct Rail {
     shown: bool,
     /// 鼠标在缩略图之间的空白处，点击交给后面的窗口。
     through: bool,
+    /// 正在拖动排序，期间不点穿也不收起。
+    held: bool,
 }
 
 #[derive(Default)]
@@ -186,8 +188,13 @@ struct Item<'a> {
 }
 
 /// 点中的位置让给刚离开的主机，其余位置不动，避免每次切换都重新找。
-fn arrange(slots: &[String], others: &[String], active: &str) -> Vec<String> {
-    let mut fresh = others.iter().filter(|id| !slots.contains(id));
+/// `saved` 是用户拖动排好的顺序，刚启动或主机重新出现时按它归位。
+fn arrange(slots: &[String], others: &[String], active: &str, saved: &[String]) -> Vec<String> {
+    let slots = if slots.is_empty() { saved } else { slots };
+    let mut fresh: Vec<&String> = others.iter().filter(|id| !slots.contains(id)).collect();
+    // 排序里没有的主机，就是排序时正在使用的那台，优先补当前主机空出的位置。
+    fresh.sort_by_key(|id| saved.contains(id));
+    let mut fresh = fresh.into_iter();
     let mut next: Vec<String> = slots
         .iter()
         .filter_map(|id| {
@@ -198,8 +205,27 @@ fn arrange(slots: &[String], others: &[String], active: &str) -> Vec<String> {
             }
         })
         .collect();
-    next.extend(fresh.cloned());
+    let rank = |id: &String| saved.iter().position(|s| s == id);
+    for id in fresh {
+        let at = rank(id)
+            .and_then(|mine| {
+                next.iter()
+                    .position(|other| rank(other).is_some_and(|r| r > mine))
+            })
+            .unwrap_or(next.len());
+        next.insert(at, id.clone());
+    }
     next
+}
+
+/// 按页面给出的顺序重排。拖动期间主机有增减时返回 `None`，保持原样。
+fn reorder(slots: &[String], keys: &str) -> Option<Vec<String>> {
+    let next: Vec<String> = keys
+        .split(',')
+        .map(|key| pick(slots, key))
+        .collect::<Option<_>>()?;
+    let unique: HashSet<&String> = next.iter().collect();
+    (next.len() == slots.len() && unique.len() == slots.len()).then_some(next)
 }
 
 /// 按窗口高度排缩略图，放不下时一起缩小。
@@ -316,6 +342,13 @@ pub(crate) fn sync(app: &AppHandle, state: &AppState, hosts: &[WorkspaceHost]) {
     let stage = app.state::<Stage>();
     // 只有一台，或其他主机都隐藏了，就什么也不显示。
     let show = enabled(state) && hosts.iter().any(|h| !h.active && !h.stage_hidden);
+    let saved = state
+        .config
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .persisted
+        .host_stage_order
+        .clone();
     {
         let mut inner = stage.data();
         let active = hosts.iter().find(|h| h.active).map(|h| h.id.as_str());
@@ -324,7 +357,7 @@ pub(crate) fn sync(app: &AppHandle, state: &AppState, hosts: &[WorkspaceHost]) {
             .filter(|h| !h.active && !h.stage_hidden)
             .map(|h| h.id.clone())
             .collect();
-        inner.slots = arrange(&inner.slots, &others, active.unwrap_or_default());
+        inner.slots = arrange(&inner.slots, &others, active.unwrap_or_default(), &saved);
         inner
             .shots
             .retain(|id, _| show && hosts.iter().any(|h| h.id == *id));
@@ -450,6 +483,7 @@ fn attach(app: &AppHandle, parent: &WebviewWindow) {
         docked,
         shown: docked,
         through: false,
+        held: false,
     });
 }
 
@@ -583,7 +617,8 @@ fn reveal(app: &AppHandle, label: &str, on: bool) {
 
 /// 悬停效果、空白处点穿和边缘滑出。4C 不在最前面时只处理点穿。
 async fn follow(app: AppHandle) {
-    const INSIDE: Duration = Duration::from_millis(30);
+    // 缩略图会朝鼠标倾斜，要跟得上屏幕刷新。
+    const INSIDE: Duration = Duration::from_millis(16);
     const NEAR: Duration = Duration::from_millis(60);
     const FAR: Duration = Duration::from_millis(200);
     const IDLE: Duration = Duration::from_millis(1000);
@@ -612,11 +647,12 @@ async fn follow(app: AppHandle) {
                         r.docked,
                         r.shown,
                         r.through,
+                        r.held,
                     )
                 })
                 .map(|r| (r, inner.slots.len()))
         };
-        let Some(((label, parent, docked, shown, through), count)) = rail else {
+        let Some(((label, parent, docked, shown, through, held), count)) = rail else {
             return;
         };
         let (Some(rail), Some(parent)) = (
@@ -648,7 +684,7 @@ async fn follow(app: AppHandle) {
         let (x, y) = (point.0 - area.x, point.1 - area.y);
         let inside = (0.0..area.w).contains(&x) && (0.0..area.h).contains(&y);
         // 点击默认由缩略图接收。只有确认停在空白处时才放行，避免快速点击落空。
-        let blank = shown && inside && !boxes(count, window).hit(count, x, y);
+        let blank = shown && inside && !held && !boxes(count, window).hit(count, x, y);
         if blank != through && rail.set_ignore_cursor_events(blank).is_ok() {
             let stage = app.state::<Stage>();
             let mut inner = stage.data();
@@ -658,7 +694,7 @@ async fn follow(app: AppHandle) {
         }
         if front && !docked {
             let wanted = if shown {
-                if inside {
+                if inside || held {
                     left_at = None;
                     true
                 } else {
@@ -768,6 +804,41 @@ fn receive(app: &AppHandle, url: &Url) {
                     );
                 }
             });
+        }
+        "/hold" | "/release" => {
+            if let Some(rail) = stage.data().rail.as_mut() {
+                rail.held = url.path() == "/hold";
+            }
+        }
+        "/order" => {
+            let next = {
+                let mut inner = stage.data();
+                if let Some(rail) = inner.rail.as_mut() {
+                    rail.held = false;
+                }
+                let next = query("keys").and_then(|keys| reorder(&inner.slots, &keys));
+                match &next {
+                    Some(next) => inner.slots = next.clone(),
+                    // 页面已经先换了位置，重发一次让它回到实际顺序。
+                    None => inner.last = serde_json::Value::Null,
+                }
+                next
+            };
+            if let Some(next) = next {
+                let saved = app
+                    .state::<AppState>()
+                    .config
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .update(|c| {
+                        c.host_stage_order = next;
+                        Ok(())
+                    });
+                if let Err(err) = saved {
+                    eprintln!("[4c-mac-tauri] 无法保存主机缩略图顺序: {err}");
+                }
+            }
+            redraw(app);
         }
         "/hide" => {
             let Some(id) = query("key").and_then(|key| pick(&stage.data().slots, &key)) else {
@@ -1193,11 +1264,11 @@ mod tests {
 
     #[test]
     fn previous_host_takes_the_clicked_slot() {
-        let slots = arrange(&[], &ids(&["b", "c", "d"]), "a");
+        let slots = arrange(&[], &ids(&["b", "c", "d"]), "a", &[]);
         assert_eq!(slots, ids(&["b", "c", "d"]));
-        let slots = arrange(&slots, &ids(&["a", "b", "d"]), "c");
+        let slots = arrange(&slots, &ids(&["a", "b", "d"]), "c", &[]);
         assert_eq!(slots, ids(&["b", "a", "d"]));
-        let slots = arrange(&slots, &ids(&["b", "c", "d"]), "a");
+        let slots = arrange(&slots, &ids(&["b", "c", "d"]), "a", &[]);
         assert_eq!(slots, ids(&["b", "c", "d"]));
     }
 
@@ -1234,13 +1305,53 @@ mod tests {
     #[test]
     fn removed_and_added_hosts_keep_the_rest_in_place() {
         let slots = ids(&["b", "c", "d"]);
-        assert_eq!(arrange(&slots, &ids(&["b", "d"]), "a"), ids(&["b", "d"]));
         assert_eq!(
-            arrange(&slots, &ids(&["b", "c", "d", "e"]), "a"),
+            arrange(&slots, &ids(&["b", "d"]), "a", &[]),
+            ids(&["b", "d"])
+        );
+        assert_eq!(
+            arrange(&slots, &ids(&["b", "c", "d", "e"]), "a", &[]),
             ids(&["b", "c", "d", "e"])
         );
         // 当前主机被移除并回到本机。
-        assert_eq!(arrange(&ids(&["a", "b"]), &ids(&["b"]), "a"), ids(&["b"]));
+        assert_eq!(
+            arrange(&ids(&["a", "b"]), &ids(&["b"]), "a", &[]),
+            ids(&["b"])
+        );
+    }
+
+    #[test]
+    fn dragged_order_survives_restart_switching_and_late_hosts() {
+        let saved = ids(&["d", "b", "c"]);
+        let start = |others: &[&str], active| arrange(&[], &ids(others), active, &saved);
+        assert_eq!(start(&["b", "c", "d"], "a"), saved);
+        // 重启后停在另一台主机上，排序时的当前主机补它的位置。
+        assert_eq!(start(&["a", "c", "d"], "b"), ids(&["d", "a", "c"]));
+        // 晚出现的主机回到自己的位置，新加的排在最后。
+        let slots = start(&["c"], "a");
+        let slots = arrange(&slots, &ids(&["b", "c", "d", "e"]), "a", &saved);
+        assert_eq!(slots, ids(&["d", "b", "c", "e"]));
+        // 切换主机仍然只换点中的位置。
+        let slots = arrange(&slots, &ids(&["a", "b", "c", "e"]), "d", &saved);
+        assert_eq!(slots, ids(&["a", "b", "c", "e"]));
+    }
+
+    #[test]
+    fn reorder_needs_exactly_the_hosts_on_screen() {
+        let slots = ids(&["b", "c", "d"]);
+        let keys = |raw: &[&str]| {
+            raw.iter()
+                .map(|s| stable_id(s))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        assert_eq!(
+            reorder(&slots, &keys(&["d", "b", "c"])),
+            Some(ids(&["d", "b", "c"]))
+        );
+        assert_eq!(reorder(&slots, &keys(&["d", "b"])), None);
+        assert_eq!(reorder(&slots, &keys(&["d", "b", "b"])), None);
+        assert_eq!(reorder(&slots, &keys(&["d", "b", "x"])), None);
     }
 
     #[test]

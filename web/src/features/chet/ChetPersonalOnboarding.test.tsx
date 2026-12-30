@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { ChetPersonal, ChetReceipt } from "../../services/api/chetPersonal";
+import type { ChetBriefing, ChetPersonal, ChetReceipt } from "../../services/api/chetPersonal";
+import { ChetBriefingLines } from "./ChetBriefingLines";
 import { ChetPersonalSidePanel, type ChetDrafts } from "./ChetPersonalDialog";
 import { ChetReceiptList } from "./ChetReceiptLine";
 import { ChetTimeline, type ChetRequestActions } from "./ChetTimelineView";
@@ -328,4 +329,143 @@ it("hides English default templates via is_default and wires init suggestions in
   });
   expect(drafts.memory?.text).toBe("# Memory\n\n- Active group: Core");
   expect(drafts.memory?.base).toBe("rev-m");
+});
+
+it("lists the visible tasks once under a shared status and counts omitted tasks only in the report total", () => {
+  const briefing: ChetBriefing = {
+    id: "patrol",
+    created_at: "2026-12-29T13:01:00Z",
+    items: Array.from({ length: 5 }, (_, i) => ({
+      kind: "waiting_for_user",
+      group_id: "g_a",
+      group_title: "Alpha",
+      task_id: `T${i}`,
+      title: i === 2 ? "" : `Task ${i}`,
+      member: i % 2 ? "Dev" : "Design",
+    })),
+    more: 2,
+  };
+  act(() => root.render(<ChetBriefingLines briefing={briefing} onOpenGroup={vi.fn()} />));
+  expect(host.querySelectorAll("h4")).toHaveLength(1);
+  expect(host.querySelector("h4")?.textContent).toContain("chet.personal.waiting_for_user");
+  expect(host.querySelectorAll("[data-chet-briefing-group]")).toHaveLength(1);
+  const titles = Array.from(
+    host.querySelectorAll("[data-chet-briefing-item]"),
+    (row) => row.lastElementChild?.textContent,
+  );
+  expect(titles).toEqual(["Task 0", "Task 1", "T2", "Task 3", "Task 4"]);
+  expect(host.querySelector("[data-chet-briefing-more]")?.textContent).toBe(
+    'chet.personal.more:{"shown":5,"total":7}',
+  );
+});
+
+it("preserves the order of member-specific reasons and leaves read-only sources passive", () => {
+  const item = {
+    kind: "waiting_for_person" as const,
+    group_id: "g_a",
+    group_title: "",
+    title: "Check changes",
+    member: "Dev",
+  };
+  const briefing: ChetBriefing = {
+    id: "report",
+    created_at: "2026-12-29T13:01:00Z",
+    more: 0,
+    items: [
+      { ...item, task_id: "T1" },
+      { ...item, task_id: "T2" },
+      { ...item, task_id: "T3", member: "Design" },
+      { ...item, task_id: "T4", kind: "no_progress" },
+      { ...item, task_id: "T5" },
+    ],
+  };
+  act(() => root.render(<ChetBriefingLines briefing={briefing} />));
+  const sections = [...host.querySelectorAll("[data-chet-briefing-section]")];
+  expect(sections.map((section) => section.querySelectorAll("li").length)).toEqual([2, 1, 1, 1]);
+  expect(sections.map((section) => section.querySelector("h4")?.textContent)).toEqual([
+    'chet.personal.waiting_for_person:{"member":"Dev"}',
+    'chet.personal.waiting_for_person:{"member":"Design"}',
+    'chet.personal.no_progress:{"member":"Dev"}',
+    'chet.personal.waiting_for_person:{"member":"Dev"}',
+  ]);
+  expect(host.textContent).toContain("g_a");
+  expect(host.querySelector("button, [data-chet-briefing-more]")).toBeNull();
+});
+
+it("keeps distinct group links and receipt actions compact under pointer:coarse touch rules", async () => {
+  const onOpenGroup = vi.fn();
+  const briefing: ChetBriefing = {
+    id: "brief-1",
+    created_at: "2026-12-29T13:01:00Z",
+    items: [
+      {
+        kind: "not_started",
+        group_id: "g_cccc",
+        group_title: "cccc",
+        task_id: "T1",
+        title: "iOS WKWebView anti-blank-screen snapshot",
+        member: "iOS",
+      },
+      {
+        kind: "done",
+        group_id: "g_cccc",
+        group_title: "cccc",
+        task_id: "T2",
+        title: "Mac 主机切换做成台前调度",
+        member: "",
+      },
+      {
+        kind: "done",
+        group_id: "g_second",
+        group_title: "cccc",
+        task_id: "T2",
+        title: "Check a different project",
+        member: "",
+      },
+    ],
+    more: 25,
+  };
+  const receipt: ChetReceipt = {
+    result_id: "res-2",
+    file: "goals",
+    excerpt: "- 落实 CCCC 方案 B",
+    added: 1,
+    removed: 0,
+    change_id: "chg-goals",
+    undoable: true,
+  };
+
+  act(() =>
+    root.render(
+      <>
+        <ChetBriefingLines briefing={briefing} onOpenGroup={onOpenGroup} />
+        <ChetReceiptList receipts={[receipt]} onRestore={vi.fn(async () => "" as const)} />
+      </>,
+    ),
+  );
+
+  const groupButtons = Array.from(
+    host.querySelectorAll<HTMLButtonElement>("[data-chet-briefing-group]"),
+  );
+  expect(groupButtons).toHaveLength(2);
+  for (const btn of groupButtons) {
+    expect(btn.className).toContain("!min-h-0");
+    expect(btn.className).toContain("!min-w-0");
+    // The target stays in the heading instead of extending over the first task.
+    expect(btn.className).toContain("pointer-coarse:h-[44px]");
+    expect(btn.className).toContain("after:inset-y-0");
+  }
+  await act(async () => groupButtons[0].click());
+  expect(onOpenGroup).toHaveBeenCalledWith("g_cccc");
+  await act(async () => groupButtons[1].click());
+  expect(onOpenGroup).toHaveBeenLastCalledWith("g_second");
+  expect(host.querySelectorAll("[data-chet-briefing-section=done]")).toHaveLength(2);
+  expect(host.querySelector("[data-chet-briefing-more]")?.textContent).toContain('"total":28');
+
+  const viewBtn = host.querySelector<HTMLButtonElement>("[data-chet-receipt-view]")!;
+  const undoBtn = host.querySelector<HTMLButtonElement>("[data-chet-receipt-undo]")!;
+  for (const btn of [viewBtn, undoBtn]) {
+    expect(btn.className).toContain("!min-h-0");
+    expect(btn.className).toContain("!min-w-0");
+  }
 });

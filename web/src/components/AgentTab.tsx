@@ -30,16 +30,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { useTranslation } from "react-i18next";
-import { useShallow } from "zustand/react/shallow";
-import {
-  Actor,
-  AgentState,
-  HeadlessPreviewSession,
-  HeadlessStreamEvent,
-  LedgerEvent,
-  StreamingActivity,
-  RUNTIME_INFO,
-} from "../types";
+import { Actor, AgentState, RUNTIME_INFO } from "../types";
 import { useActorDisplayState } from "../hooks/useActorDisplayState";
 import { manualStartHintShown } from "../utils/manualStartHint";
 import { classNames } from "../utils/classNames";
@@ -52,7 +43,6 @@ import {
   useUIStore,
 } from "../stores";
 import { ActorAcpControls } from "./headless/ActorAcpControls";
-import { HeadlessRuntimePanel } from "./headless/HeadlessRuntimePanel";
 import { WebModelRuntimePanel } from "./webModel/WebModelRuntimePanel";
 import { DotsActorPanel } from "./webModel/DotsActorPanel";
 import { GrokActorPanel } from "./webModel/GrokActorPanel";
@@ -105,10 +95,6 @@ import {
 } from "./AgentTab.model";
 import { ActorAvatar } from "./ActorAvatar";
 
-const EMPTY_STREAMING_ACTIVITIES: StreamingActivity[] = [];
-const EMPTY_HEADLESS_PREVIEW_SESSIONS: HeadlessPreviewSession[] = [];
-const EMPTY_HEADLESS_RAW_EVENTS: HeadlessStreamEvent[] = [];
-const EMPTY_STREAMING_EVENTS: LedgerEvent[] = [];
 const STOPPED_TAIL_FETCH_DELAY_MS = 350;
 const STOPPED_ACTOR_STATUS_REFRESH_MS = 3000;
 
@@ -261,45 +247,6 @@ export function AgentTab({
     (state) => (state.actorBusy[JSON.stringify([groupId, actor.id])] || 0) > 0,
   );
   const isBusy = actorBusy || busy.includes(actor.id);
-  const latestHeadlessText = useGroupStore((state) => {
-    const bucket = state.chatByGroup[String(groupId || "").trim()];
-    if (!bucket) return "";
-    const actorId = String(actor.id || "").trim();
-    if (!actorId) return "";
-    return String(bucket.latestActorTextByActorId?.[actorId] || "");
-  });
-  const headlessPreviewSessions = useGroupStore((state) => {
-    const bucket = state.chatByGroup[String(groupId || "").trim()];
-    if (!bucket) return EMPTY_HEADLESS_PREVIEW_SESSIONS;
-    const actorId = String(actor.id || "").trim();
-    if (!actorId) return EMPTY_HEADLESS_PREVIEW_SESSIONS;
-    const sessions = bucket.previewSessionsByActorId?.[actorId];
-    return Array.isArray(sessions) ? sessions : EMPTY_HEADLESS_PREVIEW_SESSIONS;
-  });
-  const latestHeadlessActivities = useGroupStore((state) => {
-    const bucket = state.chatByGroup[String(groupId || "").trim()];
-    if (!bucket) return EMPTY_STREAMING_ACTIVITIES;
-    const actorId = String(actor.id || "").trim();
-    if (!actorId) return EMPTY_STREAMING_ACTIVITIES;
-    const activities = bucket.latestActorActivitiesByActorId?.[actorId];
-    return Array.isArray(activities) ? activities : EMPTY_STREAMING_ACTIVITIES;
-  });
-  const rawHeadlessEvents = useGroupStore((state) => {
-    const bucket = state.chatByGroup[String(groupId || "").trim()];
-    if (!bucket) return EMPTY_HEADLESS_RAW_EVENTS;
-    const actorId = String(actor.id || "").trim();
-    if (!actorId) return EMPTY_HEADLESS_RAW_EVENTS;
-    const events = bucket.rawHeadlessEventsByActorId?.[actorId];
-    return Array.isArray(events) ? events : EMPTY_HEADLESS_RAW_EVENTS;
-  });
-  const actorStreamingEvents = useGroupStore(
-    useShallow((state) => {
-      if (!isHeadless || isWebModel || isNativeSession) return EMPTY_STREAMING_EVENTS;
-      const events =
-        state.chatByGroup[String(groupId || "").trim()]?.streamingEvents || EMPTY_STREAMING_EVENTS;
-      return events.filter((event) => event.by === actor.id);
-    }),
-  );
   const observabilityLoaded = useObservabilityStore((s) => s.loaded);
   const loadObservability = useObservabilityStore((s) => s.load);
   const terminalScrollbackLines = useObservabilityStore((s) => s.terminalScrollbackLines);
@@ -1408,32 +1355,14 @@ export function AgentTab({
                   actorId={actor.id}
                   visible={isVisible}
                   readOnly={readOnly}
+                  permissionsOnly
                 />
               )}
-              {!isWebModel ? (
-                <div className="min-h-0 flex-1">
-                  {sessionNotice && !isRunning ? (
-                    <div
-                      className={`flex h-full ${compact ? "min-h-0 overflow-y-auto" : "min-h-[420px]"} items-center justify-center`}
-                    >
-                      {sessionNotice}
-                    </div>
-                  ) : (
-                    <HeadlessRuntimePanel
-                      groupId={groupId}
-                      streamingEvents={actorStreamingEvents}
-                      actorId={actor.id}
-                      previewSessions={headlessPreviewSessions}
-                      fallbackText={latestHeadlessText}
-                      fallbackActivities={latestHeadlessActivities}
-                      rawEvents={rawHeadlessEvents}
-                      emptyLabel={t("noStreamingOutputYet", {
-                        defaultValue: "There is no streaming output to show yet.",
-                      })}
-                      isDark={isDark}
-                      compact={compact}
-                    />
-                  )}
+              {!isWebModel && sessionNotice && !isRunning ? (
+                <div
+                  className={`flex min-h-0 flex-1 ${compact ? "overflow-y-auto" : "min-h-[320px]"} items-center justify-center`}
+                >
+                  {sessionNotice}
                 </div>
               ) : null}
             </div>

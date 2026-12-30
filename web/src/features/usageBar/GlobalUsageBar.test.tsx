@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { GlobalUsageBar } from "./GlobalUsageBar";
+import { resetUsageDisplayPrefsForTests } from "./usageDisplayPrefs";
 import { resetGlobalUsageLimitsForTests } from "./useGlobalUsageLimits";
 
 const fetchGlobalUsageLimitsMock = vi.fn();
@@ -36,6 +37,7 @@ describe("GlobalUsageBar", () => {
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     resetGlobalUsageLimitsForTests();
+    resetUsageDisplayPrefsForTests();
     fetchGlobalUsageLimitsMock.mockReset();
     fetchUsageAccountMock.mockReset().mockResolvedValue({ ok: true, result: null });
     host = document.createElement("div");
@@ -46,6 +48,7 @@ describe("GlobalUsageBar", () => {
   afterEach(() => {
     act(() => root.unmount());
     resetGlobalUsageLimitsForTests();
+    resetUsageDisplayPrefsForTests();
     host.remove();
   });
 
@@ -239,5 +242,131 @@ describe("GlobalUsageBar", () => {
     await flushMicrotasks();
     expect(fetchGlobalUsageLimitsMock).not.toHaveBeenCalled();
     expect(host.querySelector("[data-global-usage-bar]")).toBeNull();
+  });
+
+  it("多模型池部分耗尽时不误报整栏 100%，并支持已用/剩余与紧凑/详细切换", async () => {
+    const resetIn2h = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const resetIn5d = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    fetchGlobalUsageLimitsMock.mockResolvedValue({
+      ok: true,
+      result: {
+        refreshing: false,
+        providers: [
+          {
+            runtime: "antigravity",
+            display_name: "Antigravity",
+            refreshable: true,
+            usage: {
+              source: "antigravity_cli",
+              updated_at: new Date().toISOString(),
+              windows: [
+                {
+                  id: "gemini_5h",
+                  label_key: "five_hour",
+                  display_label: "Gemini · 5h",
+                  window_minutes: 300,
+                  used_percent: 18,
+                  resets_at: resetIn2h,
+                  reached: false,
+                },
+                {
+                  id: "claude_5h",
+                  label_key: "five_hour",
+                  display_label: "Claude / GPT · 5h",
+                  window_minutes: 300,
+                  used_percent: 100,
+                  resets_at: resetIn2h,
+                  reached: true,
+                },
+              ],
+            },
+            error: null,
+          },
+          {
+            runtime: "claude",
+            display_name: "Claude Code",
+            refreshable: false,
+            usage: {
+              source: "claude_statusline",
+              updated_at: new Date().toISOString(),
+              windows: [
+                {
+                  id: "five_hour",
+                  label_key: "five_hour",
+                  window_minutes: 300,
+                  used_percent: 10,
+                  resets_at: resetIn2h,
+                  reached: false,
+                },
+                {
+                  id: "seven_day",
+                  label_key: "seven_day",
+                  window_minutes: 10080,
+                  used_percent: 75,
+                  resets_at: resetIn5d,
+                  reached: false,
+                },
+              ],
+            },
+            error: null,
+          },
+        ],
+      },
+    });
+
+    await act(async () => {
+      root.render(<GlobalUsageBar enabled variant="statusbar" />);
+    });
+    await flushMicrotasks();
+
+    const bar = host.querySelector('[data-global-usage-bar="statusbar"]')!;
+    const agyPill = bar.querySelector<HTMLButtonElement>('[data-usage-provider="antigravity"]')!;
+    const claudePill = bar.querySelector<HTMLButtonElement>('[data-usage-provider="claude"]')!;
+
+    // 部分池满：整体不为 reached，按池拆分展示 Gemini 18%（正常）与 Claude 100%（耗尽）
+    expect(agyPill.getAttribute("data-usage-tone")).toBe("high");
+    expect(agyPill.querySelector('[data-usage-pool="gemini"]')?.textContent).toBe("Gemini18%");
+    expect(
+      agyPill.querySelector('[data-usage-pool="gemini"]')?.getAttribute("data-usage-pool-tone"),
+    ).toBe("ok");
+    expect(agyPill.querySelector('[data-usage-pool="claude_gpt"]')?.textContent).toBe("Claude100%");
+    expect(
+      agyPill.querySelector('[data-usage-pool="claude_gpt"]')?.getAttribute("data-usage-pool-tone"),
+    ).toBe("reached");
+    expect(claudePill.textContent).toContain("75%");
+
+    // 点击底栏前缀标签切换为「剩余」视角
+    const metricToggle = bar.querySelector<HTMLButtonElement>("[data-usage-metric-toggle]")!;
+    expect(metricToggle.textContent).toBe("usageBar.used");
+    await act(async () => {
+      metricToggle.click();
+    });
+    expect(metricToggle.textContent).toBe("usageBar.remaining");
+    expect(agyPill.querySelector('[data-usage-pool="gemini"]')?.textContent).toBe("Gemini82%");
+    expect(agyPill.querySelector('[data-usage-pool="claude_gpt"]')?.textContent).toBe("Claude0%");
+    expect(claudePill.textContent).toContain("25%");
+
+    // 点开浮层：校验浮层内进度条同步剩余视角，并切到「详细」模式
+    await act(async () => {
+      agyPill.click();
+    });
+    const details = document.querySelector('[data-usage-provider-details="antigravity"]')!;
+    expect(details.querySelector('[data-usage-window="gemini_5h"]')?.textContent).toContain("82%");
+    expect(details.querySelector('[data-usage-window="claude_5h"]')?.textContent).toContain("0%");
+
+    const detailedBtn = details.querySelector<HTMLButtonElement>(
+      '[data-usage-density-option="detailed"]',
+    )!;
+    await act(async () => {
+      detailedBtn.click();
+    });
+    // 详细模式下：单池多窗口的 Claude 展开 5h/7d，Antigravity 耗尽池附带恢复倒计时
+    expect(claudePill.querySelector('[data-usage-pill-window="five_hour"]')?.textContent).toBe(
+      "5h90%",
+    );
+    expect(claudePill.querySelector('[data-usage-pill-window="seven_day"]')?.textContent).toBe(
+      "7d25%",
+    );
+    expect(agyPill.querySelector('[data-usage-pool="claude_gpt"]')?.textContent).toContain("2h");
   });
 });

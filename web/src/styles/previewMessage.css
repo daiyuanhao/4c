@@ -21,7 +21,7 @@
 :root[data-ui-style="preview"] .lcd-row-head {
   display: flex;
   max-width: 100%;
-  min-height: 1.5rem;
+  min-height: 1.625rem;
   margin-bottom: 0.375rem;
   padding-inline-start: 0;
   min-width: 0;
@@ -29,7 +29,7 @@
   align-items: center;
   gap: 0.5rem;
   color: var(--color-text-secondary);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 :root[data-ui-style="preview"] .lcd-row[data-lcd-user] .lcd-row-head {
@@ -60,8 +60,8 @@
 /* 单成员群无节奏条的首条消息：24px 圆头像位于正文左上方（左边缘与正文对齐），右侧配安静浅灰标签。 */
 :root[data-ui-style="preview"] .lcd-row[data-single-actor-chat="true"] .lcd-row-name {
   color: var(--color-text-tertiary);
-  font-size: 0.75rem;
-  font-weight: 450;
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 .lcd-row-elapsed {
@@ -160,11 +160,20 @@
   font-weight: 500;
 }
 
+/* 主线一级对话与实时流采用 24px 头像突出对话主角；折叠体系全套锁定 18px 头像拉开清晰主次。 */
 :root[data-ui-style="preview"] .lcd-row-who > .lcd-tile {
   width: 1.5rem;
   height: 1.5rem;
   flex: none;
   border-radius: 50%;
+}
+
+/* 折叠体系（聚合头、单条折叠、二级收起与展开态）统一 18px 头像，与 32px 顶栏中心线对齐，展开/收起零缩放与零位移跳动。 */
+[data-update-member] .lcd-row-who > .lcd-tile,
+:root[data-ui-style="preview"] [data-update-member] .lcd-row-who > .lcd-tile {
+  width: 1.125rem;
+  height: 1.125rem;
+  font-size: 0.625rem;
 }
 
 :root[data-ui-style="preview"] .lcd-row-name {
@@ -184,6 +193,7 @@
 :root[data-ui-style="preview"] .lcd-row-time {
   flex: none;
   color: var(--color-text-tertiary);
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -221,8 +231,34 @@
 }
 
 :root[data-ui-style="preview"] .lcd-row[data-lcd-user] .lcd-row-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   max-width: min(74%, 40rem);
   margin-inline: 0;
+}
+
+/* 用户消息附件与文字气泡脱耦后，独立靠右陈列，去掉多余顶部留白与嵌套边框。 */
+:root[data-ui-style="preview"] .lcd-row[data-lcd-user] .lcd-row-detached-attachments {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: fit-content;
+  max-width: 100%;
+}
+
+:root[data-ui-style="preview"]
+  .lcd-row[data-lcd-user]
+  .lcd-row-content
+  + .lcd-row-detached-attachments {
+  margin-top: 0.375rem;
+}
+
+:root[data-ui-style="preview"]
+  .lcd-row[data-lcd-user]
+  .lcd-row-detached-attachments
+  > :is([data-message-attachments], [data-chet-request-attachments]) {
+  margin-top: 0;
 }
 
 /* A one-word message should stay snug even if its delivery receipt is wider. */
@@ -232,14 +268,6 @@
   > .lcd-row-content {
   width: fit-content;
   margin-inline-start: auto;
-}
-
-/* 跨群外联与共享群旁路协作消息：用极细左侧引导线与主线对话拉开层次，不堆叠多余卡片边框。 */
-:root[data-ui-style="preview"]
-  .lcd-row:is([data-lcd-cross-group="true"], [data-lcd-sideband="true"]):not([data-lcd-user])
-  .lcd-row-body {
-  border-inline-start: 2px solid color-mix(in srgb, var(--color-border-secondary) 75%, transparent);
-  padding-inline-start: 0.75rem;
 }
 
 /* 跨群超长消息折叠预览：用 mask-image 渐隐底部，自然适配任意主题与气泡背景色。 */
@@ -325,13 +353,6 @@
     background: transparent;
     border: 0;
     box-shadow: none;
-  }
-
-  /* 带左侧引导线的跨群/旁路消息（body 有 0.75rem 左内边距），操作栏同步对齐引导线内正文起始位。 */
-  :root[data-ui-style="preview"]
-    .lcd-row:is([data-lcd-cross-group="true"], [data-lcd-sideband="true"]):not([data-lcd-user])
-    .preview-message-actions {
-    inset-inline-start: 0.375rem;
   }
 
   :root[data-ui-style="preview"] .preview-message-footer[data-reader] .preview-message-actions {

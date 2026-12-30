@@ -26,6 +26,7 @@ import {
   isBrowserWebModelRuntime,
 } from "../../types";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
+import { formatQuotedSelectionForComposer } from "../../components/virtualMessageList/selectionQuote";
 import type { MessageSearchProps } from "../../components/MessageSearch";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
 import { getReadingTopAnchorOffset } from "../../components/virtualMessageListAnchorRestore";
@@ -37,10 +38,13 @@ import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisib
 import { useLivePendingStatuses } from "../../features/pendingReplies/useLivePendingStatuses";
 import { reloadForNewBuild } from "../../features/connect/reloadPage";
 import { isDynamicImportError } from "../../utils/vitePreloadRecovery";
+import { actorHasTerminalPane } from "../../utils/headlessRuntimeSupport";
+import { GROUP_TERMINAL_TAB } from "../../features/groupTerminal/groupTerminalAccess";
 import { NotificationPrompt } from "../../features/pushNotifications/NotificationPrompt";
 import { useNotificationPromptOffer } from "../../features/pushNotifications/useNotificationPromptOffer";
 import { classNames } from "../../utils/classNames";
 import { buttonVariants } from "../../components/ui/button-variants";
+import { ActorAttentionBanner } from "./ActorAttentionBanner";
 import { ChatMembers } from "./ChatMembers";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerFailedSends } from "./ComposerFailedSends";
@@ -57,7 +61,11 @@ import {
 } from "./GroupWorkArea";
 import type { ActorTabActions } from "./GroupTopTabsBar";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
-import { InlineLiveTurn } from "./InlineLiveTurn";
+import {
+  SubscribedInlineLiveTurn,
+  type InlineLiveTurnChannel,
+  type InlineLiveTurnProps,
+} from "./InlineLiveTurn";
 import { InlineLiveWaitingBar } from "./InlineLiveWaitingBar";
 import {
   activeTurnStreams,
@@ -183,6 +191,10 @@ const SetupChecklist = lazy(() =>
   import("./SetupChecklist").then((module) => ({ default: module.SetupChecklist })),
 );
 
+const EMPTY_WEB_MODEL_DELIVERY_STATUSES: ReturnType<typeof chatWebModelDeliveryStatuses> = {
+  live: {},
+  rows: {},
+};
 const EMPTY_PRESENTATION_ATTENTION: Record<string, boolean> = {};
 function ChatLazyFallback({ className }: { className?: string }) {
   return <div className={classNames("min-h-0", className)} />;
@@ -604,19 +616,26 @@ export function ChatTab({
       ? state.presentationAttention[selectedGroupId] || EMPTY_PRESENTATION_ATTENTION
       : EMPTY_PRESENTATION_ATTENTION,
   );
-  const webModelDeliveryStatuses = useMemo(
-    () =>
-      chatWebModelDeliveryStatuses(
-        [...(liveWorkBucket?.events || []), ...(liveWorkBucket?.chatWindow?.events || [])],
-        chatMessages,
-        new Set(
-          actors
-            .filter((actor) => isBrowserWebModelRuntime(actor.runtime))
-            .map((actor) => actor.id),
-        ),
-      ),
-    [actors, chatMessages, liveWorkBucket?.chatWindow?.events, liveWorkBucket?.events],
-  );
+  const browserWebModelActorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const actor of actors) {
+      if (isBrowserWebModelRuntime(actor.runtime)) ids.add(actor.id);
+    }
+    return ids;
+  }, [actors]);
+  const webModelDeliveryStatuses = useMemo(() => {
+    if (browserWebModelActorIds.size === 0) return EMPTY_WEB_MODEL_DELIVERY_STATUSES;
+    return chatWebModelDeliveryStatuses(
+      [...(liveWorkBucket?.events || []), ...(liveWorkBucket?.chatWindow?.events || [])],
+      chatMessages,
+      browserWebModelActorIds,
+    );
+  }, [
+    browserWebModelActorIds,
+    chatMessages,
+    liveWorkBucket?.chatWindow?.events,
+    liveWorkBucket?.events,
+  ]);
   const [appPermissionHintDismissed, setAppPermissionHintDismissed] = useState(
     readChatGptAppPermissionHintDismissed,
   );
@@ -731,6 +750,63 @@ export function ChatTab({
   const cancellableTurns = useMemo(
     () => visibleInlineLiveModel.turns.filter((turn) => turn.canCancel),
     [visibleInlineLiveModel.turns],
+  );
+  const handleOpenRuntimeActor = useCallback(
+    (actorId: string) => {
+      if (!selectedGroupId) return;
+      if (actorId !== GROUP_TERMINAL_TAB) {
+        const target = runtimeActors.find((item) => item.id === actorId);
+        if (target && !actorHasTerminalPane(target)) {
+          selectGroupMemberChat(selectedGroupId, actorId);
+          return;
+        }
+      }
+      useUIStore.getState().revealTerminal(selectedGroupId, actorId);
+    },
+    [runtimeActors, selectGroupMemberChat, selectedGroupId],
+  );
+  const liveTurnProps: InlineLiveTurnProps = useMemo(
+    () => ({
+      groupId: selectedGroupId,
+      model: streamInlineLiveModel,
+      stopControl,
+      isDark,
+      readOnly,
+      onOpenRuntimeActor: handleOpenRuntimeActor,
+    }),
+    [selectedGroupId, streamInlineLiveModel, stopControl, isDark, readOnly, handleOpenRuntimeActor],
+  );
+  const [liveTurnChannelState] = useState<{
+    snapshot: InlineLiveTurnProps;
+    listeners: Set<() => void>;
+    channel: InlineLiveTurnChannel;
+  }>(() => {
+    const listeners = new Set<() => void>();
+    const state = {
+      snapshot: liveTurnProps,
+      listeners,
+      channel: {
+        subscribe(listener: () => void) {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        getSnapshot() {
+          return state.snapshot;
+        },
+      },
+    };
+    return state;
+  });
+  useLayoutEffect(() => {
+    if (liveTurnChannelState.snapshot === liveTurnProps) return;
+    liveTurnChannelState.snapshot = liveTurnProps;
+    for (const listener of liveTurnChannelState.listeners) listener();
+  }, [liveTurnChannelState, liveTurnProps]);
+  const stableLiveTurnFooterElement = useMemo(
+    () => <SubscribedInlineLiveTurn channel={liveTurnChannelState.channel} />,
+    [liveTurnChannelState.channel],
   );
   const handleStopActiveTurn = useCallback(() => {
     for (const turn of cancellableTurns) void requestStop(turn);
@@ -1117,6 +1193,21 @@ export function ChatTab({
       window.setTimeout(() => composerRef.current?.focus(), 0);
     },
     [actors, composerRef],
+  );
+
+  /** 将消息列表中划词选中的文本作为 Markdown 引用块添加到输入框，并把光标移到末尾。 */
+  const handleQuoteSelection = useCallback(
+    (selectedText: string) => {
+      setComposerText((previous) => formatQuotedSelectionForComposer(previous, selectedText));
+      requestAnimationFrame(() => {
+        const el = composerRef.current;
+        if (!el) return;
+        el.focus();
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      });
+    },
+    [composerRef, setComposerText],
   );
 
   /** Drops a workspace-relative path into the composer so the next message can name the file. */
@@ -2137,6 +2228,7 @@ export function ChatTab({
                               highlightVisibleMessageRef={highlightVisibleMessageRef}
                               scrollLatestHost={scrollLatestHost}
                               onReply={startReply}
+                              onQuoteSelection={readOnly ? undefined : handleQuoteSelection}
                               onShowRecipients={showRecipients}
                               onCopyLink={copyMessageLink}
                               onTogglePin={toggleMessagePin}
@@ -2187,20 +2279,9 @@ export function ChatTab({
                                 !hasChatFilter &&
                                 selectedGroupId &&
                                 (streamInlineLiveModel.activeCount > 0 ||
-                                  streamInlineLiveModel.delegations.length > 0) ? (
-                                  <InlineLiveTurn
-                                    groupId={selectedGroupId}
-                                    model={streamInlineLiveModel}
-                                    stopControl={stopControl}
-                                    isDark={isDark}
-                                    readOnly={readOnly}
-                                    onOpenRuntimeActor={(actorId) => {
-                                      useUIStore
-                                        .getState()
-                                        .revealTerminal(selectedGroupId, actorId);
-                                    }}
-                                  />
-                                ) : undefined
+                                  streamInlineLiveModel.delegations.length > 0)
+                                  ? stableLiveTurnFooterElement
+                                  : undefined
                               }
                               onLoadMore={loadMoreHistory}
                             />
@@ -2217,9 +2298,7 @@ export function ChatTab({
                         streamActorIds={streamInlineLiveModel.activeActorIds}
                         isDark={isDark}
                         readOnly={readOnly}
-                        onOpenRuntimeActor={(actorId) => {
-                          useUIStore.getState().revealTerminal(selectedGroupId, actorId);
-                        }}
+                        onOpenRuntimeActor={handleOpenRuntimeActor}
                       />
                     ) : null}
 
@@ -2285,6 +2364,12 @@ export function ChatTab({
                   ) : null}
                   {selectedGroupId ? (
                     <WorkViewComposerSlot groupId={selectedGroupId} hidden={composerHidden}>
+                      {displayedView === "messages" && !chatCovered ? (
+                        <ActorAttentionBanner
+                          actors={actors}
+                          onOpenActor={handleOpenRuntimeActor}
+                        />
+                      ) : null}
                       <ChatComposer
                         isDark={isDark}
                         prefixOnlyDraft={prefixOnlyDraft}
@@ -2384,6 +2469,8 @@ export function ChatTab({
                 key={selectedGroupId}
                 groupId={selectedGroupId}
                 actors={actors}
+                liveWorkCards={liveWorkCards}
+                liveTurnSync={inlineLiveModel}
                 header={sidePanelControlsHost}
                 compact={isSmallScreen || showSplitSurface}
                 canSelect={

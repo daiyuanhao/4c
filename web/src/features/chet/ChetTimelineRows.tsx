@@ -28,7 +28,7 @@ import { ChetReceiptList } from "./ChetReceiptLine";
 import { useChetName } from "./chetScope";
 import { chetRefusalText, formatAttachmentSize, formatImPlatformLabel } from "./chetText";
 import type { ChetRequestItem, ChetRequestState, ChetTranscriptItem } from "./chetTimeline";
-import { ChetRequestAttachments, ChetRequestGroupChips } from "./ChetUserAttachments";
+import { ChetRequestAttachments } from "./ChetUserAttachments";
 import type { ChetSendProblem } from "./useChetConversation";
 import type { ChetSaveError } from "./useChetPersonal";
 
@@ -170,7 +170,7 @@ function ChetMessageFooter({
   );
 }
 
-/** 1:1 对齐工作组 MessageBubble 右侧用户胶囊气泡：外置紧凑元数据行 + 圆润胶囊正文。 */
+/** 1:1 对齐工作组 MessageBubble 右侧用户气泡：外置紧凑元数据行 + 抬升气泡正文 + 独立附件区。 */
 export function UserBlock({
   id,
   quote,
@@ -178,6 +178,7 @@ export function UserBlock({
   meta,
   text,
   note,
+  attachments,
   children,
 }: {
   id?: string;
@@ -186,8 +187,10 @@ export function UserBlock({
   meta: ReactNode;
   text: string;
   note?: string;
+  attachments?: ReactNode;
   children?: ReactNode;
 }) {
+  const hasBubbleContent = Boolean(quote || text.trim() || note || children);
   return (
     <div
       className="message-row lcd-row group"
@@ -200,18 +203,19 @@ export function UserBlock({
     >
       <div className="lcd-row-head">{meta}</div>
       <div className="lcd-row-body">
-        <div className="lcd-row-content">
-          {quote}
-          {text ? (
-            <div className="whitespace-pre-wrap break-words text-[0.875rem] leading-[1.65] text-[var(--color-text-primary)]">
-              {text}
-            </div>
-          ) : null}
-          {children}
-          {note ? (
-            <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">{note}</p>
-          ) : null}
-        </div>
+        {hasBubbleContent ? (
+          <div className="lcd-row-content">
+            {quote}
+            {text ? (
+              <div className="whitespace-pre-wrap break-words text-[0.875rem] leading-[1.65] text-[var(--color-text-primary)]">
+                {text}
+              </div>
+            ) : null}
+            {children}
+            {note ? <p className="mt-1.5 text-[11px] text-amber-300">{note}</p> : null}
+          </div>
+        ) : null}
+        {attachments ? <div className="lcd-row-detached-attachments">{attachments}</div> : null}
         {footer}
       </div>
     </div>
@@ -290,7 +294,7 @@ function ActionButton({ children, ...props }: ComponentProps<typeof Button>) {
       variant="ghost"
       size="sm"
       data-lcd-key
-      className="!min-h-7 !px-2"
+      className="!min-h-7 !min-w-0 !px-2"
       {...props}
     >
       {children}
@@ -322,7 +326,7 @@ function MetaLink({ children, ...props }: ComponentProps<"button">) {
   return (
     <button
       type="button"
-      className="rounded-sm underline-offset-2 hover:text-[var(--color-text-secondary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+      className="relative inline-flex !min-h-0 !min-w-0 items-center rounded-sm underline-offset-2 after:absolute after:-inset-y-2.5 after:-inset-x-1 after:content-[''] hover:text-[var(--color-text-secondary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
       {...props}
     >
       {children}
@@ -346,19 +350,22 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
         shown.has_attachments ? t("chet.groupMessageAttachments") : "",
       ].filter(Boolean)
     : [];
-  const headMeta = (
+  const senderMeta = (
     <>
-      <span className="lcd-row-name max-w-full truncate font-semibold text-[var(--color-text-primary)]">
-        {sender}
-      </span>
       {shown ? (
-        <span className="max-w-full truncate" title={shown.group_title}>
+        <span
+          className="max-w-full truncate text-[var(--color-text-tertiary)]"
+          title={shown.group_title}
+        >
           · {shown.group_title}
         </span>
       ) : null}
       <Time value={shown?.sent_at || item.createdAt} />
       {shown && onOpen ? (
-        <MetaLink onClick={() => onOpen(input.group_id, input.event_id)}>
+        <MetaLink
+          className="relative inline-flex !min-h-0 !min-w-0 items-center rounded-sm text-[var(--color-text-tertiary)] underline-offset-2 after:absolute after:-inset-y-2.5 after:-inset-x-1 after:content-[''] hover:text-[var(--color-text-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+          onClick={() => onOpen(input.group_id, input.event_id)}
+        >
           {t("chet.openInGroup")}
         </MetaLink>
       ) : null}
@@ -375,27 +382,31 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
     >
       <div className="lcd-row-head">
         {isUserSender ? (
-          headMeta
-        ) : (
-          <span className="lcd-row-who min-w-0 flex-wrap">
-            <span
-              aria-hidden="true"
-              className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] text-[10px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
-            >
-              {senderInitial}
+          <>
+            <span className="lcd-row-name max-w-full truncate font-semibold text-[var(--color-text-primary)]">
+              {sender}
             </span>
-            {headMeta}
-          </span>
+            {senderMeta}
+          </>
+        ) : (
+          <>
+            <span className="lcd-row-who min-w-0">
+              <span
+                aria-hidden="true"
+                className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] text-[10px] font-semibold text-[var(--color-text-secondary)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
+              >
+                {senderInitial}
+              </span>
+              <span className="lcd-row-name max-w-full truncate font-semibold text-[var(--color-text-primary)]">
+                {sender}
+              </span>
+            </span>
+            {senderMeta}
+          </>
         )}
       </div>
       <div className="lcd-row-body">
-        <div
-          className={classNames(
-            "lcd-row-content",
-            !isUserSender &&
-              "rounded-xl border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)]/55 px-3 py-2",
-          )}
-        >
+        <div className="lcd-row-content">
           {shown ? (
             <ChetGroupMessageText text={shown.text} />
           ) : (
@@ -412,18 +423,34 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
   );
 }
 
-function GroupReplyLine({ item, onOpen }: { item: ChetRequestItem; onOpen?: OpenGroupMessage }) {
+function GroupReplyLine({
+  item,
+  onOpen,
+  inBubble = false,
+}: {
+  item: ChetRequestItem;
+  onOpen?: OpenGroupMessage;
+  inBubble?: boolean;
+}) {
   const { t } = useTranslation(["modals", "chat"]);
   const message = item.group?.message;
   if (!item.group || message?.status !== "available") return null;
   const replyId = message.reply_event_id;
+  const baseClass = inBubble
+    ? "mt-2.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 border-t border-[var(--glass-border-subtle)]/60 pt-2 text-xs leading-5 text-[var(--color-text-tertiary)]"
+    : "flex flex-wrap items-baseline gap-x-2 text-xs leading-5 text-[var(--color-text-tertiary)]";
   if (replyId) {
     const { group_id: groupId } = item.group.input;
     return (
-      <p className="ml-8 flex flex-wrap items-baseline gap-x-2 text-xs text-[var(--color-text-muted)]">
+      <p className={baseClass} data-chet-group-reply-line>
         <span>{t("chet.repliedInGroup")}</span>
         {onOpen ? (
-          <MetaLink onClick={() => onOpen(groupId, replyId)}>{t("chet.openReply")}</MetaLink>
+          <MetaLink
+            className="relative inline-flex h-6 !min-h-0 !min-w-0 items-center rounded-md px-1.5 text-[11px] font-medium leading-none text-[var(--color-text-secondary)] transition-colors after:absolute after:-inset-y-2 after:-inset-x-0.5 after:content-[''] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+            onClick={() => onOpen(groupId, replyId)}
+          >
+            {t("chet.openReply")}
+          </MetaLink>
         ) : null}
       </p>
     );
@@ -431,7 +458,9 @@ function GroupReplyLine({ item, onOpen }: { item: ChetRequestItem; onOpen?: Open
   const replyRequested =
     message.reply_requested === true || message.message_mode === "request_reply";
   return item.state === "completed" && replyRequested ? (
-    <p className="ml-8 text-xs text-[var(--color-text-muted)]">{t("chet.noGroupReply")}</p>
+    <p className={baseClass} data-chet-group-reply-line>
+      {t("chet.noGroupReply")}
+    </p>
   ) : null;
 }
 
@@ -561,21 +590,24 @@ function ImMessageBlock({ item }: { item: ChetRequestItem }) {
   );
 }
 
-function ImReplyLine({ item }: { item: ChetRequestItem }) {
+function ImReplyLine({ item, inBubble = false }: { item: ChetRequestItem; inBubble?: boolean }) {
   const { t } = useTranslation(["modals", "chat"]);
   if (!item.im?.delivery) return null;
   const { delivery, input } = item.im;
   const platformLabel = formatImPlatformLabel(input.platform, t);
+  const mutedClass = inBubble
+    ? "mt-2.5 border-t border-[var(--glass-border-subtle)]/60 pt-2 text-xs leading-5 text-[var(--color-text-tertiary)]"
+    : "text-xs leading-5 text-[var(--color-text-tertiary)]";
   if (delivery.status === "covered") {
     return (
-      <p data-chet-im-delivery="covered" className="ml-8 text-xs text-[var(--color-text-muted)]">
+      <p data-chet-im-delivery="covered" className={mutedClass}>
         {t("chet.im.deliveryCovered", { defaultValue: "Covered by the stop reply" })}
       </p>
     );
   }
   if (delivery.status === "sent") {
     return (
-      <p data-chet-im-delivery="sent" className="ml-8 text-xs text-[var(--color-text-muted)]">
+      <p data-chet-im-delivery="sent" className={mutedClass}>
         {item.state === "cancelled"
           ? t("chet.im.stoppedNotifiedInIm", {
               platform: platformLabel,
@@ -590,7 +622,7 @@ function ImReplyLine({ item }: { item: ChetRequestItem }) {
   }
   if (delivery.status === "pending") {
     return (
-      <p data-chet-im-delivery="pending" className="ml-8 text-xs text-[var(--color-text-muted)]">
+      <p data-chet-im-delivery="pending" className={mutedClass}>
         {t("chet.im.sendingToIm", {
           platform: platformLabel,
           defaultValue: "Sending reply to {{platform}}…",
@@ -602,7 +634,10 @@ function ImReplyLine({ item }: { item: ChetRequestItem }) {
     <p
       data-chet-im-delivery="failed"
       data-status-tone="error"
-      className="ml-8 break-words text-xs text-rose-600 dark:text-rose-300"
+      className={classNames(
+        "break-words text-xs leading-5 text-rose-600 dark:text-rose-300",
+        inBubble && "mt-2.5 border-t border-[var(--glass-border-subtle)]/60 pt-2",
+      )}
     >
       {delivery.error.trim()
         ? t("chet.im.deliveryFailedWithReason", {
@@ -702,7 +737,7 @@ function StateLine({
   }
 
   return (
-    <div className="ml-8 space-y-1">
+    <div className="space-y-1 pl-0.5">
       <div
         className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-text-muted)]"
         data-chet-viewable={resultIds ? "true" : undefined}
@@ -908,14 +943,16 @@ export function RequestEntry({
               <Time value={item.createdAt} />
             </>
           }
-        >
-          <ChetRequestAttachments
-            requestId={item.id}
-            attachments={requestAttachments}
-            hasText={Boolean(item.text.trim())}
-          />
-          <ChetRequestGroupChips groups={requestGroups} onOpenGroup={onOpenGroup} />
-        </UserBlock>
+          attachments={
+            requestAttachments.length > 0 ? (
+              <ChetRequestAttachments
+                requestId={item.id}
+                attachments={requestAttachments}
+                hasText={false}
+              />
+            ) : undefined
+          }
+        />
       ) : item.source === "group" ? (
         <GroupMessageBlock item={item} onOpen={onOpenGroupMessage} />
       ) : item.source === "im" ? (
@@ -955,7 +992,7 @@ export function RequestEntry({
                   aria-label={t("chet.voiceDelegation")}
                   title={t("chet.voiceDelegationHint")}
                   onClick={() => setDelegationShown((shown) => !shown)}
-                  className="-my-0.5 inline-flex h-6 min-w-6 items-center justify-center gap-0.5 self-center rounded-sm px-1 hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+                  className="relative -my-0.5 inline-flex h-6 !min-h-0 !min-w-6 items-center justify-center gap-0.5 self-center rounded-sm px-1 after:absolute after:-inset-2 after:content-[''] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
                 >
                   <Chevron expanded={delegationShown} />
                   <MessageSquareQuoteIcon size={12} aria-hidden="true" className="flex-none" />
@@ -998,6 +1035,10 @@ export function RequestEntry({
               onOpenPersonalTab={onOpenPersonalTab}
             />
           ) : null}
+          {item.source === "group" ? (
+            <GroupReplyLine item={item} onOpen={onOpenGroupMessage} inBubble />
+          ) : null}
+          {item.source === "im" ? <ImReplyLine item={item} inBubble /> : null}
         </ChetBlock>
       ) : null}
 
@@ -1010,8 +1051,10 @@ export function RequestEntry({
           isDark={isDark}
         />
       ) : null}
-      {item.source === "group" ? <GroupReplyLine item={item} onOpen={onOpenGroupMessage} /> : null}
-      {item.source === "im" ? <ImReplyLine item={item} /> : null}
+      {!(outcome && answered) && item.source === "group" ? (
+        <GroupReplyLine item={item} onOpen={onOpenGroupMessage} />
+      ) : null}
+      {!(outcome && answered) && item.source === "im" ? <ImReplyLine item={item} /> : null}
     </article>
   );
 }
@@ -1067,7 +1110,7 @@ export function VoiceRun({
         aria-expanded={expanded}
         title={t("chet.voiceRunHint")}
         onClick={onToggle}
-        className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 rounded-sm py-0.5 text-left text-xs leading-5 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+        className="relative flex w-full !min-h-7 !min-w-0 flex-wrap items-center gap-x-1.5 rounded-sm py-0.5 text-left text-xs leading-5 text-[var(--color-text-muted)] after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
       >
         <Chevron expanded={expanded} />
         <span className="font-semibold">{chetName}</span>

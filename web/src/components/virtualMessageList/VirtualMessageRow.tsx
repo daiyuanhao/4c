@@ -12,6 +12,7 @@ import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus"
 import { MessageBubble, type MessageBubbleProps } from "../MessageBubble";
 import type { ToggleUpdate } from "../timelineUpdates/UpdateFold";
 import { InternalChatterRow } from "./InternalChatterRow";
+import { resolveMessageRowPaddingClass } from "./grouping";
 
 type VirtualMessageRowProps = {
   index: number;
@@ -123,7 +124,7 @@ export const VirtualMessageRow = memo(function VirtualMessageRow({
               transform: `translateY(${start}px)`,
             }
       }
-      className={grouped ? "!pb-0" : compactSpacing ? "pb-2" : "pb-4"}
+      className={resolveMessageRowPaddingClass(message, compactSpacing)}
     >
       {visible && timeDivider ? (
         <div className="preview-time-divider" aria-hidden="true">

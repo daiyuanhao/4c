@@ -97,6 +97,19 @@ Notes:
   standards, or workflow contracts usually requires updating the matching
   contract test in the same PR.
 
+### Updating build dependencies
+
+Pin external GitHub Actions to the full upstream commit and keep the original
+tag or branch in a trailing comment. Verify the commit in the publisher's
+repository. For the Rust action, check the channel in its `action.yml` against
+`rust-toolchain.toml`. Update the nightly and release jobs together.
+
+Use the official multi-platform index digest for Docker base images, and the
+same manylinux manifest digest in CI jobs that share build artifacts. Verify
+the bundled CLI versions on npm when refreshing the Dockerfile. Run
+`python -m pytest -q tests/test_dockerfile_rust.py tests/test_quality_ci_workflow.py tests/test_release_speed.py`
+after changing these pins.
+
 ## Code Constraints
 
 - File length is a review signal, not a goal in itself. Refactor when cohesion,

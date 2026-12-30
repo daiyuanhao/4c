@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useComposerDraftViewer, useComposerFileUrls } from "./composerDraftAttachments";
 import { ComposerFilePreview } from "./ComposerFilePreview";
 
@@ -6,7 +7,7 @@ import { ComposerFilePreview } from "./ComposerFilePreview";
  * banners, or the dock above it. Waiting pictures still open in the Group's shared attachment
  * viewer when clicked.
  */
-export function ComposerFileTray({
+export const ComposerFileTray = memo(function ComposerFileTray({
   groupId,
   files,
   onRemove,
@@ -44,4 +45,4 @@ export function ComposerFileTray({
       ))}
     </ul>
   );
-}
+});

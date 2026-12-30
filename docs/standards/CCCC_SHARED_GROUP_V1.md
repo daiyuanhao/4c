@@ -719,6 +719,12 @@ Members exchange the folder over the same authenticated connection as the chat.
 - **History.** Every record stays, so members can look at each change and bring back an
   earlier version of a file or of all files of a change. Going back is a new save.
   Records carry no time; the time shown is when the record reached this instance.
+  On this device, the history loader verifies one save at a time and shares
+  identical path, file and origin metadata across versions. The cache keeps
+  at most eight expanded states and targets 49,152 file entries per workspace.
+  A single larger state can still be used. Eviction must preserve the signed
+  record, the origin of each attribute and every conflict resolution. Opening
+  an older change or syncing it must reconstruct the same files and decisions.
 - **Exchange.** Any member can serve all records, including those of others. The owner
   does not have to be online.
 - **One folder per person.** All agents of a person in a Group work in the same folder,

@@ -20,7 +20,6 @@ it("suggests ordinary names and skips this member's already assigned IDs", () =>
 describe("useAppModalActorActions confirmation", () => {
   it("preserves the result and confirmation state of each save path", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    vi.stubGlobal("confirm", () => true);
     await i18nReady;
     const originalGroup = useGroupStore.getState();
     const originalUI = useUIStore.getState();
@@ -124,6 +123,7 @@ describe("useAppModalActorActions confirmation", () => {
           newActorUseDefaultCommand: true,
           newActorSecretsSetText: "",
           newActorCapabilityAutoloadText: "",
+          confirmSave: vi.fn().mockResolvedValue(true),
           newActorNotes: "",
           newActorUseProfile: false,
           newActorProfileId: "",
@@ -262,6 +262,7 @@ describe("useAppModalActorActions runtimeSwitch", () => {
       newActorUseDefaultCommand: true,
       newActorSecretsSetText: "",
       newActorCapabilityAutoloadText: "",
+      confirmSave: vi.fn().mockResolvedValue(true),
       newActorNotes: "",
       newActorUseProfile: false,
       newActorProfileId: "",
@@ -497,6 +498,7 @@ describe("useAppModalActorActions deepseek", () => {
       newActorUseDefaultCommand: true,
       newActorSecretsSetText: "DEEPSEEK_MODEL=typed-model\nOTHER_FIXTURE=1",
       newActorCapabilityAutoloadText: "",
+      confirmSave: vi.fn().mockResolvedValue(true),
       newActorNotes: "",
       newActorUseProfile: false,
       newActorProfileId: "",
@@ -609,6 +611,7 @@ describe("useAppModalActorActions fallback profiles", () => {
       newActorUseDefaultCommand: true,
       newActorSecretsSetText: "",
       newActorCapabilityAutoloadText: "",
+      confirmSave: vi.fn().mockResolvedValue(true),
       newActorNotes: "",
       newActorUseProfile: false,
       newActorProfileId: "",

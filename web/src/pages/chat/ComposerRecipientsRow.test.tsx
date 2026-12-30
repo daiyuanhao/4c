@@ -180,3 +180,42 @@ it("keeps a newly selected recipient visible when the clear button reduces the r
     vi.restoreAllMocks();
   }
 });
+
+it("labels only the colliding foreman and sends the original ID", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const select = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <ComposerRecipientsRow
+          isDark={false}
+          isSmallScreen={false}
+          selectedGroupId="g"
+          busy=""
+          actors={[
+            { id: "lead", title: "dev", role: "foreman", runtime: "antigravity" },
+            { id: "dev", runtime: "claude", role: "peer" },
+          ]}
+          toTokens={[]}
+          onToggleRecipient={select}
+          onClearRecipients={vi.fn()}
+        />,
+      ),
+    );
+    for (const [name, id] of [
+      ["dev · foreman", "lead"],
+      ["dev", "dev"],
+    ]) {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === name,
+      );
+      expect(button).toBeDefined();
+      await act(async () => button!.click());
+      expect(select).toHaveBeenLastCalledWith(id);
+    }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

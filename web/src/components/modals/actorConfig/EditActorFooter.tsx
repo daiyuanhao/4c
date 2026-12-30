@@ -26,6 +26,7 @@ export function EditActorFooter({
   switchPending,
   managedSwitchBlocked,
   saveDisabled,
+  saving,
   closeDisabled,
   cancelNativeDisabled,
   onOpenSwitchedWebSetup,
@@ -54,6 +55,7 @@ export function EditActorFooter({
   switchPending: boolean;
   managedSwitchBlocked: boolean;
   saveDisabled: boolean;
+  saving: boolean;
   closeDisabled: boolean;
   cancelNativeDisabled: boolean;
   onOpenSwitchedWebSetup: (runtime: string) => void;
@@ -134,6 +136,14 @@ export function EditActorFooter({
         </div>
       ) : (
         <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">
+          {saving ? (
+            <span
+              role="status"
+              className="self-center text-sm text-[var(--color-text-secondary)] sm:mr-auto"
+            >
+              {t("common:saving")}
+            </span>
+          ) : null}
           {hasChanges && (
             <Button
               type="button"

@@ -9,7 +9,6 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { renameChet, type FurtherChet } from "../../services/api/chets";
 import { useChetsStore } from "../../stores/useChetsStore";
-import { ChetDeleteDialog } from "./ChetDeleteDialog";
 import { CHET_NAME_MAX, chetManageErrorText } from "./chetErrors";
 
 /** The name and folder of a Chet the user added. */
@@ -87,36 +86,6 @@ export function ChetIdentitySettings({
         <SettingsNotice tone="error" className="my-3">
           {error}
         </SettingsNotice>
-      ) : null}
-    </SettingsCard>
-  );
-}
-
-/** Takes a Chet the user added off the list, last in its settings. */
-export function ChetDeleteSettings({
-  chet,
-  onBusyChange,
-  onDeleted,
-}: {
-  chet: FurtherChet;
-  onBusyChange: (busy: boolean) => void;
-  onDeleted: () => void;
-}) {
-  const { t } = useTranslation(["modals", "common"]);
-  const [confirming, setConfirming] = useState(false);
-  const setOpen = (open: boolean) => {
-    setConfirming(open);
-    onBusyChange(open);
-  };
-  return (
-    <SettingsCard>
-      <SettingsRow label={t("modals:chet.manage.delete")} help={t("modals:chet.manage.deleteHint")}>
-        <Button type="button" variant="destructive" onClick={() => setOpen(true)} data-chet-delete>
-          {t("common:delete")}
-        </Button>
-      </SettingsRow>
-      {confirming ? (
-        <ChetDeleteDialog chet={chet} onClose={() => setOpen(false)} onDeleted={onDeleted} />
       ) : null}
     </SettingsCard>
   );

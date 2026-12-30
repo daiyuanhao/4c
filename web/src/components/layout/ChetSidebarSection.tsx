@@ -159,6 +159,7 @@ export function ChetSidebarSection({
           <ChetSidebarItem
             key={row.key}
             chetKey={row.id ?? "default"}
+            coatKey={row.id ?? ""}
             name={row.name}
             summary={row.summary}
             unattended={row.unattended}
@@ -221,6 +222,7 @@ export function ChetSidebarSection({
 
 function ChetSidebarItem({
   chetKey,
+  coatKey,
   name,
   summary,
   unattended,
@@ -232,6 +234,7 @@ function ChetSidebarItem({
   onDelete,
 }: {
   chetKey: string;
+  coatKey: string;
   name: string;
   summary: ChetSummary;
   unattended: boolean;
@@ -383,7 +386,9 @@ function ChetSidebarItem({
           <AlertIcon size={18} className="text-amber-600 dark:text-amber-400" />
         ) : isDefault ? (
           <ChetHead
-            size={16}
+            size={24}
+            chetId={coatKey}
+            state={summary.dim === "stopped" ? "sleep" : summary.working ? "work" : "idle"}
             working={summary.working}
             className={summary.dim ? "opacity-[0.45] grayscale" : undefined}
           />
@@ -456,7 +461,9 @@ function ChetSidebarItem({
               <AlertIcon size={16} className="text-amber-600 dark:text-amber-400" />
             ) : (
               <ChetHead
-                size={16}
+                size={24}
+                chetId={coatKey}
+                state={summary.dim === "stopped" ? "sleep" : summary.working ? "work" : "idle"}
                 working={summary.working}
                 className={summary.dim ? "opacity-[0.45] grayscale" : undefined}
               />

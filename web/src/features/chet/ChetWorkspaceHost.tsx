@@ -16,6 +16,7 @@ export function ChetWorkspaceHost({
   chetAttention,
   voiceMenuKey,
   voiceStatusBar,
+  settingsMenu,
   onOpenGroup,
   onOpenGroupTerminal,
 }: {
@@ -27,6 +28,7 @@ export function ChetWorkspaceHost({
   chetAttention?: boolean;
   voiceMenuKey?: ReactNode;
   voiceStatusBar?: ReactNode;
+  settingsMenu?: ReactNode;
   onOpenGroup?: (groupId: string) => void;
   onOpenGroupTerminal?: (groupId: string, command: string, beforeLeave?: () => void) => void;
 }) {
@@ -45,6 +47,7 @@ export function ChetWorkspaceHost({
         chetAttention={chetAttention}
         voiceMenuKey={voiceMenuKey}
         voiceStatusBar={voiceStatusBar}
+        settingsMenu={settingsMenu}
         onLeave={() => voice.closeDetails()}
         onOpenGroup={onOpenGroup}
         onOpenSource={voice.openSourceMessage}
@@ -62,6 +65,7 @@ export function ChetWorkspaceHost({
           chetAttention={chetAttention}
           voiceMenuKey={voiceMenuKey}
           voiceStatusBar={voiceStatusBar}
+          settingsMenu={settingsMenu}
           onOpenGroup={onOpenGroup}
           onOpenGroupTerminal={onOpenGroupTerminal}
         />

@@ -10,7 +10,7 @@ import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
 import { ChatComposer } from "./ChatComposer";
 import * as actorsApi from "../../services/api/actors";
 import * as systemApi from "../../services/api/system";
-import { resetComposerModelListingCache } from "../../components/modals/runtimeModelCommand";
+import { resetComposerModelListingCache } from "../../components/modals/useRuntimeModelListing";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("./LazyVoiceSecretaryComposerControl", () => ({
@@ -349,7 +349,7 @@ describe("ChatComposer desktop slim layout", () => {
     expect(useComposerStore.getState().composerText).toBe("@design ");
     expect(toggleRecipient).not.toHaveBeenCalled();
 
-    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员仍正常转入收件人栏
+    // 切回共享工作组「全部消息」Tab 后，点击 @ 成员同样作为正文提及插入，不改收件人栏
     await act(async () => {
       useComposerStore.setState({ composerText: "", composerAgentMentionTokens: [] });
       root.render(
@@ -371,8 +371,8 @@ describe("ChatComposer desktop slim layout", () => {
     await act(async () => {
       groupDesignOption!.click();
     });
-    expect(useComposerStore.getState().composerText).toBe("");
-    expect(toggleRecipient).toHaveBeenCalledWith("design");
+    expect(useComposerStore.getState().composerText).toBe("@design ");
+    expect(toggleRecipient).not.toHaveBeenCalled();
   });
 
   it("运行中 Antigravity 在线热切返回 applied_live=true 时跳过 restartActor，未热切则回退重启，model_rejected 不重启", async () => {

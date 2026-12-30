@@ -2,6 +2,7 @@ import {
   defaultCommandForRuntime,
   formatRuntimeCommand,
 } from "../../components/modals/runtimeProfileControlsModel";
+import { readModel, withModelSelection } from "../../components/modals/runtimeModelCommand";
 import type { CodexVoiceAnalystSettings } from "../../services/api";
 import { isRetiredRuntime, type ActorProfile, type RuntimeMode } from "../../types";
 import {
@@ -107,6 +108,20 @@ export function bindVoiceAnalystProfile(
   };
 }
 
+/** agy moves a conversation to a named model in place, but has no way back to its default. */
+function switchesAntigravityModelOnly(
+  current: VoiceAnalystDraftSettings,
+  loaded: VoiceAnalystDraftSettings,
+): boolean {
+  if (current.runtime !== "antigravity" || !readModel(current.command)) return false;
+  const withoutModel = ({ runtime, command }: VoiceAnalystDraftSettings) =>
+    withModelSelection("antigravity", command.trim() || defaultAnalystRuntimeCommand(runtime), {
+      model: "",
+      effort: "",
+    });
+  return withoutModel(current) === withoutModel(loaded);
+}
+
 export function voiceAnalystIdentityChanged(
   current: VoiceAnalystDraftSettings,
   loaded: VoiceAnalystDraftSettings,
@@ -124,6 +139,7 @@ export function voiceAnalystIdentityChanged(
     return true;
   }
   if (mode !== "custom") return false;
+  if (!hasEnvironmentChanges && switchesAntigravityModelOnly(current, loaded)) return false;
   if (
     (current.runtime === "claude" ||
       current.runtime === "pi" ||

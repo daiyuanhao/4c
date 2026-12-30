@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Check, Circle, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { LiveElapsedTimer } from "../../components/LiveElapsedTimer";
 import { StreamingMarkdownBody } from "../../components/messageBubble/StreamingMarkdownBody";
 import { SmoothDisclosure } from "../../components/ui/SmoothDisclosure";
 import { WorkStepTimeline } from "../../components/messageBubble/WorkStepTimeline";
@@ -15,6 +16,7 @@ import type { ChetLiveActivity, ChetLivePlanEntry, ChetLiveTurn } from "../../se
 import type { StreamingActivity } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { ChetHead } from "./ChetHead";
+import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { useChetName } from "./chetScope";
 import type { ChetRequestState } from "./chetTimeline";
 
@@ -22,9 +24,8 @@ const RHYTHM_BAR_HEIGHTS = [5, 9, 12, 8, 10, 5];
 const LIVE_TIMELINE_PREVIEW_LIMIT = 4;
 const COMPACT_PLAN_STEP_LIMIT = 4;
 
-function formatElapsed(createdAt: string, nowMs: number): string {
-  const startMs = Date.parse(String(createdAt || ""));
-  if (!Number.isFinite(startMs)) return "";
+function formatElapsedMs(startMs: number | null, nowMs: number): string {
+  if (startMs === null || !Number.isFinite(startMs)) return "";
   const elapsedSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
   if (elapsedSec < 60) return `${elapsedSec}s`;
   const mins = Math.floor(elapsedSec / 60);
@@ -94,14 +95,11 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
 }) {
   const { t } = useTranslation("chat");
   const chetName = useChetName();
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [planExpanded, setPlanExpanded] = useState(false);
-
-  useEffect(() => {
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const startedAtMs = useMemo(() => {
+    const parsed = Date.parse(String(createdAt || ""));
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [createdAt]);
 
   const translator = useMemo<WorkTimelineTranslator>(
     () => ({
@@ -123,7 +121,10 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
 
   const { timelineSteps, activeToolStep } = useMemo(() => {
     if (!live) return { timelineSteps: [] as WorkTimelineStep[], activeToolStep: null };
-    const rawToolActivities = live.activities.filter((item) => item.kind !== "plan");
+    // 实时流式输出期间不展示思考流步骤，仅呈现工具调用步骤与流式正文。
+    const rawToolActivities = live.activities.filter(
+      (item) => item.kind !== "plan" && item.kind !== "thinking",
+    );
     let runningStep: WorkTimelineStep | null = null;
     const mappedTools = rawToolActivities.map((item) => {
       const running = isRunningActivityStatus(item.status);
@@ -134,30 +135,11 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
       return step;
     });
 
-    const combined: WorkTimelineStep[] = [];
-    if (trimmedThinking) {
-      const thinkingDetail = live.thinking_truncated ? `…\n${trimmedThinking}` : trimmedThinking;
-      const thinkingIsLive = !runningStep && !trimmedText;
-      combined.push(
-        buildWorkTimelineStepFromActivity(
-          {
-            id: `${live.turn_id}:thinking`,
-            kind: "thinking",
-            status: thinkingIsLive ? "started" : "completed",
-            summary: thinkingDetail,
-            detail: thinkingDetail,
-          },
-          translator,
-          { isLive: thinkingIsLive },
-        ),
-      );
-    }
-    combined.push(...mappedTools);
     return {
-      timelineSteps: collapseRepeatedReadSteps(combined),
+      timelineSteps: collapseRepeatedReadSteps(mappedTools),
       activeToolStep: runningStep as WorkTimelineStep | null,
     };
-  }, [live, translator, trimmedText, trimmedThinking]);
+  }, [live, translator]);
 
   const activePlanEntry = useMemo(
     () => planEntries.find((entry) => entry.status === "in_progress") ?? null,
@@ -193,14 +175,20 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
     return planEntries.slice(start, start + 3);
   }, [canCompactPlan, completedPlanCount, planEntries, planExpanded]);
 
-  const elapsed = formatElapsed(createdAt, nowMs);
   const isWorkingMotion = state === "working" || state === "preparing";
   const isWaitingAttention = state === "waiting";
   const hasStreamBody = timelineSteps.length > 0 || planEntries.length > 0 || Boolean(trimmedText);
+  const avatarBehavior = resolveChetAvatarBehavior({
+    waiting: isWaitingAttention,
+    speakingText: Boolean(trimmedText) && !activeToolStep,
+    thinking:
+      state === "preparing" || (Boolean(trimmedThinking) && !activeToolStep && !trimmedText),
+    working: isWorkingMotion || state === "queued" || state === "sending",
+  });
 
   return (
     <div
-      className="message-row lcd-row group"
+      className="message-row lcd-row group [contain:layout_style]"
       role="status"
       data-lcd-row
       data-inline-live-actor="chet"
@@ -214,13 +202,9 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
         <span className="lcd-row-who">
           <span
             aria-hidden="true"
-            className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--glass-tab-bg)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
+            className="lcd-tile inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-visible"
           >
-            <ChetHead
-              size={16}
-              working={isWorkingMotion || state === "queued" || state === "sending"}
-              className="h-3.5 w-3.5"
-            />
+            <ChetHead size={18} state={avatarBehavior.state} working={avatarBehavior.working} />
           </span>
           <span className="lcd-row-name">{chetName}</span>
         </span>
@@ -259,17 +243,13 @@ export const ChetLiveTurnBlock = memo(function ChetLiveTurnBlock({
               >
                 {headline}
               </span>
-              {elapsed ? (
-                <span
-                  className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
-                  data-inline-live-elapsed
-                >
-                  <span aria-hidden="true" className="opacity-50">
-                    ·
-                  </span>
-                  <span>{elapsed}</span>
-                </span>
-              ) : null}
+              <LiveElapsedTimer
+                startedAtMs={startedAtMs}
+                format={formatElapsedMs}
+                showDot
+                dataElapsed
+                className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--color-text-tertiary)]"
+              />
             </div>
           </div>
 

@@ -7,6 +7,12 @@ export { MAIN_CHET_SESSION_ID };
 /** 分叉来源：记录从哪个会话的哪条记录分叉而来。 */
 export type ChetSessionBranchRef = { session_id: string; record_id: string };
 
+/** 空字符串表示用运行时自己的默认值。 */
+export type ChetSessionModelChoice = { model: string; effort: string };
+
+/** 会话自己的模型；只在 Chet 仍使用同一运行时时生效。 */
+export type ChetSessionModel = ChetSessionModelChoice & { runtime: string };
+
 /** 单个 Chet 会话 Tab 的元数据与实时运行摘要（与 GET /api/v1/chet/sessions 对齐）。 */
 export type ChetSessionSummary = {
   id: string;
@@ -15,6 +21,8 @@ export type ChetSessionSummary = {
   archived: boolean;
   branched_from: ChetSessionBranchRef | null;
   latest_result_id: string | null;
+  /** null 表示跟随 Chet 的设置。 */
+  model?: ChetSessionModel | null;
   /** Chet 从这个会话另开的会话；目前只有主会话会有。 */
   opened?: ChetOpenedSession[];
   status: ChetStatus;
@@ -27,7 +35,14 @@ export type CreateChetSessionParams = {
   branch_from?: ChetSessionBranchRef;
 };
 
-export type UpdateChetSessionParams = { title?: string; archived?: boolean };
+export type UpdateChetSessionParams = {
+  title?: string;
+  archived?: boolean;
+  /** null 恢复为跟随 Chet 的设置。 */
+  model?: ChetSessionModelChoice | null;
+  /** 换模型需要重启会话时，放弃它没做完的工作。 */
+  discardCurrentWork?: boolean;
+};
 
 export type ChetOpenedState =
   | "requested"
@@ -94,6 +109,15 @@ function parseBranchRef(value: unknown): ChetSessionBranchRef | null {
   return { session_id: sessionId, record_id: recordId };
 }
 
+function parseSessionModel(value: unknown): ChetSessionModel | null {
+  if (!isObject(value) || typeof value.runtime !== "string") return null;
+  return {
+    runtime: value.runtime,
+    model: typeof value.model === "string" ? value.model : "",
+    effort: typeof value.effort === "string" ? value.effort : "",
+  };
+}
+
 function parseSessionSummary(value: unknown): ChetSessionSummary | null {
   if (!isObject(value)) return null;
   const id = typeof value.id === "string" ? value.id.trim() : "";
@@ -106,6 +130,7 @@ function parseSessionSummary(value: unknown): ChetSessionSummary | null {
     created_at: typeof value.created_at === "string" ? value.created_at : null,
     archived: value.archived === true,
     branched_from: parseBranchRef(value.branched_from),
+    model: parseSessionModel(value.model),
     latest_result_id:
       typeof value.latest_result_id === "string" && value.latest_result_id.trim()
         ? value.latest_result_id.trim()
@@ -185,6 +210,8 @@ export async function updateChetSession(
       body: JSON.stringify({
         ...(params.title !== undefined ? { title: params.title } : {}),
         ...(params.archived !== undefined ? { archived: params.archived } : {}),
+        ...(params.model !== undefined ? { model: params.model } : {}),
+        ...(params.discardCurrentWork ? { discard_current_work: true } : {}),
       }),
     },
   );

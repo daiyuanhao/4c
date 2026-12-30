@@ -95,6 +95,7 @@ describe("Web Model effective Actor configuration", () => {
     actorProfilesBusy: false,
     onSaveAsProfile: vi.fn(),
     onSave: vi.fn().mockResolvedValue(undefined),
+    confirmSave: vi.fn().mockResolvedValue(true),
     onSaveAndRestart: vi.fn().mockResolvedValue(undefined),
     onCancel: vi.fn(),
   });
@@ -324,14 +325,14 @@ describe("Web Model effective Actor configuration", () => {
     };
     mocks.env.mockResolvedValue({ ok: true, result: { keys: ["OLD_KEY"] } });
     const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirm);
+    p.confirmSave = confirm;
     const previous = useUIStore.getState();
     useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
     await act(async () => root.render(<ActorConfigModal {...p} />));
     await act(async () => button("customAgent").click());
     await act(async () => button("convertToCustom").click());
     await act(async () => button("saveAndRestart").click());
-    expect(confirm).toHaveBeenCalledWith("runtimeSwitch.deletesSecrets");
+    expect(confirm).toHaveBeenCalledWith("runtimeSwitch.deletesSecrets", "saveAndRestart");
     expect(p.onSaveAndRestart).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
@@ -437,7 +438,7 @@ describe("Web Model effective Actor configuration", () => {
     expect(p.onSaveAndRestart).not.toHaveBeenCalled();
     expect(button("grokActor.save")).toBeUndefined();
     expect(button("saveAndRestart")).toBeUndefined();
-    vi.stubGlobal("confirm", vi.fn().mockReturnValueOnce(false).mockReturnValue(true));
+    vi.mocked(p.confirmSave).mockResolvedValueOnce(false);
     await act(async () => button("saveAndApply").click());
     expect(p.onSave).not.toHaveBeenCalled();
     expect(input.value).toBe(url);
@@ -452,7 +453,6 @@ describe("Web Model effective Actor configuration", () => {
 
   it("keeps Bot URL drafts editable but defers the footer apply until the task completes", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     try {
       const p = props();
       p.runtime = "grok_web_model";
@@ -536,7 +536,6 @@ describe("Web Model effective Actor configuration", () => {
   });
 
   it("accepts a Bot URL immediately when switching to Grok and submits it with the runtime draft", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     const p = props();
     await act(async () => root.render(<ActorConfigModal {...p} />));
     await act(async () => root.render(<ActorConfigModal {...p} runtime="grok_web_model" />));
@@ -583,10 +582,10 @@ describe("Web Model effective Actor configuration", () => {
 
   it("offers separate save and safe restart actions when changing a running member to Grok", async () => {
     const confirmSave = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-    vi.stubGlobal("confirm", confirmSave);
     const before = useUIStore.getState();
     useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
     const p = props();
+    p.confirmSave = confirmSave;
     p.isRunning = true;
     p.savedActor = {
       id: p.actorId,
@@ -609,7 +608,10 @@ describe("Web Model effective Actor configuration", () => {
       expect(button("common:save")).toBeDefined();
       expect(button("saveAndRestart")).toBeDefined();
       await act(async () => button("common:save").click());
-      expect(confirmSave).toHaveBeenCalledWith("runtimeSwitch.managedToWebSaveConfirm");
+      expect(confirmSave).toHaveBeenCalledWith(
+        "runtimeSwitch.managedToWebSaveConfirm",
+        "common:save",
+      );
       expect(p.onSave).not.toHaveBeenCalled();
       await act(async () => button("common:save").click());
       expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ grokBotUrl: url }));
@@ -629,8 +631,8 @@ describe("Web Model effective Actor configuration", () => {
 
   it("warns before saving away from a Web conversation that may still be processing", async () => {
     const confirmSave = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-    vi.stubGlobal("confirm", confirmSave);
     const p = props();
+    p.confirmSave = confirmSave;
     p.savedRuntime = "web_model";
     p.runtime = "web_model";
     p.savedActor = { id: p.actorId, runtime: "web_model", title: p.title };
@@ -638,7 +640,7 @@ describe("Web Model effective Actor configuration", () => {
     await act(async () => button("runtimeSwitch.managed").click());
     await act(async () => root.render(<ActorConfigModal {...p} runtime="codex" />));
     await act(async () => button("common:save").click());
-    expect(confirmSave).toHaveBeenCalledWith("runtimeSwitch.oldWebSaveConfirm");
+    expect(confirmSave).toHaveBeenCalledWith("runtimeSwitch.oldWebSaveConfirm", "common:save");
     expect(p.onSave).not.toHaveBeenCalled();
     await act(async () => button("common:save").click());
     expect(p.onSave).toHaveBeenCalledOnce();

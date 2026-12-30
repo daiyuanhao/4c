@@ -490,7 +490,18 @@ fn write(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     match request.op.as_str() {
         "shared_group_key_reset" => return existing_key(home, request),
         "shared_group_share" => {
+            let starts = SharedGroupStore::for_local(home, &group_id)
+                .map_err(denied)?
+                .is_none();
             SharedGroupStore::share(home, &group_id, &person_name(request)).map_err(denied)?;
+            if starts {
+                // Undone on failure: a retry would find the Group shared and skip this, leaving
+                // colleagues a session that knows the user's memory.
+                if let Err(error) = super::chet_members::reset_for_sharing(home, &group_id) {
+                    SharedGroupStore::stop_sharing(home, &group_id).map_err(denied)?;
+                    return Err(error);
+                }
+            }
             if crate::shared_workspace::enabled() {
                 // The owner has just explicitly requested sharing. A failed
                 // startup is reported by folder status and retried in the background.

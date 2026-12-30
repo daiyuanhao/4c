@@ -494,6 +494,9 @@ export type Actor = {
   avatar_badge?: ActorAvatarBadge | null;
   avatar_url?: string | null;
   has_custom_avatar?: boolean;
+  /** Which of the user's Chets this member is; empty ID for the first. `waiting` holds its
+   *  messages in the Group until a person writes to it. */
+  chet?: { id: string; name: string; waiting: boolean };
   enabled?: boolean;
   running?: boolean; // Actual process running status
   /** The configured runtime or a retained running session uses a retired runtime. */

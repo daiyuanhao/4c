@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		AA0000010000000000000001 /* CCCCCompanionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000001 /* CCCCCompanionApp.swift */; };
 		AA0000020000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000001 /* Assets.xcassets */; };
+		AA0000160000000000000001 /* Bloub in Resources */ = {isa = PBXBuildFile; fileRef = BB0000170000000000000001 /* Bloub */; };
 		AA0000120000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* InfoPlist.strings */; };
 		AA0000030000000000000001 /* CCCCCompanionCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000010000000000000001 /* CCCCCompanionCore */; };
 		AA0000040000000000000001 /* CCCCCompanionUI in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000020000000000000001 /* CCCCCompanionUI */; };
@@ -59,6 +60,7 @@
 /* Begin PBXFileReference section */
 		BB0000010000000000000001 /* CCCCCompanionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CCCCCompanionApp.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BB0000170000000000000001 /* Bloub */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Bloub; sourceTree = "<group>"; };
 		BB0000030000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB0000040000000000000001 /* CCCCCompanion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CCCCCompanion.entitlements; sourceTree = "<group>"; };
 		BB0000050000000000000001 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
@@ -123,6 +125,7 @@
 			children = (
 				BB0000010000000000000001 /* CCCCCompanionApp.swift */,
 				BB0000020000000000000001 /* Assets.xcassets */,
+				BB0000170000000000000001 /* Bloub */,
 				BB0000030000000000000001 /* Info.plist */,
 				BB0000040000000000000001 /* CCCCCompanion.entitlements */,
 				BB0000120000000000000001 /* InfoPlist.strings */,
@@ -278,6 +281,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000020000000000000001 /* Assets.xcassets in Resources */,
+				AA0000160000000000000001 /* Bloub in Resources */,
 				AA0000120000000000000001 /* InfoPlist.strings in Resources */,
 				AA0000130000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
@@ -364,7 +368,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 0.1.1;
-				CURRENT_PROJECT_VERSION = 13;
+				CURRENT_PROJECT_VERSION = 14;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -383,7 +387,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 0.1.1;
-				CURRENT_PROJECT_VERSION = 13;
+				CURRENT_PROJECT_VERSION = 14;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_COMPILATION_MODE = wholemodule;

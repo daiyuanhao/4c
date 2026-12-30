@@ -35,7 +35,7 @@ import { WorkRhythmBar } from "./messageBubble/WorkRhythmBar";
 import { resolveBubbleTurnTrace } from "./messageBubble/workRhythmActivities";
 import { buildTurnDisclosureKey } from "../stores/turnDisclosureStore";
 import { MessageFooter } from "./messageBubble/MessageBubbleChrome";
-import { SharedDeliveryStatus } from "./messageBubble/SharedDeliveryStatus";
+import { SharedDeliverySpace, SharedDeliveryStatus } from "./messageBubble/SharedDeliveryStatus";
 import {
   browserGroupRecipientIds,
   type WebModelDeliveryStatus,
@@ -52,6 +52,7 @@ import { ActorAvatar } from "./ActorAvatar";
 import { formatEventLine, mayContainMarkdown } from "./messageBubble/helpers";
 import { AgentStateTooltip } from "./messageBubble/AgentStateTooltip";
 import { MessageContent } from "./messageBubble/MessageContent";
+import { MessageAttachments } from "./messageBubble/MessageAttachments";
 import { MessageBubbleBody } from "./messageBubble/MessageBubbleBody";
 import { useMessageMentionTokens } from "./messageBubble/useMessageMentionTokens";
 import { buildMessageCopyText } from "./messageBubble/messageCopyText";
@@ -87,7 +88,7 @@ export interface MessageBubbleProps {
   actors: Actor[];
   displayNameMap: Map<string, string>;
   /** A member handle only identifies someone within one sharing session. */
-  sharedNames?: { wire: string; names: Map<string, string> };
+  sharedNames?: { wire: string; names: Map<string, string>; localUserHandle?: string };
   agentState: AgentState | null;
   taskById: Map<string, Task>;
   isDark: boolean;
@@ -781,7 +782,9 @@ export const MessageBubble = memo(
       ? externalSender.displayName || (fromReader ? t("messageAuthorYou") : t("senderUser"))
       : senderDisplayName;
     const isCrossGroupMessage = hasDestination || hasSource || isRemoteSource;
-    const isSharedSidebandMessage = Boolean(msgData?.sg) && isInternalAgentChatter(ev);
+    const isSharedSidebandMessage =
+      Boolean(msgData?.sg) &&
+      isInternalAgentChatter(ev, { localUserHandle: sharedNames?.localUserHandle });
     const isLongSubduedBody = useMemo(() => {
       if (
         (!isCrossGroupMessage && !isSharedSidebandMessage) ||
@@ -816,6 +819,15 @@ export const MessageBubble = memo(
         fallbackDuration={turnDuration}
       />
     ) : null;
+    const detachUserAttachments = fromReader && blobAttachments.length > 0 && Boolean(blobGroupId);
+    const hasBubbleTextOrMeta =
+      !detachUserAttachments ||
+      Boolean(bubbleBodyText.trim()) ||
+      Boolean(!suppressAdjacentReplyQuote && quoteText) ||
+      presentationRefs.length > 0 ||
+      voiceDocumentRefs.length > 0 ||
+      taskRefs.length > 0 ||
+      Boolean(insight);
     const bubbleContent = (
       <>
         <MessageBubbleBody
@@ -845,6 +857,7 @@ export const MessageBubble = memo(
           collapseLongBody={isLongSubduedBody}
           insight={insight}
           blobAttachments={blobAttachments}
+          hideAttachments={detachUserAttachments}
           blobGroupId={blobGroupId}
           panelGroupId={groupId}
           senderName={lcdAuthorName}
@@ -863,6 +876,20 @@ export const MessageBubble = memo(
         />
       </>
     );
+    const detachedUserAttachments = detachUserAttachments ? (
+      <MessageAttachments
+        attachments={blobAttachments}
+        blobGroupId={blobGroupId}
+        panelGroupId={groupId}
+        sender={lcdAuthorName}
+        sentAt={ev.ts}
+        isUserMessage={isUserMessage}
+        isDark={isDark}
+        attachmentKeyPrefix={stableMessageAttachmentKey}
+        sourceEventId={!ev._streaming && !isOptimistic ? String(ev.id || "").trim() : ""}
+        downloadTitle={(name) => t("download", { name })}
+      />
+    ) : null;
 
     const isPlainUserHead =
       fromReader &&
@@ -888,7 +915,9 @@ export const MessageBubble = memo(
       !msgData?.dst_instance_id
         ? sharedDelivery
         : null;
-    const receiptInHeader = deviceDelivery && !isPlainUserHead;
+    const reserveReceipt =
+      fromReader && isOptimistic && !hasSource && !hasDestination && !isLocalOnlyMessage;
+    const receiptInHeader = !isPlainUserHead && (deviceDelivery || reserveReceipt);
     const timestamp = (
       <time className="lcd-row-time" dateTime={String(ev.ts || "")} title={fullMessageTimestamp}>
         {messageTimestamp}
@@ -897,6 +926,7 @@ export const MessageBubble = memo(
     const messageFooter = (
       <>
         <SharedRevokedMark groupId={groupId} event={ev} />
+        {reserveReceipt && isPlainUserHead ? <SharedDeliverySpace event={ev} footer /> : null}
         <MessageFooter
           priorityGroupId={isUserMessage && !isOptimistic && !inboundCopy ? groupId : undefined}
           actorById={actorById}
@@ -985,8 +1015,6 @@ export const MessageBubble = memo(
         data-plain-user-head={isPlainUserHead ? "true" : undefined}
         data-single-actor-chat={isSingleActorChat ? "true" : undefined}
         data-plain-ai-head={isPlainAiHead ? "true" : undefined}
-        data-lcd-cross-group={isCrossGroupMessage ? "true" : undefined}
-        data-lcd-sideband={isSharedSidebandMessage ? "true" : undefined}
         data-lcd-continued={collapseHeader || undefined}
         data-lcd-same-sender={sameSender || undefined}
         data-lcd-show-in-chat={showInConversation ? true : undefined}
@@ -1073,7 +1101,11 @@ export const MessageBubble = memo(
           </span>
           {receiptInHeader ? (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-              <SharedDeliveryStatus delivery={deviceDelivery} />
+              {reserveReceipt ? (
+                <SharedDeliverySpace event={ev} />
+              ) : (
+                <SharedDeliveryStatus delivery={deviceDelivery} />
+              )}
               {timestamp}
             </span>
           ) : (
@@ -1101,12 +1133,22 @@ export const MessageBubble = memo(
         {agentStateTooltip}
         <div className="lcd-row-body">
           {workRhythmHeader}
-          <div
-            className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}
-            title={isPlainUserHead || isPlainAiHead ? fullMessageTimestamp : undefined}
-          >
-            {bubbleContent}
-          </div>
+          {hasBubbleTextOrMeta ? (
+            <div
+              className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}
+              title={isPlainUserHead || isPlainAiHead ? fullMessageTimestamp : undefined}
+            >
+              {bubbleContent}
+            </div>
+          ) : null}
+          {detachedUserAttachments ? (
+            <div
+              className="lcd-row-detached-attachments"
+              title={isPlainUserHead && !hasBubbleTextOrMeta ? fullMessageTimestamp : undefined}
+            >
+              {detachedUserAttachments}
+            </div>
+          ) : null}
           <MessageRowFooter actions={messageActionProps} status={messageFooter} />
         </div>
       </div>

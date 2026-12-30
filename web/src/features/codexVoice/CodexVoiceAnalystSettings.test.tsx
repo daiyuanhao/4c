@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
   listProfiles: vi.fn(),
   updateSettings: vi.fn(),
+  dismissConfirmation: vi.fn(),
   upsertProfile: vi.fn(),
   copyVoiceSecrets: vi.fn(),
   updateProfileEnv: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../../services/api", () => ({
   fetchCodexVoiceAnalystSettings: api.fetchSettings,
   listActorProfiles: api.listProfiles,
   updateCodexVoiceAnalystSettings: api.updateSettings,
+  dismissChetSettingsConfirmation: api.dismissConfirmation,
   upsertActorProfile: api.upsertProfile,
   copyVoiceAnalystPrivateEnvToProfile: api.copyVoiceSecrets,
   updateProfilePrivateEnv: api.updateProfileEnv,
@@ -45,6 +47,7 @@ const customSettings = {
 
 const teardownCase = () => {
   api.fetchSettings.mockReset();
+  api.dismissConfirmation.mockReset();
   api.listProfiles.mockReset();
   api.updateSettings.mockReset();
   api.upsertProfile.mockReset();
@@ -753,5 +756,78 @@ it("invokes onSaved only after a successful save/restart so the edit dialog clos
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("keeps command drafts per runtime and scopes the Claude review to the selected Chet", async () => {
+  api.fetchSettings.mockResolvedValue({
+    ok: true,
+    result: {
+      settings: { ...customSettings, command: ["codex", "-m", "previous"] },
+      environment_keys: [],
+    },
+  });
+  api.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+  api.updateSettings.mockResolvedValueOnce({
+    ok: false,
+    error: {
+      code: "claude_workspace_untrusted",
+      message: "",
+      details: {
+        previous_runtime_status: "restored",
+        confirmation_generation: "chet-confirm-sample",
+      },
+    },
+  });
+  const voice = controller();
+  const refresh = vi.fn();
+  let form!: ReturnType<typeof useCodexVoiceAnalystSettings>;
+  function Harness() {
+    form = useCodexVoiceAnalystSettings(true, voice, { id: "ops", name: "Ops" }, refresh);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Harness />));
+    await act(async () => form.setRuntime("claude"));
+    expect(form.settings.command).toBe("");
+    await act(async () => form.setCommand("claude --model sonnet"));
+    await act(async () => form.setRuntime("codex"));
+    expect(form.settings.command).toBe("codex -m previous");
+    await act(async () => form.setRuntime("claude"));
+    expect(form.settings.command).toBe("claude --model sonnet");
+    await act(async () => {
+      expect(await form.save()).toBe(false);
+    });
+    expect(api.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chet: "ops",
+        settings: expect.objectContaining({ runtime: "claude", command: "claude --model sonnet" }),
+      }),
+    );
+    expect(form.settingsConfirmation).toBe("chet-confirm-sample");
+    expect(form.error).toBe("chet.reviewClaudeTrust");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(form.hasChanges).toBe(true);
+    await act(async () => form.discard());
+    expect(api.dismissConfirmation).toHaveBeenCalledWith("chet-confirm-sample", "ops");
+    expect(form.settingsConfirmation).toBe("");
+    expect(form.settings.command).toBe("codex -m previous");
+    await act(async () => form.setRuntime("claude"));
+    expect(form.settings.command).toBe("");
+    await act(async () => form.discard());
+    api.updateSettings.mockResolvedValueOnce({ ok: true, result: { restarted: true } });
+    await act(async () => {
+      expect(await form.saveQuickCommand("codex -m next")).toEqual({ ok: true });
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(api.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        chet: "ops",
+        settings: expect.objectContaining({ runtime: "codex", command: "codex -m next" }),
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
   }
 });

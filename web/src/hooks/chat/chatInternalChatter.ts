@@ -30,10 +30,18 @@ export interface InternalChatterGroupMeta {
 export type ChatDisplayEvent = LedgerEvent & {
   /** A header keeps its own row while expanded members keep their original event IDs. */
   _chatterGroup?: InternalChatterGroupMeta;
-  _chatterMember?: { key: string; open: boolean; solo?: boolean };
+  _chatterMember?: { key: string; open: boolean; solo?: boolean; last?: boolean };
 };
 
-const USER_VISIBLE_TARGETS = new Set(["user", "@user", "@all", "all"]);
+export interface ChatterViewerContext {
+  /** Current shared-group local member handle (`shared_group.handle`). */
+  localUserHandle?: string | null;
+  /** Active member Tab actor ID when viewing a 1-on-1 actor conversation. */
+  directActorId?: string | null;
+}
+
+const LOCAL_USER_TARGETS = new Set(["user", "@user"]);
+const BROADCAST_TARGETS = new Set(["@all", "all"]);
 const INTERNAL_SOURCE_PLATFORMS = new Set(["group_bridge_session", "cccc_connect"]);
 
 function normalizeTarget(raw: unknown): string {
@@ -42,13 +50,37 @@ function normalizeTarget(raw: unknown): string {
     .toLowerCase();
 }
 
+function normalizeSharedUserHandle(raw: unknown): string {
+  const normalized = normalizeTarget(raw);
+  if (!normalized) return "";
+  return normalized.startsWith("user:") ? normalized.slice(5).trim() : normalized;
+}
+
 function normalizeStringList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((item) => String(item || "").trim()).filter(Boolean);
 }
 
-function hasUserVisibleTarget(targets: readonly string[]): boolean {
-  return targets.some((target) => USER_VISIBLE_TARGETS.has(normalizeTarget(target)));
+function isLocalUserIdentity(raw: unknown, localUserHandle: string): boolean {
+  const id = normalizeTarget(raw);
+  if (!id) return false;
+  if (LOCAL_USER_TARGETS.has(id)) return true;
+  return Boolean(localUserHandle) && id === `user:${localUserHandle}`;
+}
+
+function isOtherSharedHumanIdentity(raw: unknown, localUserHandle: string): boolean {
+  if (!localUserHandle) return false;
+  const id = normalizeTarget(raw);
+  if (!id.startsWith("user:")) return false;
+  const handle = id.slice(5).trim();
+  return Boolean(handle) && handle !== localUserHandle;
+}
+
+function hasViewerVisibleTarget(targets: readonly string[], localUserHandle: string): boolean {
+  return targets.some((target) => {
+    const normalized = normalizeTarget(target);
+    return BROADCAST_TARGETS.has(normalized) || isLocalUserIdentity(normalized, localUserHandle);
+  });
 }
 
 function isHumanSenderId(raw: unknown): boolean {
@@ -83,12 +115,16 @@ function hasExternalSourceMetadata(sender: string, data: ChatMessageData): boole
 }
 
 /**
- * 判断消息是否属于可默认折叠收起的非直面人类消息（本群纯 Agent 互发、跨群/Connect 协同、
- * 外部平台/派单网关发给 Agent 的输入，以及共享工作组内非本人旁路消息）：
- * - 本机/共享组人类直接发言（无外部来源标记的 user / user:*）、发给本人或全员（user / @user / @all）、
- *   共享群公屏群聊（group_chat）、待拍板问题卡片一律保持展开，宁漏勿误。
+ * 判断消息是否属于可默认折叠收起的非主线旁路消息：
+ * - Message 总窗口：展开本机本人（`user` / `@user` / `user:<localUserHandle>`）发出或发给本机本人、
+ *   `@all` 以及共享群公屏（`group_chat`）；其他真人（`user:<otherHandle>`）单点指挥 AI、
+ *   外部平台/派单网关、跨群/Connect 及 Agent 互聊默认折叠；
+ * - 指定 Actor 窗口（`directActorId`，含 foreman）：当前 Actor 自己发出的消息（无论发给外部还是本机本人）
+ *   以及本机本人发给当前 Actor、公屏与 `@all` 保持展开；其余发给当前 Actor 的外部输入
+ *   （其他 AI / bridge / 外部派单 / 跨群 / Connect / 其他真人）默认折叠；
+ * - `localUserHandle` 缺失或非共享群时对 `user:*` 发言保守降级不误折；待拍板问题卡片与流式输出永不折叠。
  */
-export function isInternalAgentChatter(event: LedgerEvent): boolean {
+export function isInternalAgentChatter(event: LedgerEvent, viewer?: ChatterViewerContext): boolean {
   if (!event || event.kind !== "chat.message") return false;
   if (event._streaming) return false;
   const sender = String(event.by || "").trim();
@@ -98,17 +134,13 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
   // 共享群公屏群聊面向全体成员，保留展开。
   if (data.group_chat === true) return false;
 
+  const localUserHandle = normalizeSharedUserHandle(viewer?.localUserHandle);
+  const directActorId = String(viewer?.directActorId || "").trim();
+  // 在指定 Actor 窗口（含 foreman）中，当前 Actor 自己对外或对 user 发出的消息均不折叠，
+  // 仅折叠/聚合发给当前 Actor 的外部输入。
+  if (directActorId && sender === directActorId) return false;
   const sourcePlatform = String(data.source_platform || "").trim();
   const externalInbound = hasExternalSourceMetadata(sender, data);
-
-  // 普通人类发言（无外部平台/派单来源）始终保持展开；
-  // 带外部来源标记（如 dispatch / dingtalk / webhook）的代理输入按目标收件人判定。
-  if (isHumanSenderId(sender) && !externalInbound) return false;
-
-  const connectSenderId =
-    data.connect_message?.sender?.id ??
-    (sourcePlatform === "cccc_connect" ? data.source_user_id : undefined);
-  if (connectSenderId && isHumanSenderId(connectSenderId)) return false;
 
   const to = normalizeStringList(data.to);
   const dstTo = normalizeStringList(data.dst_to);
@@ -116,13 +148,37 @@ export function isInternalAgentChatter(event: LedgerEvent): boolean {
     String(data.dst_group_id || "").trim() || String(data.dst_instance_id || "").trim(),
   );
 
+  // 普通人类发言（无外部平台/派单来源）：
+  // - 本机本人（user / user:<localUserHandle>）、系统发言，或 handle 未知时的保守降级：保持展开；
+  // - 已知共享群其他真人（user:<otherHandle>）单点指挥 AI 的旁路消息：非发给本人/@all 时默认折叠。
+  if (isHumanSenderId(sender) && !externalInbound) {
+    if (!isOtherSharedHumanIdentity(sender, localUserHandle)) {
+      return false;
+    }
+    if (hasDestination) {
+      const effectiveTargets = dstTo.length > 0 ? dstTo : to;
+      return (
+        effectiveTargets.length > 0 && !hasViewerVisibleTarget(effectiveTargets, localUserHandle)
+      );
+    }
+    if (hasViewerVisibleTarget(to, localUserHandle)) return false;
+    return directActorId ? true : to.length > 0;
+  }
+
+  const connectSenderId =
+    data.connect_message?.sender?.id ??
+    (sourcePlatform === "cccc_connect" ? data.source_user_id : undefined);
+  if (connectSenderId && isHumanSenderId(connectSenderId) && !directActorId) return false;
+
   if (hasDestination) {
     // 跨组发送在源工作组账本里固定带本地可见性占位 to=["user"]，实际目标收件人在 dst_to 中。
     const effectiveTargets = dstTo.length > 0 ? dstTo : to;
-    return effectiveTargets.length > 0 && !hasUserVisibleTarget(effectiveTargets);
+    return (
+      effectiveTargets.length > 0 && !hasViewerVisibleTarget(effectiveTargets, localUserHandle)
+    );
   }
 
-  if (hasUserVisibleTarget(to)) return false;
+  if (hasViewerVisibleTarget(to, localUserHandle)) return false;
 
   // 外部接入消息省略 to 时默认投递给 @foreman，同样属于发给 Agent 的输入，默认收起。
   if (externalInbound) return true;
@@ -255,44 +311,13 @@ export function chatterFoldKind(events: readonly LedgerEvent[]): UpdateKind {
 }
 
 /**
- * Adjacent updates from the same place share one row, whatever their kind or task:
- * parallel tasks and mixed mail would otherwise fill the page with single-message folds.
+ * All adjacent foldable updates in the same Group share one row, regardless of
+ * source (local, shared, external dispatch/bridge, cross-Group, or Connect):
+ * otherwise interleaved internal chatter and external/remote inputs fragment
+ * into alternating single-message folds.
  */
 function chatterKey(event: LedgerEvent): string {
-  const data = event.data as ChatMessageData;
-  const sender = String(event.by || "").trim();
-  if (!isCrossGroupAgentEvent(event, data)) {
-    if (hasExternalSourceMetadata(sender, data)) {
-      const platform = String(data.source_platform || "external").trim();
-      return JSON.stringify([event.group_id, "external", platform, formatEventSenderToken(event)]);
-    }
-    return JSON.stringify([event.group_id, data.sg ? "shared" : "local", data.sg?.wire_group]);
-  }
-  // A cross-Group exchange can change direction. Keep both sides together
-  // only for the same remote Group.
-  const inbound =
-    isInboundCopy(event) ||
-    isCrossInstanceInboundMessage(event.by, data) ||
-    !!event.by?.includes("::");
-  const route = data.connect_message;
-  const peer = inbound ? route?.source : route?.target;
-  const instance = data.src_instance_id || data.dst_instance_id || peer?.instance_id;
-  const remote =
-    data.src_group_id ||
-    data.dst_group_id ||
-    peer?.group_id ||
-    (event.by?.includes("::") ? event.by.split("::")[0] : undefined);
-  const connect =
-    instance ||
-    route ||
-    data.source_platform === "cccc_connect" ||
-    event.by?.startsWith("connect:");
-  // Incomplete legacy routes still fold individually so remote messages do not stay expanded,
-  // while never merging two messages whose remote origin cannot be confirmed identical.
-  if (!remote || (connect && !instance)) {
-    return JSON.stringify([event.group_id, "remote_solo", event.id]);
-  }
-  return JSON.stringify([event.group_id, connect ? "connect" : "cross", instance, remote]);
+  return String(event.group_id || "");
 }
 
 function deliveryProblem(state?: string) {
@@ -300,10 +325,14 @@ function deliveryProblem(state?: string) {
 }
 
 /** Audience classification is shared with MessageBubble. Only the timeline decides what can fold. */
-function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean {
+function canFold(
+  event: LedgerEvent,
+  delivery?: WebModelDeliveryStatus,
+  viewer?: ChatterViewerContext,
+): boolean {
   if (
     !event.id ||
-    !isInternalAgentChatter(event) ||
+    !isInternalAgentChatter(event, viewer) ||
     event._user_request ||
     event.by === CHET_PRINCIPAL
   )
@@ -341,7 +370,11 @@ function canFold(event: LedgerEvent, delivery?: WebModelDeliveryStatus): boolean
   );
 }
 
-/** Preserve the raw list for replies and navigation. Single agent-to-agent updates also fold into one compact row. */
+/**
+ * Preserve the raw list for replies and navigation.
+ * - A single foldable update renders as one standalone single-layer row (no `1 message` group wrapper).
+ * - Two or more adjacent foldable updates aggregate under a collapsible `N messages` header.
+ */
 export function collapseInternalAgentChatter(
   messages: readonly LedgerEvent[],
   options: {
@@ -349,21 +382,41 @@ export function collapseInternalAgentChatter(
     choices?: ReadonlyMap<string, boolean>;
     keepVisibleIds?: ReadonlySet<string>;
     deliveryById?: Readonly<Record<string, WebModelDeliveryStatus>>;
+    localUserHandle?: string | null;
+    directActorId?: string | null;
   },
 ): ChatDisplayEvent[] {
   if (!options.enabled || !messages.length) return messages as ChatDisplayEvent[];
   const choices = options.choices ?? new Map<string, boolean>();
   const visible = options.keepVisibleIds;
+  const viewer: ChatterViewerContext = {
+    localUserHandle: options.localUserHandle,
+    directActorId: options.directActorId,
+  };
   return groupUpdates(
     messages,
     (event) =>
-      canFold(event, event.id ? options.deliveryById?.[event.id] : undefined) ? event : undefined,
+      canFold(event, event.id ? options.deliveryById?.[event.id] : undefined, viewer)
+        ? event
+        : undefined,
     (events): ChatDisplayEvent[] => {
       const first = events[0];
+      if (events.length === 1) {
+        const key = updateDetailKey(first.id!);
+        return [
+          {
+            ...first,
+            _chatterMember: {
+              key,
+              open: choices.get(key) ?? !!visible?.has(first.id!),
+              solo: true,
+            },
+          },
+        ];
+      }
       const ids = events.map((event) => event.id!);
       const groupId = updateFoldKey(ids, choices);
       const open = choices.get(groupId) ?? (!!visible?.size && ids.some((id) => visible.has(id)));
-      const solo = events.length === 1;
       const group = { groupId, open, events, ...collectParticipants(events) };
       const rows: ChatDisplayEvent[] = [
         {
@@ -377,15 +430,15 @@ export function collapseInternalAgentChatter(
         },
       ];
       if (open) {
-        for (const event of events) {
+        for (let i = 0; i < events.length; i += 1) {
+          const event = events[i];
           const key = updateDetailKey(event.id!);
           rows.push({
             ...event,
-            // 单条协作展开折叠头后直接展示全文，避免再点第二层开关。
             _chatterMember: {
               key,
-              open: solo ? true : (choices.get(key) ?? !!visible?.has(event.id!)),
-              solo,
+              open: choices.get(key) ?? !!visible?.has(event.id!),
+              ...(i === events.length - 1 ? { last: true } : {}),
             },
           });
         }
@@ -397,16 +450,21 @@ export function collapseInternalAgentChatter(
   );
 }
 
-/** Look up the exact displayed fold, including after a prepend or delivery status change. */
+/** Look up the exact displayed fold key, including standalone solo rows and multi-message groups. */
 export function findChatterGroupIdForEvent(
   displayed: readonly ChatDisplayEvent[],
   targetEventId: string,
 ): string | null {
   if (!targetEventId) return null;
-  return (
-    displayed.find((row) => row._chatterGroup?.events.some((event) => event.id === targetEventId))
-      ?._chatterGroup?.groupId ?? null
-  );
+  for (const row of displayed) {
+    if (row._chatterGroup?.events.some((event) => event.id === targetEventId)) {
+      return row._chatterGroup.groupId;
+    }
+    if (row._chatterMember?.solo && row.id === targetEventId) {
+      return row._chatterMember.key;
+    }
+  }
+  return null;
 }
 
 function buildEventTitleFallbackMap(
@@ -466,7 +524,7 @@ export function chatterSender(
   const token = formatEventSenderToken(event, groupLabelById);
   const data = event.data as ChatMessageData;
   const fallback = token === event.by ? data.sender_title || data.source_user_name : undefined;
-  return names.get(token) || fallback || token;
+  return names.get(token) || fallback || resolveActorLabel(token, names);
 }
 
 function uniqueLabels(
@@ -506,14 +564,12 @@ export function formatInternalChatterParticipants(
   groupLabelById?: Readonly<Record<string, string>>,
 ): string {
   const effectiveNames = buildEventTitleFallbackMap(group.events, displayNameMap, groupLabelById);
-  const rawSenders =
-    group.events && groupLabelById
-      ? group.events.map((event) => formatEventSenderToken(event, groupLabelById))
-      : group.senders;
-  const rawRecipients =
-    group.events && groupLabelById
-      ? group.events.flatMap((event) => formatEventRecipientTokens(event, groupLabelById))
-      : group.recipients;
+  const rawSenders = group.events?.length
+    ? group.events.map((event) => formatEventSenderToken(event, groupLabelById))
+    : group.senders;
+  const rawRecipients = group.events?.length
+    ? group.events.flatMap((event) => formatEventRecipientTokens(event, groupLabelById))
+    : group.recipients;
   const senderLabels = uniqueLabels(rawSenders, effectiveNames);
   const recipientLabels = uniqueLabels(rawRecipients, effectiveNames);
 

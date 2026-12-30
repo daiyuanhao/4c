@@ -133,7 +133,7 @@ export const LazyVoiceSecretaryComposerControl = memo(function LazyVoiceSecretar
         >
           <div
             data-voice-assistant-row-control
-            className="inline-flex h-[44px] min-w-0 max-w-full shrink items-center gap-0.5 rounded-lg border border-transparent bg-transparent transition-colors @min-[600px]/composer:h-8 @min-[600px]/composer:shrink-0 @min-[600px]/composer:p-0"
+            className="inline-flex h-8 min-w-0 max-w-full shrink items-center gap-0.5 rounded-full border border-transparent bg-transparent transition-colors @min-[600px]/composer:h-8 @min-[600px]/composer:shrink-0 @min-[600px]/composer:p-0"
             role="group"
             aria-label={t("voiceSecretaryTitle", { defaultValue: "Voice Secretary" })}
           >
@@ -141,7 +141,7 @@ export const LazyVoiceSecretaryComposerControl = memo(function LazyVoiceSecretar
               type="button"
               data-voice-row-record
               className={classNames(
-                "relative inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 @min-[600px]/composer:h-8 @min-[600px]/composer:w-8",
+                "relative inline-flex h-8 w-8 !min-h-8 !min-w-8 shrink-0 items-center justify-center rounded-full transition-colors after:absolute after:-inset-1.5 after:content-[''] disabled:cursor-not-allowed disabled:opacity-50 @min-[600px]/composer:h-8 @min-[600px]/composer:w-8 @min-[600px]/composer:after:inset-0",
                 props.isDark
                   ? "text-[var(--color-text-secondary)] hover:bg-white/10 hover:text-[var(--color-text-primary)]"
                   : "text-[var(--color-text-secondary)] hover:bg-black/5 hover:text-gray-900",
@@ -160,14 +160,14 @@ export const LazyVoiceSecretaryComposerControl = memo(function LazyVoiceSecretar
                 activateWith("menu");
               }}
             >
-              <MicrophoneIcon size={15} aria-hidden="true" />
+              <MicrophoneIcon size={16} aria-hidden="true" />
             </button>
-            <div className="flex">
+            <div className="flex" data-voice-row-more>
               <Button
                 type="button"
                 variant="ghost"
                 size="iconTouch"
-                className="h-[44px] w-9 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] @min-[600px]/composer:h-8 @min-[600px]/composer:w-5"
+                className="relative !h-8 !w-6 !min-h-8 !min-w-6 rounded-full text-[var(--color-text-muted)] after:absolute after:-inset-y-1.5 after:-inset-x-1 after:content-[''] hover:text-[var(--color-text-primary)] @min-[600px]/composer:!h-8 @min-[600px]/composer:!w-5 @min-[600px]/composer:!min-w-5 @min-[600px]/composer:after:inset-0"
                 disabled={controlDisabled}
                 aria-label={optionsLabel}
                 title={optionsLabel}

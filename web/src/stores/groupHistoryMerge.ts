@@ -5,26 +5,39 @@ export function mergeOlderLedgerEvents(
   older: LedgerEvent[],
   before?: string,
 ): { events: LedgerEvent[]; added: number } {
-  const existingIds = new Set(
-    current.map((event) => String(event.id || "").trim()).filter(Boolean),
-  );
-  const uniqueOlder = older.filter((event) => {
-    const eventId = String(event.id || "").trim();
-    if (!eventId || existingIds.has(eventId)) return false;
-    existingIds.add(eventId);
-    return true;
+  // An overlapping row fixes the position of the missing rows immediately
+  // before it. Reuse the local row (including live receipts) at every overlap.
+  const positions = new Map<string, number>();
+  current.forEach((row, index) => {
+    if (row.id) positions.set(row.id, index);
   });
-  // An expired cursor can leave a gap inside a preserved reading window.
-  const index = before
-    ? Math.max(
-        0,
-        current.findIndex((event) => event.id === before),
-      )
-    : 0;
-  return {
-    events: [...current.slice(0, index), ...uniqueOlder, ...current.slice(index)],
-    added: uniqueOlder.length,
-  };
+  const pending = new Map<number, LedgerEvent[]>();
+  const seen = new Set<string>();
+  let at = positions.get(before ?? "") ?? 0;
+  let added = 0;
+  for (let i = older.length - 1; i >= 0; i--) {
+    const row = older[i];
+    const id = row.id?.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const index = positions.get(id);
+    if (index !== undefined) {
+      at = index;
+      continue;
+    }
+    const run = pending.get(at) ?? [];
+    run.push(row);
+    pending.set(at, run);
+    added++;
+  }
+  if (!added) return { events: current, added };
+  const events: LedgerEvent[] = [];
+  for (let i = 0; i <= current.length; i++) {
+    const run = pending.get(i);
+    if (run) events.push(...run.reverse());
+    if (i < current.length) events.push(current[i]);
+  }
+  return { events, added };
 }
 
 // Mirror shared_group::import::authored_after. Backfill arrives on the live
@@ -54,4 +67,23 @@ export function isSharedHistory(group: GroupDoc | null, event: LedgerEvent): boo
 /** Only server-ordered pages can provide a pagination cursor. */
 export function firstChatId(events: readonly LedgerEvent[]): string | undefined {
   return events.find((event) => event.kind === "chat.message" && event.id)?.id;
+}
+
+/** Only the start of the server page proves overlap. A newer live row at
+ * the end can arrive even if everything between it and the old window is missing. */
+export function tailHistoryBoundary(
+  bucket: { events: LedgerEvent[]; historyBefore?: string; isLoadingHistory?: boolean } | undefined,
+  page: readonly LedgerEvent[],
+  hasMore: boolean,
+) {
+  const first = firstChatId(page);
+  if (
+    hasMore &&
+    first &&
+    bucket &&
+    (bucket.historyBefore !== undefined || bucket.isLoadingHistory) &&
+    bucket.events.some((row) => row.id === first)
+  )
+    return null;
+  return { hasMoreHistory: hasMore, historyBefore: first };
 }

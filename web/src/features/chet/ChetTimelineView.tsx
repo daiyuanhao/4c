@@ -20,6 +20,8 @@ import { ChetBriefingLines } from "./ChetBriefingLines";
 import { ChetProgressUpdates, GroupProgressLine } from "./ChetProgressUpdates";
 import { ChetOpenedSessionCard, type ChetOpenedSessions } from "./ChetOpenedSessionCard";
 import { useChetName } from "./chetScope";
+import { ChetHead } from "./ChetHead";
+import type { ChetAvatarBehavior } from "./chetAvatarBehavior";
 import type {
   ChetProgressItem,
   ChetRequestItem,
@@ -130,6 +132,7 @@ export function ChetTimeline({
   liveTurns,
   liveCallId = null,
   liveTurn = null,
+  emptyMascotBehavior,
   loaded,
   hasOlder,
   loadingOlder,
@@ -155,6 +158,8 @@ export function ChetTimeline({
   liveTurns: readonly VoiceConversationTurn[];
   liveCallId?: string | null;
   liveTurn?: ChetLiveTurn | null;
+  /** 空态 120px 毛绒主视觉的实时语音/工作/休眠行为态。 */
+  emptyMascotBehavior?: ChetAvatarBehavior;
   loaded: boolean;
   hasOlder: boolean;
   loadingOlder: boolean;
@@ -383,7 +388,21 @@ export function ChetTimeline({
           </p>
         ) : null}
         {empty ? (
-          <div className="py-12 text-center">
+          <div className="flex flex-col items-center py-12 text-center">
+            <div className="mb-5 flex items-center justify-center" data-chet-empty-mascot>
+              <ChetHead
+                size={120}
+                variant="plush"
+                state={emptyMascotBehavior?.state}
+                expression={emptyMascotBehavior?.expression}
+                level={emptyMascotBehavior?.level}
+                liveVoiceLevel
+                working={emptyMascotBehavior?.working}
+                follow
+                brush
+                interactive
+              />
+            </div>
             <p className="text-base font-semibold text-[var(--color-text-primary)]">
               {t("chet.emptyTitle", { name: chetName })}
             </p>

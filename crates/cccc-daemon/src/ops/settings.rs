@@ -160,42 +160,69 @@ fn global_update(home: &HomeLayout, request: &DaemonRequest, key: &str) -> OpRes
     object(json!({key: result}))
 }
 
-fn unattended_get(home: &HomeLayout, _request: &DaemonRequest) -> OpResult {
-    let unattended = cccc_core::unattended::load(home).map_err(OpError::io)?;
-    object(json!({"unattended": unattended}))
-}
-
-/// Only the user turns unattended mode on or off; an Actor, or a call bound to
-/// an Actor's session, is refused. Turning it on records the moment from which
-/// Chet receives copies; turning it off clears it, and Chet receives no more.
-fn unattended_update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    if request.args.get("by").and_then(Value::as_str) != Some("user")
-        || request.args.contains_key("_cccc_native_binding")
-        || request.args.contains_key("_cccc_native_source_binding")
-        || request.args.contains_key("_cccc_web_binding")
+// This response now includes private project IDs. Reads, like updates, must
+// not be made with an Actor's authority. Existing user reads omit "by".
+fn unattended_user(request: &DaemonRequest, read: bool) -> Result<(), OpError> {
+    let user = match request.args.get("by") {
+        None => read,
+        Some(by) => by == "user",
+    };
+    if !user
+        || request
+            .args
+            .keys()
+            .any(|key| key.starts_with("_cccc_") && key.ends_with("_binding"))
     {
         return Err(OpError::new(
             "permission_denied",
-            "only the user turns unattended mode on or off",
+            "only the user manages unattended mode",
         ));
     }
+    Ok(())
+}
+
+fn unattended_get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    unattended_user(request, true)?;
+    let periods = cccc_core::unattended::load(home).map_err(OpError::io)?;
+    unattended_status(home, periods)
+}
+
+fn unattended_status(home: &HomeLayout, mut periods: cccc_core::unattended::Periods) -> OpResult {
+    // Only existing links count, including after a Group was deleted.
+    let links = cccc_core::chet_linked_groups::get(home)
+        .map_err(|e| OpError::io(std::io::Error::other(e)))?;
+    periods.retain(|id, _| links.contains(id));
+    let mut status = json!({"enabled": !periods.is_empty(), "group_since": periods});
+    if let Some(since) = periods.values().min() {
+        status["since"] = json!(since);
+    }
+    object(json!({"unattended": status}))
+}
+
+/// A client names Groups but cannot supply their start times.
+fn unattended_update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    unattended_user(request, false)?;
     let enabled = request
         .args
         .get("enabled")
         .and_then(Value::as_bool)
         .ok_or_else(|| OpError::invalid("enabled must be true or false"))?;
-    let unattended = settings::update(home, |global| {
-        let current = &mut global.unattended;
-        if !enabled {
-            *current = Default::default();
-        } else if !current.enabled || current.since.is_none() {
-            current.enabled = true;
-            current.since = Some(cccc_contracts::utc_now());
-        }
-        Ok(current.clone())
-    })
-    .map_err(OpError::io)?;
-    object(json!({"unattended": unattended}))
+    let ids = request
+        .args
+        .get("group_ids")
+        .map(|value| {
+            serde_json::from_value::<Vec<String>>(value.clone())
+                .map_err(|_| OpError::invalid("group_ids must be an array of linked Group IDs"))
+        })
+        .transpose()?;
+    let periods = cccc_core::chet_linked_groups::set_unattended(home, enabled, ids.as_deref())
+        .map_err(|error| match error {
+            cccc_core::chet_linked_groups::LinkedGroupsError::Invalid(message) => {
+                OpError::invalid(message)
+            }
+            error => OpError::io(std::io::Error::other(error)),
+        })?;
+    unattended_status(home, periods)
 }
 
 /// The user's own sidebar arrangement; an Actor never changes it.
@@ -333,6 +360,21 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         for args in [
+            json!({"by":"worker"}),
+            json!({"by":null}),
+            json!({"_cccc_web_binding":{}}),
+        ] {
+            let read = DaemonRequest {
+                v: 1,
+                op: "unattended_get".into(),
+                args: args.as_object().expect("args").clone(),
+            };
+            assert_eq!(
+                unattended_get(&home, &read).expect_err("private").code,
+                "permission_denied"
+            );
+        }
+        for args in [
             json!({"enabled":true}),
             json!({"by":"worker","enabled":true}),
             json!({"by":"user","enabled":true,"_cccc_native_binding":{}}),
@@ -347,7 +389,12 @@ mod tests {
                 .code,
             "invalid_args"
         );
-        assert!(!cccc_core::unattended::load(&home).expect("load").enabled);
+        assert!(cccc_core::unattended::load(&home).expect("load").is_empty());
+        let group = GroupStore::new(home.clone())
+            .expect("store")
+            .create("Demo", "")
+            .expect("group");
+        cccc_core::chet_linked_groups::set(&home, &[group.group_id]).expect("link");
 
         let on = unattended(
             &home,
@@ -363,9 +410,9 @@ mod tests {
         let again = unattended(&home, json!({"by":"user","enabled":true})).expect("again");
         assert_eq!(again["unattended"]["since"], json!(since));
         let off = unattended(&home, json!({"by":"user","enabled":false})).expect("off");
-        assert_eq!(off["unattended"], json!({"enabled":false}));
+        assert_eq!(off["unattended"], json!({"enabled":false,"group_since":{}}));
         let stored = cccc_core::unattended::load(&home).expect("load");
-        assert!(stored.is_default());
+        assert!(stored.is_empty());
     }
 
     #[test]

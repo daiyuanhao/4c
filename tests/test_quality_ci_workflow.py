@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -30,6 +31,20 @@ def _runs(job: dict) -> str:
     return "\n".join(step.get("run", "") for step in job.get("steps", []))
 
 
+def test_external_workflow_dependencies_are_immutable() -> None:
+    for path in (ROOT / ".github/workflows").glob("*.yml"):
+        workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        for job in workflow["jobs"].values():
+            for step in [job, *job.get("steps", [])]:
+                ref = step.get("uses", "")
+                if ref and not ref.startswith("./"):
+                    assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", ref), (path, ref)
+            for image in [job.get("container"), *job.get("services", {}).values()]:
+                if image:
+                    ref = image if isinstance(image, str) else image["image"]
+                    assert re.fullmatch(r"[^@]+@sha256:[0-9a-f]{64}", ref), (path, ref)
+
+
 def test_ci_has_read_only_permissions_bounded_jobs_and_cancels_stale_runs() -> None:
     workflow = _workflow()
     jobs = workflow["jobs"]
@@ -49,22 +64,25 @@ def test_rust_build_entrypoints_share_the_pinned_compatible_toolchain() -> None:
     with (ROOT / "Cargo.toml").open("rb") as handle:
         minimum = tomllib.load(handle)["workspace"]["package"]["rust-version"]
     assert tuple(map(int, pinned.split("."))) >= tuple(map(int, minimum.split(".")))
-    for candidate in (_workflow(), _nightly_workflow(), _release_workflow()):
-        pins = [
-            step["uses"]
-            for job in candidate["jobs"].values()
-            for step in job.get("steps", [])
-            if step.get("uses", "").startswith("dtolnay/rust-toolchain@")
-        ]
-        assert pins
-        assert set(pins) == {f"dtolnay/rust-toolchain@{pinned}"}
+    # The version branch of rust-toolchain hardcodes the channel in action.yml.
+    # Keep its original name beside the immutable commit in each workflow.
+    pins = set()
+    for name in ("ci", "nightly", "release", "release-apple", "workspace"):
+        workflow = (ROOT / ".github/workflows" / f"{name}.yml").read_text()
+        refs = re.findall(r"uses: dtolnay/rust-toolchain@(.*)", workflow)
+        assert refs
+        for ref in refs:
+            sha, _, channel = ref.partition(" # ")
+            assert channel == pinned
+            pins.add(sha)
+    assert len(pins) == 1
     stages = [
         line.split()
         for line in (ROOT / "docker/Dockerfile").read_text().splitlines()
         if line.startswith("FROM ")
     ]
     rust_builder = next(stage[1] for stage in stages if stage[-1] == "rust-builder")
-    assert rust_builder == f"rust:{minimum}-bookworm"
+    assert rust_builder.partition("@")[0] == f"rust:{minimum}-bookworm"
 
 
 def test_pr_jobs_keep_quality_web_package_and_native_boundaries() -> None:
@@ -247,8 +265,8 @@ def test_product_tag_publishes_one_verified_github_release() -> None:
         "publish": "10",
     }
     assert release["jobs"]["build-linux"]["needs"] == "web"
-    assert release["jobs"]["build-linux"]["container"] == (
-        "quay.io/pypa/manylinux_2_28_x86_64:latest"
+    assert release["jobs"]["build-linux"]["container"].partition("@")[0] == (
+        "quay.io/pypa/manylinux_2_28_x86_64"
     )
     linux_runs = _runs(release["jobs"]["build-linux"])
     assert "cargo build --release --locked --features standalone" in linux_runs

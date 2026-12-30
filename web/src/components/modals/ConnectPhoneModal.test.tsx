@@ -7,6 +7,8 @@ import {
   buildPairingDeepLink,
   buildQrSvgData,
   isValidPhoneReachableUrl,
+  normalizePairingBaseUrl,
+  resolveConfiguredReachableUrl,
 } from "./settings/qrMatrixUtils";
 import * as companionApi from "../../services/api/companion";
 import * as webAccessApi from "../../services/api/webAccess";
@@ -276,6 +278,47 @@ describe("ConnectPhoneModal", () => {
     expect(isValidPhoneReachableUrl("http://127.0.0.1:8848")).toBe(false);
     expect(isValidPhoneReachableUrl("http://localhost:8848")).toBe(false);
     expect(isValidPhoneReachableUrl("192.168.1.24:8848")).toBe(false);
+
+    // Reach / 浏览器地址带 /ui 后缀时，配对地址自动剥离为纯 origin，避免客户端校验拒绝
+    expect(normalizePairingBaseUrl("https://d-b1ff455e8c0fc05a.cccc.foo/ui")).toBe(
+      "https://d-b1ff455e8c0fc05a.cccc.foo",
+    );
+    expect(normalizePairingBaseUrl("https://d-b1ff455e8c0fc05a.cccc.foo/ui/groups/g_1?x=1")).toBe(
+      "https://d-b1ff455e8c0fc05a.cccc.foo",
+    );
+    expect(normalizePairingBaseUrl("https://proxy.example.com/prefix")).toBe(
+      "https://proxy.example.com/prefix",
+    );
+    expect(
+      resolveConfiguredReachableUrl(
+        {
+          provider: "reach",
+          mode: "remote",
+          require_access_token: true,
+          enabled: true,
+          status: "running",
+          endpoint: "https://d-b1ff455e8c0fc05a.cccc.foo/ui",
+        },
+        null,
+      ),
+    ).toBe("https://d-b1ff455e8c0fc05a.cccc.foo");
+    const reachLink = buildPairingDeepLink(
+      makePairingSession({
+        lan_reachable: true,
+        base_url: "https://d-b1ff455e8c0fc05a.cccc.foo/ui",
+        qr_payload: JSON.stringify({
+          v: 1,
+          host_id: "host-1",
+          host_public_key: "pk-1",
+          pairing_id: "pair-1",
+          pairing_code: "123456",
+          base_url: "https://d-b1ff455e8c0fc05a.cccc.foo/ui",
+          expires_at: "2099-01-01T00:00:00Z",
+        }),
+      }),
+    );
+    const reachParams = new URLSearchParams(reachLink.slice("cccc://pair?".length));
+    expect(reachParams.get("base_url")).toBe("https://d-b1ff455e8c0fc05a.cccc.foo");
   });
 
   it("renders the QR matrix from the cccc://pair deep link rather than raw JSON", async () => {

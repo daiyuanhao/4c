@@ -56,6 +56,9 @@ function useUpdateHead(next: Head) {
 const rowClass =
   "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] motion-reduce:transition-none";
 
+/** Top-level fold rows outdent their 4px hover padding so avatars align flush with x=0 normal messages. */
+const flushRowClass = "-mx-1 w-[calc(100%+0.5rem)]";
+
 function Chevron({ open }: { open: boolean }) {
   return (
     <ChevronRightIcon
@@ -117,7 +120,7 @@ export function UpdateFoldHeader({
       type="button"
       data-update-fold={foldKey}
       onClick={() => onToggle(foldKey, !open)}
-      className={rowClass}
+      className={classNames(rowClass, flushRowClass)}
       aria-expanded={open}
       aria-label={`${countLabel} · ${head.preview}`}
       title={title}
@@ -152,23 +155,27 @@ export function UpdateMember({
   detailKey,
   sender,
   avatar,
+  route,
   context,
   preview,
   title,
   open,
   onToggle,
   detailIncludesSender = false,
+  standalone = false,
   children,
 }: {
   detailKey: string;
   sender: string;
   avatar?: ReactNode;
+  route?: string;
   context?: string;
   preview: string;
   title?: string;
   open: boolean;
   onToggle?: ToggleUpdate;
   detailIncludesSender?: boolean;
+  standalone?: boolean;
   children?: ReactNode;
 }) {
   const compact = open && detailIncludesSender;
@@ -186,6 +193,11 @@ export function UpdateMember({
           <span className={open ? undefined : "sr-only @sm/update:not-sr-only"}> · {context}</span>
         ) : null}
       </span>
+      {route ? (
+        <span className="max-w-[35%] shrink-0 truncate font-normal text-[var(--color-text-secondary)]">
+          {route}
+        </span>
+      ) : null}
       <span className={open ? "sr-only" : "min-w-0 truncate text-[var(--color-text-secondary)]"}>
         {preview}
       </span>
@@ -194,38 +206,58 @@ export function UpdateMember({
   return (
     <div
       data-update-member={detailKey}
-      className="@container/update relative ml-3 min-w-0 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3"
-    >
-      {onToggle ? (
-        <button
-          type="button"
-          className={classNames(
-            rowClass,
-            compact && "absolute top-1 right-0 z-10 max-w-8 justify-center",
-          )}
-          title={title}
-          aria-label={[sender, context, preview].filter(Boolean).join(" · ")}
-          aria-expanded={open}
-          onClick={() => onToggle(detailKey, !open)}
-        >
-          {!compact && label}
-          <Chevron open={open} />
-        </button>
-      ) : (
-        <div className="flex min-h-8 min-w-0 items-center gap-2 px-1 text-[13px] text-[var(--color-text-secondary)]">
-          {label}
-        </div>
+      className={classNames(
+        "@container/update relative min-w-0",
+        !standalone && "ml-3 border-l border-[var(--glass-border-subtle)] pl-2 sm:pl-3",
       )}
-      {open ? (
-        <div
-          className={classNames(
-            "min-w-0 pl-1 motion-safe:animate-[fade-in_160ms_ease-out]",
-            compact ? "pr-8" : "py-1.5 sm:pl-7",
-          )}
-        >
-          {children}
-        </div>
-      ) : null}
+    >
+      <div className="relative min-w-0">
+        {onToggle ? (
+          <button
+            type="button"
+            className={classNames(
+              rowClass,
+              standalone && !compact && flushRowClass,
+              compact &&
+                (standalone
+                  ? "absolute -inset-x-1 top-0 z-10 h-8 w-[calc(100%+0.5rem)] cursor-pointer justify-end"
+                  : "absolute inset-x-0 top-0 z-10 h-8 cursor-pointer justify-end"),
+            )}
+            title={title}
+            aria-label={[sender, route, context, preview].filter(Boolean).join(" · ")}
+            aria-expanded={open}
+            onClick={() => onToggle(detailKey, !open)}
+          >
+            {!compact && label}
+            <Chevron open={open} />
+          </button>
+        ) : (
+          <div
+            className={classNames(
+              "flex min-h-8 min-w-0 items-center gap-2 text-[13px] text-[var(--color-text-secondary)]",
+              !standalone && "px-1",
+            )}
+          >
+            {label}
+          </div>
+        )}
+        {open ? (
+          <div
+            className={classNames(
+              "min-w-0 motion-safe:animate-[fade-in_160ms_ease-out]",
+              compact
+                ? standalone
+                  ? "pr-8"
+                  : "px-1 pr-8"
+                : standalone
+                  ? "py-1.5"
+                  : "pl-1 py-1.5 sm:pl-7",
+            )}
+          >
+            {children}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 {
   "sharedChat": {
-    "placeholder": "Message the group, type @ to pick an agent",
-    "placeholderDefault": "Defaults to {{name}}, type @ to switch",
+    "placeholder": "Message the group...",
+    "placeholderDefault": "Defaults to {{name}}...",
     "all": "Everyone",
     "count_one": "{{count}} agent",
     "count_other": "{{count}} agents",
@@ -644,6 +644,8 @@
   "nextShort": "next: {{value}}",
   "changedShort": "changed: {{value}}",
   "reply": "Reply",
+  "quoteSelection": "Quote",
+  "quoteSelectionTitle": "Add selected text as a quote",
   "replyTargetUnavailable": "This message is not ready for replies yet.",
   "crossGroupReplyUnavailable": "Your reply was not delivered because the original message or recipient is unavailable. Select Cancel reply and check the recipient before sending again.",
   "sourceMessageNotLocal": "Original message is in a remote group that is not open locally: {{groupId}}",
@@ -1646,5 +1648,10 @@
       "chetStopped": "{{name}} is stopped.",
       "other": "Something went wrong. Open the session to check."
     }
+  },
+  "chetWaiting": {
+    "text": "Waiting for you after many agent messages in a row: {{name}}.",
+    "separator": ", ",
+    "resume": "Continue"
   }
 }

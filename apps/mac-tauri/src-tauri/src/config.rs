@@ -80,6 +80,9 @@ pub struct PersistedShellConfig {
     /// 单独从窗口左侧隐藏的主机。
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub host_stage_hidden: BTreeSet<String>,
+    /// 拖动排好的缩略图顺序。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_stage_order: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_hosts: Vec<CustomHostEntry>,
     /// 为 `ClientCore` 已配对主机（以 `host_id` 为键）保存桌面侧自定义显示名称。
@@ -110,6 +113,7 @@ impl Default for PersistedShellConfig {
             keep_in_tray_on_close: true,
             host_stage_enabled: true,
             host_stage_hidden: BTreeSet::new(),
+            host_stage_order: Vec::new(),
             custom_hosts: Vec::new(),
             host_label_overrides: BTreeMap::new(),
         }

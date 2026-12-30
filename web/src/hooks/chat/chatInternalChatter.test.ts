@@ -330,7 +330,7 @@ describe("chatInternalChatter", () => {
     );
   });
 
-  it("separates local, shared, cross-Group and Connect traffic in place", () => {
+  it("merges contiguous foldable traffic across local, shared, external, cross-Group and Connect sources", () => {
     const local = { message_mode: "send" };
     const remote = {
       dst_group_id: "other",
@@ -339,41 +339,69 @@ describe("chatInternalChatter", () => {
       dst_message_mode: "mail",
     };
     const connect = { ...remote, dst_instance_id: "host-1" };
+    const external = {
+      source_platform: "dispatch",
+      source_user_name: "Orca · Dispatch",
+      text: "From: Orca · Dispatch",
+    };
     const entries = [
       local,
       { sg: { wire_group: "room-1" } },
       { sg: { wire_group: "room-2" } },
+      external,
       remote,
       { ...remote, dst_group_id: "another" },
       connect,
       { ...connect, dst_instance_id: "host-2" },
-      connect,
     ].map((dataExtra, i) => msg(String(i), "agent", ["peer"], { dataExtra }));
-    expect(collapseInternalAgentChatter(entries, { enabled: true }).map((row) => row.id)).toEqual(
-      entries.map((entry) => `chatter:${entry.id}`),
-    );
-    const rows = collapseInternalAgentChatter(
-      [
-        msg("1", "dev", ["peer"], { dataExtra: remote }),
-        msg("2", "design", ["peer"], { dataExtra: remote }),
-      ],
-      { enabled: true },
-    );
-    expect(rows.map((row) => row.id)).toEqual(["chatter:1"]);
+
+    const rows = collapseInternalAgentChatter(entries, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:0"]);
+    expect(rows[0]._chatterGroup?.events).toHaveLength(entries.length);
+    expect(rows[0]._chatterGroup?.hasCrossGroup).toBe(true);
+    expect(rows[0]._chatterGroup?.hasSharedGroup).toBe(true);
   });
 
-  it("folds incomplete Connect sources separately without merging unverified origins", () => {
+  it("merges interleaved local chatter and external bridge/dispatch inputs into one fold row", () => {
+    const events = [
+      msg("m1", "developer", ["助手-2"], { dataExtra: { text: "Thank you for T-5548" } }),
+      msg("m2", "dingtalk-bridge-949404", ["@foreman"], {
+        dataExtra: { source_platform: "dispatch", text: "From: Orca · Dispatch" },
+      }),
+      msg("m3", "助手-2", ["developer"], { dataExtra: { text: "Started T-5764 follow-up" } }),
+      msg("m4", "dingtalk-bridge-949404", ["@foreman"], {
+        dataExtra: { source_platform: "dispatch", text: "From: Orca · Dispatch" },
+      }),
+      msg("m5", "developer", ["助手-2"], { dataExtra: { text: "PASS — 3/3 passed" } }),
+      msg("u1", "user", ["developer"], { dataExtra: { text: "Looks good" } }),
+      msg("m6", "dingtalk-bridge-949404", ["@foreman"], {
+        dataExtra: { source_platform: "dispatch", text: "From: Orca · Dispatch" },
+      }),
+      msg("m7", "助手-2", ["developer"], { dataExtra: { text: "All three OK" } }),
+    ];
+
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:m1", "u1", "chatter:m6"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
+    expect(rows[0]._chatterGroup?.senders).toEqual([
+      "developer",
+      "dingtalk-bridge-949404",
+      "助手-2",
+    ]);
+    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["m6", "m7"]);
+  });
+
+  it("folds incomplete Connect sources together with adjacent foldable chatter without leaving them expanded", () => {
     const foreign = { source_platform: "cccc_connect", source_user_id: "dev" };
     const messages = [
       msg("a", "dev", ["lead"]),
       msg("b", "dev", ["lead"], { dataExtra: foreign }),
       msg("c", "dev", ["lead"], { dataExtra: foreign }),
     ];
-    expect(collapseInternalAgentChatter(messages, { enabled: true }).map((row) => row.id)).toEqual([
-      "chatter:a",
-      "chatter:b",
-      "chatter:c",
-    ]);
+    const rows = collapseInternalAgentChatter(messages, { enabled: true });
+    expect(rows.map((row) => row.id)).toEqual(["chatter:a"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["a", "b", "c"]);
+    expect(rows[0]._chatterGroup?.hasCrossGroup).toBe(true);
   });
 
   it("folds external dispatch and bridge inputs by default with readable sender names", () => {
@@ -389,13 +417,25 @@ describe("chatInternalChatter", () => {
         },
       }),
       msg("x3", "user", ["@foreman"], { dataExtra: { text: "普通人工输入不应折叠" } }),
+      msg("x4", "user", ["@foreman"], {
+        dataExtra: {
+          source_platform: "dispatch",
+          source_user_name: "Orca · Dispatch",
+          text: "Solo external dispatch input",
+        },
+      }),
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "chatter:x2", "x3"]);
-    expect(rows[1]._chatterGroup?.senders).toEqual(["Orca · Dispatch"]);
-    expect(formatInternalChatterParticipants(rows[1]._chatterGroup!, new Map())).toBe(
-      "Orca · Dispatch → @foreman",
-    );
+    expect(rows.map((row) => row.id)).toEqual(["chatter:x1", "x3", "x4"]);
+    expect(rows[0]._chatterGroup?.senders).toEqual(["dingtalk-bridge-1febc5", "Orca · Dispatch"]);
+    expect(rows[2]._chatterGroup).toBeUndefined();
+    expect(rows[2]._chatterMember).toEqual({ key: "detail:x4", open: false, solo: true });
+    expect(
+      formatInternalChatterParticipants(
+        { senders: [], recipients: [], events: [events[3]] },
+        new Map(),
+      ),
+    ).toBe("Orca · Dispatch → @foreman");
   });
 
   it("merges adjacent updates across senders, tasks and delivery modes", () => {
@@ -423,7 +463,7 @@ describe("chatInternalChatter", () => {
     expect(chatterFoldKind(rows[2]._chatterGroup!.events)).toBe("mail");
   });
 
-  it("collapses contiguous and solo internal segments into compact fold rows while preserving user messages", () => {
+  it("aggregates 2+ messages under a group header and keeps solo messages single-layer", () => {
     const events = [
       msg("e1", "user", ["claude-1"]),
       msg("e2", "claude-1", ["design"]),
@@ -438,16 +478,26 @@ describe("chatInternalChatter", () => {
     expect(collapsed[1]._chatterGroup?.events.map((e) => e.id)).toEqual(["e2", "e3"]);
     expect(collapsed[1]._chatterGroup?.senders).toEqual(["claude-1", "design"]);
     expect(collapsed[2].id).toBe("e4");
-    expect(collapsed[3]._chatterGroup?.groupId).toBe("chatter:e5");
-    expect(collapsed[3]._chatterGroup?.events.map((e) => e.id)).toEqual(["e5"]);
+    expect(collapsed[3].id).toBe("e5");
+    expect(collapsed[3]._chatterGroup).toBeUndefined();
+    expect(collapsed[3]._chatterMember).toEqual({ key: "detail:e5", open: false, solo: true });
 
-    // 展开单条折叠行时直接展示全文（solo=true, open=true），无需点击第二层。
+    // 单条消息直接原地展开成 1 层，不套 1 message 聚合头。
     const expandedSolo = collapseInternalAgentChatter(events, {
       enabled: true,
-      choices: new Map([["chatter:e5", true]]),
+      choices: new Map([["detail:e5", true]]),
     });
-    expect(expandedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "chatter:e5", "e5"]);
-    expect(expandedSolo[4]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
+    expect(expandedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "e5"]);
+    expect(expandedSolo[3]._chatterGroup).toBeUndefined();
+    expect(expandedSolo[3]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
+
+    // 跳转到单条折叠消息时，同样原地展开这一层。
+    const revealedSolo = collapseInternalAgentChatter(events, {
+      enabled: true,
+      keepVisibleIds: new Set(["e5"]),
+    });
+    expect(revealedSolo.map((e) => e.id)).toEqual(["e1", "chatter:e2", "e4", "e5"]);
+    expect(revealedSolo[3]._chatterMember).toEqual({ key: "detail:e5", open: true, solo: true });
   });
 
   it("reveals segments that are explicitly expanded or contain a jump/highlight target", () => {
@@ -485,7 +535,7 @@ describe("chatInternalChatter", () => {
     ];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
     expect(findChatterGroupIdForEvent(rows, "e3")).toBe("chatter:e2");
-    expect(findChatterGroupIdForEvent(rows, "e5")).toBe("chatter:e5");
+    expect(findChatterGroupIdForEvent(rows, "e5")).toBe("detail:e5");
     expect(findChatterGroupIdForEvent(rows, "e1")).toBeNull();
     expect(collapseInternalAgentChatter(events, { enabled: false })).toBe(events);
   });
@@ -522,8 +572,10 @@ describe("chatInternalChatter", () => {
   ])("does not let a visible event join or bridge a fold ($by)", (boundary) => {
     const events = [msg("a", "agent", ["peer"]), boundary, msg("c", "agent", ["peer"])];
     const rows = collapseInternalAgentChatter(events, { enabled: true });
-    expect(rows.map((row) => row.id)).toEqual(["chatter:a", "b", "chatter:c"]);
+    expect(rows.map((row) => row.id)).toEqual(["a", "b", "c"]);
+    expect(rows[0]._chatterMember).toEqual({ key: "detail:a", open: false, solo: true });
     expect(rows[1]).toBe(boundary);
+    expect(rows[2]._chatterMember).toEqual({ key: "detail:c", open: false, solo: true });
   });
 
   it("keeps a fold steady while its message waits for a busy member and is tried again", () => {
@@ -547,7 +599,7 @@ describe("chatInternalChatter", () => {
       ).map((row) => row.id);
     expect(rows("failed", "actor_busy")).toEqual(["chatter:a"]);
     expect(rows("claimed", "actor_busy")).toEqual(["chatter:a"]);
-    expect(rows("failed")).toEqual(["chatter:a", "b"]);
+    expect(rows("failed")).toEqual(["a", "b"]);
   });
 
   it("formats sender-to-recipient directions clearly for single, multi-recipient, fan-in, and two-way chatter", () => {
@@ -636,5 +688,171 @@ describe("chatInternalChatter", () => {
         events: [msg("e1", "claude-1", ["design"], { dataExtra: { text: "   \n```ts\n```" } })],
       }),
     ).toBeNull();
+  });
+
+  it("folds other shared-group humans directing AIs in Message view while keeping local user, @all, and group_chat expanded", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const viewer = { localUserHandle: "ethanai" };
+
+    // 本机本人（user / user:<localUserHandle> 大小写不敏感）发出或发给本机本人、@all、公屏均保持展开
+    expect(
+      isInternalAgentChatter(msg("v1", "user", ["claude-1"], { dataExtra: { sg } }), viewer),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v2", "user:ethanai", ["claude-1"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v3", "user:EthanAI", ["claude-1"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v4", "claude-1", ["user:ethanai"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v5", "user:waterbang", ["user:ethanai"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(msg("v6", "user:waterbang", ["@all"], { dataExtra: { sg } }), viewer),
+    ).toBe(false);
+    expect(
+      isInternalAgentChatter(
+        msg("v7", "user:waterbang", ["claude-1"], { dataExtra: { sg, group_chat: true } }),
+        viewer,
+      ),
+    ).toBe(false);
+
+    // 其他真人单点指挥 AI、AI 回复其他真人均默认折叠
+    expect(
+      isInternalAgentChatter(
+        msg("f1", "user:waterbang", ["claude-1"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("f2", "claude-1", ["user:waterbang"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(true);
+    expect(
+      isInternalAgentChatter(
+        msg("f3", "user:waterbang", ["ethanai-developer"], { dataExtra: { sg } }),
+        viewer,
+      ),
+    ).toBe(true);
+    expect(chatterSender(msg("f1", "user:waterbang", ["claude-1"]), new Map())).toBe("waterbang");
+
+    // 通用不折白名单保持不变（question / request_reply / delivery failure / streaming）
+    expect(
+      isInternalAgentChatter(
+        msg("w1", "user:waterbang", ["claude-1"], {
+          dataExtra: { sg, question: { prompt: "Confirm?" } },
+        }),
+        viewer,
+      ),
+    ).toBe(false);
+    const reqReply = msg("w2", "user:waterbang", ["claude-1"], {
+      dataExtra: { sg, message_mode: "request_reply" },
+    });
+    const streaming = msg("w3", "user:waterbang", ["claude-1"], {
+      _streaming: true,
+      dataExtra: { sg },
+    });
+    const failed = msg("w4", "user:waterbang", ["claude-1"], {
+      _web_model_delivery_status: { state: "failed" },
+      dataExtra: { sg },
+    });
+    const rows = collapseInternalAgentChatter(
+      [
+        msg("m1", "user:waterbang", ["claude-1"], { dataExtra: { sg } }),
+        msg("m2", "claude-1", ["user:waterbang"], { dataExtra: { sg } }),
+        reqReply,
+        streaming,
+        failed,
+        msg("m3", "user:ethanai", ["ethanai-developer"], { dataExtra: { sg } }),
+      ],
+      { enabled: true, localUserHandle: "ethanai" },
+    );
+    expect(rows.map((r) => r.id)).toEqual(["chatter:m1", "w2", "w3", "w4", "m3"]);
+    expect(rows[0]._chatterGroup?.events.map((e) => e.id)).toEqual(["m1", "m2"]);
+  });
+
+  it("folds external inputs in direct actor view while keeping actor outgoing messages, local user, @all, and group_chat expanded", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const events = [
+      msg("a1", "user", ["ethanai-developer"], { dataExtra: { sg, text: "看下这个问题" } }),
+      msg("a2", "ethanai-developer", ["user:ethanai"], { dataExtra: { sg, text: "好的马上查" } }),
+      msg("a3", "user:waterbang", ["ethanai-developer"], {
+        dataExtra: { sg, text: "顺手帮我看下" },
+      }),
+      msg("a4", "claude-1", ["ethanai-developer"], { dataExtra: { sg, text: "同步下接口" } }),
+      msg("a5", "connect:peer1", ["ethanai-developer"], {
+        dataExtra: {
+          source_platform: "cccc_connect",
+          connect_message: { sender: { id: "user" } },
+          text: "远程人工转达",
+        },
+      }),
+      // 当前 Actor 自己发给外部（其他真人 / 其他 AI / 跨群）均保持展开
+      msg("a6", "ethanai-developer", ["user:waterbang"], { dataExtra: { sg, text: "收到已看" } }),
+      msg("a7", "ethanai-developer", ["claude-1"], { dataExtra: { sg, text: "已修复请合入" } }),
+      msg("a8", "ethanai-developer", ["user"], {
+        dataExtra: { dst_group_id: "g_other", dst_to: ["worker"], text: "跨群同步结果" },
+      }),
+      msg("a9", "user:waterbang", ["@all"], { dataExtra: { sg, text: "全员同步一下" } }),
+      msg("a10", "user:waterbang", [], { dataExtra: { sg, text: "默认给领班的外部输入" } }),
+      msg("a11", "user:waterbang", ["ethanai-developer"], {
+        dataExtra: { sg, group_chat: true, text: "公屏讨论" },
+      }),
+    ];
+
+    const rows = collapseInternalAgentChatter(events, {
+      enabled: true,
+      localUserHandle: "ethanai",
+      directActorId: "ethanai-developer",
+    });
+    expect(rows.map((r) => r.id)).toEqual([
+      "a1",
+      "a2",
+      "chatter:a3",
+      "a6",
+      "a7",
+      "a8",
+      "a9",
+      "a10",
+      "a11",
+    ]);
+    expect(rows[2]._chatterGroup?.events.map((e) => e.id)).toEqual(["a3", "a4", "a5"]);
+    // 当前 Actor 自己发出的所有消息（无论对象是谁）均不折叠
+    expect(rows[3]._chatterMember).toBeUndefined();
+    expect(rows[4]._chatterMember).toBeUndefined();
+    expect(rows[5]._chatterMember).toBeUndefined();
+    // 单条外部输入（a10）复用单条单层折叠
+    expect(rows[7]._chatterGroup).toBeUndefined();
+    expect(rows[7]._chatterMember).toEqual({ key: "detail:a10", open: false, solo: true });
+  });
+
+  it("falls back conservatively without folding user:* senders when localUserHandle is unavailable", () => {
+    const sg = { author: "waterbang", seq: 1, wire_group: "g_shared" };
+    const otherHumanMsg = msg("u1", "user:waterbang", ["ethanai-developer"], { dataExtra: { sg } });
+    expect(isInternalAgentChatter(otherHumanMsg)).toBe(false);
+    expect(isInternalAgentChatter(otherHumanMsg, { localUserHandle: "" })).toBe(false);
+    expect(
+      isInternalAgentChatter(otherHumanMsg, {
+        localUserHandle: undefined,
+        directActorId: "ethanai-developer",
+      }),
+    ).toBe(false);
   });
 });

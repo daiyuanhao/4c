@@ -31,6 +31,83 @@ async fn call(router: &Router, token: &str, request: (&str, &str, Value)) -> (St
 }
 
 #[tokio::test]
+async fn mobile_reports_are_scoped_and_do_not_include_personal_files() {
+    use cccc_core::chet_personal::{
+        look_around,
+        proactive::{Briefing, BriefingItem, ItemKind},
+    };
+    let temp = tempfile::tempdir().expect("temp");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let tokens = AccessTokenStore::new(home.clone()).expect("test accounts");
+    let admin = tokens
+        .create("admin", vec![], true, None)
+        .expect("admin")
+        .token;
+    chets::create(&home, "Ops", Default::default()).expect("Chet");
+    let ops = home.for_chet("ops");
+    let group = cccc_core::GroupStore::new(home.clone())
+        .unwrap()
+        .create("Team", "")
+        .unwrap();
+    let item = BriefingItem {
+        kind: ItemKind::WaitingForUser,
+        group_id: group.group_id,
+        group_title: group.title,
+        task_id: "T1".into(),
+        title: "Review".into(),
+        member: "Dev".into(),
+    };
+    let missing = BriefingItem {
+        group_id: "g_missing".into(),
+        ..item.clone()
+    };
+    let report = Briefing {
+        id: uuid::Uuid::new_v4(),
+        created_at: "2026-12-01T09:00:00Z".into(),
+        items: vec![item, missing],
+        more: 2,
+    };
+    look_around::commit(
+        &ops,
+        report.created_at.clone(),
+        Default::default(),
+        Some(report),
+    )
+    .unwrap();
+    let router = app_with_mode(home.clone(), WebMode::Normal);
+    let path = "/api/v1/chets/ops/chet/personal/briefings";
+    let (status, body) = call(&router, &admin, ("GET", path, Value::Null)).await;
+    assert_eq!(status, StatusCode::OK);
+    let data = &body["result"];
+    assert_eq!(data.as_object().unwrap().len(), 3);
+    assert_eq!(data["chet_id"], "ops");
+    assert_eq!(data["briefings"], json!([]));
+    let report = &data["look_around_reports"][0];
+    assert_eq!(report["items"].as_array().unwrap().len(), 1);
+    assert_eq!(report["items"][0]["title"], "Review");
+    assert_eq!(report["more"], 2);
+    let (_, first) = call(
+        &router,
+        &admin,
+        ("GET", "/api/v1/chet/personal/briefings", Value::Null),
+    )
+    .await;
+    assert_eq!(
+        first["result"],
+        json!({"chet_id":null,"briefings":[],"look_around_reports":[]})
+    );
+    let (_, denied) = call(&router, "", ("GET", path, Value::Null)).await;
+    assert_ne!(denied["ok"], true);
+    let member = tokens.create("reader", vec![], false, None).unwrap().token;
+    let (status, _) = call(&router, &member, ("GET", path, Value::Null)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let exhibit = app_with_mode(home, WebMode::Exhibit);
+    let (_, denied) = call(&exhibit, &admin, ("GET", path, Value::Null)).await;
+    assert_ne!(denied["ok"], true);
+}
+
+#[tokio::test]
 async fn each_chet_has_its_own_switches_and_a_stopped_one_does_not_speak_first() {
     let temp = tempfile::tempdir().expect("temp");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

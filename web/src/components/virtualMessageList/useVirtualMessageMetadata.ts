@@ -41,10 +41,19 @@ export function useVirtualMessageMetadata(
     return bridgeNames.size ? new Map([...actorDisplayNames, ...bridgeNames]) : actorDisplayNames;
   }, [actorDisplayNames, messages]);
 
+  const localUserHandle = String(sharedGroup?.handle || "").trim() || undefined;
   const names = useActorDisplayNameMap(actors, sharedGroup);
   const sharedNames = useMemo(
-    () => (sharedGroup ? { wire: sharedGroup.wire_group || groupId, names } : undefined),
-    [groupId, names, sharedGroup],
+    () =>
+      sharedGroup ? { wire: sharedGroup.wire_group || groupId, names, localUserHandle } : undefined,
+    [groupId, localUserHandle, names, sharedGroup],
   );
-  return { messageTextById, agentStateById, actorById, displayNameMap, sharedNames };
+  return {
+    messageTextById,
+    agentStateById,
+    actorById,
+    displayNameMap,
+    sharedNames,
+    localUserHandle,
+  };
 }

@@ -227,6 +227,7 @@ fn prepare_member(
         || !actor.external_session_id.is_empty()
         || super::delivery_closed(group)
         || held_for_switch(group, actor)
+        || crate::ops::chet_members::waits(home, &group.group_id, actor)
     {
         return Some(GapAction::Complete);
     }
@@ -350,12 +351,19 @@ pub(super) fn apply_group(home: &HomeLayout, group: &GroupDoc, prepared: Vec<Pre
                 Ok(None) => {}
                 Err(_) => continue,
             }
+            let mut paused_by_chet = false;
             let settled = sources.into_iter().all(|(event, claim)| {
                 // The live worker can still own its slot after a no-handoff
                 // receipt, until it reclaims or releases that attempt.
                 let Ok(slot) = DeliverySlot::reserve(&group.group_id, &actor.id, &event.id) else {
                     return false;
                 };
+                if crate::ops::chet_members::hear(home, group, actor, &event)
+                    != cccc_core::chet_members::Heard::Deliver
+                {
+                    paused_by_chet = true;
+                    return false;
+                }
                 match apply_gap_claim(home, group, actor, &event, transport, claim) {
                     Ok(true) => matches!(
                         offer_delivery(home, group, actor, &event, transport, true, Some(slot)),
@@ -365,7 +373,7 @@ pub(super) fn apply_group(home: &HomeLayout, group: &GroupDoc, prepared: Vec<Pre
                     Err(_) => false,
                 }
             });
-            if !settled || !last_page {
+            if !paused_by_chet && (!settled || !last_page) {
                 continue;
             }
         }

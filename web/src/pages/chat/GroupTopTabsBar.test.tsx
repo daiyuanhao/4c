@@ -70,6 +70,24 @@ describe("GroupTopTabsBar", () => {
     return props;
   }
 
+  it("shows each member's own title without appending a foreman suffix and keeps selection by ID", async () => {
+    const props = await renderBar({
+      actors: [
+        { ...baseActors[0], id: "lead", title: "dev", role: "foreman" },
+        { ...baseActors[1], id: "dev", title: "", role: "peer" },
+      ],
+    });
+    const tab = (id: string) =>
+      host.querySelector<HTMLButtonElement>(`[data-group-tab-member="${id}"]`)!;
+    expect(tab("lead").textContent).toContain("dev");
+    expect(tab("lead").textContent).not.toContain("foreman");
+    expect(tab("dev").textContent).not.toContain("foreman");
+    await act(async () => tab("lead").click());
+    expect(props.onSelectActor).toHaveBeenLastCalledWith("lead");
+    await act(async () => tab("dev").click());
+    expect(props.onSelectActor).toHaveBeenLastCalledWith("dev");
+  });
+
   it("renders messages tab, member tabs with status/badges, group terminal, and add button", async () => {
     const props = await renderBar({ unreadCount: 5 });
 
@@ -136,31 +154,42 @@ describe("GroupTopTabsBar", () => {
     expect(activeToggle.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("hides the member terminal key for structured and ACP groups until a TUI member appears", async () => {
+  it("hides the member TUI toggle for structured and ACP members even alongside PTY members, and falls back to the Group shell", async () => {
     const member = { activeMemberId: "dev", terminal: { running: false } };
     const structured: Actor = { ...baseActors[0], runtime_mode: "structured" };
     const acp: Actor = { ...baseActors[1], runtime_mode: "acp" };
-    for (const actors of [[structured], [acp], [structured, acp]]) {
+    const ptyPeer: Actor = { ...baseActors[2], effective_runtime_mode: "default" };
+    for (const actors of [[structured], [acp], [structured, acp], [structured, ptyPeer]]) {
       await renderBar({ ...member, actors, activeMemberId: actors[0].id });
-      expect(host.querySelector("[data-group-tui-toggle], [data-group-terminal-key]")).toBeNull();
+      // 选中结构化/ACP 成员时不再展示成员 TUI 切换键，若有工作组终端则直达工作组共享终端。
+      expect(host.querySelector("[data-group-tui-toggle]")).toBeNull();
+      expect(host.querySelector('[data-group-terminal-key="closed"]')).not.toBeNull();
       expect(host.querySelector("[data-group-tab-member]")?.getAttribute("aria-label")).toBe(
         actors[0].title,
       );
       expect(host.querySelector("[data-group-tab-add]")).not.toBeNull();
     }
 
-    // The running mode wins over a saved change that has not taken effect yet.
+    // 无工作组共享终端时，选中结构化/ACP 成员直接隐藏终端按钮。
     await renderBar({
-      ...member,
-      actors: [structured, { ...acp, effective_runtime_mode: "default" }],
+      actors: [structured, ptyPeer],
+      activeMemberId: structured.id,
+      terminal: null,
     });
+    expect(host.querySelector("[data-group-tui-toggle], [data-group-terminal-key]")).toBeNull();
+
+    // 切到同组里的 PTY 成员时，恢复成员 TUI 切换按钮。
+    await renderBar({ ...member, actors: [structured, ptyPeer], activeMemberId: ptyPeer.id });
     expect(host.querySelector('[data-group-tui-toggle="chat"]')).not.toBeNull();
+
+    // The running mode wins over a saved change that has not taken effect yet.
     await renderBar({
       ...member,
       actors: [
         { ...structured, runtime_mode: "default", effective_runtime_mode: "structured" },
         acp,
       ],
+      terminal: null,
     });
     expect(host.querySelector("[data-group-tui-toggle]")).toBeNull();
   });

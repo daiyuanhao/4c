@@ -124,7 +124,7 @@
   display: none;
 }
 
-/* Chet 像素头像：空闲保持安静正视；处理中通过眨眼、双连眨、左右张望、抬头思考、
+/* Chet 绒毛头像：空闲保持安静正视；处理中通过眨眼、双连眨、左右张望、抬头思考、
    单眼 wink 与轻盈微歪头起伏传达灵动活态，减弱动画模式下回退静止帧。 */
 :root[data-ui-style="preview"] .chet-head {
   transform-origin: center;
@@ -135,6 +135,15 @@
 }
 
 :root[data-ui-style="preview"] .chet-head > [data-frame="rest"] {
+  opacity: 1;
+}
+
+/* 休眠/停用态：小尺寸头像静态呈现闭眼安睡帧，不跳动。 */
+:root[data-ui-style="preview"] .chet-head[data-chet-state="sleep"] > [data-frame="rest"] {
+  opacity: 0;
+}
+
+:root[data-ui-style="preview"] .chet-head[data-chet-state="sleep"] > [data-frame="blink"] {
   opacity: 1;
 }
 

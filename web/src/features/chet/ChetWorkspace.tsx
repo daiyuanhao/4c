@@ -11,7 +11,10 @@ import { IconButton } from "../../components/ui/icon-button";
 import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import { isAutoRecoveringAnalystDisconnect } from "../codexVoice/codexVoiceAttention";
 import { ChetActivityToggle, CodexVoiceAnalystPane } from "../codexVoice/CodexVoiceConsolePanes";
-import { codexVoiceAnalystReadinessProblem } from "../codexVoice/codexVoiceControllerText";
+import {
+  codexVoiceAnalystReadinessProblem,
+  codexVoiceSettingsErrorText,
+} from "../codexVoice/codexVoiceControllerText";
 import { CodexVoiceSplitLayout } from "../codexVoice/CodexVoiceSplitLayout";
 import type { useCodexVoiceAnalystSettings } from "../codexVoice/useCodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
@@ -25,6 +28,10 @@ import {
   type ComposerQuickSaveResult,
 } from "../../components/modals/ComposerModelQuickSwitch";
 import { isModelRuntime } from "../../components/modals/runtimeModelCommand";
+import {
+  defaultCommandForRuntime,
+  formatRuntimeCommand,
+} from "../../components/modals/runtimeProfileControlsModel";
 import type { TerminalInterrupt } from "../voice/NativeSessionTerminal";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
@@ -39,15 +46,17 @@ import {
 import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetEditDialog } from "./ChetEditDialog";
 import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./ChetPersonalDialog";
-import { ChetHead } from "./ChetHead";
+import { ChetCoatPicker } from "./ChetCoatPicker";
+import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
 import { ChetSessionTabsBar } from "./ChetSessionTabsBar";
+import { chetSessionCommand, chetSessionModelChoice } from "./chetSessionModel";
 import { ChetSubSessionPane } from "./ChetSubSessionPane";
 import { MAIN_CHET_SESSION_ID } from "../../services/api/chetSessions";
 import { useChetSessions, type ChetSessionsActionResult } from "./useChetSessions";
-import { ChetUnattendedSwitch } from "./ChetHeadActions";
+import { ChetUnattendedMenu } from "./ChetUnattendedMenu";
 import { ChetImChannelsBadge } from "./ChetImChannelsBadge";
-import { ChetLinkedGroupsPicker, ChetLinkedGroupsStrip } from "./ChetLinkedGroupsBar";
+import { ChetLinkedGroupsPicker } from "./ChetLinkedGroupsBar";
 import { chetConfirmationGeneration } from "./chetLifecycle";
 import { isChetNetworkError } from "./chetText";
 import { ChetReadinessRows } from "./ChetReadinessRows";
@@ -73,6 +82,8 @@ export type ChetWorkspaceProps = {
   chetAttention?: boolean;
   voiceMenuKey?: ReactNode;
   voiceStatusBar?: ReactNode;
+  /** 与工作组顶栏右上角统一的设置/外观菜单入口。 */
+  settingsMenu?: ReactNode;
   onLeave: () => void;
   onOpenGroup?: (groupId: string) => void;
   onOpenSource?: (groupId: string, eventId: string) => void;
@@ -95,6 +106,7 @@ export function ChetWorkspace({
   chetAttention,
   voiceMenuKey,
   voiceStatusBar,
+  settingsMenu,
   onLeave,
   onOpenGroup,
   onOpenSource,
@@ -112,7 +124,7 @@ export function ChetWorkspace({
   const [editing, setEditing] = useState(false);
   const [personalTab, setPersonalTab] = useState<ChetPersonalTab>("goals");
   const [personalDrafts, setPersonalDrafts] = useState<ChetDrafts>({});
-  const [linkedPickerOrigin, setLinkedPickerOrigin] = useState<"header" | "strip" | null>(null);
+  const [linkedPickerOpen, setLinkedPickerOpen] = useState(false);
   const [sessionActionError, setSessionActionError] = useState("");
 
   const further = useChetScope();
@@ -130,7 +142,6 @@ export function ChetWorkspace({
       resolveChetLinkedGroups(chet.linkedGroups.groupIds, orderedGroups, groupDoc, groupsLoaded),
     [chet.linkedGroups.groupIds, groupDoc, groupsLoaded, orderedGroups],
   );
-  const showHeaderLinkedPicker = linkedGroups.length === 0 || linkedPickerOrigin === "header";
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const refreshUnattended = useUnattendedStore((state) => state.refresh);
   const setControls = useChetsStore((state) => state.setControls);
@@ -294,9 +305,11 @@ export function ChetWorkspace({
 
   useEffect(() => () => clearControls(controlKey), [clearControls, controlKey]);
 
+  const linksKey = chet.linkedGroups.groupIds.join(",");
+  const linksSaving = chet.linkedGroups.saving;
   useEffect(() => {
-    if (isActive && !further) void refreshUnattended();
-  }, [further, isActive, refreshUnattended]);
+    if (isActive && !further && !linksSaving) void refreshUnattended();
+  }, [further, isActive, linksKey, linksSaving, refreshUnattended]);
 
   const savedNotice = settingsForm.saved;
   const clearLifecycleFeedback = chet.clearLifecycleFeedback;
@@ -375,9 +388,12 @@ export function ChetWorkspace({
     chet.lifecycle === "running" ||
     Boolean(chet.status?.generation) ||
     Boolean(analyst?.tui_ready || analyst?.structured);
+  const sideSession =
+    chetSessions.activeSessionId === MAIN_CHET_SESSION_ID ? null : chetSessions.activeSession;
   const canQuickSwitchChetModel =
     !webReadOnly &&
-    !controller.isEngaged &&
+    // A voice call only holds the main session.
+    (sideSession !== null || !controller.isEngaged) &&
     settingsForm.mode === "custom" &&
     commandIsCurrent &&
     isModelRuntime(composerRuntime);
@@ -398,12 +414,34 @@ export function ChetWorkspace({
     },
     [chetSessions, settingsForm],
   );
+  const chetCommand =
+    formatRuntimeCommand(configured?.command) ||
+    defaultCommandForRuntime(composerRuntime, configured?.runtime_mode);
+  const { setSessionModel } = chetSessions;
+  const saveSessionCommand = async (
+    nextCommand: string,
+    options?: { allowDiscardBusy?: boolean },
+  ): Promise<ComposerQuickSaveResult> => {
+    if (!sideSession || !isModelRuntime(composerRuntime)) return { ok: false };
+    const discard = Boolean(options?.allowDiscardBusy);
+    const choice = chetSessionModelChoice(composerRuntime, chetCommand, nextCommand);
+    const result = await setSessionModel(sideSession.id, choice, discard);
+    if (result.ok) return { ok: true };
+    if (result.code === "codex_voice_settings_busy" && !discard) {
+      return { ok: false, needsBusyConfirm: true };
+    }
+    return { ok: false, error: codexVoiceSettingsErrorText(t, result.code, result.message) };
+  };
+  const composerCommand =
+    sideSession && isModelRuntime(composerRuntime)
+      ? chetSessionCommand(composerRuntime, chetCommand, sideSession.model)
+      : configured?.command;
   const composerModelControl = composerRuntime ? (
     <ComposerModelQuickSwitch
       key={JSON.stringify([further?.id, chetSessions.activeSessionId, composerRuntime])}
       runtime={composerRuntime}
       runtimeMode={configured?.runtime_mode}
-      command={commandIsCurrent ? configured?.command : null}
+      command={commandIsCurrent ? composerCommand : null}
       effectiveModel={activeSessionStatus?.effective_model ?? null}
       effectiveEffort={activeSessionStatus?.effective_effort ?? null}
       subjectLabel={name}
@@ -411,7 +449,13 @@ export function ChetWorkspace({
       running={chetRunning}
       disabled={settingsForm.editingDisabled}
       pillAttribute="data-chet-runtime-pill"
-      onSaveCommand={canQuickSwitchChetModel ? handleQuickSaveChetCommand : undefined}
+      onSaveCommand={
+        !canQuickSwitchChetModel
+          ? undefined
+          : sideSession
+            ? saveSessionCommand
+            : handleQuickSaveChetCommand
+      }
     />
   ) : null;
   const attentionCount = analyst?.permissions?.length || 0;
@@ -499,6 +543,18 @@ export function ChetWorkspace({
       }
     : undefined;
 
+  const isChetWorkingNow = chet.working || controller.analystWorking;
+  const isChetVoiceActive = !further && controller.isEngaged && controller.target.kind === "chet";
+  const headerAvatarBehavior = resolveChetAvatarBehavior({
+    voiceActive: isChetVoiceActive,
+    voicePhase: controller.phase,
+    microphoneMuted: controller.microphoneMuted,
+    playbackBlocked: controller.playbackBlocked,
+    sleeping: chet.lifecycle === "stopped",
+    working: isChetWorkingNow,
+    failed: Boolean(controller.error),
+  });
+
   // 手机窄屏下开出多个会话时，将 Tab 栏挪到全宽二级条，避免与顶栏右侧「无人值守」挤成 60px 小缝。
   const showSessionTabs = chetSessions.supported && chetSessions.openSessions.length > 0;
   const mobileMultiSessionStrip =
@@ -554,10 +610,10 @@ export function ChetWorkspace({
               <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
               {voiceMenuKey}
               {!(isSmallScreen && showSessionTabs && !mobileMultiSessionStrip) ? (
-                <ChetHead
-                  size={isSmallScreen ? 16 : 32}
-                  working={chet.working || controller.analystWorking}
-                  className="shrink-0 max-[350px]:hidden md:h-7 md:w-7"
+                <ChetCoatPicker
+                  size={isSmallScreen ? 22 : 28}
+                  state={headerAvatarBehavior.state}
+                  working={headerAvatarBehavior.working}
                 />
               ) : null}
               {showSessionTabs && !mobileMultiSessionStrip ? (
@@ -587,24 +643,39 @@ export function ChetWorkspace({
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {further ? null : <ChetUnattendedSwitch />}
-              {!further && (splitLayout || showHeaderLinkedPicker) ? (
+              {further ? null : (
+                <ChetUnattendedMenu
+                  groups={linkedGroups}
+                  readOnly={webReadOnly}
+                  linksBusy={linksSaving || chet.linkedGroups.loadState === "loading"}
+                  linksFailed={chet.linkedGroups.loadState === "error"}
+                  onRefresh={() => {
+                    void refreshUnattended();
+                    void chet.linkedGroups.refresh();
+                  }}
+                  onLink={() => setLinkedPickerOpen(true)}
+                />
+              )}
+              {!further ? (
                 <span
                   aria-hidden="true"
                   className="mx-1 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
                 />
               ) : null}
-              {showHeaderLinkedPicker ? (
-                <ChetLinkedGroupsPicker
-                  open={linkedPickerOrigin === "header"}
-                  onOpenChange={(nextOpen) => setLinkedPickerOrigin(nextOpen ? "header" : null)}
-                  linkedGroups={linkedGroups}
-                  saving={chet.linkedGroups.saving}
-                  disabled={webReadOnly || chet.linkedGroups.loadState !== "ready"}
-                  compact
-                  onToggle={chet.linkedGroups.toggleGroup}
-                />
-              ) : null}
+              <ChetLinkedGroupsPicker
+                open={linkedPickerOpen}
+                onOpenChange={setLinkedPickerOpen}
+                linkedGroups={linkedGroups}
+                loadState={chet.linkedGroups.loadState}
+                saving={chet.linkedGroups.saving}
+                error={chet.linkedGroups.error}
+                disabled={webReadOnly && linkedGroups.length === 0}
+                compact
+                onToggle={chet.linkedGroups.toggleGroup}
+                onOpenGroup={onOpenGroup}
+                onRetryLoad={() => void chet.linkedGroups.refresh()}
+                onDismissError={chet.linkedGroups.clearError}
+              />
               {splitLayout ? (
                 <>
                   <IconButton
@@ -675,24 +746,19 @@ export function ChetWorkspace({
                   ) : null}
                 </>
               ) : null}
+              {settingsMenu ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 h-3.5 w-px shrink-0 bg-[var(--glass-border-subtle)]"
+                  />
+                  {settingsMenu}
+                </>
+              ) : null}
             </div>
           </header>
 
           {voiceStatusBar}
-
-          <ChetLinkedGroupsStrip
-            linkedGroups={linkedGroups}
-            loadState={chet.linkedGroups.loadState}
-            saving={chet.linkedGroups.saving}
-            error={chet.linkedGroups.error}
-            pickerOpen={linkedPickerOrigin === "strip"}
-            onPickerOpenChange={(nextOpen) => setLinkedPickerOrigin(nextOpen ? "strip" : null)}
-            onToggleGroup={chet.linkedGroups.toggleGroup}
-            onOpenGroup={onOpenGroup}
-            onRemove={chet.linkedGroups.removeGroup}
-            onRetryLoad={() => void chet.linkedGroups.refresh()}
-            onDismissError={chet.linkedGroups.clearError}
-          />
 
           <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
             {sessionActionError ? (
@@ -1047,7 +1113,6 @@ export function ChetWorkspace({
         status={chet.status}
         onActiveChange={onSettingsActiveChange}
         onClose={() => setEditing(false)}
-        onDeleted={() => setEditing(false)}
       />
       <ProcessRecoveryDialog
         isOpen={recoveryOwners !== null}

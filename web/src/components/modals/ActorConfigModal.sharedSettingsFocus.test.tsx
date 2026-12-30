@@ -76,6 +76,7 @@ function Fixture({ runtime }: { runtime: "chatgpt_dots" | "web_model" }) {
     onChangeCapabilityAutoloadText: vi.fn(),
     onSaveAsProfile: vi.fn(),
     onSave: vi.fn(),
+    confirmSave: vi.fn().mockResolvedValue(true),
     onSaveAndRestart: vi.fn(),
     onCancel: () => setOpen(false),
   };

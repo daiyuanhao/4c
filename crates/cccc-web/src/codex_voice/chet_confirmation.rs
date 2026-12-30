@@ -128,6 +128,20 @@ impl ChetConfirmationSlot {
         }
     }
 
+    /// A late close or expiry must not close a newer editor's terminal.
+    pub(super) fn close_matching(&self, generation: &str) -> bool {
+        let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        if current
+            .as_ref()
+            .is_none_or(|open| open.generation != generation)
+        {
+            return false;
+        }
+        stop(generation);
+        *current = None;
+        true
+    }
+
     /// A browser terminal for the open prompt with this generation.
     pub(crate) fn terminal(&self, generation: &str) -> Option<ChetConfirmationTerminal> {
         (self.generation().as_deref() == Some(generation)).then(|| ChetConfirmationTerminal {

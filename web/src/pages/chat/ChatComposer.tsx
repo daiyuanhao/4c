@@ -4,6 +4,7 @@ import { ComposerTriggerMenu } from "./ComposerTriggerMenu";
 import { ComposerSendControl } from "./ComposerSendControl";
 import { ComposerTypingPlaceholder } from "./ComposerTypingPlaceholder";
 import { ComposerResizeHandle } from "./ComposerResizeHandle";
+import { ChetWaitingNotice } from "./ChetWaitingNotice";
 import { ComposerFailedSends } from "./ComposerFailedSends";
 import { useComposerHeightResize } from "./useComposerHeightResize";
 
@@ -98,11 +99,14 @@ import {
   startComposerHistory,
   type ComposerHistorySession,
 } from "./chatComposerHistory";
+import { prepareMarkdownRenderer } from "../../components/markdownRendererLoader";
 import { useComposerStore } from "../../stores/useComposerStore";
 
 const SLASH_COMMAND_PAGE_SIZE = 8;
 const MENTION_MENU_DESKTOP_WIDTH = 320;
 const COLLAPSE_AFTER_TAP_MS = 350;
+const EMPTY_TASK_IDS: string[] = [];
+const EMPTY_SLASH_SUGGESTIONS: ReturnType<typeof filterSlashCommands> = [];
 
 /** A tap moves focus just before its click. Collapsing the composer at once
  *  would slide the controls above it out from under that click. */
@@ -298,8 +302,10 @@ export function ChatComposer({
   // The draft text is owned here, not by ChatTab: only the composer needs a
   // re-render per keystroke.
   const composerText = useComposerStore((s) => s.composerText);
-  const isWebAdmin = useUIStore((s) => s.isWebAdmin);
   const webReadOnly = useUIStore((s) => s.webReadOnly);
+  useEffect(() => {
+    if (selectedGroupId && !webReadOnly) prepareMarkdownRenderer();
+  }, [selectedGroupId, webReadOnly]);
   const composerHistoryRef = useRef<ComposerHistorySession | null>(null);
   const [mentionComposing, setMentionComposing] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -457,9 +463,6 @@ export function ChatComposer({
     }),
     [composerRef, isSmallScreen, mentionMenuLeft, showSlashMenu],
   );
-  // 成员直聊 Tab 下收件人行已隐藏且投递对象锁定为当前成员，此时 @ 选人应直接插入正文而不是转入隐藏收件人栏。
-  const picksSharedRecipient =
-    sharedChat && !directRecipientId && !replyTarget?.crossGroup && !replyTarget?.connectInstanceId;
   const { clearActiveMention, rememberSelection, selectMention, updateMenu, updateText } =
     useComposerMentionInput({
       text: composerText,
@@ -482,11 +485,6 @@ export function ChatComposer({
       setTargetGroupId: setMentionTargetGroupId,
       setTriggerIndex: setMentionTriggerIndex,
       updateMenuPosition: updateMentionMenuPosition,
-      pickSharedRecipient: picksSharedRecipient
-        ? (id) => {
-            if (!toTokens.includes(id)) onToggleRecipient(id);
-          }
-        : undefined,
     });
   const taskFilter =
     showMentionMenu &&
@@ -495,10 +493,13 @@ export function ChatComposer({
     isComposerTaskMentionFilter(taskMentionFilter)
       ? taskMentionFilter
       : undefined;
-  const draftTaskIds = useMemo(
-    () => (composerGroupSettled ? extractMessageTaskCandidateIds(composerText) : []),
-    [composerGroupSettled, composerText],
-  );
+  const draftTaskIds = useMemo(() => {
+    if (!composerGroupSettled || (!composerText.includes("T") && !composerText.includes("t"))) {
+      return EMPTY_TASK_IDS;
+    }
+    const ids = extractMessageTaskCandidateIds(composerText);
+    return ids.length > 0 ? ids : EMPTY_TASK_IDS;
+  }, [composerGroupSettled, composerText]);
   const {
     ready: taskIndexReady,
     entries: taskIndex,
@@ -572,10 +573,11 @@ export function ChatComposer({
     () => (quotedVoiceDocumentRef ? getVoiceDocumentRefLabel(quotedVoiceDocumentRef) : ""),
     [quotedVoiceDocumentRef],
   );
-  const slashSuggestions = useMemo(
-    () => filterSlashCommands(slashCommands, composerText),
-    [composerText, slashCommands],
-  );
+  const slashSuggestions = useMemo(() => {
+    if (!showSlashMenu && !composerText.trimStart().startsWith("/")) return EMPTY_SLASH_SUGGESTIONS;
+    const filtered = filterSlashCommands(slashCommands, composerText);
+    return filtered.length > 0 ? filtered : EMPTY_SLASH_SUGGESTIONS;
+  }, [composerText, showSlashMenu, slashCommands]);
   const visibleSlashSuggestions = useMemo(
     () => getVisibleSlashCommandPage(slashSuggestions, slashVisibleCount),
     [slashSuggestions, slashVisibleCount],
@@ -591,12 +593,22 @@ export function ChatComposer({
     (showMentionMenu && visibleMentions.length > 0);
   const liveGroupMentionTokens = useMemo(
     () =>
-      pruneComposerGroupMentionTokens({ text: composerText, tokens: composerGroupMentionTokens }),
+      composerGroupMentionTokens.length === 0
+        ? composerGroupMentionTokens
+        : pruneComposerGroupMentionTokens({
+            text: composerText,
+            tokens: composerGroupMentionTokens,
+          }),
     [composerGroupMentionTokens, composerText],
   );
   const liveAgentMentionTokens = useMemo(
     () =>
-      pruneComposerAgentMentionTokens({ text: composerText, tokens: composerAgentMentionTokens }),
+      composerAgentMentionTokens.length === 0
+        ? composerAgentMentionTokens
+        : pruneComposerAgentMentionTokens({
+            text: composerText,
+            tokens: composerAgentMentionTokens,
+          }),
     [composerAgentMentionTokens, composerText],
   );
 
@@ -897,7 +909,7 @@ export function ChatComposer({
   const composerTextLayout = classNames(
     "whitespace-pre-wrap break-words",
     compactViewport ? "py-1.5" : "py-3",
-    showSuggestedUserMessage ? "pl-11 pr-4" : compactViewport ? "px-3" : "px-4",
+    showSuggestedUserMessage ? "pl-11 pr-4" : compactViewport ? "px-2.5" : "px-4",
   );
   const compact = Boolean(
     compactMode &&
@@ -1032,8 +1044,8 @@ export function ChatComposer({
   useComposerTextareaAutoResize({
     composerRef,
     value: composerText,
-    minHeight: compact ? 44 : minComposerHeight,
-    maxHeight: compact ? 44 : maxComposerHeight,
+    minHeight: compact ? 36 : minComposerHeight,
+    maxHeight: compact ? 36 : maxComposerHeight,
   });
 
   const focusSelectedRecipient = () => {
@@ -1143,7 +1155,7 @@ export function ChatComposer({
     [composerRuntimeTarget, selectedGroupId, t],
   );
   const composerToolButtonClassName = classNames(
-    "touch-target-sm flex h-9 w-9 !min-h-9 !min-w-9 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60",
+    "relative flex h-8 w-8 !min-h-8 !min-w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] transition-colors duration-150 after:absolute after:-inset-1.5 after:content-[''] disabled:cursor-not-allowed disabled:text-[var(--color-text-tertiary)] disabled:opacity-60 @min-[480px]/composer:h-9 @min-[480px]/composer:w-9 @min-[480px]/composer:!min-h-9 @min-[480px]/composer:!min-w-9 @min-[480px]/composer:after:inset-0",
     !attachDisabled
       ? isDark
         ? "hover:bg-white/10 hover:text-[var(--color-text-primary)]"
@@ -1175,13 +1187,14 @@ export function ChatComposer({
         }
       }}
       onClickCapture={(event) => {
-        // 紧凑态下点击原生 <label data-composer-attach> 不在此刻触发展开重排，
-        // 避免 iOS Safari/WKWebView 吞掉系统文件选择器手势；选完文件后由 composerFiles>0 自然展开。
+        // 紧凑态下点击原生 <label data-composer-attach> 或模型快切胶囊不在此刻触发展开重排，
+        // 避免 iOS Safari/WKWebView 吞掉系统文件选择器手势或导致模型快切浮层锚点跳动。
         if (
           compact &&
           event.target instanceof Element &&
           event.target.closest("button") &&
-          !event.target.closest("[data-composer-attach]")
+          !event.target.closest("[data-composer-attach]") &&
+          !event.target.closest("[data-composer-runtime-pill]")
         ) {
           // Let the first tap reach the compact control before the layout moves.
           setExpandedGroup(selectedGroupId);
@@ -1224,6 +1237,7 @@ export function ChatComposer({
         )}
       >
         <ComposerFailedSends groupId={selectedGroupId} isDark={isDark} />
+        <ChetWaitingNotice groupId={selectedGroupId} actors={actors} />
 
         {replyTarget && (
           <ComposerReplyBar
@@ -1247,7 +1261,8 @@ export function ChatComposer({
               {quotedPresentationRefLabel}
             </span>
             <button
-              className="rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
+              type="button"
+              className="shrink-0 !h-7 !w-7 !min-h-7 !min-w-7 inline-flex items-center justify-center rounded-full text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
               onClick={onClearQuotedPresentationRef}
               title={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
               aria-label={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
@@ -1269,7 +1284,8 @@ export function ChatComposer({
               {quotedVoiceDocumentRefLabel}
             </span>
             <button
-              className="rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
+              type="button"
+              className="shrink-0 !h-7 !w-7 !min-h-7 !min-w-7 inline-flex items-center justify-center rounded-full text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
               onClick={onClearQuotedVoiceDocumentRef}
               title={t("voiceSecretaryRemoveQuotedDocument", {
                 defaultValue: "Remove quoted document",
@@ -1317,7 +1333,6 @@ export function ChatComposer({
               sharedPeople={sharedPeople}
               sharedAgents={sharedAgents}
               sharedNames={sharedChat ? memberNames : undefined}
-              allowChet={isWebAdmin === true && (!destGroupId || destGroupId === selectedGroupId)}
               selectedGroupActorsHydrating={selectedGroupActorsHydrating}
               toTokens={toTokens}
               unavailableRecipients={visibleUnavailableRecipients}
@@ -1346,7 +1361,7 @@ export function ChatComposer({
                 </span>
                 <button
                   type="button"
-                  className="font-medium text-[var(--color-text-primary)] underline underline-offset-2"
+                  className="!min-h-0 !min-w-0 font-medium text-[var(--color-text-primary)] underline underline-offset-2"
                   onClick={() => useModalStore.getState().openActorEditor(retiredRecipients[0])}
                 >
                   {t("retiredRecipientsAction")}
@@ -1415,20 +1430,19 @@ export function ChatComposer({
                   )}
                   style={{
                     minHeight: compact
-                      ? "44px"
+                      ? "36px"
                       : showTypingPlaceholder
                         ? `max(${hintMinHeight}px, ${expandedMinHeight})`
                         : expandedMinHeight,
-                    maxHeight: compact ? "44px" : expandedMaxHeight,
+                    maxHeight: compact ? "36px" : expandedMaxHeight,
                     fontSize: `${composerFontSize}px`,
                     lineHeight: `${composerLineHeight}px`,
                     border: "none",
                     outline: "none",
                     boxShadow: "none",
-                    // A textarea draws its text from the top: the compact row centres its one
-                    // line in the 44px beside the keys, whatever the text size.
+                    // 紧凑态保持完整宽度单行输入，纵向居中贴合下方统一工具栏。
                     ...(compact
-                      ? { padding: `${Math.max(0, (44 - composerLineHeight) / 2)}px 6px` }
+                      ? { padding: `${Math.max(0, (36 - composerLineHeight) / 2)}px 10px` }
                       : {}),
                   }}
                   placeholder={composerPlaceholder}
@@ -1444,24 +1458,6 @@ export function ChatComposer({
                     // Safari can report an IME confirmation as Enter with keyCode 229.
                     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
                       event.stopPropagation();
-                      return;
-                    }
-                    // A fast filter can leave the popup with a single result
-                    // before its keyboard highlight catches up.
-                    if (
-                      picksSharedRecipient &&
-                      showMentionMenu &&
-                      visibleMentions.length === 1 &&
-                      visibleMentions[0].kind === "agent" &&
-                      (event.key === "Enter" || event.key === "Tab") &&
-                      !event.shiftKey &&
-                      !event.ctrlKey &&
-                      !event.metaKey &&
-                      !event.altKey
-                    ) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      selectMention(visibleMentions[0]);
                     }
                   }}
                   onPointerDown={exitComposerHistory}
@@ -1501,7 +1497,7 @@ export function ChatComposer({
                   <button
                     type="button"
                     className={classNames(
-                      "touch-target-sm absolute left-3 top-3 z-10 flex h-6 w-6 items-center justify-center rounded-md transition-colors",
+                      "absolute left-3 top-3 z-10 flex h-6 w-6 !min-h-0 !min-w-0 items-center justify-center rounded-md transition-colors after:absolute after:-inset-1.5 after:content-['']",
                       isDark
                         ? "text-white/45 hover:bg-white/10 hover:text-white/75"
                         : "text-gray-400 hover:bg-black/[0.06] hover:text-gray-600",
@@ -1551,11 +1547,7 @@ export function ChatComposer({
                       loadMoreLabel={t("slashCommandLoadMore", { defaultValue: "Scroll for more" })}
                     />
                   ) : (
-                    <ChatMentionMenu
-                      items={visibleMentions}
-                      status={connectMentionStatus}
-                      onPickRecipient={picksSharedRecipient ? selectMention : undefined}
-                    />
+                    <ChatMentionMenu items={visibleMentions} status={connectMentionStatus} />
                   )}
                 </ComposerSuggestionPopup>
                 {showMentionMenu && !visibleMentions.length && connectMentionStatus && (
@@ -1581,13 +1573,13 @@ export function ChatComposer({
             <div
               data-composer-action-bar
               className={classNames(
-                "flex flex-wrap items-center gap-1.5 px-1.5 @max-[320px]/composer:gap-x-1 @max-[320px]/composer:px-1 @min-[480px]/composer:flex-nowrap @min-[480px]/composer:justify-between @min-[480px]/composer:gap-2 @min-[480px]/composer:px-2",
-                compactViewport ? "pb-1.5 pt-0" : "pb-2 pt-1",
+                "flex flex-nowrap items-center justify-between gap-1.5 px-1.5 @max-[320px]/composer:gap-1 @max-[320px]/composer:px-1 @min-[480px]/composer:gap-2 @min-[480px]/composer:px-2",
+                compactViewport ? "pb-1.5 pt-0.5" : "pb-2 pt-1",
               )}
             >
               <div
                 data-composer-action-group
-                className="contents @min-[480px]/composer:flex @min-[480px]/composer:min-w-0 @min-[480px]/composer:flex-1 @min-[480px]/composer:items-center @min-[480px]/composer:gap-1.5"
+                className="flex min-w-0 shrink-0 items-center gap-1 @min-[480px]/composer:flex-1 @min-[480px]/composer:gap-1.5"
               >
                 <label
                   htmlFor={attachDisabled ? undefined : fileInputId}
@@ -1639,7 +1631,10 @@ export function ChatComposer({
                   {t("workView.memberWaking", { name: directMemberDisplayName })}
                 </span>
               ) : null}
-              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 @min-[480px]/composer:ml-0">
+              <div
+                data-composer-trailing
+                className="ml-auto flex min-w-0 flex-initial items-center gap-1.5 @min-[480px]/composer:ml-0 @min-[480px]/composer:shrink-0"
+              >
                 {composerRuntimeTarget ? (
                   <ComposerModelQuickSwitch
                     key={JSON.stringify([

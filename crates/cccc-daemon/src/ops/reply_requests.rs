@@ -604,7 +604,7 @@ enum BreakdownContext {
     Disabled,
     Unreadable(&'static str),
     Ready {
-        unattended: cccc_contracts::chet::UnattendedSettings,
+        unattended: unattended::Periods,
         history: Option<Arc<GroupInputStates>>,
         history_unreadable: bool,
     },
@@ -613,7 +613,7 @@ enum BreakdownContext {
 fn classify_open_requests(
     group: &GroupDoc,
     facts: &[OpenRequestFact],
-    unattended_settings: &cccc_contracts::chet::UnattendedSettings,
+    unattended_settings: &unattended::Periods,
     history: &GroupInputStates,
 ) -> Value {
     let group_generation = connect_groups::generation(group);
@@ -652,7 +652,11 @@ fn classify_open_requests(
                     needs_user += 1;
                 }
                 GroupInputStage::Dispatched => {
-                    dispatched_input_ids.push(entry.input_id.to_string());
+                    if eligible_now {
+                        dispatched_input_ids.push(entry.input_id.to_string());
+                    } else {
+                        needs_user += 1;
+                    }
                 }
                 GroupInputStage::Waiting => {
                     let generation_matches =
@@ -728,7 +732,7 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     };
     let mut breakdown_ctx = if include_chet_breakdown {
         match unattended::load(home) {
-            Ok(settings) if settings.enabled => BreakdownContext::Ready {
+            Ok(settings) if !settings.is_empty() => BreakdownContext::Ready {
                 unattended: settings,
                 history: None,
                 history_unreadable: false,
@@ -753,7 +757,13 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     "as_of": as_of,
                 }),
                 Ok(group) => {
-                    let read_breakdown = !matches!(breakdown_ctx, BreakdownContext::Disabled);
+                    let read_breakdown = match &breakdown_ctx {
+                        BreakdownContext::Ready { unattended, .. } => {
+                            unattended.contains_key(group_id)
+                        }
+                        BreakdownContext::Unreadable(_) => true,
+                        BreakdownContext::Disabled => false,
+                    };
                     let projection = if read_breakdown {
                         user_requests::summary_with_open_facts(home, group_id)
                             .map_err(|_| "unreadable")

@@ -12,15 +12,6 @@ import { routeFetch } from "../../services/lan/lanRoute";
 import { useRouteResource } from "../../services/lan/routeResource";
 
 const IMAGE_LOAD_ERROR_CACHE = new Set<string>();
-// The transparency grid is drawn in the panel tones, and the picture shows as it is:
-// no shadow and no contrast lift.
-const IMAGE_CANVAS_STYLE = {
-  backgroundColor: "var(--lcd-panel)",
-  backgroundImage:
-    "linear-gradient(45deg, var(--lcd-panel-2) 25%, transparent 25%, transparent 75%, var(--lcd-panel-2) 75%), linear-gradient(45deg, var(--lcd-panel-2) 25%, transparent 25%, transparent 75%, var(--lcd-panel-2) 75%)",
-  backgroundPosition: "0 0, 8px 8px",
-  backgroundSize: "16px 16px",
-} as const;
 
 export function ImagePreview({
   resource,
@@ -170,18 +161,23 @@ export function ImagePreview({
     <button
       type="button"
       className={classNames(
-        "group inline-flex items-center justify-center overflow-hidden border transition-colors",
-        isThumb ? "w-12 shrink-0 rounded-md p-0.5" : "rounded-xl",
+        "group inline-flex items-center justify-center overflow-hidden border transition-[border-color,opacity,box-shadow]",
+        isThumb ? "w-12 shrink-0 rounded-md p-0.5" : "rounded-[13px]",
         // A single picture sets the frame's width by its own ratio; the height stays fixed,
         // so loading never moves the list.
         isHero ? (isResolvingSvg ? "w-64 max-w-full" : "w-fit max-w-full") : null,
         isGridLayout ? "w-full" : null,
-        isThumb ? null : isGridLayout ? "p-1.5" : "p-2",
-        isUserMessage
-          ? "border-[rgb(35,36,37)]/14 bg-white/10 hover:bg-white/14"
+        // 普通位图去掉外层厚灰垫框，直接以清爽圆角卡片呈现；缩略图与 SVG 保留轻量内边距。
+        isThumb ? null : isSvg ? (isGridLayout ? "p-1.5" : "p-2") : "p-0",
+        isSvg
+          ? isUserMessage
+            ? "border-white/15 bg-white/10 hover:bg-white/15"
+            : isDark
+              ? "border-white/10 bg-slate-900/45 hover:bg-slate-900/55"
+              : "border-[rgba(28,28,25,0.1)] bg-[#f4f4f1] hover:bg-[#ecece8]"
           : isDark
-            ? "border-white/10 bg-slate-900/45 hover:bg-slate-900/55"
-            : "border-[rgba(15,23,42,0.12)] bg-[rgb(238,241,245)] hover:bg-[rgb(232,236,241)]",
+            ? "border-white/10 bg-[#18181b] shadow-[0_4px_14px_rgba(0,0,0,0.32)] hover:border-white/20"
+            : "border-[rgba(28,28,25,0.1)] bg-white shadow-[0_4px_14px_rgba(28,28,25,0.08)] hover:border-[rgba(28,28,25,0.2)]",
       )}
       onClick={() => openAttachmentResource(resource, "image", alt, isSvg)}
       data-image-frame
@@ -189,7 +185,8 @@ export function ImagePreview({
       title={t("openImagePreview", { name: alt })}
       disabled={isResolvingSvg}
       style={{
-        height: previewHeight,
+        height: isHero && !isResolvingSvg ? undefined : previewHeight,
+        maxHeight: isHero && !isResolvingSvg ? previewHeight : undefined,
         // Inline, because the touch rules set their own minimum width on every button.
         minWidth: isHero ? 96 : undefined,
       }}
@@ -199,7 +196,7 @@ export function ImagePreview({
           className={classNames(
             "flex h-full w-full items-center justify-center rounded-lg border px-4 text-xs",
             isUserMessage
-              ? "border-[rgb(35,36,37)]/40 bg-[rgb(35,36,37)]/16 text-white"
+              ? "border-white/20 bg-white/10 text-white"
               : "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)]",
           )}
           data-image-canvas
@@ -217,23 +214,19 @@ export function ImagePreview({
               ? "h-full w-full rounded object-cover"
               : isSvg
                 ? classNames("h-full rounded-lg object-contain", isGridLayout && "w-full")
-                : // The element is exactly the picture, so its backdrop shows only through
-                  // transparent parts and never as bars beside it.
-                  "h-auto w-auto max-w-full rounded-lg",
-            isSvg
-              ? null
-              : isUserMessage
-                ? "bg-white"
-                : isDark
-                  ? "bg-slate-950/80"
-                  : "bg-white shadow-[0_10px_24px_-18px_rgba(15,23,42,0.22),0_0_0_1px_rgba(15,23,42,0.08)]",
+                : // 位图直接贴合无垫框圆角容器，单图按原比例自适应高度（上限 224px），避免宽扁图上下出现空白黑边。
+                  isGridLayout
+                  ? "h-full w-full object-cover"
+                  : "h-auto w-auto max-w-full object-contain",
           )}
           style={
             isSvg
               ? undefined
               : isThumb
-                ? IMAGE_CANVAS_STYLE
-                : { ...IMAGE_CANVAS_STYLE, maxHeight: previewHeight - (isGridLayout ? 14 : 18) }
+                ? undefined
+                : isGridLayout
+                  ? undefined
+                  : { maxHeight: previewHeight }
           }
           loading={isSvg || isThumb ? "lazy" : "eager"}
           decoding="async"

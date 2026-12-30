@@ -5,6 +5,7 @@
   "running": "Running",
   "working": "Working",
   "waiting": "Waiting",
+  "connectionRefused": "Connection refused. Check the service address and proxy.",
   "stuck": "Stuck",
   "stopped": "Stopped",
   "needsAttention": "Needs attention",
@@ -623,7 +624,8 @@
     "notDetected": "Not detected",
     "command": "Launch command",
     "notAdmin": "Only administrators can attach or detach native sessions.",
-    "managedChangeRequiresAdmin": "Only an administrator can switch runtime sessions."
+    "managedChangeRequiresAdmin": "Only an administrator can switch runtime sessions.",
+    "chet": "Chet"
   },
   "workingDirectory": "Working directory",
   "followGroupDirectory": "Follow Group",
@@ -752,5 +754,24 @@
     "requiredError": "Configure and select an ACP plugin in ~/.cccc/acp-plugins/*.yaml first.",
     "selectRequiredReason": "Select an ACP plugin",
     "commandMissingReason": "Plugin command not detected"
+  },
+  "chetMember": {
+    "pick": "Chet",
+    "name": "Name in this Group",
+    "defaultName": "My Chet",
+    "nameOf": "{{handle}}'s Chet",
+    "nameReserved": "\"Chet\" means your own Chet. Choose another name.",
+    "hint": "It gets its own session here and brings its goals, soul and memory, but not your private chats. Runtime settings and private environment variables are copied, then change separately.",
+    "leads": "As your first member here it can add, start, stop and remove your other members.",
+    "gone": "This Chet was deleted. Pick another one.",
+    "submit": "Add to Group",
+    "hintShared": "It gets its own session here and brings its soul, but not your private chats. Runtime settings and private environment variables are copied, then change separately.",
+    "memory": "Bring goals and memory",
+    "memoryHint": "Colleagues here can talk to it and may get it to tell them what it knows.",
+    "joined": "{{name}} joined.",
+    "fileWithheld": "{{file}} seems to hold a secret, so it was left out.",
+    "fileCut": "Only the first 8,000 characters of {{file}} came along.",
+    "fileTooLong": "{{file}} is over 64 KB, so it was left out.",
+    "fileUnreadable": "{{file}} couldn't be read, so it was left out."
   }
 }

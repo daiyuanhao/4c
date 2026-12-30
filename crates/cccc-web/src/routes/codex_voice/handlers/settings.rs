@@ -203,10 +203,27 @@ pub(in crate::routes::codex_voice) async fn restart_chet(
     replacement_response(outcome)
 }
 
+pub(in crate::routes::codex_voice) async fn dismiss_settings_confirmation(
+    State(state): State<AppState>,
+    axum::extract::Path(generation): axum::extract::Path<String>,
+) -> ApiResult {
+    require_interactive_web(&state)?;
+    Ok(success(
+        json!({"closed":state.codex_voice.dismiss_settings_confirmation(&generation)}),
+    ))
+}
+
 fn replacement_response(
     outcome: anyhow::Result<crate::codex_voice::AnalystSettingsOutcome>,
 ) -> ApiResult {
     let outcome = outcome.map_err(|error| {
+        if let Some(review) = error.downcast_ref::<crate::codex_voice::analyst_settings::ClaudeReview>() {
+            return ApiError::conflict(
+                if review.untrusted { "claude_workspace_untrusted" } else { "claude_disclaimer_required" },
+                review.to_string(),
+                json!({"previous_runtime_status":"restored","confirmation_generation":review.generation}),
+            );
+        }
         if let Some(error) = crate::codex_voice::start_error::replacement_api_error(&error) {
             return error;
         }
@@ -314,6 +331,32 @@ mod tests {
             .expect("body")
             .to_bytes();
         serde_json::from_slice(&body).expect("json error response")
+    }
+
+    #[tokio::test]
+    async fn claude_review_preserves_the_rollback_status_without_exposing_provider_details() {
+        for (untrusted, code) in [
+            (true, "claude_workspace_untrusted"),
+            (false, "claude_disclaimer_required"),
+        ] {
+            let error = anyhow::anyhow!("private fixture detail").context(
+                crate::codex_voice::analyst_settings::ClaudeReview {
+                    untrusted,
+                    generation: Some("chet-confirm-test".into()),
+                },
+            );
+            let value = error_json(error).await;
+            assert_eq!(value["error"]["code"], code);
+            assert_eq!(
+                value["error"]["details"]["confirmation_generation"],
+                "chet-confirm-test"
+            );
+            assert_eq!(
+                value["error"]["details"]["previous_runtime_status"],
+                "restored"
+            );
+            assert!(!value.to_string().contains("private fixture detail"));
+        }
     }
 
     #[tokio::test]

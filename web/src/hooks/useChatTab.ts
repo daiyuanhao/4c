@@ -429,7 +429,7 @@ export function useChatTab({
   const sharedChat = !!shared && !shared.read_only && sendGroupId === selectedGroupId;
   const sharedDefaultRecipient = sharedChat ? shared.local_foreman_id || undefined : undefined;
   const canReadDelivery = useUIStore((state) => state.isWebAdmin === true && !state.webReadOnly);
-  useGroupDeliveryTracker(
+  const trackSharedSend = useGroupDeliveryTracker(
     selectedGroupId,
     shared && !shared.read_only && canReadDelivery ? shared.wire_group || selectedGroupId : "",
     shared?.handle || "",
@@ -1650,7 +1650,10 @@ export function useChatTab({
           promoteStreamingEventsByPrefix(`local:${localId}:`, canonicalEventId, selectedGroupId);
         }
         completeCanonicalOutboxReconciliation(selectedGroupId, reconciliation);
-        if (lockedDirectRecipient && !result?.duplicate) sentToMember(canonicalEvent);
+        if (!result?.duplicate) {
+          trackSharedSend(canonicalEvent);
+          if (lockedDirectRecipient) sentToMember(canonicalEvent);
+        }
       }
       if (fileInputRef?.current) fileInputRef.current.value = "";
       const currentGroups = useGroupStore.getState();
@@ -1719,6 +1722,7 @@ export function useChatTab({
     selectedGroupId,
     directMember,
     sentToMember,
+    trackSharedSend,
     tryExecuteSlashCommand,
     slashCommands,
     validRecipientSet,

@@ -300,6 +300,18 @@ describe("SidebarBrandName", () => {
   const pointer = (type: string, pointerType: string, relatedTarget: Element | null = null) =>
     new PointerEvent(type, { bubbles: true, pointerType, relatedTarget });
 
+  it("keeps the Mac host menu target when Connect has no instance to show", async () => {
+    const productName = "A long custom workspace name";
+    await act(async () => root.render(<SidebarBrandName productName={productName} />));
+    const target = host.querySelector<HTMLElement>("[data-brand-name]")!;
+    expect(target.parentElement?.className).toContain("data-host-menu");
+    expect(target.querySelector(".truncate")?.textContent).toBe(productName);
+    // The shell owns menu activation. A name alone must not expose a Connect card.
+    await act(async () => target.dispatchEvent(pointer("pointerover", "mouse", document.body)));
+    expect(details()).toBeNull();
+    expect(host.querySelector("[data-brand-copy-origin]")).toBeNull();
+  });
+
   it("shows the complete instance details while the pointer is over the name", async () => {
     await act(async () =>
       root.render(

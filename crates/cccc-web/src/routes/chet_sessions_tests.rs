@@ -121,5 +121,39 @@ async fn sessions_of_either_kind_of_chet_are_listed_changed_and_reached() {
             assert_eq!(body["error"]["code"], "chet_stopped", "{path}");
         }
     }
+
+    let base = "/api/v1/chets/ops/chet/sessions";
+    let id = Uuid::new_v4();
+    f.call("POST", base, json!({"id":id})).await;
+    let own = format!("{base}/{id}");
+    let choice = json!({"model":{"model":"gpt-x","effort":"low"}});
+    let saved = json!({"runtime":"codex","model":"gpt-x","effort":"low"});
+    for (path, body, status, model) in [
+        (own.clone(), choice.clone(), StatusCode::OK, saved.clone()),
+        // Leaving it out is not the same as following the Chet again.
+        (own.clone(), json!({"title":"Trip"}), StatusCode::OK, saved),
+        (
+            own.clone(),
+            json!({"model":null}),
+            StatusCode::OK,
+            Value::Null,
+        ),
+        (
+            own.clone(),
+            json!({"model":{"model":"--search"}}),
+            StatusCode::BAD_REQUEST,
+            Value::Null,
+        ),
+        (
+            format!("{base}/main"),
+            choice,
+            StatusCode::BAD_REQUEST,
+            Value::Null,
+        ),
+    ] {
+        let (answered, answer) = f.call("PATCH", &path, body).await;
+        assert_eq!(answered, status, "{answer}");
+        assert_eq!(answer["result"]["session"]["model"], model, "{answer}");
+    }
     daemon.abort();
 }

@@ -15,7 +15,7 @@ use tower::ServiceExt;
 use super::codex_voice::parse_analyst_settings;
 use crate::{
     AppState,
-    api::{ApiError, ApiResult, success},
+    api::{ApiError, ApiResult, call, object, success},
     codex_voice::restart::VoiceGateError,
 };
 
@@ -133,6 +133,13 @@ async fn rename(
 async fn remove(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult {
     require_interactive_web(&state)?;
     chets::get(&state.home, &id).map_err(api_error)?;
+    // Its members in Groups stop and stay there as ordinary ones.
+    let _ = call(
+        &state,
+        "chet_members_release",
+        object(json!({"by":"user","chet":id})),
+    )
+    .await?;
     state
         .codex_voice
         .remove_further(&state.home.for_chet(&id))

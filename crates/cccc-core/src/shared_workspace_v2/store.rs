@@ -4,7 +4,7 @@
 //! save costs only the files and folders it changed. Records are never rewritten or removed.
 use super::engine::{EngineSnapshot, WorkspaceEngine};
 use super::guard::DeleteGuardConfig;
-use super::record::{header_of, header_record_id};
+use super::record::header_record_id;
 use super::types::{
     BlobStore, EquivocationProof, FileEntry, RecordHeader, SaveRecord, Tree, WorkspaceCutoffs,
     is_sha256_hex,
@@ -208,7 +208,20 @@ fn load_from_disk(root: &Path, roster: Roster) -> io::Result<LoadedStore> {
     } else {
         Meta::default()
     };
-    let mut records = Vec::new();
+    let mut engine = WorkspaceEngine::begin_restore(
+        EngineSnapshot {
+            roster,
+            cutoffs: meta.cutoffs.clone(),
+            blobs: BTreeMap::new(),
+            records: Vec::new(),
+            waiting: Vec::new(),
+            equivocations: meta.equivocations.clone(),
+            voided_headers: meta.voided_headers.clone(),
+        },
+        DeleteGuardConfig::default(),
+        blobs,
+    )
+    .map_err(invalid)?;
     let mut stored = BTreeSet::new();
     let mut cache = BTreeMap::new();
     let mut highest: BTreeMap<String, u64> = BTreeMap::new();
@@ -235,28 +248,19 @@ fn load_from_disk(root: &Path, roster: Roster) -> io::Result<LoadedStore> {
         let mut tree = Tree::new();
         // A save with missing parts is left out and fetched again from another member.
         if !record.dir.is_empty() && !read_tree(&dirs, &record.dir, "", &mut tree, &mut cache)?
-            || tree.values().any(|entry| !blobs.contains(&entry.blob))
+            || tree
+                .values()
+                .any(|entry| !engine.blobs().contains(&entry.blob))
         {
             tracing::warn!(id, "a shared folder save is incomplete on disk");
             continue;
         }
         stored.insert(id.to_owned());
-        records.push(with_tree(record.header, tree));
+        engine
+            .restore_record(with_tree(record.header, tree))
+            .map_err(invalid)?;
     }
-    let engine = WorkspaceEngine::restore(
-        EngineSnapshot {
-            roster,
-            cutoffs: meta.cutoffs.clone(),
-            blobs: BTreeMap::new(),
-            records,
-            waiting: Vec::new(),
-            equivocations: meta.equivocations.clone(),
-            voided_headers: meta.voided_headers.clone(),
-        },
-        DeleteGuardConfig::default(),
-        blobs,
-    )
-    .map_err(invalid)?;
+    let engine = engine.finish_restore().map_err(invalid)?;
     Ok((engine, dirs, stored, meta, highest))
 }
 
@@ -322,7 +326,7 @@ impl WorkspaceStore {
         if heads.iter().all(|head| !removed.contains_key(head)) {
             return Ok(None);
         }
-        let mut records = engine.active_records();
+        let mut records = Vec::new();
         let mut cache = BTreeMap::new();
         for (id, header) in removed {
             let path = self.root.join("records").join(format!("{id}.json"));
@@ -353,9 +357,15 @@ impl WorkspaceStore {
         };
         let blobs = engine.blobs().clone();
         let guard = DeleteGuardConfig::default();
-        let earlier = WorkspaceEngine::restore(snapshot, guard, blobs);
+        let earlier = WorkspaceEngine::begin_restore(snapshot, guard, blobs);
         let tree = earlier.and_then(|mut earlier| {
-            let known = heads.iter().all(|head| earlier.record(head).is_some());
+            // Validate under the current roster as on a normal restore, one
+            // record at a time instead of expanding the entire active history.
+            for (_, record) in engine.active() {
+                earlier.restore_record(record.export())?;
+            }
+            let mut earlier = earlier.finish_restore()?;
+            let known = heads.iter().all(|head| earlier.records.contains_key(head));
             known.then(|| earlier.tree_at_heads(heads)).transpose()
         });
         Ok(tree.unwrap_or_else(|error| {
@@ -385,23 +395,29 @@ impl WorkspaceStore {
     /// that reached a peer but not this disk would later look like a forged history.
     pub fn persist(&mut self) -> io::Result<()> {
         self.engine.blobs_mut().flush()?;
-        let mut fresh: Vec<(String, SaveRecord)> = self
-            .engine
-            .active()
-            .filter(|(id, _)| !self.stored.contains(*id))
-            .map(|(id, record)| (id.clone(), record.clone()))
-            .collect();
+        // Public borrowed reads can hold full records until this write boundary.
+        let mut fresh = Vec::new();
+        for (id, record) in &mut self.engine.records {
+            record.discard_view();
+            if !self.stored.contains(id) {
+                fresh.push((id.clone(), &*record));
+            }
+        }
         // An interruption may leave the end of an author's saves out, never a gap.
         fresh.sort_by(|(_, a), (_, b)| (&a.author, a.seq).cmp(&(&b.author, b.seq)));
         let mut listed = Vec::new();
         for (id, record) in fresh {
-            let dir = if record.tree.is_empty() {
+            let dir = if record.files.is_empty() {
                 String::new()
             } else {
-                let files: Vec<_> = record.tree.iter().map(|(p, e)| (p.as_str(), e)).collect();
+                let files: Vec<_> = record
+                    .files
+                    .iter()
+                    .map(|row| (row.0.as_str(), &row.1))
+                    .collect();
                 write_tree(&self.dirs, &files)?
             };
-            listed.push((id, header_of(&record), dir));
+            listed.push((id, record.header.clone(), dir));
         }
         self.engine.blobs().sync()?;
         self.dirs.sync()?;
@@ -432,7 +448,7 @@ impl WorkspaceStore {
     }
 }
 
-fn with_tree(h: RecordHeader, tree: Tree) -> SaveRecord {
+pub(super) fn with_tree(h: RecordHeader, tree: Tree) -> SaveRecord {
     SaveRecord {
         v: h.v,
         algo: h.algo,

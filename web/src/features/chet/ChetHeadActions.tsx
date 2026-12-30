@@ -2,8 +2,6 @@ import { useTranslation } from "react-i18next";
 import { EditIcon, PlayIcon, PlusIcon, RefreshIcon, StopIcon } from "../../components/Icons";
 import { HeaderStatusMenu } from "../../components/layout/HeaderStatusMenu";
 import type { GroupMenuActionItem } from "../../components/layout/useGroupMenu";
-import { useUnattendedStore } from "../../stores/useUnattendedStore";
-import { classNames } from "../../utils/classNames";
 import { GROUP_STATUS_LABEL_KEYS, type GroupStatus } from "../../utils/groupStatus";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
 import { chetLifecycleHeld, type ChetLifecycle } from "./chetLifecycle";
@@ -12,65 +10,6 @@ import { useChetRestart } from "./useChetRestart";
 import type { ChetConversation } from "./useChetConversation";
 
 type Props = { controller: CodexVoiceSessionController; chet: ChetConversation };
-
-export function ChetUnattendedSwitch() {
-  const { t } = useTranslation("modals");
-  const unattended = useUnattendedStore((state) => state.unattended);
-  const unattendedSaving = useUnattendedStore((state) => state.saving);
-  const unattendedError = useUnattendedStore((state) => state.error);
-  const setUnattended = useUnattendedStore((state) => state.setEnabled);
-  const enabled = Boolean(unattended?.enabled);
-  const disabled = !unattended || unattendedSaving;
-
-  return (
-    <label
-      title={
-        unattendedError
-          ? t("modals:chet.unattendedFailed", { error: unattendedError })
-          : t("modals:chet.unattendedHint")
-      }
-      data-unattended={enabled ? "on" : "off"}
-      className={classNames(
-        // 顶栏专用 26×15 纯黑白迷你无描边滑块，保留原生 checkbox[role=switch] 与触屏伪元素热区。
-        "relative inline-flex h-7 !min-h-0 !min-w-0 shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap rounded-md px-1.5 text-xs font-medium transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-[var(--color-text-secondary)]",
-        disabled && "pointer-events-none opacity-45",
-        unattendedError
-          ? "text-rose-500"
-          : enabled
-            ? "text-[var(--color-text-primary)]"
-            : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]",
-      )}
-    >
-      <input
-        type="checkbox"
-        role="switch"
-        checked={enabled}
-        disabled={disabled}
-        onChange={(event) => void setUnattended(event.target.checked)}
-        aria-label={t("modals:chet.unattended")}
-        className="sr-only"
-      />
-      <span>{t("modals:chet.unattended")}</span>
-      <span
-        aria-hidden="true"
-        data-unattended-track=""
-        className={classNames(
-          "relative inline-flex h-[15px] w-[26px] shrink-0 items-center rounded-full transition-colors duration-150",
-          enabled ? "bg-[var(--color-text-primary)]" : "bg-black/15 dark:bg-white/15",
-        )}
-      >
-        <span
-          className={classNames(
-            "h-[11px] w-[11px] rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none",
-            enabled
-              ? "translate-x-[13px] bg-[var(--color-bg-primary)]"
-              : "translate-x-[2px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] dark:bg-white/75",
-          )}
-        />
-      </span>
-    </label>
-  );
-}
 
 function chetLifecycleToGroupStatus(
   lifecycle: ChetLifecycle,

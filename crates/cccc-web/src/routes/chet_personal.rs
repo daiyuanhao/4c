@@ -28,6 +28,7 @@ use crate::{
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/chet/personal", get(overview))
+        .route("/api/v1/chet/personal/briefings", get(briefings))
         .route("/api/v1/chet/personal/files/{file}", put(save))
         .route("/api/v1/chet/personal/changes/{id}", get(snapshot))
         .route("/api/v1/chet/personal/changes/{id}/restore", post(restore))
@@ -118,6 +119,22 @@ async fn blocking(
         .map_err(map_error)
 }
 
+fn reports(home: &HomeLayout) -> io::Result<(Vec<proactive::Briefing>, Vec<proactive::Briefing>)> {
+    Ok((
+        proactive::about_existing_groups(home, proactive::briefings(home)?)?,
+        proactive::about_existing_groups(home, look_around::reports(home)?)?,
+    ))
+}
+
+// A conversation can read its reports without loading private files or their history.
+async fn briefings(State(state): State<AppState>) -> ApiResult {
+    blocking(&state, |home| {
+        let (briefings, reports) = reports(home)?;
+        Ok(json!({"chet_id":home.chet(),"briefings":briefings,"look_around_reports":reports}))
+    })
+    .await
+}
+
 fn view(home: &HomeLayout, live: &dyn Fn(Uuid) -> bool) -> Result<Value, documents::Error> {
     let files = documents::list(home)?;
     let goals = files
@@ -142,6 +159,7 @@ fn view(home: &HomeLayout, live: &dyn Fn(Uuid) -> bool) -> Result<Value, documen
             })
         })
         .collect::<Vec<_>>();
+    let (briefings, reports) = reports(home)?;
     Ok(json!({
         "first_run":first_run::state(home, &files, live)?.name(),
         "files":files,
@@ -150,11 +168,11 @@ fn view(home: &HomeLayout, live: &dyn Fn(Uuid) -> bool) -> Result<Value, documen
         "receipts":documents::receipts(&history),
         "proactive":proactive::settings(home)?,
         "checked_at":proactive::patrol(home)?.checked_at,
-        "briefings":proactive::about_existing_groups(home, proactive::briefings(home)?)?,
+        "briefings":briefings,
         "look_around":{
             "settings":look_around::settings(home)?,
             "checked_at":look_around::seen(home)?.checked_at,
-            "reports":proactive::about_existing_groups(home, look_around::reports(home)?)?,
+            "reports":reports,
         },
         "upkeep":{
             "settings":upkeep::settings(home)?,

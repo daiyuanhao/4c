@@ -39,7 +39,9 @@ pub use reconcile::reconcile_exited;
 pub(crate) use reconcile::record_process_exit;
 pub(crate) use reconcile::{reap_local_exits, reconcile_observed_exits};
 pub(crate) use workspace::LaunchWorkspace;
-pub(super) use workspace::{caller_scope, displayed_scope, effective_scope, session_prompt};
+pub(super) use workspace::{
+    caller_scope, displayed_scope, effective_scope, launch_prompt, session_prompt,
+};
 
 /// Claude Code refused the Actor's workspace; only the operator can accept its trust prompt.
 pub(crate) const CLAUDE_WORKSPACE_UNTRUSTED: &str = "claude_workspace_untrusted";

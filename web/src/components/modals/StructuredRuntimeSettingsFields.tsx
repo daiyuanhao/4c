@@ -9,6 +9,8 @@ import {
   RuntimeProfilePicker,
   OpenCodeManagedModelHint,
 } from "./RuntimeProfileControls";
+import { RuntimeModelPicker } from "./RuntimeModelPicker";
+import { isModelRuntime } from "./runtimeModelCommand";
 import { SelectCombobox } from "../SelectCombobox";
 import { Button } from "../ui/button";
 import { LcdIcon } from "../Icons";
@@ -175,6 +177,18 @@ export function StructuredRuntimeSettingsFields({
                 </SettingsNotice>
               ) : null}
               <OpenCodeManagedModelHint runtime={form.settings.runtime} structuredRole={role} />
+              {isModelRuntime(form.settings.runtime) ? (
+                <RuntimeModelPicker
+                  runtime={form.settings.runtime}
+                  command={form.settings.command.trim() || form.defaultCommand}
+                  disabled={form.editingDisabled}
+                  onCommandChange={(command) =>
+                    command === form.defaultCommand
+                      ? form.setUseDefaultCommand(true)
+                      : form.setCommand(command)
+                  }
+                />
+              ) : null}
               {setupHintKey && (
                 <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
                   {tActors(setupHintKey)}

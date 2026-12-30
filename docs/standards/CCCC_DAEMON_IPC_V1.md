@@ -842,8 +842,10 @@ settings, session holder and history. `chet_runtime`, `chet_history_*` and
 `actor_profile_copy_voice_analyst_secrets` accept an optional string `chet`
 naming one; without it they mean the first Chet. An unknown ID MUST return
 `chet_not_found` and MUST NOT fall back to the first Chet. For a further Chet
-only `chet_history_list`, `find`, `register`, `receipt`, `result` and
-`not_started` are allowed: Groups, IM chats and voice reach the first Chet only.
+the main session accepts `chet_history_list`, `find`, `register`, `receipt`,
+`result`, `not_started`, `transcript` and `voice_delegation` with user authority.
+The last two operations record speech and requests for that Chet alone. Group
+dispatch and private IM operations keep their existing first-Chet restriction.
 
 A Chet has a main session and may have others that work at the same time.
 Settings, home, memory, linked Groups and attachments belong to the Chet;
@@ -851,9 +853,9 @@ history, resume receipt, holder and status belong to the session, under
 `sessions/<uuid>/` in the Chet's state directory. `chet` then names both:
 `<id>/<uuid>`, or `/<uuid>` for the first Chet. A plain `<id>` and an absent
 `chet` mean the main session. An unknown session MUST return
-`chet_session_not_found` and MUST NOT fall back to the main one. The operation
-list above also applies to every session but the first Chet's main one: Groups,
-IM chats, voice and turns CCCC starts by itself reach main sessions only.
+`chet_session_not_found` and MUST NOT fall back to the main one. Side sessions allow
+only the six history operations through `not_started` listed above. Voice calls,
+IM chats and turns CCCC starts by itself reach main sessions only.
 
 Interactive administrators use `/api/v1/chet/sessions` (`/api/v1/chets/{id}/chet/sessions`
 for further Chets):
@@ -915,6 +917,36 @@ idle session when it next starts; a busy one reports `restart_required` and
 finishes first. A session whose Runtime starts without its own earlier
 transcript gets up to 48 KiB of the newest conversation text with its first
 input; messages that look like they hold a credential are left out.
+
+The user can bring any Chet into a Group as an ordinary Actor with a session of
+its own. Only `by:"user"` may do so; the record of which Chet a member is stays in
+`state/chets/members.json`, keyed by Group, Actor and Actor generation, and never
+in the Group document.
+
+- `chet_member_add { group_id, chet, title, default_scope_key?, memory_when_shared? }`: `chet` is empty for the first Chet.
+  Copies its Runtime settings and private environment to the new Actor, which
+  keeps its own from then on. Its sessions start with the
+  Chet's `SOUL.md`, `GOALS.md` and `MEMORY.md`; in a shared Group only `SOUL.md`,
+  unless `memory_when_shared`. `files` in the result lists each `{ file, state }`:
+  `empty`, `included`, `cut`, `withheld` (it looks like it holds a credential),
+  `too_long` (over 64 KB) or `unreadable` (also when it is not a regular file).
+  The title
+  `chet` is refused with `chet_name_reserved`, also in a later `actor_update`.
+- `chet_members_resume { group_id }`: end the wait of every Chet in the Group.
+- `chet_members_release { chet }`: stop a Chet's members, remove the private
+  variables copied to them and make them ordinary ones, before the Chet is deleted.
+
+`actor_remove` of such a member is refused for agents, a Foreman included.
+
+`actor_list` marks such a member with `chet: { id, name, waiting }`. After 20
+messages in a row that no person wrote, `waiting` is true: new ones stay unread
+in the Group, a local `system.notify` with `context.kind` `chet_member_waiting`
+tells the user, and `message_deliver` from an agent returns `delivery_blocked`.
+A message from this computer's user to any Chet of the Group, or
+`chet_members_resume`, starts all their counts over and delivers what was held. A
+message from a person on another computer does so only for the Chets it addresses.
+A count is kept on the member's own computer; it is not a hop count for the whole
+shared Group.
 
 The storage identity used to match a saved session MUST come from the
 daemon's launch environment. It is checked again on resume. A stale
@@ -1450,17 +1482,21 @@ Result:
 
 #### `unattended_get`
 
-Args: none
+Args: none. Actor-bound reads are refused because this includes private Group IDs.
 
 Result:
 ```ts
-{ unattended: { enabled: boolean; since?: string } }
+{ unattended: { enabled: boolean; since?: string; group_since: Record<string, string> } }
 ```
 
-Unattended mode belongs to this instance's user, not to a Group, and is not
-recorded in any Group ledger. While it is on, Chet also receives each Group
+The first Chet stores the user's private selection with its linked Groups, outside
+the Group ledgers. Each key of `group_since` identifies an enabled linked Group.
+Its value is the host's timestamp for the start of that Group's current period.
+Absence means off. The summary `enabled` means any Group is on and `since` is the
+earliest active start. Eligibility MUST use the individual Group's timestamp.
+In an enabled Group, Chet also receives each
 `chat.message` that a visible member sent to the user with `send` or
-`request_reply` (not IM, not addressed to Chet) at or after `since`, and may
+`request_reply` (not IM, not addressed to Chet) at or after `group_since[group_id]`, and may
 answer a `request_reply` for the user through `reply` with `answer`. Only
 `request_reply` creates a reply obligation; Chet may also reply to an ordinary
 `send`.
@@ -1469,15 +1505,20 @@ answer a `request_reply` for the user through `reply` with `answer`. Only
 
 Args:
 ```ts
-{ by: "user"; enabled: boolean }
+{ by: "user"; enabled: boolean; group_ids?: string[] }
 ```
 
 Result: same as `unattended_get`.
 
 Only the user may call it; a call that carries an Actor or session binding is
-refused with `permission_denied`. Turning the mode on sets `since` to the
-current time when it was off; turning it on again keeps the current `since`.
-Turning it off clears `since`: Chet receives no new copies. A registered copy
+refused with `permission_denied`. The Web sends the affected IDs explicitly,
+including for bulk operations. An empty array, null, or a target outside the
+linked set is invalid. Validate the entire selection before applying any
+changes. Omitting the field applies to all current links for older clients.
+Enabling records the current time only for newly enabled Groups. Disabling or
+unlinking removes the period. New and re-added links start disabled. The
+previous instance-wide setting can only carry over to previously linked Groups.
+A registered copy
 that is no longer eligible at the final check before handoff is recorded as not
 started; a copy that has already passed that check may still be processed and
 get an ordinary reply. New card answers are refused. Messages and answers already written stay in their threads. A copy
@@ -6109,6 +6150,15 @@ Notes:
   is the separate global target. This snapshot confers no authority to
   start a call or send. Reading it MUST NOT launch a process, open a voice
   session or change settings.
+- An interactive administrator can call a further Chet's main session via
+  `/api/v1/chets/{id}/codex_voice/calls`. Use the same prefix for
+  `GET /active`, `POST` on the collection, both WebSockets
+  (`/{generation}/events` and `/{generation}/media`) and
+  `DELETE /{generation}`. The active and start results carry `chet_id`.
+  A named call requires the Codex `bridge` transport and forbids `target`
+  and `application_context`. The selected Chet handles its own delegations.
+  Only the first Chet can read, reserve or acknowledge global voice notifications.
+  A client MUST NOT substitute a default call for a missing or mismatched ID.
 - `POST /api/v1/codex_voice/calls` accepts `transport`: `webrtc` (default, needs
   `offer_sdp`) or `bridge` (MUST NOT carry `offer_sdp`). `call.transport` reports
   it. With `bridge`, the Web process holds the provider's WebRTC connection over
@@ -7750,13 +7800,21 @@ Read events from one Group without delivering messages or creating runtime work.
   until_ts?: string              // inclusive RFC3339 upper bound on event.ts
   before?: string                // exclusive ledger event ID
   after?: string                 // exclusive ledger event ID
-  limit?: number                 // default 50, clamped to 1..200
+  limit?: number                 // default 50, max 200 or 1000 for bounded chat replay below
   with_read_status?: boolean
   with_obligation_status?: boolean
 }
 ```
 
 Result: `{ events: CCCSEventV1[], count: number, has_more: boolean, include_task_replies?: true }`.
+Plain chat replay can request up to 1,000 messages when both `after` and
+`before` are supplied, `kind` is `chat`, and no additional filters or status
+decorations are requested. For limits above 200 the daemon also budgets 2 MiB
+of serialized event data per page before decoration. A single larger event can
+occupy its own page so replay always advances. Clients must follow `has_more`
+and advance `after` to the last returned ID while keeping `before` fixed.
+Older daemons can return 200 or fewer rows even when the requested limit is higher.
+
 `kind` selects event kinds before any other filter: `chat` is `chat.message`,
 `notify` is `system.notify`, `messages` is both of those, and `all` is every
 event kind, including internal ones. `ledger_window` accepts the same values;
@@ -9021,8 +9079,8 @@ record, is `unknown`, never `pending: 0`.
 Callers other than the user are refused. Passing a non-boolean
 `include_chet_breakdown` fails with `invalid_args`; passing
 `include_chet_breakdown: true` with any Actor binding (`_cccc_*_binding`) is
-refused with `permission_denied`. When unattended mode is off, `chet_breakdown`
-is omitted and Chet history is not read. A `chet_breakdown` error (`unknown`)
+refused with `permission_denied`. For each Group outside unattended mode, `chet_breakdown`
+is omitted and Chet history is not read for that Group. A `chet_breakdown` error (`unknown`)
 never degrades the outer Group `state` or `pending` count. The Web port passes
 the Groups the principal may open, requests `include_chet_breakdown` only for
 administrators, folds `dispatched_input_ids` against live in-memory Chet status

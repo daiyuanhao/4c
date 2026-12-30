@@ -1508,6 +1508,18 @@ pub(super) fn append_system_reply_request_cancel(
     .map(Some)
 }
 
+fn chet_waiting_error(actor_id: &str) -> OpError {
+    let mut error = OpError::new(
+        "delivery_blocked",
+        format!("{actor_id} waits for the user before it takes more messages"),
+    );
+    error.details.insert("actor_id".into(), json!(actor_id));
+    error
+        .details
+        .insert("reason".into(), json!("waiting_for_user"));
+    error
+}
+
 fn message_deliver(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let mut group = load(home, request)?;
     let source_event_id = required_arg(request, "source_event_id")?;
@@ -1601,6 +1613,9 @@ fn message_deliver(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 format!("event is not addressed to actor: {actor_id}"),
             ));
         }
+        if by != "user" && super::chet_members::waits(home, &group.group_id, actor) {
+            return Err(chet_waiting_error(actor_id));
+        }
         requested.push(actor.clone());
     }
     let actor_ids = requested
@@ -1635,6 +1650,17 @@ fn message_deliver(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let targets = actor_delivery::reserve_explicit_deliveries(&group, &source, &delivery_claims)?;
+    // Agent-triggered explicit delivery counts toward a Chet's non-human allowance
+    // before writing durable claims so Mail + deliver cannot bypass the cap.
+    if by != "user" {
+        for actor in &requested {
+            if super::chet_members::hear(home, &group, actor, &source)
+                != cccc_core::chet_members::Heard::Deliver
+            {
+                return Err(chet_waiting_error(&actor.id));
+            }
+        }
+    }
     let (claimed, states) = crate::ops::runtime_delivery::claim_deliveries(
         home,
         &group,

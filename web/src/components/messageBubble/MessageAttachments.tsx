@@ -179,11 +179,15 @@ export function MessageAttachments({
   }
 
   return (
-    <div className="mt-3" data-message-attachments>
+    <div
+      className={classNames("mt-3", isUserMessage && "flex flex-col items-end")}
+      data-message-attachments
+    >
       {imageAttachments.length > 0 && (
         <div
           className={classNames(
-            "items-start gap-2",
+            isUserMessage ? "items-end" : "items-start",
+            "gap-2",
             useImageGrid
               ? "grid w-full max-w-[20.5rem] grid-cols-2 sm:max-w-[22.5rem]"
               : "flex max-w-[min(100%,30rem,82vw)] flex-col gap-3",
@@ -202,7 +206,9 @@ export function MessageAttachments({
                 key={`img:${attachmentKeyPrefix}:${index}`}
                 className={classNames(
                   "flex flex-col",
-                  useImageGrid ? "min-w-0 w-full" : "max-w-full",
+                  useImageGrid
+                    ? "min-w-0 w-full"
+                    : classNames("max-w-full", isUserMessage && "items-end"),
                 )}
               >
                 <ImagePreview
@@ -224,8 +230,8 @@ export function MessageAttachments({
       {videoAttachments.length > 0 && (
         <div
           className={classNames(
-            "flex max-w-full flex-col items-start gap-3",
-            !isUserMessage && "w-[min(30rem,82vw)]",
+            "flex max-w-full flex-col gap-3",
+            isUserMessage ? "items-end" : "items-start w-[min(30rem,82vw)]",
             imageAttachments.length > 0 && "mt-3",
           )}
         >
@@ -269,6 +275,7 @@ export function MessageAttachments({
         <div
           className={classNames(
             "flex max-w-full flex-wrap items-start gap-2",
+            isUserMessage && "justify-end",
             (imageAttachments.length > 0 ||
               videoAttachments.length > 0 ||
               audioAttachments.length > 0) &&

@@ -52,7 +52,7 @@ describe("ChetLiveTurnBlock", () => {
     host.remove();
   });
 
-  it("renders thinking, tool steps, plan entries, and streaming text, and expands full thinking on click", async () => {
+  it("renders tool steps, plan entries, and streaming text while hiding streaming thinking content", async () => {
     const live: ChetLiveTurn = {
       turn_id: "turn-1",
       input_ids: ["req-1"],
@@ -96,22 +96,15 @@ describe("ChetLiveTurnBlock", () => {
     });
 
     expect(host.querySelector('[data-chet-live-turn="turn-1"]')).not.toBeNull();
-    expect(host.querySelector('[data-work-step-kind="thinking"]')).not.toBeNull();
+    expect(host.querySelector('[data-work-step-kind="thinking"]')).toBeNull();
+    expect(host.textContent).not.toContain(
+      "Compare Chet lifecycle with group headless output before replying.",
+    );
     expect(host.querySelector("[data-chet-live-plan]")?.textContent).toContain(
       "Summarize findings",
     );
     expect(host.querySelector("[data-chet-live-text]")?.textContent).toContain(
       "Here is the live answer.",
-    );
-
-    const thinkingBtn = host.querySelector<HTMLButtonElement>(
-      '[data-work-step-kind="thinking"] button',
-    )!;
-    expect(thinkingBtn).not.toBeNull();
-    await act(async () => thinkingBtn.click());
-    expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
-    expect(host.textContent).toContain(
-      "Compare Chet lifecycle with group headless output before replying.",
     );
   });
 

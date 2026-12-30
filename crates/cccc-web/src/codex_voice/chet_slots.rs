@@ -1,9 +1,11 @@
 //! How many sessions of one Chet run at the same time, and putting them to sleep.
 //! A sleeping session keeps its conversation; its next message starts it again.
+use super::analyst_settings::ModelRejected;
 use super::chet_lifecycle::ChetAdmissionGate;
 use super::*;
 use crate::api::ApiError;
 use anyhow::Result;
+use cccc_daemon::experimental_codex_voice::LiveSwitch;
 
 /// Besides the main session, which always has its own place.
 const MAX_AWAKE: usize = 3;
@@ -155,7 +157,10 @@ impl CodexVoiceSessions {
             tokio::spawn(async move {
                 if !restarted
                     && sessions.chet_needs_restart()
-                    && sessions.follow_saved_model(&home).await
+                    && matches!(
+                        sessions.follow_saved_model(&home).await,
+                        LiveSwitch::Applied { .. }
+                    )
                 {
                     return;
                 }
@@ -165,6 +170,24 @@ impl CodexVoiceSessions {
                     tracing::warn!(%error, "a Chet session could not go to sleep");
                 }
             });
+        }
+    }
+
+    /// Use the model just saved for the session `home` is scoped to: at once if its
+    /// Runtime can, otherwise from its next message. `false` means that it is working and
+    /// `discard_current_work` was not given; the model is not in use then.
+    pub(crate) async fn use_session_model(
+        &self,
+        home: &HomeLayout,
+        discard_current_work: bool,
+    ) -> Result<bool> {
+        if !self.chet_needs_restart() {
+            return Ok(true);
+        }
+        match self.follow_saved_model(home).await {
+            LiveSwitch::Applied { .. } => Ok(true),
+            LiveSwitch::Rejected { message } => Err(ModelRejected(message).into()),
+            LiveSwitch::NeedsRestart { .. } => self.sleep_chet(home, discard_current_work).await,
         }
     }
 

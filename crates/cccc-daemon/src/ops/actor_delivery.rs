@@ -905,9 +905,37 @@ fn dispatch_with_origin(
                 }
             }
         })
-        .cloned()
         .collect::<Vec<_>>();
+    let targets = resume_for_person(home, group, event, targets);
     dispatch_to_inner(home, group, event, &targets, false, None, source)
+}
+
+/// Only a new message, never a replay, can resume a waiting Chet.
+fn resume_for_person<'a>(
+    home: &HomeLayout,
+    group: &'a GroupDoc,
+    event: &Event,
+    targets: Vec<&'a Actor>,
+) -> Vec<Actor> {
+    use cccc_core::chet_members as members;
+    if members::from_a_person(event)
+        && targets
+            .iter()
+            .any(|actor| members::find(home, &group.group_id, actor).is_ok_and(|m| m.is_some()))
+    {
+        let written_to = targets.iter().map(|a| a.id.as_str()).collect::<Vec<_>>();
+        let only = (event.by != "user").then_some(written_to.as_slice());
+        match members::resume(home, &group.group_id, only) {
+            // The new message joins what stayed unread, so it does not overtake it.
+            Ok(waited) => {
+                for actor in group.actors.iter().filter(|a| waited.contains(&a.id)) {
+                    gaps::record(group, actor, None);
+                }
+            }
+            Err(error) => tracing::warn!(%error, "the waiting Chets could not go on"),
+        }
+    }
+    targets.into_iter().cloned().collect()
 }
 
 /// Whether work reaches this Actor by push rather than by its own pull. What
@@ -1242,6 +1270,15 @@ fn dispatch_to_inner_outcome(
         } else {
             None
         };
+        // Check before taking a durable claim. The same source can return
+        // through unread recovery or a gap after a transient delivery failure.
+        if !matches!(source, DispatchSource::Directed)
+            && super::chet_members::hear(home, group, actor, event)
+                != cccc_core::chet_members::Heard::Deliver
+        {
+            held = true;
+            continue;
+        }
         if claimed && !preclaimed {
             use crate::ops::runtime_delivery::{ClaimResult, claim_new_source, claim_pending};
             let result = if matches!(source, DispatchSource::New(_)) {
@@ -1358,7 +1395,10 @@ pub fn dispatch_unread(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> u
         set_refill(&group.group_id, actor_id, false);
         return 0;
     };
-    if !actor.enabled || held_for_switch(group, actor) {
+    if !actor.enabled
+        || held_for_switch(group, actor)
+        || super::chet_members::waits(home, &group.group_id, actor)
+    {
         set_refill(&group.group_id, actor_id, false);
         return 0;
     }

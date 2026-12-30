@@ -153,6 +153,7 @@ mod tests {
         group_id: String,
         event_id: String,
         input_id: Uuid,
+        input: GroupInput,
     }
 
     impl Fixture {
@@ -181,6 +182,8 @@ mod tests {
             )
             .expect("actor.add");
             if copy {
+                cccc_core::chet_linked_groups::set(&home, std::slice::from_ref(&group.group_id))
+                    .expect("link");
                 let on = call(
                     &home,
                     "unattended_update",
@@ -222,6 +225,7 @@ mod tests {
                 group_id: group.group_id,
                 event_id,
                 input_id,
+                input,
             }
         }
 
@@ -315,6 +319,31 @@ mod tests {
         assert_eq!(
             notices[0].data["title"],
             "Your request to Chet was not sent"
+        );
+    }
+
+    #[test]
+    fn unlinking_revokes_registered_copies_even_after_a_new_period_starts() {
+        let f = Fixture::with(true);
+        let check = || {
+            call(
+                &f.home,
+                "chet_history_group_input",
+                json!({"by":"user","input":f.input}),
+            )
+        };
+        assert!(check().ok);
+        cccc_core::chet_linked_groups::set(&f.home, &[]).expect("unlink");
+        assert_eq!(
+            check().error.expect("cancel queued copy").code,
+            "chet_source_unavailable"
+        );
+        cccc_core::chet_linked_groups::set(&f.home, std::slice::from_ref(&f.group_id))
+            .expect("relink");
+        cccc_core::chet_linked_groups::set_unattended(&f.home, true, None).expect("new period");
+        assert_eq!(
+            check().error.expect("old copy stays revoked").code,
+            "chet_source_unavailable"
         );
     }
 

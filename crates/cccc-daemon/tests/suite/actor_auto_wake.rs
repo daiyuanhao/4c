@@ -556,7 +556,30 @@ async fn mail_result_names_recipients_that_cannot_act_on_it_yet() {
 
 #[tokio::test]
 async fn direct_user_send_wakes_only_the_stopped_member_and_a_retry_does_not_wake_twice() {
+    check_direct_wake(false).await;
+}
+
+#[tokio::test]
+async fn a_shared_group_send_prepares_the_workspace_and_wakes_only_the_addressed_member() {
+    check_direct_wake(true).await;
+}
+
+async fn check_direct_wake(shared: bool) {
     let _guard = crate::DAEMON_TEST_LOCK.lock().await;
+    if shared {
+        // The integrated daemon installs a folder host even when a particular
+        // Group has no synced folder. Its launch check must run on that daemon.
+        cccc_daemon::shared_workspace::register(|home, request| {
+            Box::pin(async move {
+                if request["action"] == "launch" {
+                    let runtime = tokio::runtime::Handle::current().id();
+                    std::fs::write(home.root().join("workspace-launch"), runtime.to_string())
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(json!({"managed":false}))
+            })
+        });
+    }
     let (temp, daemon, client, group_id) = setup("direct-send-wake", false).await;
     add_sender(&client, &group_id).await;
     call(
@@ -566,6 +589,14 @@ async fn direct_user_send_wakes_only_the_stopped_member_and_a_retry_does_not_wak
     )
     .await;
     stop_peer(&client, &group_id).await;
+    if shared {
+        call(
+            &client,
+            "shared_group_share",
+            json!({"group_id":group_id,"by":"user","name":"Test member"}),
+        )
+        .await;
+    }
     let args = json!({
         "group_id":group_id,"by":"user","to":["peer1"],"message_mode":"send",
         "text":"resume this conversation","client_id":"direct-wake-1"
@@ -574,6 +605,14 @@ async fn direct_user_send_wakes_only_the_stopped_member_and_a_retry_does_not_wak
     let source = sent.result["event"]["id"].as_str().expect("event id");
     let path = group_ledger_path(&temp, &group_id);
     wait_for_accepted_delivery(&path, source).await;
+    if shared {
+        assert!(sent.result["event"]["data"]["sg"]["seq"].is_number());
+        assert_eq!(
+            std::fs::read_to_string(daemon.home.root().join("workspace-launch"))
+                .expect("workspace checked on automatic start"),
+            tokio::runtime::Handle::current().id().to_string()
+        );
+    }
     let state = call(
         &client,
         "actor_list",

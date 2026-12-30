@@ -6,7 +6,7 @@ import { useModalA11y } from "../../hooks/useModalA11y";
 import { CodexVoiceAnalystSettingsFields } from "../codexVoice/CodexVoiceAnalystSettings";
 import type { useCodexVoiceAnalystSettings } from "../codexVoice/useCodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
-import { ChetDeleteSettings, ChetIdentitySettings } from "./ChetIdentitySettings";
+import { ChetIdentitySettings } from "./ChetIdentitySettings";
 import { useChetName, useChetScope } from "./chetScope";
 import type { ChetStatus } from "../../services/api/chet";
 
@@ -24,7 +24,6 @@ export function ChetEditDialog({
   status,
   onActiveChange,
   onClose,
-  onDeleted,
 }: {
   isOpen: boolean;
   isDark: boolean;
@@ -34,8 +33,6 @@ export function ChetEditDialog({
   /** Lets the shared form read the saved settings while the dialog is open. */
   onActiveChange: (active: boolean) => void;
   onClose: () => void;
-  /** The user removed this Chet; its panel closes too. */
-  onDeleted: () => void;
 }) {
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -50,7 +47,6 @@ export function ChetEditDialog({
       controller={controller}
       status={status}
       onClose={onClose}
-      onDeleted={onDeleted}
     />
   );
 }
@@ -61,14 +57,12 @@ function ChetEditPanel({
   controller,
   status,
   onClose,
-  onDeleted,
 }: {
   isDark: boolean;
   form: Form;
   controller: CodexVoiceSessionController;
   status: ChetStatus | null;
   onClose: () => void;
-  onDeleted: () => void;
 }) {
   const { t } = useTranslation("modals");
   const further = useChetScope();
@@ -87,7 +81,7 @@ function ChetEditPanel({
     form.discard();
     onClose();
   };
-  const { modalRef } = useModalA11y(true, close);
+  const { modalRef } = useModalA11y(true, close, { preserveTerminalKeys: true });
   return (
     <BodyPortal>
       <ModalFrame
@@ -122,11 +116,7 @@ function ChetEditPanel({
             controller={controller}
             onProfileEditingChange={setProfileEditing}
             onSaved={onClose}
-          >
-            {further ? (
-              <ChetDeleteSettings chet={further} onBusyChange={setManaging} onDeleted={onDeleted} />
-            ) : null}
-          </CodexVoiceAnalystSettingsFields>
+          />
         </div>
       </ModalFrame>
     </BodyPortal>

@@ -334,9 +334,13 @@ independent of these brief progress previews. The same rules apply to every mana
 When **Messages** reconnects, new messages can appear while 4C fills gaps from
 the last confirmed position. A failed read retries automatically. Each pass stops
 at a fixed ledger position, so ongoing traffic does not delay the first update.
-You can keep reading older pages during recovery. Once you return to the bottom,
-4C can release older rows from memory even in paused or offline groups. Scroll
-up to load them again.
+You can keep reading older pages during recovery. Switching away and back
+preserves your place in the loaded history. Scrolling up continues from that
+page unless the host reports a gap. If the saved position expires, you can
+still page back through missing messages even when the latest ones have
+already arrived live. Repeated delivery receipts leave unchanged
+rows in place. Once you return to the bottom, 4C can release older rows from
+memory even in paused or offline groups. Scroll up to load them again.
 
 In **Messages**, a follow-up can join a turn that's already running. Its waiting
 indicator leaves the current tool steps visible. A progress note in chat also
@@ -889,6 +893,12 @@ to the original message.
 A reply, question or briefing starts a new section. Send results, blockers
 and questions normally so Chet can act on them right away.
 
+In **Look around** and **Report** messages, consecutive tasks from the same
+Group share a Group link. Tasks with the same status appear together, with
+separate headings for reminders about different members. Select the Group
+name to open it. Each report includes up to five task titles and shows the
+total if more tasks matched.
+
 When you quote a long message, the conversation shows a short preview.
 Chet receives up to 16 KiB of the original text as reference material.
 It can see details beyond the preview, including the end of most messages.
@@ -948,9 +958,40 @@ and a runtime. It has its own folder in `~/.cccc/chets/` and starts when you fir
 Open **⋯** beside a Chet you added to edit it or choose **Delete**. Check the name and
 folder before confirming. Deletion stops that Chet, removes its uploaded attachments and
 private settings, and unlinks its Groups. The folder and conversation records stay on the
-host. You can also delete it from its settings. The default Chet cannot be deleted.
+host. The default Chet cannot be deleted.
+
+In **Edit**, choose **Custom** to select a runtime and, for Codex, Claude Code or
+Antigravity, a model. Each runtime keeps its own command and model while you edit.
+If Claude Code asks to confirm the folder or permissions, the previous session is
+restored. Review Claude’s prompt in the dialog. If you approve, choose **Save & restart**
+again. Closing the dialog leaves the previous settings in place.
+
+When a Chet uses Codex, Claude Code or Antigravity, each added session can use its own model.
+Choose it beside **Send**. Sessions you have not changed follow the Chet's model.
 
 For now, voice, Unattended, `@chet` in Groups and private IM chats reach the first Chet only.
+
+#### Chets in a Group
+
+To let Chets talk to each other, choose **Add agent** in a Group, then **Chet**. Pick one and give it
+a name for this Group; `Chet` alone is taken, since `@chet` means your own Chet. It becomes an
+ordinary member that others can `@`. In a shared Group your colleague adds theirs on their computer.
+
+Each member works in a session of its own, in the Group's folder or another one you choose. It reads
+the same `SOUL.md`, `GOALS.md` and `MEMORY.md` as the Chet itself when a session starts, but does not
+change them and has not seen your private chats. In a shared Group, colleagues can talk to it, so goals
+and memory stay out unless you turn on **Bring goals and memory** when adding it. When you share a Group, the Chets already in it start new
+sessions without them. A file that seems to
+hold a secret or is over 64 KB is left out; of a longer one, the first 8,000 characters come along.
+Runtime settings and private environment variables are copied when it joins and then change separately.
+Only you can remove it from the Group.
+
+After 20 messages in a row without a person, a Chet stops and waits for you.
+This includes unread messages delivered after a restart. Retrying the same
+message counts only once. New messages stay in the Group.
+Choose **Continue** above the message box, or write to one of the Chets, and all of yours go on. A colleague's
+message lets only the Chet they write to go on. Deleting a Chet stops its members and
+removes the variables copied to them; they stay in the Group as ordinary ones.
 
 #### Sessions Chet opens for you
 
@@ -988,7 +1029,7 @@ available only while that terminal is shown in **Activity**, connected, and open
 **Edit** show only their icons, with their names in the tips.
 
 At the top of the panel, **Show activity** sits beside Chet's name. It becomes **Hide activity**
-when the **Activity** pane is open, and it stays in place either way. The **Unattended** switch and
+when the **Activity** pane is open, and it stays in place either way. The **Unattended** menu and
 the key that minimizes Chet are on the right.
 
 In a narrower window and on phones there is no bottom bar. Chet's name with a pencil opens its
@@ -1024,8 +1065,8 @@ holds only **Retry stop** and **Edit**. While Chet is stopping, it holds only th
 #### Messages from Groups
 
 A Group member can address Chet with `@chet` as the only recipient, using **Send** or
-**Send + Reply**; Mail is not available for Chet. In the Web UI, a CCCC administrator can choose
-`@chet` in a Group's recipient row. If a member's ID or title is `chet`, `@chet` is ambiguous and
+**Send + Reply**; Mail is not available for Chet. In the Web UI, a CCCC administrator types
+`@chet` in the message. If a member's ID or title is `chet`, `@chet` is ambiguous and
 the send is refused. Chet's messages in a Group are labelled **Chet**, and a reply to an ordinary
 Chet message without other recipients goes back to Chet; replies to Chet's card answers are
 described under Unattended mode. Chet writes to a Group directly; it does not forward
@@ -1097,11 +1138,17 @@ connection state.
 
 #### Unattended mode
 
-The **Unattended** switch in Chet's title bar is for times you are away. It applies to every Group on
-this CCCC instance and is off by default; while it is on, Chet's entry below the Group list says
-**Unattended on**. Only a CCCC administrator can turn it on or off.
+Open **Unattended** in the first Chet's title bar to choose which linked Groups Chet
+may handle for you. **2/3** means two of three linked Groups are enabled. Switch
+individual Groups on or off, or choose **Enable all** or **Disable all** for the
+listed Groups. Only an administrator can change these settings.
 
-While it is on, each new message a member of a Group on this instance sends to you with **Send**
+New links start off. Unlinking a Group turns its switch off, even if you link it
+again later. Other Groups keep their own start times. If the old instance-wide
+switch was on when you upgraded, only Groups already linked to this Chet inherit
+that setting. Messages addressed directly to Chet still work independently.
+
+In an enabled Group, each new message a member sends to you with **Send**
 or **Send + Reply** still reaches you, with your usual notifications, and a copy also goes to
 Chet. Messages from other instances and IM are not copied. Chet can reply to the member, answer
 question cards for you, or point out a better approach or a risk; it is instructed to leave to you
@@ -1113,7 +1160,7 @@ A card Chet answered reads **Chet chose A for you** (or **Chet answered for you*
 message is labelled as an answer on your behalf. A card counts as answered once Chet answers it,
 everywhere you see your pending replies. To correct Chet, reply to its answer: by default the reply
 goes to the member who asked. By default, a member's reply to Chet's answer comes to you, and to
-Chet while the switch is on.
+Chet while that Group's switch is on.
 
 Each copy also appears in Chet's conversation, marked as a message to you that was copied; when a
 reply from Chet is recorded in the Group, a link to it is shown there. What Chet writes in its
@@ -1121,7 +1168,7 @@ conversation stays there; only the messages it sends to the Group appear in the 
 switch is on, Chet's entry below the Group list also asks for attention when CCCC finds that
 Chet's Runtime is not ready, for example not installed or waiting for setup.
 
-Turning the switch off stops new copies. Just before each copy is handed to Chet, CCCC checks
+Turning a Group off stops new copies from that Group. Just before each copy is handed to Chet, CCCC checks
 again: a copy that waits there is not handed over, and its entry in Chet's history says it did not start. A copy
 that has already passed that check, because it is being handed over or Chet's Runtime has taken it,
 can still reach Chet, which may then send an ordinary reply to the member, although it can no
@@ -1909,8 +1956,10 @@ including on another computer. Remove the last mention to keep just the quote.
 Select the receipt beside the time on a message you sent to see which
 member devices received it and which have yet to confirm. On messages without
 a visible header, the receipt sits below the text. **Awaiting receipt** means
-a device has yet to confirm delivery. Read status, replies and decisions are
-tracked separately. An agent added later can look up earlier
+a device has yet to confirm delivery. While the Group is visible, 4C checks
+for receipts more often just after you send a message. Even after every device
+confirms, a busy agent may still show **Queued** until its current turn ends.
+Read status, replies and decisions are tracked separately. An agent added later can look up earlier
 messages from the current share without receiving them all as new tasks.
 
 Open an attachment to preview it, or select **Download** to save a copy.
@@ -1938,8 +1987,10 @@ ordinary recipient does not silently remove it; resolve the unavailable target b
 message. A reply to a former Group member keeps that member as an unavailable recipient rather than
 silently choosing someone else.
 
-In a stopped member's conversation, **Wake and send** sends the message and
-starts that member. Enter does the same. Opening the conversation or writing
+In a stopped member's conversation, choose **Wake and send** or press Enter.
+This starts the member and delivers your message once. In a shared Group,
+4C also prepares the member's workspace before launch. A device receipt can
+arrive while the member is still starting. Opening the conversation or writing
 a draft leaves the member stopped. If the member requires a manual start,
 follow the prompt in the message box first.
 
@@ -2088,6 +2139,14 @@ thread. The other Group receives only your new message and any new attachments.
 If the agent who wrote a message has left the Group, choose **Reply** and select a
 current agent as the recipient. A display name matching the former agent's ID
 does not redirect the reply.
+
+When the Foreman shares a display name with another member, look for the
+role beside the name in the member tabs and recipient list. The same label
+appears on messages. Choosing either member still targets that member’s own ID.
+
+If a running agent reports `ECONNREFUSED`, the message banner and member list
+suggest checking the service address and proxy. A pending request alone does
+not trigger this warning.
 
 ## Project Context
 
