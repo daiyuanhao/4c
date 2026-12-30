@@ -316,20 +316,23 @@ describe("ChetSessionRuntimeDialog", () => {
       });
     const onClose = vi.fn();
 
-    await act(async () =>
-      root.render(
-        <ChetSessionRuntimeDialog
-          isOpen
-          isDark={false}
-          chetName="nn"
-          chetDefaultRuntime="claude"
-          session={session}
-          profiles={profiles}
-          onSubmit={onSubmit}
-          onClose={onClose}
-        />,
-      ),
-    );
+    // 每次都是新对象，和会话列表定时刷新后一样。
+    const render = () =>
+      act(async () =>
+        root.render(
+          <ChetSessionRuntimeDialog
+            isOpen
+            isDark={false}
+            chetName="nn"
+            chetDefaultRuntime="claude"
+            session={{ ...session }}
+            profiles={profiles}
+            onSubmit={onSubmit}
+            onClose={onClose}
+          />,
+        ),
+      );
+    await render();
 
     // 切到「使用配置」并点击保存：首次遇到 409 busy，展开内联确认按钮。
     await act(async () => {
@@ -337,6 +340,7 @@ describe("ChetSessionRuntimeDialog", () => {
         .querySelector<HTMLButtonElement>('[data-chet-session-runtime-mode="profile"]')!
         .click();
     });
+    await render();
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>("[data-chet-session-runtime-save]")!.click();
     });
@@ -346,6 +350,7 @@ describe("ChetSessionRuntimeDialog", () => {
       { profile_id: "prof-codex", profile_scope: "global", profile_owner: "" },
       false,
     );
+    await render();
     expect(document.body.querySelector("[data-chet-session-runtime-busy]")).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
 

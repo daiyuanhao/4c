@@ -472,12 +472,16 @@ export function ChetWorkspace({
   const composerCommand =
     sideSession && isModelRuntime(composerRuntime)
       ? chetSessionCommand(composerRuntime, chetCommand, sideSession.model)
-      : configured?.command;
+      : sideSessionOverridesRuntime
+        ? null
+        : configured?.command;
   const composerModelControl = composerRuntime ? (
     <ComposerModelQuickSwitch
       key={JSON.stringify([further?.id, chetSessions.activeSessionId, composerRuntime])}
       runtime={composerRuntime}
-      runtimeMode={configured?.runtime_mode}
+      runtimeMode={
+        sideSessionOverridesRuntime ? voiceRuntimeMode(composerRuntime) : configured?.runtime_mode
+      }
       command={commandIsCurrent ? composerCommand : null}
       effectiveModel={activeSessionStatus?.effective_model ?? null}
       effectiveEffort={activeSessionStatus?.effective_effort ?? null}

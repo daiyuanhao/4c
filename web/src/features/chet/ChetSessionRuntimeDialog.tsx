@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "../../components/ActorAvatar";
 import { MODE_CHOICE_GROUP_CLASS, modeChoiceProps } from "../../components/modals/modeChoice";
@@ -162,8 +162,15 @@ export function ChetSessionRuntimeDialog({
   const [busyConfirmPending, setBusyConfirmPending] = useState(false);
   const [error, setError] = useState("");
 
+  // 会话列表会定时刷新、Profile 会稍后到达：用户动过之后，不再用它们重置弹窗。
+  const touched = useRef(false);
+  const sessionId = session?.id;
   useEffect(() => {
-    if (!isOpen || !session) return;
+    touched.current = false;
+  }, [isOpen, sessionId]);
+
+  useEffect(() => {
+    if (!isOpen || !session || touched.current) return;
     setSaving(false);
     setBusyConfirmPending(false);
     setError("");
@@ -275,6 +282,7 @@ export function ChetSessionRuntimeDialog({
 
   const handleSave = async (discardCurrentWork = false) => {
     if (!session || !canSubmit) return;
+    touched.current = true;
     if (unchanged && !discardCurrentWork) {
       onClose();
       return;
@@ -347,6 +355,7 @@ export function ChetSessionRuntimeDialog({
                   className={choice.className}
                   disabled={saving}
                   onClick={() => {
+                    touched.current = true;
                     setMode(option.id);
                     setBusyConfirmPending(false);
                     setError("");
@@ -388,6 +397,7 @@ export function ChetSessionRuntimeDialog({
                 disabled={saving}
                 searchable
                 onChange={(next) => {
+                  touched.current = true;
                   setSelectedRuntime(next);
                   setBusyConfirmPending(false);
                   setError("");
@@ -405,6 +415,7 @@ export function ChetSessionRuntimeDialog({
                 disabled={saving}
                 searchable
                 onChange={(next) => {
+                  touched.current = true;
                   setSelectedProfileKey(next);
                   setBusyConfirmPending(false);
                   setError("");
