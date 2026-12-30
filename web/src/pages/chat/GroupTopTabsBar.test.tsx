@@ -70,7 +70,7 @@ describe("GroupTopTabsBar", () => {
     return props;
   }
 
-  it("distinguishes a foreman named like another actor's ID without changing the selection", async () => {
+  it("shows each member's own title without appending a foreman suffix and keeps selection by ID", async () => {
     const props = await renderBar({
       actors: [
         { ...baseActors[0], id: "lead", title: "dev", role: "foreman" },
@@ -79,7 +79,8 @@ describe("GroupTopTabsBar", () => {
     });
     const tab = (id: string) =>
       host.querySelector<HTMLButtonElement>(`[data-group-tab-member="${id}"]`)!;
-    expect(tab("lead").textContent).toContain("dev · foreman");
+    expect(tab("lead").textContent).toContain("dev");
+    expect(tab("lead").textContent).not.toContain("foreman");
     expect(tab("dev").textContent).not.toContain("foreman");
     await act(async () => tab("lead").click());
     expect(props.onSelectActor).toHaveBeenLastCalledWith("lead");

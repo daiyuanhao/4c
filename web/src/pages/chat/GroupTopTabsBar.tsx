@@ -1,6 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
 import { Hourglass, Mail } from "lucide-react";
 
 import { ActorAvatar } from "../../components/ActorAvatar";
@@ -595,10 +594,9 @@ export function GroupTopTabsBar({
   const tablistRef = useRef<HTMLDivElement | null>(null);
   const skipScrollIntoViewRef = useRef<string | null>(null);
 
-  const memberNames = useActorDisplayNameMap(actors);
   const items = useMemo(
-    () => buildRuntimeDockItems({ actors, liveWorkCards, names: memberNames }),
-    [actors, liveWorkCards, memberNames],
+    () => buildRuntimeDockItems({ actors, liveWorkCards }),
+    [actors, liveWorkCards],
   );
   // 保持向侧栏成员状态线同步实时工作阶段。
   usePublishLiveWorkPhases(groupId, items);

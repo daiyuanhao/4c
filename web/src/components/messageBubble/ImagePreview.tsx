@@ -12,15 +12,6 @@ import { routeFetch } from "../../services/lan/lanRoute";
 import { useRouteResource } from "../../services/lan/routeResource";
 
 const IMAGE_LOAD_ERROR_CACHE = new Set<string>();
-// The transparency grid is drawn in the panel tones, and the picture shows as it is:
-// no shadow and no contrast lift.
-const IMAGE_CANVAS_STYLE = {
-  backgroundColor: "var(--lcd-panel)",
-  backgroundImage:
-    "linear-gradient(45deg, var(--lcd-panel-2) 25%, transparent 25%, transparent 75%, var(--lcd-panel-2) 75%), linear-gradient(45deg, var(--lcd-panel-2) 25%, transparent 25%, transparent 75%, var(--lcd-panel-2) 75%)",
-  backgroundPosition: "0 0, 8px 8px",
-  backgroundSize: "16px 16px",
-} as const;
 
 export function ImagePreview({
   resource,
@@ -194,7 +185,8 @@ export function ImagePreview({
       title={t("openImagePreview", { name: alt })}
       disabled={isResolvingSvg}
       style={{
-        height: previewHeight,
+        height: isHero && !isResolvingSvg ? undefined : previewHeight,
+        maxHeight: isHero && !isResolvingSvg ? previewHeight : undefined,
         // Inline, because the touch rules set their own minimum width on every button.
         minWidth: isHero ? 96 : undefined,
       }}
@@ -222,17 +214,19 @@ export function ImagePreview({
               ? "h-full w-full rounded object-cover"
               : isSvg
                 ? classNames("h-full rounded-lg object-contain", isGridLayout && "w-full")
-                : // 位图直接贴合无垫框圆角容器，保持固定高度且不出现多余灰边。
+                : // 位图直接贴合无垫框圆角容器，单图按原比例自适应高度（上限 224px），避免宽扁图上下出现空白黑边。
                   isGridLayout
                   ? "h-full w-full object-cover"
-                  : "h-full w-auto max-w-full object-contain",
+                  : "h-auto w-auto max-w-full object-contain",
           )}
           style={
             isSvg
               ? undefined
               : isThumb
-                ? IMAGE_CANVAS_STYLE
-                : { ...IMAGE_CANVAS_STYLE, maxHeight: previewHeight }
+                ? undefined
+                : isGridLayout
+                  ? undefined
+                  : { maxHeight: previewHeight }
           }
           loading={isSvg || isThumb ? "lazy" : "eager"}
           decoding="async"

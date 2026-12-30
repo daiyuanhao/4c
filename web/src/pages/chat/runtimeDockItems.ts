@@ -21,7 +21,6 @@ function getRuntimeDockRunner(actor: Actor): RuntimeDockRunner {
 
 export function buildRuntimeDockItems(args: {
   actors: Actor[];
-  names: ReadonlyMap<string, string>;
   liveWorkCards: LiveWorkCard[];
 }): RuntimeDockItem[] {
   const liveWorkCardByActorId = new Map<string, LiveWorkCard>();
@@ -38,7 +37,7 @@ export function buildRuntimeDockItems(args: {
     items.push({
       actor,
       actorId,
-      actorLabel: args.names.get(actorId) || actorId,
+      actorLabel: String(actor.title || actorId).trim() || actorId,
       runtime: String(actor.runtime || "custom").trim() || "custom",
       runner: getRuntimeDockRunner(actor),
       unreadCount: Math.max(0, Number(actor.unread_count || 0)),

@@ -240,6 +240,10 @@
 
 /* 用户消息附件与文字气泡脱耦后，独立靠右陈列，去掉多余顶部留白与嵌套边框。 */
 :root[data-ui-style="preview"] .lcd-row[data-lcd-user] .lcd-row-detached-attachments {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: fit-content;
   max-width: 100%;
 }
 
