@@ -7,9 +7,9 @@ enum CompanionPage: Hashable {
     case inbox
 }
 
-/// iPhone 底部的页面切换胶囊：工作台、Chet 与待处理。长按「工作台」打开工作台菜单。
+/// iPhone 底部的页面切换胶囊：工作组、Chet 与待处理。长按「工作组」打开工作组菜单。
 ///
-/// 有多台主机时，「工作台」直接写当前主机的名字：再点一次，胶囊向上展开成主机列表；左右滑动换到相邻主机。
+/// 有多台主机时，「工作组」直接写当前主机的名字：再点一次，胶囊向上展开成主机列表；左右滑动换到相邻主机。
 struct PageCapsule<WorkspaceMenu: View>: View {
     @Binding var page: CompanionPage
     @Binding var isExpanded: Bool
@@ -25,7 +25,7 @@ struct PageCapsule<WorkspaceMenu: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var hosts: [HostRecord] {
-        store.hosts.filter(\.supportsWebWorkspace)
+        store.hosts.filter(\.supportsNativeWorkspace)
     }
 
     private var activeHost: HostRecord? {
@@ -96,7 +96,7 @@ struct PageCapsule<WorkspaceMenu: View>: View {
                 }
             }
             .menuOrder(.fixed)
-            .accessibilityLabel(L10n.t("web.workspace_tab"))
+            .accessibilityLabel(L10n.t("groups.title"))
             .accessibilityValue(hasMultipleHosts ? activeHost?.displayName ?? "" : "")
             .accessibilityAddTraits(page == .workspace ? .isSelected : [])
             .accessibilityAdjustableAction { direction in
@@ -135,7 +135,7 @@ struct PageCapsule<WorkspaceMenu: View>: View {
                         .overlay(alignment: .topTrailing) { badge }
                 }
             }
-            .accessibilityLabel(L10n.t("web.open_inbox"))
+            .accessibilityLabel(L10n.t("inbox.title"))
             .accessibilityValue(store.totalNeedsYouCount > 0 ? "\(store.totalNeedsYouCount)" : "")
             .accessibilityAddTraits(page == .inbox ? .isSelected : [])
         }
@@ -227,7 +227,7 @@ struct PageCapsule<WorkspaceMenu: View>: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(CompanionTheme.inkSecondary)
                 } content: {
-                    Text(L10n.t("web.manage_hosts"))
+                    Text(L10n.t("auth.manageHosts"))
                     Spacer(minLength: 0)
                 }
             }
@@ -278,7 +278,7 @@ struct PageCapsule<WorkspaceMenu: View>: View {
         }
         .accessibilityLabel(host.displayName)
         .accessibilityValue(
-            [status.label, pending > 0 ? L10n.f("web.workspace_pending_count", pending) : nil]
+            [status.label, pending > 0 ? L10n.f("inbox.pendingCount", pending) : nil]
                 .compactMap { $0 }
                 .joined(separator: ", ")
         )

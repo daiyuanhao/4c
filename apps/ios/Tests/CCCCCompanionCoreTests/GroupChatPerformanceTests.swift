@@ -98,7 +98,7 @@ struct GroupChatPerformanceTests {
       adapter: CompositeClientAdapter(liveAdapter: feed), hostStore: hosts,
       identityStore: DeviceIdentityStore(secretStore: InMemorySecretStore()),
       offlineQueue: OfflineActionQueue(directoryURL: directory),
-      webSnapshotStore: WebWorkspaceSnapshotStore(directoryURL: directory),
+      adminAuthStore: HostAdminAuthStore(secretStore: InMemorySecretStore()),
       snapshotDirectoryURL: directory, seedDemoIfEmpty: false)
   }
 

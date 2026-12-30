@@ -3,14 +3,9 @@ import Foundation
 import Observation
 import SwiftUI
 
-#if os(iOS)
-import UIKit
-#endif
-
 /// 外观模式与地区日出日落自动切换协调器：
 /// - 默认按用户当前所在时区对应地区的日出/日落自动切换深浅色（零定位权限、零网络请求）；
 /// - 监听 `NSSystemTimeZoneDidChange`（出差/改时区即刻重算）、前后台切换校准，以及精确到下一次日出/日落的定时切换（零空轮询）；
-/// - 输出统一的 SwiftUI `ColorScheme?`、UIKit `UIUserInterfaceStyle` 与 WebView 宿主主题信号，保证原生壳与内嵌 Web 100% 同帧变色。
 @MainActor
 @Observable
 public final class AppearanceCoordinator {
@@ -47,41 +42,6 @@ public final class AppearanceCoordinator {
             return .dark
         }
     }
-
-    /// 供 `WKWebView` 宿主主题桥接使用的解析色值（`"dark"` | `"light"` | `nil`）。
-    public var webHostColorScheme: String? {
-        switch mode {
-        case .solarAuto:
-            return currentSchedule.resolvedScheme.rawValue
-        case .system:
-            return nil
-        case .light:
-            return SolarColorScheme.light.rawValue
-        case .dark:
-            return SolarColorScheme.dark.rawValue
-        }
-    }
-
-    /// 供 `WKWebView` 宿主主题桥接使用的模式名（`"light" | "dark" | "system" | "solar"`）。
-    public var webHostThemeMode: String {
-        mode.webThemeMode
-    }
-
-    #if os(iOS)
-    /// 供 `WKWebView.overrideUserInterfaceStyle` 使用的原生 UIKit 样式。
-    public var uiUserInterfaceStyle: UIUserInterfaceStyle {
-        switch mode {
-        case .solarAuto:
-            return currentSchedule.resolvedScheme == .dark ? .dark : .light
-        case .system:
-            return .unspecified
-        case .light:
-            return .light
-        case .dark:
-            return .dark
-        }
-    }
-    #endif
 
     /// 启动时区监听与下一次日出/日落精准定时切换。
     public func start() {

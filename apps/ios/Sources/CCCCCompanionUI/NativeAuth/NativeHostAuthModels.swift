@@ -11,6 +11,8 @@ public enum NativeHostAuthRole: Sendable, Hashable {
     case scoped(groupCount: Int)
     /// 只读浏览权限。
     case readOnly
+    /// A local login is present, but the host has not confirmed its permissions yet.
+    case saved
     /// 尚未登录或登录已失效。
     case signedOut
 
@@ -77,6 +79,7 @@ public enum NativeHostAuthCredential: Sendable, Equatable {
     case exchangeCode(String, sourceURL: URL?)
     /// 直接提供的 Access Token（直接传入 `client.login(token:)`）。
     case accessToken(String)
+    case cookie(String)
 }
 
 /// 输入校验错误（仅包含人话提示，绝不回显用户输入的敏感凭据）。
@@ -106,6 +109,10 @@ public enum NativeHostAuthInputParser {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return .failure(.empty)
+        }
+
+        if ["Cookie:", "cccc_access_", "__Host-cccc_access_"].contains(where: trimmed.hasPrefix) {
+            return .success(.cookie(trimmed))
         }
 
         // 1. 若是 URL，校验同源并识别 `/web_access/exchange?code=...`
@@ -257,7 +264,7 @@ enum NativeAuthCopy {
         case .signedOutDone: return "已退出登录。"
         case .signInTitle: return "登录这台主机"
         case .switchAccessTitle: return "更新或切换权限"
-        case .entrySubtitle: return "打开电脑端 CCCC 里的「手机扫码登录」，或直接粘贴访问令牌。"
+        case .entrySubtitle: return "使用这台主机的一次性登录链接或管理员令牌。"
         case .modeScan: return "扫码登录"
         case .modePaste: return "粘贴令牌"
         case .scanHint: return "对准电脑屏幕上的登录二维码，识别后会自动完成验证。"
@@ -303,7 +310,7 @@ enum NativeAuthCopy {
         case .signedOutDone: return "サインアウトしました。"
         case .signInTitle: return "このホストにサインイン"
         case .switchAccessTitle: return "権限を更新・切り替え"
-        case .entrySubtitle: return "PC 版 CCCC のログイン QR コードを読み取るか、アクセストークンを貼り付けてください。"
+        case .entrySubtitle: return "このホストのワンタイムログインリンクか管理者トークンを使用してください。"
         case .modeScan: return "QR スキャン"
         case .modePaste: return "トークン貼付"
         case .scanHint: return "PC 画面のログイン QR コードを枠内に合わせると自動で認証します。"
@@ -349,7 +356,7 @@ enum NativeAuthCopy {
         case .signedOutDone: return "Signed out."
         case .signInTitle: return "Sign in to this host"
         case .switchAccessTitle: return "Update or switch access"
-        case .entrySubtitle: return "Scan the login QR code from CCCC on your computer, or paste an access token."
+        case .entrySubtitle: return "Use a one-time sign-in link or an administrator token for this host."
         case .modeScan: return "Scan QR"
         case .modePaste: return "Paste token"
         case .scanHint: return "Point your camera at the login QR code on your computer to sign in automatically."

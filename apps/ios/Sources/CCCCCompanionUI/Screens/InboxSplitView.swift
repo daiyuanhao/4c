@@ -15,7 +15,7 @@ enum InboxSidebar {
     }
 }
 
-/// 未接入 Web 工作台时的宽屏左右分栏：左侧待处理列表，右侧直接处理选中项。
+/// 没有直连主机时的宽屏左右分栏：左侧待处理列表，右侧直接处理选中项。
 /// 窄屏只保留列表，详情由调用方以 Sheet 呈现，折叠 / 展开时列表状态不丢。
 struct InboxSplitView<Inbox: View>: View {
     @Bindable var store: CompanionStore

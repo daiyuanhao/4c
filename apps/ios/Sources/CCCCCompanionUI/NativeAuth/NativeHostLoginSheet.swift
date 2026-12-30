@@ -29,6 +29,8 @@ public struct NativeHostLoginSheet: View {
     @State private var revealToken: Bool = false
     @State private var isScannerRunning: Bool = true
     @State private var isSubmitting: Bool = false
+    @State private var submission: Task<Void, Never>?
+    @State private var stateRevision = UUID()
     @State private var isRefreshing: Bool = false
     @State private var isSigningOut: Bool = false
     @State private var confirmSignOut: Bool = false
@@ -64,7 +66,7 @@ public struct NativeHostLoginSheet: View {
         self.handlers = handlers
         self.onSessionChanged = onSessionChanged
         #if os(iOS)
-        let canScan = AVCaptureDevice.default(for: .video) != nil
+        let canScan = !session.role.isSignedIn && AVCaptureDevice.default(for: .video) != nil
         self._mode = State(initialValue: canScan ? .scan : .paste)
         #else
         self._mode = State(initialValue: .paste)
@@ -98,6 +100,14 @@ public struct NativeHostLoginSheet: View {
                 .padding(.vertical, NativeDesign.Spacing.md)
             }
             .scrollDismissesKeyboard(.interactively)
+            .task {
+                let revision = stateRevision
+                guard let refresh = handlers.onRefresh,
+                    let updated = try? await refresh(),
+                    !Task.isCancelled, revision == stateRevision else { return }
+                session = updated
+            }
+            .onDisappear { submission?.cancel() }
             .nativeCanvasBackground()
             .navigationTitle(NativeAuthCopy.t(.sheetTitle))
             #if os(iOS)
@@ -610,7 +620,8 @@ public struct NativeHostLoginSheet: View {
             }
 
         case .success(let credential):
-            Task {
+            submission?.cancel()
+            submission = Task {
                 await performSubmit(credential, resumeScannerOnFailure: resumeScannerOnFailure)
             }
         }
@@ -618,12 +629,15 @@ public struct NativeHostLoginSheet: View {
 
     @MainActor
     private func performSubmit(_ credential: NativeHostAuthCredential, resumeScannerOnFailure: Bool) async {
+        guard !Task.isCancelled, !isSigningOut else { return }
+        stateRevision = UUID()
         isSubmitting = true
         feedbackBanner = nil
         defer { isSubmitting = false }
 
         do {
             let updated = try await handlers.onSubmit(credential)
+            guard !Task.isCancelled else { return }
             tokenInput = ""
             revealToken = false
             withAnimation(NativeDesign.Motion.resolve(NativeDesign.Motion.smooth, reduceMotion: reduceMotion)) {
@@ -633,6 +647,7 @@ public struct NativeHostLoginSheet: View {
             CompanionHaptics.success()
             onSessionChanged?(updated)
         } catch {
+            guard !Task.isCancelled else { return }
             CompanionHaptics.warning()
             withAnimation(NativeDesign.Motion.resolve(NativeDesign.Motion.snappy, reduceMotion: reduceMotion)) {
                 feedbackBanner = FeedbackBanner(tone: .danger, message: error.localizedDescription)
@@ -647,15 +662,19 @@ public struct NativeHostLoginSheet: View {
     @MainActor
     private func performRefresh() async {
         guard let onRefresh = handlers.onRefresh, !isRefreshing else { return }
+        stateRevision = UUID()
+        let revision = stateRevision
         isRefreshing = true
         defer { isRefreshing = false }
         do {
             let updated = try await onRefresh()
+            guard revision == stateRevision, !Task.isCancelled else { return }
             withAnimation(NativeDesign.Motion.resolve(NativeDesign.Motion.smooth, reduceMotion: reduceMotion)) {
                 session = updated
             }
             onSessionChanged?(updated)
         } catch {
+            guard !Task.isCancelled else { return }
             CompanionHaptics.warning()
             withAnimation(NativeDesign.Motion.resolve(NativeDesign.Motion.snappy, reduceMotion: reduceMotion)) {
                 feedbackBanner = FeedbackBanner(tone: .danger, message: error.localizedDescription)
@@ -666,6 +685,7 @@ public struct NativeHostLoginSheet: View {
     @MainActor
     private func performSignOut() async {
         guard let onSignOut = handlers.onSignOut, !isSigningOut else { return }
+        stateRevision = UUID()
         isSigningOut = true
         feedbackBanner = nil
         defer { isSigningOut = false }
@@ -680,6 +700,7 @@ public struct NativeHostLoginSheet: View {
             CompanionHaptics.selection()
             onSessionChanged?(updated)
         } catch {
+            guard !Task.isCancelled else { return }
             CompanionHaptics.warning()
             withAnimation(NativeDesign.Motion.resolve(NativeDesign.Motion.snappy, reduceMotion: reduceMotion)) {
                 feedbackBanner = FeedbackBanner(tone: .danger, message: error.localizedDescription)
@@ -716,6 +737,7 @@ public struct NativeHostLoginSheet: View {
         case .admin: return NativeAuthCopy.t(.roleAdmin)
         case .scoped(let count): return NativeAuthCopy.scopedRole(count: count)
         case .readOnly: return NativeAuthCopy.t(.roleReadOnly)
+        case .saved: return L10n.t("auth.saved")
         case .signedOut: return NativeAuthCopy.t(.roleSignedOut)
         }
     }
@@ -725,7 +747,7 @@ public struct NativeHostLoginSheet: View {
         case .admin: return .success
         case .scoped: return .info
         case .readOnly: return .warning
-        case .signedOut: return .neutral
+        case .signedOut, .saved: return .neutral
         }
     }
 
@@ -734,6 +756,7 @@ public struct NativeHostLoginSheet: View {
         case .admin: return NativeAuthCopy.t(.summaryAdmin)
         case .scoped(let count): return NativeAuthCopy.scopedSummary(count: count)
         case .readOnly: return NativeAuthCopy.t(.summaryReadOnly)
+        case .saved: return L10n.t("auth.unverified")
         case .signedOut: return NativeAuthCopy.t(.signedOutSummary)
         }
     }

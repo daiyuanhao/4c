@@ -16,10 +16,10 @@ struct QuickGroupChat: View {
 
     var body: some View {
         let current = selection ?? initial
-        let web = store.hosts.contains { $0.hostId == current.hostId && $0.supportsWebWorkspace }
+        let direct = store.hosts.contains { $0.hostId == current.hostId && $0.supportsNativeWorkspace }
         GroupChatSheet(
             group: current, store: store,
-            onOpenWorkspace: web ? { openWorkspace(current) } : nil,
+            onOpenWorkspace: direct ? { openWorkspace(current) } : nil,
             onSwitchGroup: { selection = $0 }
         )
         .id(current.id)
@@ -166,7 +166,7 @@ public struct GroupChatSheet: View {
                             store.flushDrafts()
                             onOpenWorkspace()
                         } label: {
-                            Label(L10n.t("web.workspace_tab"), systemImage: "safari")
+                            Label(L10n.t("groups.title"), systemImage: "bubble.left.and.bubble.right")
                         }
                     }
                 }

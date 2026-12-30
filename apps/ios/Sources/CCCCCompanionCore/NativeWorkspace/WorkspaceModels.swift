@@ -198,3 +198,49 @@ public struct NativeWorkspaceTarget: Identifiable, Equatable, Sendable {
         self.eventID = eventID
     }
 }
+
+/// Separate the one-shot link from the last visible group. Restoring a tab
+/// must not re-focus an old notification or navigate after the user went back.
+public struct NativeWorkspaceNavigation: Sendable {
+    public private(set) var hostID: String?
+    public private(set) var target: NativeWorkspaceTarget?
+    private var currentGroup: String?
+    public var inGroup: Bool { currentGroup != nil && target == nil }
+
+    public init() {}
+
+    public mutating func select(_ id: String?) {
+        guard id != hostID else { return }
+        hostID = id
+        currentGroup = nil
+        target = nil
+    }
+
+    @discardableResult
+    public mutating func open(_ link: NativeWorkspaceTarget, hosts: [HostRecord]) -> Bool {
+        guard !link.groupID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            hosts.contains(where: { $0.hostId == link.hostID && $0.supportsNativeWorkspace })
+        else { return false }
+        select(link.hostID)
+        currentGroup = nil
+        target = link
+        return true
+    }
+
+    public mutating func didNavigate(_ route: NativeWorkspaceTarget?, on id: String) {
+        guard id == hostID, route == nil || route?.hostID == id else { return }
+        if let target, target.groupID != route?.groupID { return }
+        currentGroup = route?.groupID
+        target = nil
+    }
+
+    public mutating func prepareReturn() {
+        guard target == nil, let hostID, let currentGroup else { return }
+        target = NativeWorkspaceTarget(hostID: hostID, groupID: currentGroup)
+    }
+
+    public mutating func reset() {
+        currentGroup = nil
+        target = nil
+    }
+}

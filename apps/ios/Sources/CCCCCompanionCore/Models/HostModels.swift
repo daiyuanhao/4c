@@ -117,9 +117,9 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
         scopes.contains(scope)
     }
 
-    /// 是否具备可直接通过内嵌 `WKWebView` 加载完整 Web 工作台的地址（排除示例主机、已撤销主机与纯中继占位地址）。
-    public var supportsWebWorkspace: Bool {
-        guard !isDemo, !isRevoked else { return false }
+    /// 仅正常配对的直连主机可以使用完整的原生工作区。
+    public var supportsNativeWorkspace: Bool {
+        guard !isDemo, !isRevoked, !hostId.isEmpty, baseURL.user == nil, baseURL.password == nil else { return false }
         guard let scheme = baseURL.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = baseURL.host?.lowercased(),
@@ -131,51 +131,7 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
         return true
     }
 
-    /// 构造该主机的 Web 工作台地址，支持通过 `?group=<id>&event=<id>&tab=chat` 直达对应群聊或原消息。
-    public func webWorkspaceURL(groupId: String? = nil, eventId: String? = nil) -> URL? {
-        guard supportsWebWorkspace else { return nil }
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        components.fragment = nil
-        let basePath = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if basePath.isEmpty {
-            components.path = "/ui/"
-        } else if basePath == "ui" || basePath.hasSuffix("/ui") {
-            components.path = "/\(basePath)/"
-        } else {
-            components.path = "/\(basePath)/ui/"
-        }
-
-        var queryItems: [URLQueryItem] = []
-        if let groupId = groupId?.trimmingCharacters(in: .whitespacesAndNewlines), !groupId.isEmpty {
-            queryItems.append(URLQueryItem(name: "group", value: groupId))
-            if let eventId = eventId?.trimmingCharacters(in: .whitespacesAndNewlines), !eventId.isEmpty {
-                queryItems.append(URLQueryItem(name: "event", value: eventId))
-            }
-            queryItems.append(URLQueryItem(name: "tab", value: "chat"))
-        }
-        components.queryItems = queryItems.isEmpty ? nil : queryItems
-        return components.url
-    }
-
-    /// Only the exact chat links this app generates may reuse the open workspace.
-    /// Login exchanges and other paths, including other installations on the same host,
-    /// must still go through WebKit navigation.
-    public func webWorkspaceJump(from current: URL, to target: URL) -> (group: String, event: String)? {
-        guard let home = webWorkspaceURL(),
-              isSameOrigin(as: current), current.user == nil, current.password == nil,
-              current.path == home.path,
-              let query = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems,
-              let group = query.first(where: { $0.name == "group" })?.value,
-              !group.isEmpty else { return nil }
-        let event = query.first(where: { $0.name == "event" })?.value ?? ""
-        guard let canonical = webWorkspaceURL(groupId: group, eventId: event),
-              canonical.absoluteString == target.absoluteString else { return nil }
-        return (group, event)
-    }
-
-    /// 判断目标 URL 是否与当前主机同源（同 scheme + host + 有效端口），用于区分 WebView 内跳转与系统浏览器外链。
+    /// 仅允许同协议、同域名且有效端口相同的登录地址。
     public func isSameOrigin(as candidate: URL) -> Bool {
         guard let lhsScheme = baseURL.scheme?.lowercased(),
               let rhsScheme = candidate.scheme?.lowercased(),
@@ -192,11 +148,11 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
         return lhsPort == rhsPort
     }
 
-    /// 校验用户粘贴的 Web 登录链接（如 `/api/v1/web_access/exchange?code=...`），仅允许有效 `http/https` 地址。
+    /// 校验用户粘贴的 登录链接（如 `/api/v1/web_access/exchange?code=...`），仅允许有效 `http/https` 地址。
     public static func validatedWebLoginURL(from raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-              let url = URL(string: trimmed),
+              let url = URL(string: trimmed), url.user == nil, url.password == nil,
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host?.lowercased(),
@@ -208,66 +164,17 @@ public struct HostRecord: Codable, Sendable, Hashable, Identifiable {
         return url
     }
 
-    /// 将用户粘贴的一次性 Web 登录链接匹配到已配对且支持 Web 工作台的同源主机，防止跨源跳转到外部 Safari 误消费登录码。
+    /// 将用户粘贴的一次性 登录链接匹配到已配对且可直连的同源主机。
     public static func resolveWebLoginTarget(
         from raw: String,
         among hosts: [HostRecord]
     ) -> (host: HostRecord, url: URL)? {
         guard let url = validatedWebLoginURL(from: raw),
-              let matchedHost = hosts.first(where: { $0.supportsWebWorkspace && $0.isSameOrigin(as: url) })
+              let matchedHost = hosts.first(where: { $0.supportsNativeWorkspace && $0.isSameOrigin(as: url) })
         else {
             return nil
         }
         return (matchedHost, url)
-    }
-}
-
-/// 多主机 `WKWebView` LRU 保活池淘汰策略（纯值类型，便于核心层单元测试与 iOS 池容器共用）：
-/// - 默认最多同时保活 4 台最近访问的主机 WebView；
-/// - 切回已保活主机时 0ms 秒开不重刷；超限、主机移除/吊销或系统内存警告时精准返回应销毁的主机 ID 列表。
-public struct WebWorkspacePoolPolicy: Sendable, Equatable {
-    public let maxCapacity: Int
-    /// 按访问先后排列的活跃主机 ID（队尾为最近访问）。
-    public private(set) var accessOrder: [String]
-
-    public init(maxCapacity: Int = 4, accessOrder: [String] = []) {
-        self.maxCapacity = max(1, maxCapacity)
-        self.accessOrder = accessOrder
-    }
-
-    /// 标记指定主机为最近访问；若超出上限，返回被淘汰的最旧主机 ID（绝不淘汰刚访问的 `hostId`）。
-    @discardableResult
-    public mutating func touch(_ hostId: String) -> [String] {
-        accessOrder.removeAll { $0 == hostId }
-        accessOrder.append(hostId)
-        var evicted: [String] = []
-        while accessOrder.count > maxCapacity {
-            let oldest = accessOrder.removeFirst()
-            if oldest != hostId {
-                evicted.append(oldest)
-            }
-        }
-        return evicted
-    }
-
-    /// 清理已从主机列表移除或被撤销的主机，返回应立即销毁的 ID。
-    @discardableResult
-    public mutating func prune(validHostIds: Set<String>) -> [String] {
-        let evicted = accessOrder.filter { !validHostIds.contains($0) }
-        accessOrder.removeAll { !validHostIds.contains($0) }
-        return evicted
-    }
-
-    /// 收到系统内存警告时，仅保留当前正在展示的主机，淘汰其余所有后台非活跃主机。
-    @discardableResult
-    public mutating func evictInactive(keeping activeHostId: String?) -> [String] {
-        let evicted = accessOrder.filter { $0 != activeHostId }
-        if let activeHostId, accessOrder.contains(activeHostId) {
-            accessOrder = [activeHostId]
-        } else {
-            accessOrder.removeAll()
-        }
-        return evicted
     }
 }
 

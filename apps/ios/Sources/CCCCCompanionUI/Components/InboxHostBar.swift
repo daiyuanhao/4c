@@ -73,7 +73,7 @@ struct InboxHostBar: View {
         .id(host?.hostId ?? "")
         .accessibilityLabel(title)
         .accessibilityValue(
-            [problem, pending > 0 ? L10n.f("web.workspace_pending_count", pending) : nil]
+            [problem, pending > 0 ? L10n.f("inbox.pendingCount", pending) : nil]
                 .compactMap { $0 }
                 .joined(separator: ", ")
         )

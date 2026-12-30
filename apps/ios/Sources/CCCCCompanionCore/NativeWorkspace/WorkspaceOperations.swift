@@ -102,11 +102,26 @@ extension NativeWorkspaceClient {
         groupID: String, action: WorkspaceTaskAction, task: WorkspaceTask? = nil,
         fields: [String: JSONValue] = [:], contextVersion: String? = nil
     ) async throws -> JSONValue {
+        let body = try Self.taskBody(action, task: task, fields: fields, contextVersion: contextVersion)
+        let result = try await perform(Self.groupPath(groupID) + "/context", method: "POST", body: body)
+        guard result["success"]?.boolValue == true, result["dry_run"]?.boolValue == false,
+            let changes = result["changes"]?.arrayValue, changes.count == 1,
+            changes[0]["index"] == .integer(0), changes[0]["op"]?.stringValue == "task." + action.rawValue,
+            action != .create || changes[0]["task_id"]?.stringValue?.isEmpty == false
+        else {
+            throw WorkspaceError(code: "task_receipt_unconfirmed", message: "Check the current task before retrying.")
+        }
+        return result
+    }
+
+    static func taskBody(
+        _ action: WorkspaceTaskAction, task: WorkspaceTask?, fields: [String: JSONValue], contextVersion: String? = nil
+    ) throws -> JSONValue {
         let name = "task." + action.rawValue
         var op = fields
         op["op"] = .string(name)
         if action != .create {
-            guard let task, task.rev > 0 else { throw WorkspaceError.invalid }
+            guard let task, task.rev >= 0 else { throw WorkspaceError.invalid }
             op["task_id"] = .string(task.id)
             op["if_task_rev"] = .integer(Int64(task.rev))
         }
@@ -114,15 +129,7 @@ extension NativeWorkspaceClient {
             "by": .string("user"), "ops": .array([.object(op)]), "dry_run": .bool(false),
         ]
         if let contextVersion { payload["if_version"] = .string(contextVersion) }
-        let result = try await perform(Self.groupPath(groupID) + "/context", method: "POST", body: .object(payload))
-        guard result["success"]?.boolValue == true, result["dry_run"]?.boolValue == false,
-            let changes = result["changes"]?.arrayValue, changes.count == 1,
-            changes[0]["index"] == .integer(0), changes[0]["op"]?.stringValue == name,
-            action != .create || changes[0]["task_id"]?.stringValue?.isEmpty == false
-        else {
-            throw WorkspaceError(code: "task_receipt_unconfirmed", message: "Check the current task before retrying.")
-        }
-        return result
+        return .object(payload)
     }
 
     public func clones(groupID: String) async throws -> [WorkspaceClone] {
@@ -170,19 +177,31 @@ extension NativeWorkspaceClient {
     public func changeChetSession(_ address: ChetAddress, sessionID: String, patch: [String: JSONValue]) async throws
         -> JSONValue
     {
-        guard address.hostID == hostID, !sessionID.isEmpty, sessionID != "main" else { throw WorkspaceError.invalid }
+        guard address.hostID == hostID else { throw WorkspaceError.invalid }
+        try Self.validateSessionChange(sessionID, patch: patch)
         return try await perform(
             address.prefix + "/chet/sessions/" + Self.segment(sessionID), method: "PATCH", body: .object(patch))
+    }
+
+    static func validateSessionChange(_ id: String, patch: [String: JSONValue]) throws {
+        guard !id.isEmpty, id != "main" || patch.keys.allSatisfy({ $0 == "title" }) else {
+            throw WorkspaceError.invalid
+        }
+    }
+
+    static func conversationQuery(before: String?, after: String?, limit: Int) throws -> [URLQueryItem] {
+        guard before == nil || after == nil else { throw WorkspaceError.invalid }
+        var query = [URLQueryItem(name: "limit", value: String(max(1, min(limit, 100))))]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
+        return query
     }
 
     public func conversationHistory(
         _ conversation: WorkspaceConversation, before: String? = nil,
         after: String? = nil, limit: Int = 60
     ) async throws -> JSONValue {
-        guard before == nil || after == nil else { throw WorkspaceError.invalid }
-        var query = [URLQueryItem(name: "limit", value: String(max(1, min(limit, 200))))]
-        if let before { query.append(URLQueryItem(name: "before", value: before)) }
-        if let after { query.append(URLQueryItem(name: "after", value: after)) }
+        let query = try Self.conversationQuery(before: before, after: after, limit: limit)
         return try await perform(conversation.path(hostID: hostID) + "/history", query: query)
     }
 

@@ -1,4 +1,4 @@
-import CCCCCompanionCore
+@testable import CCCCCompanionCore
 import Foundation
 import Testing
 
@@ -679,27 +679,31 @@ struct CoreEngineTests {
             .appendingPathComponent("cccc-ios-store-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let webSnapshots = WebWorkspaceSnapshotStore(directoryURL: tempDir.appendingPathComponent("WebSnapshots"))
+        let auth = HostAdminAuthStore(secretStore: InMemorySecretStore())
         let store = CompanionStore(
             adapter: CompositeClientAdapter(liveAdapter: StubMultiHostAdapter(), previewAdapter: PreviewClientAdapter()),
             hostStore: HostStore(directoryURL: tempDir),
             identityStore: DeviceIdentityStore(secretStore: InMemorySecretStore()),
             offlineQueue: OfflineActionQueue(directoryURL: tempDir),
-            webSnapshotStore: webSnapshots,
+            adminAuthStore: auth,
             snapshotDirectoryURL: tempDir,
             seedDemoIfEmpty: true
         )
         await store.bootstrap()
         let firstHost = store.hosts.first!
         let otherHost = store.hosts.last!
-        for hostId in [firstHost.hostId, otherHost.hostId] {
-            try webSnapshots.save(Data("page".utf8), hostId: hostId, scheme: .dark)
+        var direct = firstHost
+        var other = otherHost
+        direct.isDemo = false
+        other.isDemo = false
+        for host in [direct, other] {
+            try await auth.save(token: UUID().uuidString, for: host)
         }
         store.selectedHostId = firstHost.hostId
         await store.revokeAndRemoveHost(firstHost)
         #expect(store.selectedHostId == nil)
-        #expect(webSnapshots.load(hostId: firstHost.hostId, scheme: .dark) == nil)
-        #expect(webSnapshots.load(hostId: otherHost.hostId, scheme: .dark) != nil)
+        #expect(try await !auth.hasCredential(for: direct))
+        #expect(try await auth.hasCredential(for: other))
     }
 
     @Test("Typing coalesces draft writes; leaving flushes and sending cancels any pending draft")
@@ -1098,32 +1102,8 @@ struct CoreEngineTests {
         #expect(!store.needsYouRows.contains(where: { $0.id == row.id }))
     }
 
-    @Test("A painted workspace accepts only its own canonical chat targets")
-    func webWorkspaceJumpBoundaries() throws {
-        let host = HostRecord(hostId: "studio", displayName: "Studio",
-            baseURL: URL(string: "https://example.test/team/")!, hostPublicKey: "fixture",
-            deviceId: "device", deviceName: "iPhone", scopes: [.read])
-        let current = try #require(host.webWorkspaceURL(groupId: "first"))
-        let group = try #require(host.webWorkspaceURL(groupId: "next"))
-        let message = try #require(host.webWorkspaceURL(groupId: "next", eventId: "item&3"))
-        let jump = try #require(host.webWorkspaceJump(from: current, to: message))
-        #expect(jump.group == "next")
-        #expect(jump.event == "item&3")
-        #expect(host.webWorkspaceJump(from: current, to: group)?.event == "")
-        for other in ["https://elsewhere.test/team/ui/", "https://example.test:444/team/ui/",
-                      "https://example.test/other/ui/", "https://example.test/team/login"] {
-            #expect(host.webWorkspaceJump(from: URL(string: other)!, to: message) == nil)
-        }
-        for other in ["https://example.test/team/ui/", "https://example.test/api/v1/web_access/exchange",
-                      "https://elsewhere.test/team/ui/?group=next&tab=chat",
-                      group.absoluteString + "&extra=1", group.absoluteString + "&group=another",
-                      message.absoluteString + "#ignored"] {
-            #expect(host.webWorkspaceJump(from: current, to: URL(string: other)!) == nil)
-        }
-    }
-
-    @Test("HostRecord builds Web workspace deep links and enforces origin & relay-only boundaries")
-    func hostWebWorkspaceURLAndOriginChecks() throws {
+    @Test("Native workspace targets preserve host and message identity")
+    func nativeWorkspaceOrigins() throws {
         let tunnelHost = HostRecord(
             hostId: "host_tunnel",
             displayName: "My Mac",
@@ -1133,17 +1113,13 @@ struct CoreEngineTests {
             deviceName: "iPhone",
             scopes: [.read, .reply, .approve]
         )
-        #expect(tunnelHost.supportsWebWorkspace)
-        #expect(tunnelHost.webWorkspaceURL()?.absoluteString == "https://d-030f9486c6bfd72c.cccc.foo/ui/")
-
-        let groupURL = try #require(tunnelHost.webWorkspaceURL(groupId: "g_67dfc3efe0f5", eventId: "e71122a0"))
-        let comps = try #require(URLComponents(url: groupURL, resolvingAgainstBaseURL: false))
-        #expect(comps.path == "/ui/")
-        let queryMap = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        #expect(queryMap["group"] == "g_67dfc3efe0f5")
-        #expect(queryMap["event"] == "e71122a0")
-        #expect(queryMap["tab"] == "chat")
-
+        #expect(tunnelHost.supportsNativeWorkspace)
+        let target = NativeWorkspaceTarget(hostID: tunnelHost.hostId, groupID: "next", eventID: "item&3")
+        #expect(target.hostID == tunnelHost.hostId && target.groupID == "next" && target.eventID == "item&3")
+        #expect(target.id != NativeWorkspaceTarget(hostID: tunnelHost.hostId, groupID: "next", eventID: "item&3").id)
+        var revoked = tunnelHost
+        revoked.isRevoked = true
+        #expect(!revoked.supportsNativeWorkspace)
         #expect(tunnelHost.isSameOrigin(as: URL(string: "https://d-030f9486c6bfd72c.cccc.foo:443/api/v1/web_access/exchange?code=abc")!))
         #expect(!tunnelHost.isSameOrigin(as: URL(string: "https://github.com/cccc/cccc")!))
         #expect(!tunnelHost.isSameOrigin(as: URL(string: "http://d-030f9486c6bfd72c.cccc.foo/ui/")!))
@@ -1158,8 +1134,7 @@ struct CoreEngineTests {
             scopes: [.read, .reply],
             relayUrl: "https://relay.example.com"
         )
-        #expect(!relayOnlyHost.supportsWebWorkspace)
-        #expect(relayOnlyHost.webWorkspaceURL() == nil)
+        #expect(!relayOnlyHost.supportsNativeWorkspace)
 
         let demoHost = HostRecord(
             hostId: "host_demo",
@@ -1171,7 +1146,7 @@ struct CoreEngineTests {
             scopes: [.read],
             isDemo: true
         )
-        #expect(!demoHost.supportsWebWorkspace)
+        #expect(!demoHost.supportsNativeWorkspace)
         #expect(HostRecord.validatedWebLoginURL(from: "javascript:alert(1)") == nil)
         #expect(HostRecord.validatedWebLoginURL(from: "https://d-030f9486c6bfd72c.cccc.foo/api/v1/web_access/exchange?code=123") != nil)
 
@@ -1301,100 +1276,13 @@ struct CoreEngineTests {
         #expect(!fallbackNoon.isDark)
         #expect(fallbackNight.isDark)
 
-        // 5. CompanionAppearanceMode 解析规则与 Web 双向主题模式映射
+        // 5. CompanionAppearanceMode 解析规则
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .system, at: shWinterNoon, timeZone: shanghai) == nil)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .light, at: shAfterSet, timeZone: shanghai) == .light)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .dark, at: shWinterNoon, timeZone: shanghai) == .dark)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .solarAuto, at: shWinterNoon, timeZone: shanghai) == .light)
         #expect(SolarAppearanceCalculator.resolvedScheme(mode: .solarAuto, at: shAfterSet, timeZone: shanghai) == .dark)
 
-        #expect(CompanionAppearanceMode.solarAuto.webThemeMode == "solar")
-        #expect(CompanionAppearanceMode.system.webThemeMode == "system")
-        #expect(CompanionAppearanceMode.light.webThemeMode == "light")
-        #expect(CompanionAppearanceMode.dark.webThemeMode == "dark")
-        #expect(CompanionAppearanceMode(webThemeMode: "solar") == .solarAuto)
-        #expect(CompanionAppearanceMode(webThemeMode: "solar_auto") == .solarAuto)
-        #expect(CompanionAppearanceMode(webThemeMode: "SYSTEM") == .system)
-        #expect(CompanionAppearanceMode(webThemeMode: " light ") == .light)
-        #expect(CompanionAppearanceMode(webThemeMode: "dark") == .dark)
-        #expect(CompanionAppearanceMode(webThemeMode: "invalid") == nil)
-    }
-
-    @Test("WebWorkspacePoolPolicy enforces LRU capacity, prunes removed hosts, and evicts inactive on memory warning")
-    func webWorkspacePoolPolicyLRUEvictionAndMemoryWarning() {
-        var policy = WebWorkspacePoolPolicy(maxCapacity: 3)
-        #expect(policy.touch("h1").isEmpty)
-        #expect(policy.touch("h2").isEmpty)
-        #expect(policy.touch("h3").isEmpty)
-        #expect(policy.accessOrder == ["h1", "h2", "h3"])
-
-        // 再次访问 h1 刷新其为最新，加入 h4 时应淘汰最久未用的 h2
-        #expect(policy.touch("h1").isEmpty)
-        #expect(policy.accessOrder == ["h2", "h3", "h1"])
-        #expect(policy.touch("h4") == ["h2"])
-        #expect(policy.accessOrder == ["h3", "h1", "h4"])
-
-        // 主机 h3 被移除/吊销时自动清理
-        #expect(policy.prune(validHostIds: ["h1", "h4"]) == ["h3"])
-        #expect(policy.accessOrder == ["h1", "h4"])
-
-        // 内存警告时仅保留当前活跃主机 h4，释放后台非活跃 h1
-        #expect(policy.evictInactive(keeping: "h4") == ["h1"])
-        #expect(policy.accessOrder == ["h4"])
-    }
-
-    @Test("WebWorkspacePaintGate ignores stale fallbacks, re-covers after process loss, and stops reload loops")
-    func webWorkspacePaintGateLifecycle() {
-        var gate = WebWorkspacePaintGate()
-        #expect(!gate.isReady)
-
-        // 上一次加载留下的兜底不能揭开新页面
-        gate.navigationStarted()
-        let stale = gate.navigation
-        gate.navigationStarted()
-        #expect(gate.fallbackElapsed(for: stale) == false)
-        #expect(!gate.isReady)
-        #expect(gate.fallbackElapsed(for: gate.navigation) == true)
-        #expect(gate.isReady)
-        #expect(gate.markReady() == false)
-
-        // 进程被回收后重新盖上，此前的兜底作废
-        let beforeLoss = gate.navigation
-        let start = Date(timeIntervalSince1970: 1_000)
-        #expect(gate.processTerminated(at: start) == true)
-        #expect(!gate.isReady)
-        #expect(gate.fallbackElapsed(for: beforeLoss) == false)
-        #expect(gate.markReady() == true)
-
-        // 一分钟内反复被回收则停止自动重载，隔久了重新计数
-        #expect(gate.processTerminated(at: start.addingTimeInterval(5)) == true)
-        #expect(gate.processTerminated(at: start.addingTimeInterval(10)) == true)
-        #expect(gate.processTerminated(at: start.addingTimeInterval(15)) == false)
-        #expect(gate.processTerminated(at: start.addingTimeInterval(200)) == true)
-    }
-
-    @Test("WebWorkspaceSnapshotStore isolates hosts and color schemes and stays inside its directory")
-    func webWorkspaceSnapshotStoreIsolation() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("web-snapshots-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WebWorkspaceSnapshotStore(directoryURL: directory)
-
-        #expect(store.load(hostId: "a/b", scheme: .dark) == nil)
-        try store.save(Data("ab-dark".utf8), hostId: "a/b", scheme: .dark)
-        try store.save(Data("ab-light".utf8), hostId: "a/b", scheme: .light)
-        try store.save(Data("a_b-dark".utf8), hostId: "a_b", scheme: .dark)
-        #expect(store.load(hostId: "a/b", scheme: .dark) == Data("ab-dark".utf8))
-        #expect(store.load(hostId: "a/b", scheme: .light) == Data("ab-light".utf8))
-        #expect(store.load(hostId: "a_b", scheme: .light) == nil)
-
-        let escaping = store.fileURL(hostId: "../../etc", scheme: .light)
-        #expect(escaping.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL)
-
-        store.remove(hostId: "a/b")
-        #expect(store.load(hostId: "a/b", scheme: .dark) == nil)
-        #expect(store.load(hostId: "a/b", scheme: .light) == nil)
-        #expect(store.load(hostId: "a_b", scheme: .dark) == Data("a_b-dark".utf8))
     }
 
     @Test("ApprovalSwipeStateMachine enforces horizontal axis gating, two-stage thresholds, rubber-banding, and cancel-back")

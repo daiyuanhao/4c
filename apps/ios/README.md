@@ -17,8 +17,8 @@ Strict companion boundary: no daemon, no local agent runtime, and no transcript 
   - A notification link that names a specific item only opens that item. If the item is gone, 4C refreshes the inbox and reports that it is unavailable. The app matches an APNs wake by host, type and opaque `wake_id`. A delayed or legacy wake without an exact match shows a generic update with no action buttons and leaves the badge unchanged.
   - The notification extension refreshes only the named host. It adds cached active counts from other paired hosts to the badge. If any required cache is unavailable, the app keeps its last badge until the next full refresh.
   - A confirmed five-hour usage limit shows its reset time in the phone's time zone. Members in the same Group with the same reset time share one notification, with a separate row for each member. Managed agents on an updated host hold new automatic deliveries until reset or session recovery. Already attempted turns are not replayed. Ambiguous errors and generic rate limits do not start a five-hour pause. If a legacy reset time occurs twice during a daylight saving change, the app shows the original alert instead of guessing a reset time.
-  - Group shortcuts and filters follow each host’s archive list in the embedded web workspace on this iPhone. Restoring a group brings it back the next time the inbox opens. Pending actions and notifications remain available for archived groups.
-  - Links to specific messages, Chet briefings and full workspace actions reuse the open workspace on the selected host, including its unsaved-edit checks. First visits, one-time login links and older hosts still use normal page navigation. The app reads and decodes the saved cover image off the main thread.
+  - The native Groups list synchronizes archived groups with the inbox for each host. Pending actions and notifications remain available for archived groups.
+  - A message link or Chet briefing opens the original Group on its paired host. The app discards legacy cached conversation previews on launch.
   - One-tap Approve/Deny, quick choice chips, typed or dictated replies, and on-demand group context. Dictation may send audio to Apple for speech recognition.
   - AVFoundation QR pairing scanner (auto-reads reachable `base_url` from QR with optional override), host & scope management with isolated single-host revocation, Face ID/Touch ID lock (`LocalAuthentication`), APNs wake-only + interactive notifications (`NEEDS_YOU_APPROVAL` / `NEEDS_YOU_REPLY`) + badge count sync, WidgetKit & ActivityKit Live Activity views.
 - **`CCCCCompanion.xcodeproj`**:
@@ -26,20 +26,21 @@ Strict companion boundary: no daemon, no local agent runtime, and no transcript 
   - `CCCCCompanionNotificationService` (`UNNotificationServiceExtension`: enriches wake-only APNs payloads directly from the paired host)
   - `CCCCCompanionWidgets` (Home Screen / Lock Screen Widget + Dynamic Island / Lock Screen Live Activity)
 
-## Quick Group chat on iPhone
+## Groups and host access
 
-Tap a Group in the inbox to read up to 24 recent messages and reply with the
-native composer. This shortcut requires both read and reply access. Tap the
-title to switch Groups on that host or the compass to open the full workspace
-for attachments and older history. Links to a particular message still open
-that message in the workspace. On wide screens, Groups open beside the inbox.
+On iPhone use the bottom control to switch between Groups, Chet and Needs you.
+On iPad, the inbox stays beside Groups or Chet. Select the host name in Groups
+to change hosts, sign in or sign out. Use a one-time login link from the same
+host or paste its administrator token. After upgrading, sign in once per host.
+The app keeps each login in its private Keychain and clears it when you sign out,
+remove the host or the host revokes the device. Device pairing remains separate.
 
-The app shows cached Group names before the first network refresh. Only the
-conversation you open reads cached messages. A recent conversation can reopen
-within five seconds without a new read unless a message or resync invalidates it.
-Pull down to refresh. The device keeps up to eight recent conversations in memory.
-When native screens cover the workspace, idle Web polling pauses. The connection
-and active work stay available, and the workspace refreshes on return.
+Tap a Group to browse earlier messages, reply, send attachments or open a clone.
+The Group menu offers tasks, members and settings. Changing hosts or leaving a
+conversation stops its live streams. The device inbox stays available without
+an administrator login. For demo and relay-only hosts, the lightweight chat
+shows up to 24 messages and supports replies when device scopes permit.
+It caches up to eight recent conversations in memory.
 
 ## Native Chet on iPhone and iPad
 
@@ -149,13 +150,12 @@ xcodebuild -project apps/ios/CCCCCompanion.xcodeproj \
 
 ### Check workspace navigation on iPhone
 
-Open a Group from the inbox, change Groups from its title, then switch back
-and check the recipient and unsent draft. Use the compass to open the full
-workspace. Follow a message link or a Chet briefing on the same host.
-In Web Inspector, confirm the same document stays loaded,
-the selected Group matches each link and Back returns to the previous Group.
-With an unsaved edit open, cancel the switch and verify the edit is intact.
-Repeat with an older host and check that the original link still opens.
+Use two test hosts with matching Group IDs. Follow a notification to a specific
+message and a Chet briefing to its Group. Check the host, Group and original
+message. Switch hosts, sign out and verify only the selected host loses access.
+After a new login, reopen the same Group. Switch tabs and background the app
+while watching the test host for leftover event streams. Repeat on iPad with
+the inbox alongside the conversation. Verify the inbox still works offline.
 
 ### Check message layout on iPhone
 

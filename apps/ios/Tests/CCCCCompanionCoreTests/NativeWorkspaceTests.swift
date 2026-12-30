@@ -8,6 +8,7 @@ struct NativeWorkspaceTests {
         for key in NativeWorkspaceStrings.allKeys {
             let text = NativeWorkspaceStrings.t(key, language: language)
             #expect(text != key)
+            #expect(L10n.t(key, language: language) == text)
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Missing \(language): \(key)")
         }
         let send: [CompanionLanguage: String] = [.zhHans: "发送", .en: "Send", .ja: "送信"]
@@ -374,5 +375,78 @@ extension NativeWorkspaceTests {
         #expect(socket.scheme == "wss" && socket.host == "host.test" && socket.port == 8443)
         let query = try client.url("/api/v1/chet/history",query:[URLQueryItem(name:"before",value:"x+y")])
         #expect(query.absoluteString.hasSuffix("before=x%2By"))
+    }
+
+    @Test func conversationLimitsAndMainSessionEdits() throws {
+        for (requested, sent) in [(0, "1"), (60, "60"), (101, "100")] {
+            let query = try NativeWorkspaceClient.conversationQuery(before: "cursor", after: nil, limit: requested)
+            #expect(query == [URLQueryItem(name: "limit", value: sent), URLQueryItem(name: "before", value: "cursor")])
+        }
+        #expect(throws: WorkspaceError.self) {
+            try NativeWorkspaceClient.conversationQuery(before: "a", after: "b", limit: 20)
+        }
+        try NativeWorkspaceClient.validateSessionChange("main", patch: ["title": .string("Studio")])
+        for field in ["runtime", "model", "archived"] {
+            #expect(throws: WorkspaceError.self) {
+                try NativeWorkspaceClient.validateSessionChange("main", patch: [field: .null, "title": .string("X")])
+            }
+            try NativeWorkspaceClient.validateSessionChange("other", patch: [field: .null])
+        }
+    }
+
+    @Test func oldTaskStillSendsRevisionZero() throws {
+        let task = try #require(WorkspaceTask(json: .object(["id": .string("T004")])))
+        let update = try NativeWorkspaceClient.taskBody(.update, task: task, fields: ["title": .string("Review")])
+        let op = try #require(update["ops"]?.arrayValue?.first)
+        #expect(op["task_id"] == .string("T004"))
+        #expect(op["if_task_rev"] == .integer(0))
+        let invalid = WorkspaceTask(json: .object(["id": .string("T004"), "rev": .integer(-1)]))
+        #expect(throws: WorkspaceError.self) { try NativeWorkspaceClient.taskBody(.move, task: invalid, fields: [:]) }
+    }
+
+    @Test func returnToGroupDoesNotReplayALinkOrChangeHosts() throws {
+        var host = try adminHost()
+        var navigation = NativeWorkspaceNavigation()
+        let link = NativeWorkspaceTarget(hostID: host.hostId, groupID: "same", eventID: "message")
+        let opened = navigation.open(link, hosts: [host])
+        #expect(opened)
+        navigation.prepareReturn()
+        #expect(navigation.target == link)
+        navigation.didNavigate(link, on: host.hostId)
+        #expect(navigation.inGroup && navigation.target == nil)
+        navigation.prepareReturn()
+        #expect(navigation.target?.groupID == "same")
+        #expect(navigation.target?.eventID == nil)
+        navigation.didNavigate(navigation.target, on: host.hostId)
+        navigation.didNavigate(nil, on: host.hostId)
+        #expect(!navigation.inGroup)
+        navigation.prepareReturn()
+        #expect(navigation.target == nil)
+        let reopened = navigation.open(link, hosts: [host])
+        #expect(reopened)
+        navigation.select("other")
+        navigation.didNavigate(link, on: host.hostId)
+        navigation.prepareReturn()
+        #expect(navigation.hostID == "other" && navigation.target == nil)
+        host.isRevoked = true
+        let rejected = navigation.open(link, hosts: [host])
+        #expect(!rejected)
+        #expect(navigation.hostID == "other")
+    }
+
+    @Test func avatarLoaderConfinesImagesToPairedInstallation() throws {
+        var host = try adminHost()
+        host.baseURL = try #require(URL(string: "https://host.test:8443/team/ui"))
+        let client = NativeWorkspaceClient(host: host, auth: HostAdminAuthStore(secretStore: InMemorySecretStore()))
+        let origin = "https://host.test:8443/team"
+        let path = "/api/v1/groups/team/actors/bot/avatar?v=3"
+        let actor = try #require(URL(string: origin + path))
+        #expect(try client.avatarRoute(actor) == path)
+        for raw in ["https://host.test/team" + path, "https://other.test:8443/team" + path,
+                    "https://host.test:8443" + path, origin + "/api/v1/groups/team/actors/bot/env_private",
+                    origin + "/api/v1/groups/team/actors/%2F/avatar", origin + path + "#ignored"] {
+            let url = try #require(URL(string: raw))
+            #expect(throws: WorkspaceError.self) { try client.avatarRoute(url) }
+        }
     }
 }

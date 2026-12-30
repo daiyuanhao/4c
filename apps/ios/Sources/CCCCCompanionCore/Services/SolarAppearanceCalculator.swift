@@ -26,32 +26,6 @@ public enum CompanionAppearanceMode: String, Codable, Sendable, CaseIterable, Id
         case .dark: return "moon"
         }
     }
-
-    /// 与 Web 端 `Theme`（`"light" | "dark" | "system" | "solar"`）对齐的双向同步字符串。
-    public var webThemeMode: String {
-        switch self {
-        case .solarAuto: return "solar"
-        case .system: return "system"
-        case .light: return "light"
-        case .dark: return "dark"
-        }
-    }
-
-    /// 从 Web 端发送的主题模式字符串解析为原生 `CompanionAppearanceMode`。
-    public init?(webThemeMode: String) {
-        switch webThemeMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "solar", "solar_auto":
-            self = .solarAuto
-        case "system":
-            self = .system
-        case "light":
-            self = .light
-        case "dark":
-            self = .dark
-        default:
-            return nil
-        }
-    }
 }
 
 /// 持久化当前选择的外观模式（默认 `.solarAuto`，免定位权限与网络请求）。
@@ -72,7 +46,7 @@ public enum CompanionAppearancePreference {
     }
 }
 
-/// 独立于 SwiftUI 的深浅色枚举，方便核心层单测与 WKWebView JS 桥接。
+/// 独立于 SwiftUI 的深浅色枚举，方便核心层单测。
 public enum SolarColorScheme: String, Sendable, Equatable {
     case light
     case dark

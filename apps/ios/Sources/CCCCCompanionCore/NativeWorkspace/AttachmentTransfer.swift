@@ -104,6 +104,50 @@ extension NativeWorkspaceClient {
         } catch { throw Self.transportError(error) }
     }
 
+    /// A host can be mounted under a path prefix. Only its own actor endpoint
+    /// and verified attachment routes are valid sources for avatar images.
+    func avatarRoute(_ url: URL) throws -> String {
+        guard let endpoint, host.isSameOrigin(as: url), url.user == nil, url.password == nil,
+            url.fragment == nil, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let base = URLComponents(url: endpoint.base, resolvingAgainstBaseURL: false),
+            parts.percentEncodedPath.hasPrefix(base.percentEncodedPath + "/api/v1/groups/")
+        else { throw WorkspaceError.invalid }
+        let path = String(parts.percentEncodedPath.dropFirst(base.percentEncodedPath.count))
+        let route = path + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
+        _ = try self.url(route)
+        let segments = path.split(separator: "/")
+        guard (segments.count == 7 && segments[4] == "actors" && segments[6] == "avatar")
+                || (segments.count == 6 && segments[4] == "blobs")
+        else { throw WorkspaceError.invalid }
+        return route
+    }
+
+    public func avatarData(from url: URL) async throws -> Data {
+        let path = try avatarRoute(url)
+        let maximum = 2 * 1024 * 1024
+        let revision = await auth.revision(hostID)
+        let file: URL
+        let temporary = url.lastPathComponent == "avatar"
+        if temporary {
+            var req = try await authorized(path)
+            req.timeoutInterval = 15
+            let (location, response) = try await network.download(for: req)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                try? FileManager.default.removeItem(at: location)
+                throw WorkspaceError.response
+            }
+            file = location
+        } else {
+            file = try await download(path)
+        }
+        defer { if temporary { try? FileManager.default.removeItem(at: file) } }
+        try Task.checkCancellation()
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            (1...maximum).contains(size), await auth.revision(hostID) == revision
+        else { throw WorkspaceError.response }
+        return try Data(contentsOf: file, options: .mappedIfSafe)
+    }
+
     public func download(_ path: String) async throws -> URL {
         let route = path.hasPrefix("/groups/") ? "/api/v1" + path : path
         let revision = await auth.revision(hostID)

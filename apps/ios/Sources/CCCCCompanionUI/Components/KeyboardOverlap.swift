@@ -4,19 +4,14 @@ import SwiftUI
 import UIKit
 #endif
 
-/// 键盘在底部安全区之上盖住的高度，供网页所在的页面让位。
-///
-/// 系统的键盘避让会带着动画压缩 `WKWebView`，而网页来不及同步重排，内容会先掉下去再弹回来。
-/// 这里一次到位地改高度：弹出时等键盘盖住底部再收，收起时立即放开，变化都藏在键盘后面。
+/// 系统负责输入栏避让，底部胶囊只需知道键盘是否贴在窗口底边。
 @MainActor
 @Observable
 final class KeyboardOverlap {
     private(set) var isVisible = false
-    private(set) var height: CGFloat = 0
 
     #if os(iOS)
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
-    @ObservationIgnored private var pendingShow: Task<Void, Never>?
 
     func start() {
         guard observer == nil else { return }
@@ -27,14 +22,13 @@ final class KeyboardOverlap {
             queue: nil
         ) { [weak self] notification in
             guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
             MainActor.assumeIsolated {
-                self?.update(endFrame: frame, duration: duration)
+                self?.update(endFrame: frame)
             }
         }
     }
 
-    private func update(endFrame: CGRect, duration: Double) {
+    private func update(endFrame: CGRect) {
         let window = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }
             .first
@@ -46,24 +40,7 @@ final class KeyboardOverlap {
             ? max(0, window.bounds.maxY - window.safeAreaInsets.bottom - frame.minY)
             : 0
 
-        pendingShow?.cancel()
         isVisible = overlap > 0
-        guard height == 0, overlap > 0, duration > 0 else {
-            apply(overlap)
-            return
-        }
-        pendingShow = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(duration * 0.6))
-            guard !Task.isCancelled else { return }
-            self?.apply(overlap)
-        }
-    }
-
-    private func apply(_ overlap: CGFloat) {
-        guard overlap != height else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { height = overlap }
     }
     #else
     func start() {}

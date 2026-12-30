@@ -2,8 +2,12 @@
 /// changes in Settings also apply to already-open workspaces.
 public enum NativeWorkspaceStrings {
     public static func t(_ key: String, language: CompanionLanguage? = nil) -> String {
-        guard let entry = entries[key] else { return L10n.t(key, language: language) }
-        switch (language ?? CompanionLanguagePreference.current()).resolved {
+        L10n.t(key, language: language)
+    }
+
+    static func lookup(_ key: String, in language: CompanionLanguage.ResolvedLanguage) -> String? {
+        guard let entry = entries[key] else { return nil }
+        switch language {
         case .zhHans: return entry.zhHans
         case .en: return entry.en
         case .ja: return entry.ja
@@ -20,6 +24,8 @@ public enum NativeWorkspaceStrings {
         "common.more": ("更多", "More", "その他"),
         "common.unknown": ("未知", "Unknown", "不明"),
 
+        "auth.saved": ("已保存登录", "Login saved", "ログイン情報を保存済み"),
+        "auth.unverified": ("连接主机后可确认权限。", "Connect to the host to check access.", "ホストに接続すると権限を確認できます。"),
         "auth.title": ("登录主机", "Sign in to host", "ホストにログイン"),
         "auth.host": ("主机", "Host", "ホスト"),
         "auth.switchHost": ("切换主机", "Switch host", "ホストを切り替える"),

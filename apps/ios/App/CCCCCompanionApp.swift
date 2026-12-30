@@ -12,7 +12,12 @@ final class CompanionAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        true
+        // Older releases stored conversation previews here. Never inspect their contents.
+        Task.detached(priority: .utility) {
+            let cache = URL.cachesDirectory.appendingPathComponent("WebSnapshots", isDirectory: true)
+            try? FileManager.default.removeItem(at: cache)
+        }
+        return true
     }
 
     func application(

@@ -134,7 +134,7 @@ public final class CompanionStore {
     @ObservationIgnored private let identityStore: DeviceIdentityStore
     @ObservationIgnored private let offlineQueue: OfflineActionQueue
     @ObservationIgnored private let preferencesStore: CompanionPreferencesStore
-    @ObservationIgnored private let webSnapshotStore: WebWorkspaceSnapshotStore
+    @ObservationIgnored private let adminAuthStore: HostAdminAuthStore
     @ObservationIgnored private let snapshotDirectoryURL: URL?
     @ObservationIgnored private let seedDemoIfEmpty: Bool
     @ObservationIgnored private var notifiedQuotaWindows: [String: Date] = [:]
@@ -147,7 +147,7 @@ public final class CompanionStore {
         hostStore: HostStore = HostStore(),
         identityStore: DeviceIdentityStore = DeviceIdentityStore(),
         offlineQueue: OfflineActionQueue = OfflineActionQueue(),
-        webSnapshotStore: WebWorkspaceSnapshotStore = WebWorkspaceSnapshotStore(),
+        adminAuthStore: HostAdminAuthStore = .shared,
         snapshotDirectoryURL: URL? = nil,
         seedDemoIfEmpty: Bool = true
     ) {
@@ -155,7 +155,7 @@ public final class CompanionStore {
         self.hostStore = hostStore
         self.identityStore = identityStore
         self.offlineQueue = offlineQueue
-        self.webSnapshotStore = webSnapshotStore
+        self.adminAuthStore = adminAuthStore
         self.preferencesStore = CompanionPreferencesStore(directoryURL: snapshotDirectoryURL)
         self.snapshotDirectoryURL = snapshotDirectoryURL
         self.seedDemoIfEmpty = seedDemoIfEmpty
@@ -214,6 +214,7 @@ public final class CompanionStore {
             storedHosts = PreviewClientAdapter.sampleHosts()
             try? await hostStore.saveHosts(storedHosts)
         }
+        for host in storedHosts where host.isRevoked { try? await adminAuthStore.clear(hostID: host.hostId) }
         hosts = storedHosts
         hasLoadedHosts = true
         dismissedErrors = preferencesStore.loadDismissedErrors()
@@ -380,7 +381,7 @@ public final class CompanionStore {
         defer { retryingHostIds.remove(host.hostId) }
 
         let outcomes = await adapter.refreshAllHosts([host])
-        applyRefreshOutcomes(outcomes)
+        await applyRefreshOutcomes(outcomes)
         await reloadPendingOfflineActions()
     }
 
@@ -389,7 +390,7 @@ public final class CompanionStore {
         guard let outcomes = await adapter.cachedRefreshOutcomes(for: hosts), !Task.isCancelled else {
             return
         }
-        applyRefreshOutcomes(outcomes)
+        await applyRefreshOutcomes(outcomes)
         await reloadPendingOfflineActions()
     }
 
@@ -421,12 +422,13 @@ public final class CompanionStore {
         }
 
         let outcomes = await adapter.refreshAllHosts(hosts)
-        applyRefreshOutcomes(outcomes)
+        await applyRefreshOutcomes(outcomes)
         await reloadPendingOfflineActions()
         scheduleChatRefresh()
     }
 
-    private func applyRefreshOutcomes(_ outcomes: [HostRefreshOutcome]) {
+    private func applyRefreshOutcomes(_ outcomes: [HostRefreshOutcome]) async {
+        var revokedIDs: [String] = []
         var newlyAppeared: [InboxRowModel] = []
 
         var updatedHosts = hosts
@@ -461,6 +463,7 @@ public final class CompanionStore {
             if outcome.connectionState == .revoked {
                 if let idx = updatedHosts.firstIndex(where: { $0.hostId == outcome.hostId }) {
                     updatedHosts[idx].isRevoked = true
+                    revokedIDs.append(outcome.hostId)
                 }
                 summaries.removeValue(forKey: outcome.hostId)
                 clearChatCache(for: outcome.hostId)
@@ -501,6 +504,7 @@ public final class CompanionStore {
         if !newlyAppeared.isEmpty {
             onNeedsYouItemsAppeared?(newlyAppeared)
         }
+        for id in revokedIDs { try? await adminAuthStore.clear(hostID: id) }
     }
 
     private func scheduleSaveHosts() {
@@ -519,7 +523,7 @@ public final class CompanionStore {
             return
         }
         let outcomes = await adapter.refreshAllHosts([host])
-        applyRefreshOutcomes(outcomes)
+        await applyRefreshOutcomes(outcomes)
         await reloadPendingOfflineActions()
     }
 
@@ -576,9 +580,9 @@ public final class CompanionStore {
         }
     }
 
-    /// 归档是工作台本机偏好。仅隐藏分组入口，保留待办、通知和详情跳转。
+    /// 按主机缓存归档列表。仅隐藏分组入口，保留待办、通知和详情跳转。
     public func updateArchivedGroups(_ groupIds: [String], forHostId hostId: String) {
-        guard hosts.contains(where: { $0.hostId == hostId && $0.supportsWebWorkspace }) else { return }
+        guard hosts.contains(where: { $0.hostId == hostId && $0.supportsNativeWorkspace }) else { return }
         let ids = Set(groupIds.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
         guard ids != archivedGroupIdsByHost[hostId, default: []] else { return }
         archivedGroupIdsByHost[hostId] = ids.isEmpty ? nil : ids
@@ -1159,7 +1163,7 @@ public final class CompanionStore {
         if hasOnlyManagedHosts {
             let beforeCount = pendingOfflineActions.filter { $0.status == .pending }.count
             let outcomes = await adapter.refreshAllHosts(hosts)
-            applyRefreshOutcomes(outcomes)
+            await applyRefreshOutcomes(outcomes)
             await reloadPendingOfflineActions()
             let afterPending = pendingOfflineActions.filter { $0.status == .pending }.count
             let failedKeys = pendingOfflineActions
@@ -1433,7 +1437,7 @@ public final class CompanionStore {
         }
         identityStore.deleteDeviceToken(for: host.hostId)
         clearChatCache(for: host.hostId)
-        webSnapshotStore.remove(hostId: host.hostId)
+        try? await adminAuthStore.clear(hostID: host.hostId)
         pendingOfflineActions = await offlineQueue.removeAll(forHostId: host.hostId)
         summaries.removeValue(forKey: host.hostId)
         hostStates.removeValue(forKey: host.hostId)

@@ -118,7 +118,7 @@ public struct NeedsYouInboxView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(CompanionTheme.inkPrimary)
                 }
-                .accessibilityLabel(L10n.t("web.manage_hosts"))
+                .accessibilityLabel(L10n.t("auth.manageHosts"))
             }
         }
         .onAppear {

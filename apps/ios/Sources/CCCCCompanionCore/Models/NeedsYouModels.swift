@@ -273,12 +273,13 @@ public struct NeedsYouItem: Codable, Sendable, Hashable, Identifiable {
     }
 
     public var detailPrompt: String? {
-        actionPayload["question"]?["prompt"]?.stringValue
+        let prompt = actionPayload["question"]?["prompt"]?.stringValue
             ?? actionPayload["prompt"]?.stringValue
             ?? actionPayload["command"]?.stringValue
-            ?? actionPayload["title"]?.stringValue
+        let fallback = actionPayload["title"]?.stringValue
             ?? actionPayload["detail"]?.stringValue
             ?? actionPayload["error"]?.stringValue
+        return prompt ?? fallback
     }
 
     public var toolName: String? {

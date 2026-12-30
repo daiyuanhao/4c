@@ -208,7 +208,7 @@ public struct ChetEndpoint: Sendable {
     public let cookieName: String
 
     public init?(host: HostRecord) {
-        guard host.supportsWebWorkspace, var parts = URLComponents(url: host.baseURL, resolvingAgainstBaseURL: false),
+        guard host.supportsNativeWorkspace, var parts = URLComponents(url: host.baseURL, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil, let scheme = parts.scheme?.lowercased() else { return nil }
         let secured = scheme == "https"
         let port = parts.port ?? (secured ? 443 : 80)
