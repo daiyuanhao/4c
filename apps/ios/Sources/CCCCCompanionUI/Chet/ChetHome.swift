@@ -7,6 +7,7 @@ struct ChetHome: View {
     @Binding var hostID: String?
     @Binding var inConversation: Bool
     let openWorkspace: () -> Void
+    let openGroup: (ChetAddress, String) -> Void
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
     let presented: Bool
@@ -18,7 +19,7 @@ struct ChetHome: View {
     var body: some View {
         if let host, let endpoint = ChetEndpoint(host: host) {
             ChetDirectory(endpoint: endpoint, query: $query, inConversation: $inConversation,
-                          openWorkspace: openWorkspace) {
+                          openWorkspace: openWorkspace, openGroup: openGroup) {
                 HStack(spacing: 8) {
                     if presented {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -73,15 +74,18 @@ private struct ChetDirectory<Header: View>: View {
     @Binding var query: String
     @Binding var inConversation: Bool
     let openWorkspace: () -> Void
+    let openGroup: (ChetAddress, String) -> Void
     let header: Header
     @Environment(\.scenePhase) private var scenePhase
 
     init(endpoint: ChetEndpoint, query: Binding<String>, inConversation: Binding<Bool>,
-         openWorkspace: @escaping () -> Void, @ViewBuilder header: () -> Header) {
+         openWorkspace: @escaping () -> Void, openGroup: @escaping (ChetAddress, String) -> Void,
+         @ViewBuilder header: () -> Header) {
         _client = State(initialValue: ChetClient(endpoint: endpoint))
         _query = query
         _inConversation = inConversation
         self.openWorkspace = openWorkspace
+        self.openGroup = openGroup
         self.header = header()
     }
 
@@ -174,7 +178,9 @@ private struct ChetDirectory<Header: View>: View {
             .background(CompanionTheme.canvas)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $selected) { profile in
-                ChetConversation(client: client, profile: profile, dial: { dial(profile) })
+                ChetConversation(client: client, profile: profile, dial: { dial(profile) },
+                                 openGroup: { openGroup(profile.id, $0) })
+                    .id(profile.id)
             }
             .sheet(item: $editingCoat) { ChetCoatPicker(profile: $0) }
             .sheet(isPresented: $showCreate) {

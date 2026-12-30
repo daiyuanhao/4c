@@ -893,6 +893,12 @@ to the original message.
 A reply, question or briefing starts a new section. Send results, blockers
 and questions normally so Chet can act on them right away.
 
+In **Look around** and **Report** messages, consecutive tasks from the same
+Group share a Group link. Tasks with the same status appear together, with
+separate headings for reminders about different members. Select the Group
+name to open it. Each report includes up to five task titles and shows the
+total if more tasks matched.
+
 When you quote a long message, the conversation shows a short preview.
 Chet receives up to 16 KiB of the original text as reference material.
 It can see details beyond the preview, including the end of most messages.

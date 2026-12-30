@@ -1285,7 +1285,7 @@
       "member_stopped": "{{member}} が停止しました",
       "no_progress": "{{member}} は催促後も進展がありません",
       "not_started": "{{member}} はまだ着手していません",
-      "more": "ほか {{count}} 件",
+      "more": "全 {{total}} 件のうち {{shown}} 件を表示",
       "upkeepBadge": "メモリ整理",
       "lookAroundBriefing": "定期巡回",
       "receiptUpdated": "{{file}}を更新",

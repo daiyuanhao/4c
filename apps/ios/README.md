@@ -33,6 +33,13 @@ the name or in the conversation to call that Chet. Use **+** to create a Chet.
 The session uses that host's existing administrator login in the workspace.
 Pairing and inbox permissions by themselves do not grant Chet access.
 
+**Look around** and **Report** appear in the conversation alongside messages
+when the host supports briefings. Tap a Group name to open that Group on
+the same host. The app asks before discarding an unsent draft. Reports
+refresh when you enter the conversation or return to the foreground.
+The app uses the selected Chet's `/chet/personal/briefings` endpoint without
+requesting personal documents. Older hosts continue to show chat history.
+
 Calls use Codex Voice on the host. The phone requests microphone access when
 you place a call. The host bridges 24 kHz mono PCM to the voice provider and
 keeps the transcript with the selected Chet. Use **Mute** to pause microphone

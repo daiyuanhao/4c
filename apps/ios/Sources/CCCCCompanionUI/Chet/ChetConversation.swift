@@ -6,7 +6,10 @@ struct ChetConversation: View {
     let client: ChetClient
     let profile: ChetProfile
     let dial: () -> Void
+    let openGroup: (String) -> Void
     @State private var lines: [ChetLine] = []
+    @State private var briefings: [ChetBriefing] = []
+    @State private var requestedGroup: String?
     @State private var draft = ""
     @State private var pending: (id: UUID, text: String)?
     @State private var sending = false
@@ -99,6 +102,19 @@ struct ChetConversation: View {
             }
         }
         .sheet(isPresented: $editingCoat) { ChetCoatPicker(profile: profile) }
+        .confirmationDialog(L10n.t("chet.briefing.leaveDraft"), isPresented: Binding(
+            get: { requestedGroup != nil }, set: { if !$0 { requestedGroup = nil } }
+        ), titleVisibility: .visible, presenting: requestedGroup) { group in
+            Button(L10n.t("chet.briefing.discard"), role: .destructive) { openGroup(group) }
+            Button(L10n.t("common.cancel"), role: .cancel) {}
+        }
+        // Reports change a few times per day. Older hosts only serve history.
+        .task(id: phase == .active && issue != .login && issue != .missing) {
+            guard phase == .active, issue != .login, issue != .missing else { return }
+            let reports = try? await client.briefings(profile.id)
+            guard !Task.isCancelled else { return }
+            briefings = reports ?? []
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -109,7 +125,8 @@ struct ChetConversation: View {
     }
 
     private var timeline: some View {
-        ScrollViewReader { proxy in
+        let entries = ChetTimelineEntry.merge(lines, reports: loading ? [] : briefings, hasEarlier: before != nil)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 20) {
                     if let before {
@@ -128,30 +145,16 @@ struct ChetConversation: View {
                             }
                         }.font(.footnote).disabled(loadingEarlier)
                     }
-                    ForEach(lines) { line in
-                        VStack(alignment: line.outgoing ? .trailing : .leading, spacing: 4) {
-                            if line.voice { Image(systemName: "waveform").font(.caption).foregroundStyle(.secondary) }
-                            CompanionMarkdownText(line.text)
-                                .textSelection(.enabled)
-                                .padding(.horizontal, line.outgoing ? 14 : 0)
-                                .padding(.vertical, line.outgoing ? 10 : 0)
-                                .background {
-                                    if line.outgoing {
-                                        RoundedRectangle(cornerRadius: 19).fill(.secondary.opacity(0.12))
-                                    }
-                                }
-                                .contextMenu {
-                                    Button(L10n.t("chet.copy"), systemImage: "doc.on.doc") {
-                                        UIPasteboard.general.string = line.text
-                                    }
-                                }
-                            if let date = line.date {
-                                Text(date, style: .time).font(.caption2).foregroundStyle(.tertiary)
-                            }
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .message(let line):
+                            message(line).id(entry.id)
+                        case .briefing(let report):
+                            ChetBriefingCard(report: report) { group in
+                                if text.isEmpty && pending == nil { openGroup(group) }
+                                else { requestedGroup = group }
+                            }.id(entry.id)
                         }
-                        .padding(.leading, line.outgoing ? 40 : 0)
-                        .frame(maxWidth: .infinity, alignment: line.outgoing ? .trailing : .leading)
-                        .id(line.id)
                     }
                     Color.clear.frame(height: 1).id("tail")
                         .onAppear { follows = true }.onDisappear { follows = false }
@@ -161,8 +164,8 @@ struct ChetConversation: View {
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .overlay {
-                if loading && lines.isEmpty { ProgressView() }
-                else if lines.isEmpty && issue == nil {
+                if loading && entries.isEmpty { ProgressView() }
+                else if entries.isEmpty && issue == nil {
                     VStack(spacing: 16) {
                         ChetFace(profile: profile, size: 74)
                         Text(profile.name).font(.title2.bold())
@@ -171,9 +174,34 @@ struct ChetConversation: View {
                     }
                 }
             }
-            .onChange(of: lines.last?.id) { if follows { proxy.scrollTo("tail", anchor: .bottom) } }
+            .onChange(of: entries.last?.id) { if follows { proxy.scrollTo("tail", anchor: .bottom) } }
             .onChange(of: scrollRequest) { proxy.scrollTo("tail", anchor: .bottom) }
         }
+    }
+
+    private func message(_ line: ChetLine) -> some View {
+        VStack(alignment: line.outgoing ? .trailing : .leading, spacing: 4) {
+            if line.voice { Image(systemName: "waveform").font(.caption).foregroundStyle(.secondary) }
+            CompanionMarkdownText(line.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, line.outgoing ? 14 : 0)
+                .padding(.vertical, line.outgoing ? 10 : 0)
+                .background {
+                    if line.outgoing {
+                        RoundedRectangle(cornerRadius: 19).fill(.secondary.opacity(0.12))
+                    }
+                }
+                .contextMenu {
+                    Button(L10n.t("chet.copy"), systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = line.text
+                    }
+                }
+            if let date = line.date {
+                Text(date, style: .time).font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.leading, line.outgoing ? 40 : 0)
+        .frame(maxWidth: .infinity, alignment: line.outgoing ? .trailing : .leading)
     }
 
     private func refresh() async {
@@ -197,7 +225,10 @@ struct ChetConversation: View {
             status = L10n.t(stopped ? "chet.stopped" : working ? "chet.working" : "chet.ready")
             if pending == nil { issue = stopped ? .stopped : nil }
         } catch {
-            if !Task.isCancelled { issue = (error as? ChetProblem) ?? .connection }
+            if !Task.isCancelled {
+                issue = (error as? ChetProblem) ?? .connection
+                if issue == .login || issue == .missing { briefings = [] }
+            }
         }
     }
 

@@ -1285,7 +1285,7 @@
       "member_stopped": "{{member}} stopped running",
       "no_progress": "{{member}} made no progress after reminders",
       "not_started": "{{member}} has not started",
-      "more": "{{count}} more",
+      "more": "Showing {{shown}} of {{total}}",
       "upkeepBadge": "Memory upkeep",
       "lookAroundBriefing": "Look around",
       "receiptUpdated": "Updated {{file}}",

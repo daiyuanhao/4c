@@ -10,6 +10,37 @@ struct ChetTests {
         return try #require(ChetEndpoint(host: host))
     }
 
+    @Test("Reports are scoped, deduplicated, and preserve member and group boundaries")
+    func briefings() throws {
+        let address = try #require(ChetAddress(hostID: "h", chetID: "ops"))
+        func item(_ id: String, _ kind: String, _ member: String, _ group: String = "g_a") -> JSONValue {
+            .object(["kind": .string(kind), "group_id": .string(group), "task_id": .string(id),
+                     "title": .string(""), "member": .string(member)])
+        }
+        let row: JSONValue = .object([
+            "id": .string("r1"), "created_at": .string("2026-12-01T08:04:00Z"), "more": .integer(2),
+            "items": .array([item("T1", "waiting_for_user", "Dev"), item("T2", "waiting_for_user", "QA"),
+                             item("T3", "member_stopped", "Dev"), item("T4", "member_stopped", "QA"),
+                             item("T4", "member_stopped", "QA", "g_b")])
+        ])
+        let result: JSONValue = .object(["chet_id": .string("ops"), "look_around_reports": .array([row, row])])
+        let reports = ChetBriefing.read(result, for: address)
+        #expect(reports.count == 1)
+        let report = try #require(reports.first)
+        #expect(report.shown == 5 && report.more == 2 && report.lookAround)
+        #expect(report.sections.map(\.startsGroup) == [true, false, false, true])
+        #expect(report.sections.map(\.titles) == [["T1", "T2"], ["T3"], ["T4"], ["T4"]])
+        #expect(report.sections.last?.groupTitle == "g_b")
+        let first = try #require(ChetAddress(hostID: "h", chetID: nil))
+        #expect(ChetBriefing.read(result, for: first).isEmpty)
+        #expect(ChetBriefing.read(.object(["briefings": .array([row])]), for: address).isEmpty)
+        let earlier = ChetLine(id: "early", outgoing: true, text: "Before", date: report.date.addingTimeInterval(-1))
+        let later = ChetLine(id: "late", outgoing: false, text: "After", date: report.date.addingTimeInterval(1))
+        #expect(ChetTimelineEntry.merge([later], reports: reports, hasEarlier: true).map(\.id) == ["late"])
+        #expect(ChetTimelineEntry.merge([earlier, later], reports: reports, hasEarlier: false).map(\.id)
+                == ["early", report.id, "late"])
+    }
+
     @Test("Chet calls stay with the named Chet on the selected host")
     func pinned() throws {
         let first = try #require(ChetAddress(hostID: "local", chetID: nil))

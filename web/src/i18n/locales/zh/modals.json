@@ -1285,7 +1285,7 @@
       "member_stopped": "{{member}} 已停止运行",
       "no_progress": "{{member}} 提醒后仍没有进展",
       "not_started": "{{member}} 还没有开始",
-      "more": "另有 {{count}} 项",
+      "more": "共 {{total}} 项，列出 {{shown}} 项",
       "upkeepBadge": "记忆整理",
       "lookAroundBriefing": "定时巡检",
       "receiptUpdated": "已更新{{file}}",

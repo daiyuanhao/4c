@@ -431,6 +431,13 @@ public struct CompanionRootView: View {
                  inConversation: $chetInConversation, openWorkspace: {
                     wideShowsChets = false
                     page = .workspace
+                 }, openGroup: { address, groupID in
+                    let webHosts = store.hosts.filter(\.supportsWebWorkspace)
+                    guard let host = webHosts.first(where: { $0.hostId == activeWebHostId }) ?? webHosts.first,
+                          host.hostId == address.hostID,
+                          let url = host.webWorkspaceURL(groupId: groupID) else { return }
+                    wideShowsChets = false
+                    switchWebHost(to: host, explicitURL: url)
                  }, presented: presented)
     }
     #endif

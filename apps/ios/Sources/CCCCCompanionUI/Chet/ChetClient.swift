@@ -120,6 +120,12 @@ final class ChetClient {
         return (ChetLine.read(result), result["before"]?.stringValue)
     }
 
+    func briefings(_ address: ChetAddress) async throws -> [ChetBriefing] {
+        guard address.hostID == endpoint.hostID else { throw ChetProblem.invalid }
+        let result = try await perform(address.prefix + "/chet/personal/briefings")
+        return ChetBriefing.read(result, for: address)
+    }
+
     func send(_ text: String, id: UUID, to address: ChetAddress) async throws {
         guard address.hostID == endpoint.hostID else { throw ChetProblem.invalid }
         let result = try await perform(address.prefix + "/chet/inputs", method: "POST", body: .object([
