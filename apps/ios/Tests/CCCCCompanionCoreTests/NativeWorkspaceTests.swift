@@ -161,3 +161,160 @@ extension NativeWorkspaceTests {
         }
     }
 }
+
+extension NativeWorkspaceTests {
+    private func adminHost() throws -> HostRecord {
+        let url = try #require(URL(string: "https://host.test:8443"))
+        // Credential changes also evict host-specific attachment caches.
+        return HostRecord(hostId: UUID().uuidString, displayName: "Studio", baseURL: url,
+                          hostPublicKey: "key", deviceId: "device", deviceName: "Phone", scopes: [.read])
+    }
+
+    @Test func adminSessionsBindHostEndpointAndDevice() async throws {
+        let secrets = InMemorySecretStore()
+        let store = HostAdminAuthStore(secretStore: secrets)
+        let a = try adminHost(), b = try adminHost()
+        try await store.save(token: "synthetic-a", for: a)
+        try await store.save(token: "synthetic-b", for: b)
+        let fresh = HostAdminAuthStore(secretStore: secrets)
+        #expect(try await fresh.token(for: a) == "synthetic-a")
+        #expect(try await fresh.token(for: b) == "synthetic-b")
+        var changed = a
+        changed.baseURL = try #require(URL(string: "https://host.test:9443"))
+        #expect(try await fresh.token(for: changed) == nil)
+        changed = a
+        changed.deviceId = "new"
+        #expect(try await fresh.token(for: changed) == nil)
+        changed = a
+        changed.hostPublicKey = "rotated"
+        #expect(try await fresh.token(for: changed) == nil)
+        let revision = await fresh.revision(a.hostId)
+        await fresh.remove(hostID: a.hostId)
+        await #expect(throws: CancellationError.self) {
+            try await fresh.save(token: "late-response", for: a, ifCurrent: revision)
+        }
+        #expect(try await store.token(for: a) == nil)
+        #expect(try await store.token(for: b) == "synthetic-b")
+    }
+
+    @Test func sessionRequiresExplicitAdminPrincipal() {
+        func session(_ kind: String, signedIn: Bool = true, admin: Bool = true) -> WorkspaceSession {
+            WorkspaceSession(json: .object(["web_access_session": .object([
+                "current_browser_signed_in": .bool(signedIn), "principal_kind": .string(kind),
+                "is_admin": .bool(admin)
+            ])]))
+        }
+        #expect(session("token").isAdmin)
+        #expect(session("local").isAdmin)
+        #expect(session("token", signedIn: false).authRequired)
+        #expect(session("token", admin: false).authRequired)
+        #expect(session("device").authRequired)
+        #expect(WorkspaceSession(json: .null).authRequired)
+    }
+
+    @Test func groupHistoryCursorUsesFirstValidEventAndStopsOnEmptyPage() {
+        func page(_ rows: [JSONValue]) -> WorkspaceMessagePage {
+            WorkspaceMessagePage(json: .object(["events": .array(rows), "has_more": .bool(true)]))
+        }
+        let first: JSONValue = .object(["event_id": .string(" older ")])
+        let history = page([.null, message(" "), first, message("older"), message("latest")])
+        #expect(history.hasMore)
+        #expect(history.before == "older")
+        #expect(history.messages.map(\.id) == ["older", "latest"])
+        let live = message("latest", data: ["text": .string("edited")])
+        let merged = NativeWorkspaceRules.merge(older: history.messages.map(\.raw), current: [live])
+        #expect(merged == [first, live])
+        #expect(page([.null]).before == nil)
+        #expect(!page([]).hasMore)
+    }
+
+    @Test func tasksAndActorsKeepUnknownStatesAndRejectMalformedValues() throws {
+        #expect(WorkspaceTask(json: .object(["id": .string(" ")])) == nil)
+        #expect(WorkspaceActor(json: .object(["actor_id": .integer(2)])) == nil)
+        let task = try #require(WorkspaceTask(json: .object([
+            "task_id": .string(" T1 "), "title": .string(" "), "status": .string("future"), "rev": .string("7")
+        ])))
+        #expect(task.title == "T1")
+        #expect(task.status == "future")
+        #expect(task.rev == 7)
+        let malformed = try #require(WorkspaceTask(json: .object([
+            "id": .string("T2"), "status": .bool(true), "rev": .string("9999999999999999999999999")
+        ])))
+        #expect(malformed.status.isEmpty)
+        #expect(malformed.rev == 0)
+        let actor = try #require(WorkspaceActor(json: .object([
+            "actor_id": .string(" a "), "running": .string("true"), "runtime": .string("codex")
+        ])))
+        #expect(actor.title == "a")
+        #expect(!actor.running)
+        #expect(NativeWorkspaceRules.cloneEligibility(event: message("e"), actors: [actor.raw]) == .allowed(actorID: "a"))
+        #expect(WorkspaceActor(json: .object(["id": .string("b"), "running": .bool(true)]))?.running == true)
+    }
+}
+
+extension NativeWorkspaceTests {
+    @Test func failedLogoutBlocksUseUntilClearCanBeRetried() async throws {
+        let secrets = InMemorySecretStore()
+        let store = HostAdminAuthStore(secretStore: secrets)
+        let host = try adminHost()
+        try await store.save(token: "synthetic", for: host)
+        #expect(try await store.hasCredential(for: host))
+        secrets.setSimulatedFailure("locked")
+        #expect(await store.remove(hostID: host.hostId) == false)
+        secrets.setSimulatedFailure(nil)
+        #expect(try await store.hasCredential(for: host) == false)
+        try await store.clear(hostID: host.hostId)
+        let reopened = HostAdminAuthStore(secretStore: secrets)
+        #expect(try await reopened.hasCredential(for: host) == false)
+    }
+
+    @Test func staleUnauthorizedResponseCannotEraseNewLogin() async throws {
+        let store = HostAdminAuthStore(secretStore: InMemorySecretStore())
+        let host = try adminHost()
+        try await store.save(token: "old", for: host)
+        try await store.save(token: "new", for: host)
+        try await store.invalidate("old", for: host)
+        #expect(try await store.token(for: host) == "new")
+        try await store.invalidate("new", for: host)
+        #expect(try await store.hasCredential(for: host) == false)
+    }
+
+    @Test func eventStreamHandlesBOMMultilineJSONAndMixedLineEndings() throws {
+        var parser = WorkspaceSSEParser()
+        let wire = "\u{FEFF}id: e1\r\nevent: ledger\r\n: heartbeat\r\ndata: {\r\ndata: \"text\":\"你好🌱\"}\r\n\r\n"
+            + "id: bad\0id\rdata: first\rdata: second\r\r: ping\n\ndata: unfinished\n"
+        let events = try wire.utf8.compactMap { try parser.append($0) }
+        #expect(events == [
+            WorkspaceEvent(id: "e1", event: "ledger", data: .object(["text": .string("你好🌱")])),
+            WorkspaceEvent(id: nil, event: "message", data: .string("first\nsecond"))
+        ])
+        let last = try parser.append(10)
+        #expect(last?.data == .string("unfinished"))
+    }
+
+    @Test func responseRequiresSuccessStatusAndEnvelope() throws {
+        let body = Data(#"{"ok":true,"result":{"id":"g"}}"#.utf8)
+        let result = try NativeWorkspaceClient.decode(body, status: 201)
+        #expect(result == .object(["id": .string("g")]))
+        for (status, code) in [(200, "invalid_response"), (401, "auth_required"), (403, "permission_denied"),
+                               (422, "invalid_args"), (429, "rate_limited"), (503, "http_error")] {
+            let input = status == 401 ? body : Data("private diagnostic".utf8)
+            let error = try #require(throws: WorkspaceError.self) {
+                try NativeWorkspaceClient.decode(input, status: status)
+            }
+            #expect(error.status == status)
+            #expect(error.code == code)
+            #expect(!error.message.contains("private diagnostic"))
+        }
+    }
+
+    @Test func serverFaultPreservesCodeAndDetailsWithoutEchoingDiagnostics() throws {
+        let body = Data(#"{"ok":false,"error":{"code":"conflict","message":"private diagnostic","details":{"rev":2}}}"#.utf8)
+        let error = try #require(throws: WorkspaceError.self) {
+            try NativeWorkspaceClient.decode(body, status: 409)
+        }
+        #expect(error.code == "conflict")
+        #expect(error.details?["rev"] == .integer(2))
+        #expect(!error.message.contains("private diagnostic"))
+    }
+}
