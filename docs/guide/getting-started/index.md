@@ -7,7 +7,7 @@ Choose the [Mac desktop app](#mac-desktop) for Apple Silicon or [install the CLI
 [Download 4C v0.5.5 for Mac](https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg) for **Apple Silicon and macOS 13 or later**. The desktop app has its own release schedule. This DMG is signed with Developer ID and notarized by Apple.
 
 1. Open the DMG and drag **4C.app** to **Applications**.
-2. Open **4C** and [create your first group](./web#_2-create-a-group). To add another server, choose **主机 → 添加主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts.
+2. Open **4C** and [create your first group](./web#_2-create-a-group). To add another server, choose **Hosts → Add Host…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2` to `⌘9` for other hosts.
 
 ::: details Verify the Mac download
 Save the [SHA-256 checksum](https://github.com/dweb-channel/4c/releases/download/v0.5.5/4C_0.5.5_aarch64.dmg.sha256) next to the DMG. Before opening it, run this command in that folder and check for `OK`.
@@ -21,9 +21,9 @@ If you use v0.5.0, install the signed DMG once to enable updates from the 4C men
 
 ### Local backend and hosts
 
-The app starts the local backend when needed. It shares `~/.cccc` with the CLI unless you set `CCCC_HOME`. Quitting the app leaves that backend running. To reopen groups from the previous desktop folder, choose **本机后台 → 独立空间（旧版数据）** in the menu bar. The two folders stay separate.
+The app starts the local backend when needed. It shares `~/.cccc` with the CLI unless you set `CCCC_HOME`. Quitting the app leaves that backend running. To reopen groups from the previous desktop folder, choose **Local Backend → Standalone Space (Legacy Data)** in the menu bar. The two folders stay separate.
 
-Switch between connected hosts from the thumbnails beside the window. Use the **主机** menu to show or hide the thumbnails, or choose **管理主机… → 新窗口** to view two hosts side by side.
+Switch between connected hosts from the thumbnails beside the window. Use the **Hosts** menu to show or hide the thumbnails, or choose **Manage Hosts… → New Window** to view two hosts side by side.
 
 ## Choose Your Approach
 

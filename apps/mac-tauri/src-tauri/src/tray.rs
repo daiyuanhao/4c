@@ -180,13 +180,7 @@ impl TrayController {
             handles.last_icon_state = Some(next_icon_state);
         }
 
-        let tooltip = if snapshot.urgent_count > 0 {
-            format!("4C · {} 项待处理", snapshot.urgent_count)
-        } else if snapshot.done_unread > 0 {
-            format!("4C · {} 项已完成未读", snapshot.done_unread)
-        } else {
-            "4C".to_owned()
-        };
+        let tooltip = format_tray_tooltip(snapshot, crate::i18n::ui_lang());
         let _ = handles.tray.set_tooltip(Some(tooltip));
 
         handles.needs_you = snapshot.clone();
@@ -248,7 +242,7 @@ fn build_tray_menu(
     let open_main = MenuItem::with_id(
         app,
         MENU_OPEN_MAIN,
-        "打开 4C 主窗口",
+        crate::i18n::pick("Open 4C Window", "打开 4C 主窗口"),
         true,
         Some("CommandOrControl+Shift+C"),
     )?;
@@ -289,7 +283,7 @@ fn build_tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         MENU_ADD_HOST,
-        "添加主机…",
+        crate::i18n::pick("Add Host…", "添加主机…"),
         true,
         None::<&str>,
     )?)?;
@@ -297,7 +291,7 @@ fn build_tray_menu(
         menu.append(&MenuItem::with_id(
             app,
             MENU_MANAGE_HOSTS,
-            "管理主机…",
+            crate::i18n::pick("Manage Hosts…", "管理主机…"),
             true,
             None::<&str>,
         )?)?;
@@ -328,7 +322,7 @@ fn build_tray_menu(
     )?;
     let mode_submenu = Submenu::with_items(
         app,
-        "本机后台",
+        crate::i18n::pick("Local Backend", "本机后台"),
         true,
         &[&mode_auto_item, &mode_external_item, &mode_managed_item],
     )?;
@@ -336,35 +330,41 @@ fn build_tray_menu(
     let notifications_item = MenuItem::with_id(
         app,
         MENU_TOGGLE_NOTIFICATIONS,
-        toggle_label("桌面通知", notifications_enabled),
+        toggle_label(
+            crate::i18n::pick("Desktop Notifications", "桌面通知"),
+            notifications_enabled,
+        ),
         true,
         None::<&str>,
     )?;
     let keep_in_tray_item = MenuItem::with_id(
         app,
         MENU_TOGGLE_KEEP_IN_TRAY,
-        toggle_label("关闭窗口时保留菜单栏", keep_in_tray_on_close),
+        toggle_label(
+            crate::i18n::pick("Keep in Menu Bar on Close", "关闭窗口时保留菜单栏"),
+            keep_in_tray_on_close,
+        ),
         true,
         None::<&str>,
     )?;
     let test_notification = MenuItem::with_id(
         app,
         MENU_TEST_NOTIFICATION,
-        "发送测试通知",
+        crate::i18n::pick("Send Test Notification", "发送测试通知"),
         true,
         None::<&str>,
     )?;
     let hide_tray = MenuItem::with_id(
         app,
         MENU_HIDE_TRAY,
-        "关闭菜单栏图标（不退出主窗口）",
+        crate::i18n::pick("Hide Menu Bar Icon", "关闭菜单栏图标（不退出主窗口）"),
         true,
         None::<&str>,
     )?;
     let updates = app.state::<crate::updater::Updates>();
     let notify_submenu = Submenu::with_items(
         app,
-        "通知与菜单栏",
+        crate::i18n::pick("Notifications & Menu Bar", "通知与菜单栏"),
         true,
         &[
             &notifications_item,
@@ -379,14 +379,28 @@ fn build_tray_menu(
         app,
         MENU_RESTART_DAEMON,
         match status.mode {
-            DaemonMode::ManagedSidecar => "重启独立后台",
-            _ => "重新连接后台",
+            DaemonMode::ManagedSidecar => {
+                crate::i18n::pick("Restart Standalone Backend", "重启独立后台")
+            }
+            _ => crate::i18n::pick("Reconnect Backend", "重新连接后台"),
         },
         status.mode != DaemonMode::External,
         None::<&str>,
     )?;
-    let open_logs = MenuItem::with_id(app, MENU_OPEN_LOGS, "打开日志目录", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, "退出 4C", true, Some("CommandOrControl+Q"))?;
+    let open_logs = MenuItem::with_id(
+        app,
+        MENU_OPEN_LOGS,
+        crate::i18n::pick("Open Logs Folder", "打开日志目录"),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        MENU_QUIT,
+        crate::i18n::pick("Quit 4C", "退出 4C"),
+        true,
+        Some("CommandOrControl+Q"),
+    )?;
 
     menu.append(&notify_submenu)?;
     menu.append(&mode_submenu)?;
@@ -433,36 +447,91 @@ fn menu_signature(
         + &hosts_part
 }
 
+fn format_tray_tooltip(snapshot: &NeedsYouSnapshot, lang: crate::i18n::UiLang) -> String {
+    if snapshot.urgent_count > 0 {
+        match lang {
+            crate::i18n::UiLang::En => format!("4C · {} needing you", snapshot.urgent_count),
+            crate::i18n::UiLang::Zh => format!("4C · {} 项待处理", snapshot.urgent_count),
+        }
+    } else if snapshot.done_unread > 0 {
+        match lang {
+            crate::i18n::UiLang::En => format!("4C · {} completed unread", snapshot.done_unread),
+            crate::i18n::UiLang::Zh => format!("4C · {} 项已完成未读", snapshot.done_unread),
+        }
+    } else {
+        "4C".to_owned()
+    }
+}
+
 fn format_needs_you_summary(snapshot: &NeedsYouSnapshot) -> String {
+    format_needs_you_summary_for(snapshot, crate::i18n::ui_lang())
+}
+
+fn format_needs_you_summary_for(snapshot: &NeedsYouSnapshot, lang: crate::i18n::UiLang) -> String {
     if snapshot.urgent_count == 0 {
         if snapshot.done_unread > 0 {
-            return format!("待处理：暂无（已完成未读 {}）", snapshot.done_unread);
+            return match lang {
+                crate::i18n::UiLang::En => {
+                    format!(
+                        "Needs you: None ({} completed unread)",
+                        snapshot.done_unread
+                    )
+                }
+                crate::i18n::UiLang::Zh => {
+                    format!("待处理：暂无（已完成未读 {}）", snapshot.done_unread)
+                }
+            };
         }
-        return "待处理：暂无".to_owned();
+        return crate::i18n::pick_for(lang, "Needs you: None", "待处理：暂无").to_owned();
     }
 
     let mut parts = Vec::new();
     if snapshot.waiting_approval > 0 {
-        parts.push(format!("审批 {}", snapshot.waiting_approval));
+        parts.push(match lang {
+            crate::i18n::UiLang::En => format!("{} approvals", snapshot.waiting_approval),
+            crate::i18n::UiLang::Zh => format!("审批 {}", snapshot.waiting_approval),
+        });
     }
     if snapshot.waiting_reply > 0 {
-        parts.push(format!("回复 {}", snapshot.waiting_reply));
+        parts.push(match lang {
+            crate::i18n::UiLang::En => format!("{} replies", snapshot.waiting_reply),
+            crate::i18n::UiLang::Zh => format!("回复 {}", snapshot.waiting_reply),
+        });
     }
     if snapshot.member_error > 0 {
-        parts.push(format!("异常 {}", snapshot.member_error));
+        parts.push(match lang {
+            crate::i18n::UiLang::En => format!("{} errors", snapshot.member_error),
+            crate::i18n::UiLang::Zh => format!("异常 {}", snapshot.member_error),
+        });
     }
     if parts.is_empty() {
-        format!("待处理：{} 项", snapshot.urgent_count)
+        match lang {
+            crate::i18n::UiLang::En => format!("Needs you: {}", snapshot.urgent_count),
+            crate::i18n::UiLang::Zh => format!("待处理：{} 项", snapshot.urgent_count),
+        }
     } else {
-        format!(
-            "待处理：{} 项（{}）",
-            snapshot.urgent_count,
-            parts.join(" · ")
-        )
+        match lang {
+            crate::i18n::UiLang::En => {
+                format!(
+                    "Needs you: {} ({})",
+                    snapshot.urgent_count,
+                    parts.join(" · ")
+                )
+            }
+            crate::i18n::UiLang::Zh => format!(
+                "待处理：{} 项（{}）",
+                snapshot.urgent_count,
+                parts.join(" · ")
+            ),
+        }
     }
 }
 
 fn daemon_status_text(status: &DaemonStatus) -> String {
+    daemon_status_text_for(status, crate::i18n::ui_lang())
+}
+
+fn daemon_status_text_for(status: &DaemonStatus, lang: crate::i18n::UiLang) -> String {
     let addr = status
         .base_url
         .as_deref()
@@ -470,13 +539,34 @@ fn daemon_status_text(status: &DaemonStatus) -> String {
             url.trim_start_matches("http://")
                 .trim_start_matches("https://")
         })
-        .unwrap_or("未连接");
-    match status.connection {
-        ConnectionState::ConnectedExternal => format!("状态：已连接（{addr}）"),
-        ConnectionState::RunningManaged => format!("状态：独立空间（{addr}）"),
-        ConnectionState::Starting => "状态：正在启动后台…".to_owned(),
-        ConnectionState::Disconnected => "状态：后台未连接".to_owned(),
-        ConnectionState::Error => "状态：后台启动失败（可查看日志）".to_owned(),
+        .unwrap_or_else(|| crate::i18n::pick_for(lang, "disconnected", "未连接"));
+    match (lang, status.connection) {
+        (crate::i18n::UiLang::En, ConnectionState::ConnectedExternal) => {
+            format!("Status: Connected ({addr})")
+        }
+        (crate::i18n::UiLang::En, ConnectionState::RunningManaged) => {
+            format!("Status: Standalone ({addr})")
+        }
+        (crate::i18n::UiLang::En, ConnectionState::Starting) => {
+            "Status: Starting backend…".to_owned()
+        }
+        (crate::i18n::UiLang::En, ConnectionState::Disconnected) => {
+            "Status: Backend disconnected".to_owned()
+        }
+        (crate::i18n::UiLang::En, ConnectionState::Error) => {
+            "Status: Backend failed (see logs)".to_owned()
+        }
+        (crate::i18n::UiLang::Zh, ConnectionState::ConnectedExternal) => {
+            format!("状态：已连接（{addr}）")
+        }
+        (crate::i18n::UiLang::Zh, ConnectionState::RunningManaged) => {
+            format!("状态：独立空间（{addr}）")
+        }
+        (crate::i18n::UiLang::Zh, ConnectionState::Starting) => "状态：正在启动后台…".to_owned(),
+        (crate::i18n::UiLang::Zh, ConnectionState::Disconnected) => "状态：后台未连接".to_owned(),
+        (crate::i18n::UiLang::Zh, ConnectionState::Error) => {
+            "状态：后台启动失败（可查看日志）".to_owned()
+        }
     }
 }
 
@@ -492,4 +582,69 @@ fn mode_label(item_mode: DaemonMode, current_mode: DaemonMode) -> String {
         "   "
     };
     format!("{prefix}{}", item_mode.as_label())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::UiLang;
+
+    #[test]
+    fn formats_tray_summaries_and_status_in_english_and_chinese() {
+        let empty = NeedsYouSnapshot::default();
+        assert_eq!(
+            format_needs_you_summary_for(&empty, UiLang::En),
+            "Needs you: None"
+        );
+        assert_eq!(
+            format_needs_you_summary_for(&empty, UiLang::Zh),
+            "待处理：暂无"
+        );
+
+        let busy = NeedsYouSnapshot {
+            urgent_count: 3,
+            waiting_approval: 1,
+            waiting_reply: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            format_needs_you_summary_for(&busy, UiLang::En),
+            "Needs you: 3 (1 approvals · 2 replies)"
+        );
+        assert_eq!(
+            format_needs_you_summary_for(&busy, UiLang::Zh),
+            "待处理：3 项（审批 1 · 回复 2）"
+        );
+
+        let status = DaemonStatus {
+            mode: DaemonMode::ManagedSidecar,
+            connection: ConnectionState::RunningManaged,
+            base_url: Some("http://127.0.0.1:18848".into()),
+            web_ui_url: None,
+            version: None,
+            managed_pid: None,
+            managed_port: None,
+            sidecar_path: None,
+            sidecar_log_path: String::new(),
+            logs_dir: String::new(),
+            wake_shortcut: String::new(),
+            last_error: None,
+        };
+        assert_eq!(
+            daemon_status_text_for(&status, UiLang::En),
+            "Status: Standalone (127.0.0.1:18848)"
+        );
+        assert_eq!(
+            daemon_status_text_for(&status, UiLang::Zh),
+            "状态：独立空间（127.0.0.1:18848）"
+        );
+        assert_eq!(
+            DaemonMode::ManagedSidecar.label_for(UiLang::En),
+            "Standalone Space (Legacy Data)"
+        );
+        assert_eq!(
+            DaemonMode::ManagedSidecar.label_for(UiLang::Zh),
+            "独立空间（旧版数据）"
+        );
+    }
 }

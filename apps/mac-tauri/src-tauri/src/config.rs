@@ -34,10 +34,20 @@ pub enum DaemonMode {
 
 impl DaemonMode {
     pub fn as_label(self) -> &'static str {
+        self.label_for(crate::i18n::ui_lang())
+    }
+
+    pub fn label_for(self, lang: crate::i18n::UiLang) -> &'static str {
         match self {
-            Self::Auto => "自动（与命令行共用）",
-            Self::External => "仅连接已有后台",
-            Self::ManagedSidecar => "独立空间（旧版数据）",
+            Self::Auto => {
+                crate::i18n::pick_for(lang, "Automatic (Shared with CLI)", "自动（与命令行共用）")
+            }
+            Self::External => crate::i18n::pick_for(lang, "External Only", "仅连接已有后台"),
+            Self::ManagedSidecar => crate::i18n::pick_for(
+                lang,
+                "Standalone Space (Legacy Data)",
+                "独立空间（旧版数据）",
+            ),
         }
     }
 }

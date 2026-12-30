@@ -162,7 +162,10 @@ async fn idle(state: &AppState) -> Result<bool, &'static str> {
 
 async fn wait_until_idle(state: &AppState, updates: &Updates) -> Result<bool, &'static str> {
     updates.waiting.store(true, Ordering::SeqCst);
-    updates.menu("取消空闲后更新", true);
+    updates.menu(
+        crate::i18n::pick("Cancel Update When Idle", "取消空闲后更新"),
+        true,
+    );
     loop {
         if state.quitting.load(Ordering::SeqCst) || !updates.waiting.load(Ordering::SeqCst) {
             return Ok(false);
@@ -228,7 +231,10 @@ pub(super) async fn confirm_install(
             return Ok(());
         }
     }
-    updates.menu("正在安装更新…", false);
+    updates.menu(
+        crate::i18n::pick("Installing Update…", "正在安装更新…"),
+        false,
+    );
     card::busy(app, "正在安装更新…".into());
     let path = bundle_path(app)?;
     let mut workspace = current_workspace(app, state, &update.version).await;

@@ -14,6 +14,7 @@ mod config;
 mod host_manager_ui;
 mod hosts;
 mod hosts_menu;
+mod i18n;
 mod look;
 mod notifications;
 mod secure_store;

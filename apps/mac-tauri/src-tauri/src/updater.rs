@@ -22,7 +22,13 @@ use card::{Offered, View};
 pub(crate) use restart::{Workspace, restore_workspace};
 
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
-const CHECK: &str = "检查更新…";
+pub(super) fn check_menu_label() -> &'static str {
+    crate::i18n::pick("Check for Updates…", "检查更新…")
+}
+
+fn auto_update_menu_label() -> &'static str {
+    crate::i18n::pick("Check for Updates Automatically", "自动检查更新")
+}
 const UNCONFIGURED: &str = "此版本未启用自动更新。请从 4C 官网下载新版。";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -50,11 +56,17 @@ pub(crate) struct Updates {
 impl Updates {
     pub fn new(app: &AppHandle, config: &PersistedShellConfig) -> tauri::Result<Self> {
         Ok(Self {
-            check: MenuItem::with_id(app, MENU_CHECK_UPDATES, CHECK, true, None::<&str>)?,
+            check: MenuItem::with_id(
+                app,
+                MENU_CHECK_UPDATES,
+                check_menu_label(),
+                true,
+                None::<&str>,
+            )?,
             notifications: CheckMenuItem::with_id(
                 app,
                 MENU_UPDATE_NOTIFICATIONS,
-                "自动检查更新",
+                auto_update_menu_label(),
                 true,
                 config.update_notifications_enabled,
                 None::<&str>,
@@ -197,7 +209,7 @@ pub fn start(app: AppHandle) {
 pub fn manual_check(app: &AppHandle) {
     let updates = app.state::<Updates>();
     if updates.waiting.swap(false, Ordering::SeqCst) {
-        updates.menu("已取消等待", false);
+        updates.menu(crate::i18n::pick("Wait Cancelled", "已取消等待"), false);
         updates.cancel.notify_one();
         return;
     }
@@ -267,7 +279,7 @@ fn set_automatic(app: &AppHandle, enabled: bool) {
     card::withdraw_offer(app);
     *updates.backend() = None;
     if !updates.waiting.load(Ordering::SeqCst) && updates.ready.try_lock().is_ok() {
-        updates.menu(CHECK, true);
+        updates.menu(check_menu_label(), true);
     }
     card::brief(app, "已关闭自动更新".into(), "可在「4C」菜单中重新打开。");
 }
@@ -300,11 +312,21 @@ pub fn sync_page(webview: &Webview, url: &Url) {
 
 fn reset_menu(updates: &Updates, ready: Option<&Update>) {
     if let Some(update) = ready {
-        updates.menu(&format!("更新至 4C {}…", update.version), true);
+        let label = if crate::i18n::is_zh() {
+            format!("更新至 4C {}…", update.version)
+        } else {
+            format!("Update to 4C {}…", update.version)
+        };
+        updates.menu(&label, true);
     } else if let Some(offer) = updates.backend().as_ref() {
-        updates.menu(&format!("更新 CCCC 至 {}…", offer.version), true);
+        let label = if crate::i18n::is_zh() {
+            format!("更新 CCCC 至 {}…", offer.version)
+        } else {
+            format!("Update CCCC to {}…", offer.version)
+        };
+        updates.menu(&label, true);
     } else {
-        updates.menu(CHECK, true);
+        updates.menu(check_menu_label(), true);
     }
 }
 
@@ -391,10 +413,16 @@ async fn proceed(app: &AppHandle, updates: &Updates, ready: &mut Option<Update>,
         return;
     }
     if trigger == Trigger::Scheduled || ready.is_none() {
-        updates.menu("正在检查更新…", false);
+        updates.menu(
+            crate::i18n::pick("Checking for Updates…", "正在检查更新…"),
+            false,
+        );
         match fetch(app).await {
             Ok(Some(update)) => {
-                updates.menu("正在下载更新…", false);
+                updates.menu(
+                    crate::i18n::pick("Downloading Update…", "正在下载更新…"),
+                    false,
+                );
                 if manual {
                     card::busy(app, format!("正在下载 4C {}…", update.version));
                 }
@@ -439,7 +467,7 @@ async fn proceed(app: &AppHandle, updates: &Updates, ready: &mut Option<Update>,
         return;
     }
     if manual {
-        updates.menu("更新已就绪", false);
+        updates.menu(crate::i18n::pick("Update Ready", "更新已就绪"), false);
         let pair = match trigger {
             Trigger::Accepted(Offered::App(_, pair)) => pair,
             _ => backend::plan(app, &update.version).await,

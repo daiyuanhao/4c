@@ -77,8 +77,9 @@ fn build(app: &AppHandle, parent: &WebviewWindow, look: &crate::look::Look) -> t
     };
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::CustomProtocol(url))
         .initialization_script(format!(
-            "window.__menu = {view}; window.__look = {};",
-            look.json()
+            "window.__menu = {view}; window.__look = {}; window.__lang = {:?};",
+            look.json(),
+            crate::i18n::ui_lang().as_code(),
         ))
         .on_navigation(move |url| {
             if url.scheme() == "cccc-shell" {
@@ -89,7 +90,7 @@ fn build(app: &AppHandle, parent: &WebviewWindow, look: &crate::look::Look) -> t
             }
             url.as_str() == HOSTS_MENU_URL
         })
-        .title("主机")
+        .title(crate::i18n::pick("Hosts", "主机"))
         .inner_size(WIDTH + PAD * 2.0, 200.0)
         .position(at.x + left - PAD, at.y + 42.0 - PAD)
         .decorations(false)

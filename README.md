@@ -33,9 +33,9 @@ Apple Silicon · macOS 13+ · Developer ID signed · Apple notarized
 
 Open the [DMG][dmg], drag **4C.app** to **Applications**, then open it. If you use v0.5.0, install this DMG once to receive future signed updates in the app.
 
-The app shares the local backend and groups with the CLI, and starts the backend when needed. To see groups created in the old desktop space, choose **本机后台 → 独立空间（旧版数据）** in the menu bar.
+The app shares the local backend and groups with the CLI, and starts the backend when needed. To see groups created in the old desktop space, choose **Local Backend → Standalone Space (Legacy Data)** in the menu bar.
 
-Add a computer from **主机 → 添加主机…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2`–`⌘9` for other hosts. Choose **管理主机… → 新窗口** to work side by side. [Mac guide][mac-guide]
+Add a computer from **Hosts → Add Host…** (`⌘⇧N`). Use `⌘1` for this Mac and `⌘2`–`⌘9` for other hosts. Choose **Manage Hosts… → New Window** to work side by side. [Mac guide][mac-guide]
 
 ### CLI and Web UI
 

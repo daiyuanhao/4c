@@ -60,23 +60,104 @@
 </style>
 </head>
 <body>
-<header data-tauri-drag-region><h1 data-tauri-drag-region>主机</h1></header>
-<section id="hosts" aria-label="主机列表"></section>
+<header data-tauri-drag-region><h1 id="pageTitle" data-tauri-drag-region>Hosts</h1></header>
+<section id="hosts" aria-label="Hosts"></section>
 <form autocomplete="off">
-  <input id="inputUrl" aria-label="主机地址或链接" placeholder="粘贴主机地址或配对链接" spellcheck="false" autocorrect="off" autocapitalize="off">
+  <input id="inputUrl" aria-label="Host URL or pairing link" placeholder="Paste host URL or pairing link" spellcheck="false" autocorrect="off" autocapitalize="off">
   <div class="line">
-    <input id="inputLabel" aria-label="主机名称" placeholder="名称（选填）" maxlength="64" spellcheck="false">
-    <button class="primary" type="submit">添加</button>
+    <input id="inputLabel" aria-label="Host name" placeholder="Name (optional)" maxlength="64" spellcheck="false">
+    <button id="addBtn" class="primary" type="submit">Add</button>
   </div>
   <p id="status" role="status" aria-live="polite"></p>
 </form>
 <script>
 (() => {
+  const isZh = window.__lang === "zh";
+  const L = isZh
+    ? {
+        hosts: "主机",
+        hostsList: "主机列表",
+        urlLabel: "主机地址或链接",
+        urlPlaceholder: "粘贴主机地址或配对链接",
+        nameLabel: "主机名称",
+        namePlaceholder: "名称（选填）",
+        add: "添加",
+        cancel: "取消",
+        newName: "新名称",
+        enterName: "请输入名称",
+        renamed: "已改名",
+        save: "保存",
+        removeTitle: (name) => "移除「" + name + "」？",
+        removePairedDesc: "将关闭窗口并解除这台 Mac 的配对。",
+        removeCustomDesc: "将关闭这台主机的所有窗口。",
+        confirmRemove: "确认移除",
+        removed: "已移除主机",
+        currentPrefix: "当前主机 ",
+        switchPrefix: "切换到 ",
+        pendingCount: (n) => n + " 项待处理",
+        disconnectedPrefix: "未连接 · ",
+        pairedPrefix: "已配对 · ",
+        connectingLocal: "正在连接本机",
+        showOnLeft: "在左侧显示",
+        hideFromLeft: "从左侧隐藏",
+        newWindow: "新窗口",
+        rename: "改名",
+        remove: "移除",
+        stage: "左侧显示其他主机",
+        loadFailed: "读取主机失败，请重新打开窗口",
+        adding: "正在添加…",
+        switchedTo: (name) => "已切换至 " + name,
+        pasteFirst: "请先粘贴地址或配对链接",
+      }
+    : {
+        hosts: "Hosts",
+        hostsList: "Hosts",
+        urlLabel: "Host URL or pairing link",
+        urlPlaceholder: "Paste host URL or pairing link",
+        nameLabel: "Host name",
+        namePlaceholder: "Name (optional)",
+        add: "Add",
+        cancel: "Cancel",
+        newName: "New name",
+        enterName: "Enter a name",
+        renamed: "Renamed",
+        save: "Save",
+        removeTitle: (name) => `Remove “${name}”?`,
+        removePairedDesc: "Closes its windows and unpairs this Mac.",
+        removeCustomDesc: "Closes all windows for this host.",
+        confirmRemove: "Remove",
+        removed: "Host removed",
+        currentPrefix: "Current host ",
+        switchPrefix: "Switch to ",
+        pendingCount: (n) => n + " needing you",
+        disconnectedPrefix: "Disconnected · ",
+        pairedPrefix: "Paired · ",
+        connectingLocal: "Connecting to this Mac",
+        showOnLeft: "Show on Left",
+        hideFromLeft: "Hide from Left",
+        newWindow: "New Window",
+        rename: "Rename",
+        remove: "Remove",
+        stage: "Show Other Hosts on Left",
+        loadFailed: "Could not load hosts. Reopen this window.",
+        adding: "Adding…",
+        switchedTo: (name) => "Switched to " + name,
+        pasteFirst: "Paste a host URL or pairing link first",
+      };
+  document.documentElement.lang = isZh ? "zh-CN" : "en";
+  document.title = L.hosts;
+  document.getElementById("pageTitle").textContent = L.hosts;
   const invoke = (cmd, args = {}) => window.__TAURI_INTERNALS__.invoke(cmd, args);
   const list = document.getElementById("hosts");
+  list.setAttribute("aria-label", L.hostsList);
   const status = document.getElementById("status");
   const address = document.getElementById("inputUrl");
+  address.setAttribute("aria-label", L.urlLabel);
+  address.placeholder = L.urlPlaceholder;
   const label = document.getElementById("inputLabel");
+  label.setAttribute("aria-label", L.nameLabel);
+  label.placeholder = L.namePlaceholder;
+  document.getElementById("addBtn").textContent = L.add;
   const form = document.querySelector("form");
   let stage = true;
   window.look = ({ dark, vars }) => {
@@ -113,52 +194,52 @@
   function hostRow(host) {
     const row = node("div", "row" + (host.active ? " active" : ""));
     const hostId = host.id;
-    const cancel = button("取消", () => edit(null), "cancel");
+    const cancel = button(L.cancel, () => edit(null), "cancel");
     if (editing?.id === hostId && editing.mode === "rename") {
       const field = node("input", "");
-      field.setAttribute("aria-label", "新名称");
+      field.setAttribute("aria-label", L.newName);
       field.maxLength = 64;
       field.value = host.label;
       const save = () => {
         const value = field.value.trim();
-        if (!value) { hint("请输入名称", "error"); field.focus(); return; }
-        run("rename_workspace_host", { hostId, label: value }, "已改名");
+        if (!value) { hint(L.enterName, "error"); field.focus(); return; }
+        run("rename_workspace_host", { hostId, label: value }, L.renamed);
       };
       field.onkeydown = e => {
         if (!e.isComposing && e.key === "Enter") { e.preventDefault(); save(); }
       };
-      row.append(field, cancel, button("保存", save, "primary"));
+      row.append(field, cancel, button(L.save, save, "primary"));
       return row;
     }
     if (editing?.id === hostId) {
       const message = node("div", "confirm");
-      message.append(node("span", "label", "移除「" + host.label + "」？"),
-        node("small", "", host.source === "paired" ? "将关闭窗口并解除这台 Mac 的配对。" : "将关闭这台主机的所有窗口。"));
-      row.append(message, cancel, button("确认移除", () => run("delete_workspace_host", {hostId}, "已移除主机"), "danger"));
+      message.append(node("span", "label", L.removeTitle(host.label)),
+        node("small", "", host.source === "paired" ? L.removePairedDesc : L.removeCustomDesc));
+      row.append(message, cancel, button(L.confirmRemove, () => run("delete_workspace_host", {hostId}, L.removed), "danger"));
       return row;
     }
     const main = button("", () => run("switch_workspace_host", { hostId }), "main");
-    main.setAttribute("aria-label", (host.active ? "当前主机 " : "切换到 ") + host.label);
+    main.setAttribute("aria-label", (host.active ? L.currentPrefix : L.switchPrefix) + host.label);
     const name = node("span", "name");
     name.append(node("span", "label", host.label));
     if (host.urgent_count) {
       const count = node("span", "count", String(host.urgent_count));
-      count.title = host.urgent_count + " 项待处理";
+      count.title = L.pendingCount(host.urgent_count);
       name.append(count);
     }
-    const offline = !host.online && host.source !== "custom" ? "未连接 · " : "";
-    const paired = host.source === "paired" ? "已配对 · " : "";
-    const url = host.lan_url || host.base_url || "正在连接本机";
+    const offline = !host.online && host.source !== "custom" ? L.disconnectedPrefix : "";
+    const paired = host.source === "paired" ? L.pairedPrefix : "";
+    const url = host.lan_url || host.base_url || L.connectingLocal;
     main.append(name, node("span", "address", offline + paired + url));
     main.title = host.label + "\n" + [host.lan_url, host.base_url].filter(Boolean).join("\n");
     row.append(node("span", "check"), main);
     if (host.shortcut_index) row.append(node("kbd", "", "⌘" + host.shortcut_index));
     const actions = node("div", "actions");
-    if (stage && hosts.length > 1) actions.append(button(host.stage_hidden ? "在左侧显示" : "从左侧隐藏",
+    if (stage && hosts.length > 1) actions.append(button(host.stage_hidden ? L.showOnLeft : L.hideFromLeft,
       () => run("set_host_on_stage", { hostId, on: host.stage_hidden })));
-    actions.append(button("新窗口", () => run("open_workspace_host_in_new_window", {hostId})));
-    if (host.renamable) actions.append(button("改名", () => edit(host,"rename")));
-    if (host.removable) actions.append(button("移除", () => edit(host,"remove"), "destructive"));
+    actions.append(button(L.newWindow, () => run("open_workspace_host_in_new_window", {hostId})));
+    if (host.renamable) actions.append(button(L.rename, () => edit(host,"rename")));
+    if (host.removable) actions.append(button(L.remove, () => edit(host,"remove"), "destructive"));
     row.append(actions);
     return row;
   }
@@ -168,9 +249,9 @@
       const line = node("div", "stage");
       const toggle = button("", () => run("set_host_stage", { on: !stage }));
       toggle.setAttribute("role", "switch");
-      toggle.setAttribute("aria-label", "左侧显示其他主机");
+      toggle.setAttribute("aria-label", L.stage);
       toggle.setAttribute("aria-checked", stage);
-      line.append(node("span", "", "左侧显示其他主机"), toggle);
+      line.append(node("span", "", L.stage), toggle);
       rows.push(line);
     }
     list.replaceChildren(...rows);
@@ -179,7 +260,7 @@
     try {
       [hosts, stage] = await Promise.all([invoke("list_workspace_hosts"), invoke("get_host_stage")]);
       if (!editing && !busy) render();
-    } catch (err) { hint("读取主机失败，请重新打开窗口", "error"); }
+    } catch (err) { hint(L.loadFailed, "error"); }
   }
   async function run(cmd, args, success) {
     if (busy) return;
@@ -187,11 +268,11 @@
     const adding = cmd === "add_workspace_host";
     form.querySelector("button").disabled = true;
     list.inert = true;
-    hint(adding ? "正在添加…" : "");
+    hint(adding ? L.adding : "");
     try {
       const result = await invoke(cmd, args);
       editing = null;
-      if (adding) { form.reset(); hint("已切换至 " + result.label, "ok"); }
+      if (adding) { form.reset(); hint(L.switchedTo(result.label), "ok"); }
       else hint(success, "ok");
     } catch (err) {
       if (cmd === "delete_workspace_host") editing = null;
@@ -208,7 +289,7 @@
   form.onsubmit = e => {
     e.preventDefault();
     const input = address.value.trim();
-    if (!input) { hint("请先粘贴地址或配对链接", "error"); address.focus(); return; }
+    if (!input) { hint(L.pasteFirst, "error"); address.focus(); return; }
     run("add_workspace_host", { input, label: label.value.trim() || null, switchImmediately: true });
   };
   window.addEventListener("keydown", e => {

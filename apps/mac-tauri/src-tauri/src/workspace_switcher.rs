@@ -403,9 +403,13 @@ fn show_host_manager(app: &AppHandle, target_url: &str, focus_add: bool, look: &
         HOST_MANAGER_WINDOW_LABEL,
         WebviewUrl::CustomProtocol(parsed),
     )
-    .initialization_script(format!("window.__look = {};", look.json()))
+    .initialization_script(format!(
+        "window.__look = {}; window.__lang = {:?};",
+        look.json(),
+        crate::i18n::ui_lang().as_code(),
+    ))
     .on_navigation(|url| matches!(url.as_str(), HOST_MANAGER_URL | HOST_MANAGER_ADD_URL))
-    .title("主机")
+    .title(crate::i18n::pick("Hosts", "主机"))
     .theme(theme)
     .inner_size(520.0, height)
     .min_inner_size(440.0, 380.0)

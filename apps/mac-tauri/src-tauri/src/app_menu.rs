@@ -57,7 +57,7 @@ fn build_app_menu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Result<Men
 }
 
 fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Result<Submenu<Wry>> {
-    let submenu = Submenu::new(app, "主机", true)?;
+    let submenu = Submenu::new(app, crate::i18n::pick("Hosts", "主机"), true)?;
     let multi_host = hosts.len() > 1;
 
     for host in hosts {
@@ -80,7 +80,7 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
         let open_new = MenuItem::with_id(
             app,
             MENU_OPEN_ACTIVE_NEW_WINDOW,
-            "在新窗口打开当前主机",
+            crate::i18n::pick("Open Current Host in New Window", "在新窗口打开当前主机"),
             true,
             None::<&str>,
         )?;
@@ -88,7 +88,7 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
         let thumbnails = CheckMenuItem::with_id(
             app,
             MENU_TOGGLE_STAGE,
-            "左侧显示其他主机",
+            crate::i18n::pick("Show Other Hosts on Left", "左侧显示其他主机"),
             true,
             crate::stage::enabled(&app.state::<crate::AppState>()),
             None::<&str>,
@@ -99,7 +99,7 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
     let add_host = MenuItem::with_id(
         app,
         MENU_ADD_HOST,
-        "添加主机…",
+        crate::i18n::pick("Add Host…", "添加主机…"),
         true,
         Some("CommandOrControl+Shift+N"),
     )?;
@@ -108,7 +108,7 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
     let manage_hosts = MenuItem::with_id(
         app,
         MENU_MANAGE_HOSTS,
-        "管理主机…",
+        crate::i18n::pick("Manage Hosts…", "管理主机…"),
         true,
         Some("CommandOrControl+Shift+H"),
     )?;
@@ -118,12 +118,20 @@ fn build_hosts_submenu(app: &AppHandle, hosts: &[WorkspaceHost]) -> tauri::Resul
 }
 
 pub(crate) fn format_host_menu_label(host: &WorkspaceHost, multi_host: bool) -> String {
+    format_host_menu_label_for(host, multi_host, crate::i18n::ui_lang())
+}
+
+pub(crate) fn format_host_menu_label_for(
+    host: &WorkspaceHost,
+    multi_host: bool,
+    lang: crate::i18n::UiLang,
+) -> String {
     let prefix = if host.active { "✓ " } else { "   " };
     let mut text = format!("{prefix}{}", host.label);
     if host.urgent_count > 0 {
         text.push_str(&format!(" · {}", host.urgent_count));
     } else if multi_host && !host.online {
-        text.push_str("（离线）");
+        text.push_str(crate::i18n::pick_for(lang, " (Offline)", "（离线）"));
     }
     text
 }

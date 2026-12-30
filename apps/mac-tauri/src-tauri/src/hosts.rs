@@ -22,6 +22,10 @@ use crate::sidecar::{ConnectionState, DaemonStatus};
 
 pub const LOCAL_HOST_ID: &str = "local";
 pub const LOCAL_HOST_LABEL: &str = "本机 CCCC";
+
+pub fn local_host_label() -> &'static str {
+    crate::i18n::pick("This Mac", LOCAL_HOST_LABEL)
+}
 pub const MAIN_WINDOW_LABEL: &str = "main";
 pub const HOST_MANAGER_WINDOW_LABEL: &str = "host-manager";
 
@@ -313,7 +317,7 @@ pub fn build_host_list(
     hosts.push(WorkspaceHost {
         id: LOCAL_HOST_ID.to_owned(),
         source: HostSource::Local,
-        label: LOCAL_HOST_LABEL.to_owned(),
+        label: local_host_label().to_owned(),
         base_url: local_base.clone(),
         lan_url: None,
         web_url: local_status

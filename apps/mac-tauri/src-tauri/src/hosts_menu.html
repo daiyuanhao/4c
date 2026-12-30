@@ -28,10 +28,29 @@
   [aria-checked="true"] > .switch::after { transform: translateX(12px); background: var(--panel); }
   @media (prefers-reduced-motion: reduce) { #menu, #menu.in, #menu.out { transform: none; transition-duration: .01s; } }
 </style>
-<div id="menu" role="menu" aria-label="主机"></div>
+<div id="menu" role="menu" aria-label="Hosts"></div>
 <script>
   "use strict";
+  const isZh = window.__lang === "zh";
+  const L = isZh
+    ? {
+        hosts: "主机",
+        offline: "离线",
+        stage: "左侧显示其他主机",
+        add: "添加主机…",
+        manage: "管理主机…",
+      }
+    : {
+        hosts: "Hosts",
+        offline: "Offline",
+        stage: "Show Other Hosts on Left",
+        add: "Add Host…",
+        manage: "Manage Hosts…",
+      };
+  document.documentElement.lang = isZh ? "zh-CN" : "en";
+  document.title = L.hosts;
   const menu = document.getElementById("menu");
+  menu.setAttribute("aria-label", L.hosts);
   const signal = (path) => { location.href = "cccc-shell://menu/" + path; };
   const node = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
   function look({ dark, vars }) {
@@ -55,14 +74,14 @@
       el.className = (host.active ? "now" : "") + (host.online ? "" : " off");
       el.setAttribute("aria-checked", host.active);
       if (host.count) el.append(node("span", "count", host.count > 99 ? "99+" : String(host.count)));
-      else if (!host.online) el.append(node("span", "note", "离线"));
+      else if (!host.online) el.append(node("span", "note", L.offline));
       if (host.active && hosts.length > 1) el.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>');
       else if (host.shortcut) el.append(node("kbd", "", "⌘" + host.shortcut));
       list.append(el);
     }
     menu.replaceChildren(list, document.createElement("hr"));
     if (hosts.length > 1) {
-      const toggle = item("左侧显示其他主机", () => {
+      const toggle = item(L.stage, () => {
         const on = toggle.getAttribute("aria-checked") !== "true";
         toggle.setAttribute("aria-checked", on);
         signal("stage?on=" + (on ? 1 : 0));
@@ -71,8 +90,8 @@
       toggle.append(node("span", "switch"));
       menu.append(toggle);
     }
-    menu.append(item("添加主机…", () => signal("add")));
-    if (hosts.length > 1) menu.append(item("管理主机…", () => signal("manage")));
+    menu.append(item(L.add, () => signal("add")));
+    if (hosts.length > 1) menu.append(item(L.manage, () => signal("manage")));
   }
   function enter() { menu.classList.add("in"); (menu.querySelector(".now") ?? menu.querySelector("button")).focus(); }
   function leave() { menu.classList.replace("in", "out"); }

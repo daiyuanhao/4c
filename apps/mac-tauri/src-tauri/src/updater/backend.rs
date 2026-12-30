@@ -1,6 +1,6 @@
 //! 本机独立运行的 CCCC 后台更新。检查、保留智能体和重启都由后台自己完成，这里只负责提醒与确认。
 use super::card::{self, Offered, View};
-use super::{CHECK, Updates, automatic, reset_menu};
+use super::{Updates, automatic, check_menu_label, reset_menu};
 use crate::AppState;
 use crate::hosts::MAIN_WINDOW_LABEL;
 use crate::sidecar::{ConnectionState, DaemonStatus};
@@ -259,10 +259,13 @@ fn notify(app: &AppHandle, offer: &Offer) {
 /// 有可更新的后台时确认并执行。返回 `false` 表示没有可更新的内容。
 pub(super) async fn update(app: &AppHandle, accepted: Option<&str>) -> bool {
     let updates = app.state::<Updates>();
-    updates.menu("正在检查更新…", false);
+    updates.menu(
+        crate::i18n::pick("Checking for Updates…", "正在检查更新…"),
+        false,
+    );
     // 令牌对应磁盘上的具体文件，更新前总是重新读取。
     let Some(offer) = refresh(app, true).await else {
-        updates.menu(CHECK, true);
+        updates.menu(check_menu_label(), true);
         return false;
     };
     if accepted.is_some_and(|key| key != offer.key) {
@@ -278,7 +281,7 @@ pub(super) async fn update(app: &AppHandle, accepted: Option<&str>) -> bool {
         super::postpone(app, Offered::Backend(offer.key));
         return true;
     }
-    updates.menu("正在更新 CCCC…", false);
+    updates.menu(crate::i18n::pick("Updating CCCC…", "正在更新 CCCC…"), false);
     card::busy(app, format!("正在更新到 CCCC {}…", offer.version));
     let applied = match Page::open(app) {
         Some(page) => apply(&page, &offer).await,
