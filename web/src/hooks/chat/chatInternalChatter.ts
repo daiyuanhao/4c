@@ -1,4 +1,4 @@
-import type { ChatMessageData, LedgerEvent, Task } from "../../types";
+import type { Actor, ChatMessageData, LedgerEvent, Task } from "../../types";
 import {
   groupUpdates,
   updateDetailKey,
@@ -600,6 +600,132 @@ export function formatInternalChatterParticipants(
   }
 
   return formatNameList(allLabels, 3, separator);
+}
+
+export interface InternalChatterActiveHolder {
+  actorId: string;
+  label: string;
+  stuck: boolean;
+}
+
+export interface InternalChatterRelayState {
+  /** 最新一棒的发件人可读名称。 */
+  latestFrom: string;
+  /** 最新一棒的收件人可读名称列表。 */
+  latestTo: string[];
+  /** 单向接力流向标签（如 `最牛秘书 → 灿总秘书`），彻底消除双向 `↔` 模糊感。 */
+  directionLabel: string;
+  /** 当前仍持球执行中的成员（若全员已收尾则为 null，界面自动降噪归档）。 */
+  activeHolder: InternalChatterActiveHolder | null;
+}
+
+const RELAY_WORKING_MAX_AFTER_MESSAGE_MS = 120_000;
+
+function parseIsoMs(raw: unknown): number | null {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function isActorActivelyHandlingEvent(
+  actor: Actor | undefined,
+  latestEventTsMs: number | null,
+): boolean {
+  if (!actor || actor.internal_kind || actor.enabled === false) return false;
+  if (actor.running === false) return false;
+  const state = String(actor.effective_working_state || "")
+    .trim()
+    .toLowerCase();
+  if (state !== "working" && state !== "stuck") return false;
+  const updatedMs = parseIsoMs(actor.effective_working_updated_at);
+  // 若有时间戳，避免将更早历史折叠条误关联到当前正在跑的新回合：
+  // 同一轮长任务内 working_updated_at 紧随派发消息（<= 2 分钟）或早于中间汇报消息。
+  if (latestEventTsMs !== null && updatedMs !== null) {
+    if (updatedMs - latestEventTsMs > RELAY_WORKING_MAX_AFTER_MESSAGE_MS) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 解析多 Agent 协作折叠段的「单向接力链与当前持球者状态」：
+ * - 以段内最新一条消息为准展示清晰的单向流向 `发件人 → 收件人`，让用户一眼看清球传给了谁；
+ * - 优先识别最新一棒的收件人（其次发件人）是否正在活跃执行，执行期透出活体微标，全员收尾后自动返回 null 归档降噪。
+ */
+export function resolveInternalChatterRelayState(
+  events: readonly LedgerEvent[],
+  displayNameMap: ReadonlyMap<string, string>,
+  separator = "、",
+  groupLabelById?: Readonly<Record<string, string>>,
+  actorById?: ReadonlyMap<string, Actor>,
+): InternalChatterRelayState {
+  if (!events.length) {
+    return { latestFrom: "", latestTo: [], directionLabel: "", activeHolder: null };
+  }
+  const latest = events[events.length - 1];
+  const effectiveNames = buildEventTitleFallbackMap(events, displayNameMap, groupLabelById);
+  const latestFrom = resolveActorLabel(
+    formatEventSenderToken(latest, groupLabelById),
+    effectiveNames,
+  );
+  const latestTo = uniqueLabels(formatEventRecipientTokens(latest, groupLabelById), effectiveNames);
+  const directionLabel =
+    latestFrom && latestTo.length > 0
+      ? `${latestFrom} → ${formatNameList(latestTo, 2, separator)}`
+      : latestFrom || formatNameList(latestTo, 2, separator);
+
+  let activeHolder: InternalChatterActiveHolder | null = null;
+  if (actorById && actorById.size > 0) {
+    const latestTsMs = parseIsoMs(latest.ts);
+    const data = latest.data as ChatMessageData | undefined;
+    const hasRemoteDestination = Boolean(
+      String(data?.dst_group_id || "").trim() || String(data?.dst_instance_id || "").trim(),
+    );
+    const candidateIds: string[] = [];
+    if (!hasRemoteDestination) {
+      for (const rawTarget of normalizeStringList(data?.to)) {
+        const normalized = rawTarget.replace(/^@/, "").trim();
+        if (!normalized) continue;
+        if (normalized === "foreman") {
+          for (const actor of actorById.values()) {
+            if (actor.role === "foreman") candidateIds.push(actor.id);
+          }
+          continue;
+        }
+        if (normalized === "peers") {
+          for (const actor of actorById.values()) {
+            if (actor.role !== "foreman") candidateIds.push(actor.id);
+          }
+          continue;
+        }
+        candidateIds.push(normalized);
+      }
+    }
+    const rawSenderId = String(latest.by || "").trim();
+    if (rawSenderId && !rawSenderId.includes("::")) {
+      candidateIds.push(rawSenderId);
+    }
+    const seenCandidates = new Set<string>();
+    for (const actorId of candidateIds) {
+      if (seenCandidates.has(actorId)) continue;
+      seenCandidates.add(actorId);
+      const actor = actorById.get(actorId);
+      if (!isActorActivelyHandlingEvent(actor, latestTsMs)) continue;
+      const workingState = String(actor?.effective_working_state || "")
+        .trim()
+        .toLowerCase();
+      activeHolder = {
+        actorId,
+        label: resolveActorLabel(actorId, effectiveNames) || String(actor?.title || actorId),
+        stuck: workingState === "stuck",
+      };
+      break;
+    }
+  }
+
+  return { latestFrom, latestTo, directionLabel, activeHolder };
 }
 
 /** 构造悬停提示，按顺序列出每条折叠消息的「发件人 → 收件人」明细。 */

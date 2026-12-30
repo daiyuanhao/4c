@@ -15,9 +15,46 @@ import {
   cleanSnippetText,
   formatInternalChatterParticipants,
   formatInternalChatterTooltip,
+  resolveInternalChatterRelayState,
   summarizeInternalChatter,
   type ChatDisplayEvent,
+  type InternalChatterActiveHolder,
 } from "../../hooks/chat/chatInternalChatter";
+
+function ChatterRelayStatusBadge({ holder }: { holder: InternalChatterActiveHolder | null }) {
+  const { t } = useTranslation("chat");
+  if (!holder) return null;
+  const label = holder.stuck
+    ? t("internalChatter.relayStuck", {
+        name: holder.label,
+        defaultValue: `${holder.label} may be stuck`,
+      })
+    : t("internalChatter.relayWorking", {
+        name: holder.label,
+        defaultValue: `${holder.label} working`,
+      });
+  return (
+    <span
+      data-chatter-relay-status={holder.stuck ? "stuck" : "working"}
+      data-chatter-relay-actor={holder.actorId}
+      className={
+        holder.stuck
+          ? "inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 text-[11px] font-medium leading-none text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+          : "inline-flex shrink-0 items-center gap-1.5 text-[11.5px] font-medium leading-none text-[var(--color-text-secondary)]"
+      }
+    >
+      <span
+        aria-hidden="true"
+        className={
+          holder.stuck
+            ? "h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400"
+            : "h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/85 dark:bg-emerald-400/85 animate-pulse motion-reduce:animate-none"
+        }
+      />
+      <span className="max-w-[12rem] truncate">{label}</span>
+    </span>
+  );
+}
 
 /** 按发送者真实身份生成去重键，避免同显示名成员（如都叫 dev）被合并成一个头像。 */
 function chatterSenderIdentityKey(event: LedgerEvent): string {
@@ -128,12 +165,16 @@ export function InternalChatterRow({
   const group = message._chatterGroup;
   if (group) {
     const latest = group.events[group.events.length - 1];
-    const participants = formatInternalChatterParticipants(
-      group,
+    const relay = resolveInternalChatterRelayState(
+      group.events,
       displayNameMap,
       separator,
       groupLabelById,
+      actorById,
     );
+    const participants =
+      relay.directionLabel ||
+      formatInternalChatterParticipants(group, displayNameMap, separator, groupLabelById);
     const summaryKey = group.hasCrossGroup
       ? "internalChatter.collapsedCrossGroup"
       : group.hasSharedGroup
@@ -157,6 +198,7 @@ export function InternalChatterRow({
             renderChatterAvatar(event, name, { actorById, groupId, isDark, stacked: true }),
           )}
           preview={[participants || sender(latest), line(latest)].filter(Boolean).join(" · ")}
+          statusBadge={<ChatterRelayStatusBadge holder={relay.activeHolder} />}
           title={title}
         />
       </div>
@@ -164,8 +206,18 @@ export function InternalChatterRow({
   }
   const member = message._chatterMember!;
   const senderName = sender(message);
+  const soloRelay = member.solo
+    ? resolveInternalChatterRelayState(
+        [message],
+        displayNameMap,
+        separator,
+        groupLabelById,
+        actorById,
+      )
+    : null;
   const soloParticipants = member.solo
-    ? formatInternalChatterParticipants(
+    ? soloRelay?.directionLabel ||
+      formatInternalChatterParticipants(
         { senders: [], recipients: [], events: [message] },
         displayNameMap,
         separator,
@@ -185,6 +237,9 @@ export function InternalChatterRow({
       route={soloRoute}
       avatar={renderChatterAvatar(message, senderName, { actorById, groupId, isDark })}
       preview={line(message)}
+      statusBadge={
+        soloRelay ? <ChatterRelayStatusBadge holder={soloRelay.activeHolder} /> : undefined
+      }
       open={member.open}
       onToggle={onToggle}
       title={formatInternalChatterTooltip(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { LedgerEvent } from "../../types";
+import type { Actor, LedgerEvent } from "../../types";
 import {
   chatterFoldKind,
   chatterSender,
@@ -8,6 +8,7 @@ import {
   formatInternalChatterParticipants,
   formatInternalChatterTooltip,
   isInternalAgentChatter,
+  resolveInternalChatterRelayState,
   summarizeInternalChatter,
 } from "./chatInternalChatter";
 
@@ -854,5 +855,80 @@ describe("chatInternalChatter", () => {
         directActorId: "ethanai-developer",
       }),
     ).toBe(false);
+  });
+
+  it("resolves one-way relay direction, live holder status, idle归档, and stale-history guard", () => {
+    const events: LedgerEvent[] = [
+      msg("r1", "secretary", ["runner"], {
+        ts: "2026-12-30T08:00:00Z",
+        dataExtra: { text: "请执行第二轮压测" },
+      }),
+      msg("r2", "runner", ["secretary"], {
+        ts: "2026-12-30T08:05:00Z",
+        dataExtra: { text: "已跑完并核验" },
+      }),
+    ];
+    const names = new Map([
+      ["secretary", "最牛秘书"],
+      ["runner", "灿总秘书"],
+    ]);
+
+    // 1. 球已回传给最牛秘书，且最牛秘书紧随该消息进入 working：显示单向 `灿总秘书 → 最牛秘书` + 活跃持球者
+    const activeMap = new Map<string, Actor>([
+      [
+        "secretary",
+        {
+          id: "secretary",
+          title: "最牛秘书",
+          role: "foreman",
+          running: true,
+          enabled: true,
+          effective_working_state: "working",
+          effective_working_updated_at: "2026-12-30T08:05:02Z",
+        },
+      ],
+      [
+        "runner",
+        {
+          id: "runner",
+          title: "灿总秘书",
+          role: "peer",
+          running: true,
+          enabled: true,
+          effective_working_state: "idle",
+          effective_working_updated_at: "2026-12-30T08:05:00Z",
+        },
+      ],
+    ]);
+    const activeRelay = resolveInternalChatterRelayState(events, names, "、", {}, activeMap);
+    expect(activeRelay.directionLabel).toBe("灿总秘书 → 最牛秘书");
+    expect(activeRelay.activeHolder).toEqual({
+      actorId: "secretary",
+      label: "最牛秘书",
+      stuck: false,
+    });
+
+    // 2. 全员收尾进入 idle：activeHolder 自动归零，回归极简
+    const idleMap = new Map<string, Actor>([
+      ["secretary", { ...activeMap.get("secretary")!, effective_working_state: "idle" }],
+      ["runner", activeMap.get("runner")!],
+    ]);
+    const settledRelay = resolveInternalChatterRelayState(events, names, "、", {}, idleMap);
+    expect(settledRelay.directionLabel).toBe("灿总秘书 → 最牛秘书");
+    expect(settledRelay.activeHolder).toBeNull();
+
+    // 3. 1 小时前的历史折叠条：即便成员当前正在跑新回合，也绝不误亮绿点
+    const newerTurnMap = new Map<string, Actor>([
+      [
+        "secretary",
+        {
+          ...activeMap.get("secretary")!,
+          effective_working_state: "working",
+          effective_working_updated_at: "2026-12-30T09:15:00Z",
+        },
+      ],
+    ]);
+    const historicalRelay = resolveInternalChatterRelayState(events, names, "、", {}, newerTurnMap);
+    expect(historicalRelay.activeHolder).toBeNull();
   });
 });

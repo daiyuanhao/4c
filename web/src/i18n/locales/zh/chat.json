@@ -1396,7 +1396,9 @@
     "collapsedSharedGroup": "{{participants}} · 群组协作 {{count}} 条",
     "collapse": "收起 {{count}} 条内部协作",
     "modeFolded": "已折叠内部协作",
-    "modeAll": "折叠内部协作"
+    "modeAll": "折叠内部协作",
+    "relayWorking": "{{name}} 处理中",
+    "relayStuck": "{{name}} 疑似卡住"
   },
   "crossGroupExpand": "展开全文",
   "crossGroupCollapse": "收起",

@@ -431,4 +431,135 @@ describe("InternalChatterRow", () => {
     });
     expect(onToggle).toHaveBeenCalledWith("detail:n1", false);
   });
+
+  it("shows one-way latest relay direction and live holder badge while active, then archives cleanly when idle", async () => {
+    const events: LedgerEvent[] = [
+      {
+        id: "rel1",
+        kind: "chat.message",
+        ts: "2026-12-30T08:00:00Z",
+        by: "secretary",
+        group_id: "g_local",
+        data: { to: ["runner"], text: "请开始执行第二轮" },
+      },
+      {
+        id: "rel2",
+        kind: "chat.message",
+        ts: "2026-12-30T08:05:00Z",
+        by: "runner",
+        group_id: "g_local",
+        data: { to: ["secretary"], text: "已跑完并核验结果" },
+      },
+    ];
+    const rows = collapseInternalAgentChatter(events, { enabled: true });
+    const displayNameMap = new Map([
+      ["secretary", "最牛秘书"],
+      ["runner", "灿总秘书"],
+    ]);
+
+    const workingActors = new Map<string, Actor>([
+      [
+        "secretary",
+        {
+          id: "secretary",
+          title: "最牛秘书",
+          runtime: "claude",
+          role: "foreman",
+          enabled: true,
+          running: true,
+          effective_working_state: "working",
+          effective_working_updated_at: "2026-12-30T08:05:02Z",
+        },
+      ],
+      [
+        "runner",
+        {
+          id: "runner",
+          title: "灿总秘书",
+          runtime: "antigravity",
+          role: "peer",
+          enabled: true,
+          running: true,
+          effective_working_state: "idle",
+        },
+      ],
+    ]);
+
+    await act(async () =>
+      root.render(
+        <InternalChatterRow
+          message={rows[0]}
+          actorById={workingActors}
+          displayNameMap={displayNameMap}
+          groupId="g_local"
+          groupLabelById={{}}
+          isDark
+          taskById={new Map()}
+          onToggle={vi.fn()}
+        />,
+      ),
+    );
+
+    const header = host.querySelector('[data-update-fold="chatter:rel1"]')!;
+    expect(header.textContent).toContain("灿总秘书 → 最牛秘书");
+    expect(header.textContent).not.toContain("↔");
+    const workingBadge = header.querySelector('[data-chatter-relay-status="working"]');
+    expect(workingBadge).not.toBeNull();
+    expect(workingBadge?.getAttribute("data-chatter-relay-actor")).toBe("secretary");
+
+    // 全部收尾变为 idle：自动隐藏状态标签，保留清晰单向流向
+    const idleActors = new Map<string, Actor>([
+      ["secretary", { ...workingActors.get("secretary")!, effective_working_state: "idle" }],
+      ["runner", workingActors.get("runner")!],
+    ]);
+    await act(async () =>
+      root.render(
+        <InternalChatterRow
+          message={rows[0]}
+          actorById={idleActors}
+          displayNameMap={displayNameMap}
+          groupId="g_local"
+          groupLabelById={{}}
+          isDark
+          taskById={new Map()}
+          onToggle={vi.fn()}
+        />,
+      ),
+    );
+
+    expect(host.querySelector("[data-chatter-relay-status]")).toBeNull();
+    expect(host.querySelector('[data-update-fold="chatter:rel1"]')?.textContent).toContain(
+      "灿总秘书 → 最牛秘书",
+    );
+
+    // 单条派发（solo）且接棒者卡住：显示琥珀黄 stuck 标签
+    const soloRows = collapseInternalAgentChatter([events[0]], { enabled: true });
+    const stuckActors = new Map<string, Actor>([
+      [
+        "runner",
+        {
+          ...workingActors.get("runner")!,
+          effective_working_state: "stuck",
+          effective_working_updated_at: "2026-12-30T08:00:05Z",
+        },
+      ],
+    ]);
+    await act(async () =>
+      root.render(
+        <InternalChatterRow
+          message={soloRows[0]}
+          actorById={stuckActors}
+          displayNameMap={displayNameMap}
+          groupId="g_local"
+          groupLabelById={{}}
+          isDark
+          taskById={new Map()}
+          onToggle={vi.fn()}
+        />,
+      ),
+    );
+    const stuckBadge = host.querySelector('[data-chatter-relay-status="stuck"]');
+    expect(stuckBadge).not.toBeNull();
+    expect(stuckBadge?.getAttribute("data-chatter-relay-actor")).toBe("runner");
+  });
 });

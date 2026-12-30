@@ -1396,7 +1396,9 @@
     "collapsedSharedGroup": "{{participants}} · {{count}} group updates",
     "collapse": "Collapse {{count}} internal updates",
     "modeFolded": "Internal chatter folded",
-    "modeAll": "Fold internal chatter"
+    "modeAll": "Fold internal chatter",
+    "relayWorking": "{{name}} working",
+    "relayStuck": "{{name}} may be stuck"
   },
   "crossGroupExpand": "Show full message",
   "crossGroupCollapse": "Show less",

@@ -98,12 +98,14 @@ export function UpdateFoldHeader({
   onToggle,
   senders,
   preview,
+  statusBadge,
   title,
 }: Head & {
   foldKey: string;
   kind?: UpdateKind;
   open: boolean;
   onToggle: ToggleUpdate;
+  statusBadge?: ReactNode;
   title?: string;
 }) {
   const { t } = useTranslation("chat");
@@ -146,6 +148,7 @@ export function UpdateFoldHeader({
       >
         {head.preview}
       </span>
+      {statusBadge}
       <Chevron open={open} />
     </button>
   );
@@ -158,6 +161,7 @@ export function UpdateMember({
   route,
   context,
   preview,
+  statusBadge,
   title,
   open,
   onToggle,
@@ -171,6 +175,7 @@ export function UpdateMember({
   route?: string;
   context?: string;
   preview: string;
+  statusBadge?: ReactNode;
   title?: string;
   open: boolean;
   onToggle?: ToggleUpdate;
@@ -201,6 +206,7 @@ export function UpdateMember({
       <span className={open ? "sr-only" : "min-w-0 truncate text-[var(--color-text-secondary)]"}>
         {preview}
       </span>
+      {!open ? statusBadge : null}
     </>
   );
   return (
