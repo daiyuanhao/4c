@@ -145,6 +145,9 @@ private struct ChetDirectory<Header: View>: View {
                         .padding(.leading, 20).padding(.trailing, 9)
                     }
                 }
+                // A single paste can leave a scrolled lazy stack with no mounted results.
+                // Reset only the rows when entering or leaving a filter, keeping search focused.
+                .id(query.isEmpty)
                 .padding(.bottom, 16)
             }
             ScrollViewReader { proxy in

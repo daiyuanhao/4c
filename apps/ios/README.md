@@ -160,7 +160,8 @@ the inbox alongside the conversation. Verify the inbox still works offline.
 ### Check Chet search on iPhone
 
 With enough contacts to scroll, go to the last row. Search for a name that
-leaves a single match. The result should appear directly below the search field
+leaves a single match. Try both pasting the whole name and typing it one letter
+at a time. The result should appear directly below the search field
 with the keyboard still open. Clear the query, scroll to the last row and check
 that the call button is reachable above the bottom control. Open a conversation
 and return to the directory. Repeat in dark mode.
