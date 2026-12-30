@@ -643,6 +643,8 @@
   "nextShort": "下一步：{{value}}",
   "changedShort": "变化：{{value}}",
   "reply": "回复",
+  "quoteSelection": "引用",
+  "quoteSelectionTitle": "将选中文本作为引用添加到聊天",
   "replyTargetUnavailable": "这条消息暂时还不能回复。",
   "crossGroupReplyUnavailable": "原消息或收件人不可用，回复未送达。请取消回复，核对收件人后再发。",
   "sourceMessageNotLocal": "原消息在远端工作组里，本地没有打开：{{groupId}}",

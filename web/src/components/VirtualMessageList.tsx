@@ -44,6 +44,7 @@ import { useVirtualMessageMetadata } from "./virtualMessageList/useVirtualMessag
 import type { VirtualMessageListProps } from "./virtualMessageList/types";
 import { useReplyTargetNavigation } from "./virtualMessageList/useReplyTargetNavigation";
 import { MessageRows } from "./virtualMessageList/MessageRows";
+import { SelectionQuotePopover } from "./virtualMessageList/SelectionQuotePopover";
 import { GroupDeliveryContext, useGroupDeliveryBatches } from "./webModel/groupDeliveryBatches";
 import { useVirtualScrollState } from "./virtualMessageList/useVirtualScrollState";
 import { useScrollAnchorRestoration as useAnchorRestoration } from "./virtualMessageList/useScrollAnchorRestoration";
@@ -124,6 +125,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   highlightVisibleMessageRef,
   scrollLatestHost,
   onReply,
+  onQuoteSelection,
   onShowRecipients,
   onCopyLink,
   onTogglePin,
@@ -2038,6 +2040,12 @@ const VirtualMessageListInner = function VirtualMessageListInner({
           </>
         )}
       </div>
+
+      <SelectionQuotePopover
+        containerRef={parentRef}
+        enabled={!readOnly && Boolean(onQuoteSelection)}
+        onQuoteText={onQuoteSelection}
+      />
 
       {scrollLatestHost ? createPortal(latestButton, scrollLatestHost) : latestButton}
     </div>

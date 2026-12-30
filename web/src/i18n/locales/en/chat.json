@@ -643,6 +643,8 @@
   "nextShort": "next: {{value}}",
   "changedShort": "changed: {{value}}",
   "reply": "Reply",
+  "quoteSelection": "Quote",
+  "quoteSelectionTitle": "Add selected text as a quote",
   "replyTargetUnavailable": "This message is not ready for replies yet.",
   "crossGroupReplyUnavailable": "Your reply was not delivered because the original message or recipient is unavailable. Select Cancel reply and check the recipient before sending again.",
   "sourceMessageNotLocal": "Original message is in a remote group that is not open locally: {{groupId}}",
