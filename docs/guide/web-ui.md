@@ -2151,6 +2151,13 @@ the same ID. To address someone else, choose **Cancel reply**. Your text and
 attachments stay in the composer so you can check the destination and send a
 new message.
 
+If your access token covers only the sending Group, you can still reply from
+a sent copy when both Groups have a record of the delivery to named agents.
+Text and files follow the same rule. You can reply to the original agents
+without opening the other Group. Starting a new conversation, adding recipients,
+addressing a role or a broadcast list, and requesting a reply all require
+access to the destination Group.
+
 If the other Group is shared, a local cross-Group reply goes to its local
 recipient on this computer. Older versions could show a sent message even
 when the shared Group refused its copy. If the original local recipients
