@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.7]
+
+Changes since [4C v0.5.6](https://github.com/dweb-channel/4c/releases/tag/v0.5.6) (and the first formal Mac desktop build since [4C v0.5.5](https://github.com/dweb-channel/4c/releases/tag/v0.5.5)).
+
+### Added
+
+- Localize the macOS desktop shell (menu bar, tray, updater menu items, and host manager/switcher popups) automatically between English and Simplified Chinese based on `CCCC_LANG`, macOS `AppleLanguages`, and POSIX locale, with zero `unsafe` code and no extra crates.
+
+### Changed
+
+- Align `README.md`, `README.ja.md`, `docs/guide/getting-started/index.md`, and `apps/mac-tauri/README.md` to English menu paths matching the localized macOS desktop shell.
+
+### Fixed
+
+- Preserve user selections and busy-switch warnings in the Chet clone Runtime switcher dialog across background session polling refreshes, and isolate non-model clone composer command/mode display from the parent Chet.
+
 ## [0.5.6]
 
 Changes since [4C v0.5.5](https://github.com/dweb-channel/4c/releases/tag/v0.5.5).
