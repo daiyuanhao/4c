@@ -311,10 +311,68 @@ extension NativeWorkspaceTests {
     @Test func serverFaultPreservesCodeAndDetailsWithoutEchoingDiagnostics() throws {
         let body = Data(#"{"ok":false,"error":{"code":"conflict","message":"private diagnostic","details":{"rev":2}}}"#.utf8)
         let error = try #require(throws: WorkspaceError.self) {
-            try NativeWorkspaceClient.decode(body, status: 409)
+            try NativeWorkspaceClient.decode(body, status: 500)
         }
         #expect(error.code == "conflict")
         #expect(error.details?["rev"] == .integer(2))
         #expect(!error.message.contains("private diagnostic"))
+    }
+}
+
+extension NativeWorkspaceTests {
+    @Test func structuredClientMessagesAreAvailableButNotShownAsDiagnostics() throws {
+        for message in ["A newer version exists", "Bearer synthetic", "Read /tmp/secret", "cookie=value"] {
+            let json: JSONValue = .object(["ok":.bool(false), "error":.object([
+                "code":.string("conflict"), "message":.string(message)
+            ])])
+            let error = try #require(throws: WorkspaceError.self) {
+                try NativeWorkspaceClient.decode(JSONEncoder().encode(json), status:409)
+            }
+            #expect(error.code == "conflict")
+            #expect((error.message == message) == (message == "A newer version exists"))
+            #expect(!error.localizedDescription.contains(message))
+        }
+    }
+
+    @Test func streamErrorsAreNotChatEvents() {
+        for code in ["auth_required", "global_stream_lagged", "ledger_replay_failed"] {
+            let fault: JSONValue = .object(["code":.string(code), "message":.string("private diagnostic")])
+            let event = WorkspaceEvent(id:nil,event:"error",data:.object(["ok":.bool(false),"error":fault]))
+            let error = NativeWorkspaceClient.streamFailure(event)
+            #expect(error?.code == code)
+            #expect(error?.status == (code == "auth_required" ? 401 : 0))
+            #expect(error?.message != "private diagnostic")
+            #expect(NativeWorkspaceClient.streamFailure(.init(id:nil,event:"ledger",data:fault)) == nil)
+        }
+    }
+
+    @Test func multipartUsesOneFilePerChetAndSanitizesOnlyTheName() throws {
+        let file = WorkspaceUpload(filename:"test\"file\\.txt",mimeType:"text/plain",data:Data("hello".utf8))
+        let route = "/api/v1/groups/g/clones/id/chet/attachments"
+        let url = try AttachmentTransfer.multipart(path:route, fields:[:], files:[file], boundary:"fixture")
+        defer { try? FileManager.default.removeItem(at:url) }
+        let body = try String(contentsOf:url,encoding:.utf8)
+        #expect(body.contains("name=\"file\"; filename=\"test_file_.txt\""))
+        #expect(body.contains("\r\nhello\r\n"))
+        #expect(throws: WorkspaceError.self) {
+            try AttachmentTransfer.multipart(path:route,fields:[:],files:[file,file],boundary:"fixture")
+        }
+    }
+
+    @Test func nativeRoutesStayUnderThePairedOriginAndKeepSessionsSeparate() throws {
+        let host = try adminHost()
+        let client = NativeWorkspaceClient(host:host, auth:HostAdminAuthStore(secretStore: InMemorySecretStore()))
+        for path in ["/api/v1/../x","/api/v1/%2e%2e/x","/api/v1/groups/%2f/x","https://other.test/api/v1/chets","//other.test/x","/api/v1/chets#extra"] {
+            #expect(throws: WorkspaceError.self) { try client.url(path) }
+        }
+        let address = try #require(ChetAddress(hostID:host.hostId,chetID:"studio"))
+        let side = WorkspaceConversation.chet(address, sessionID:"session")
+        #expect(try side.path(hostID:host.hostId) == "/api/v1/chets/studio/chet/sessions/session/chet")
+        #expect(throws: WorkspaceError.self) { try side.path(hostID:"other") }
+        #expect(try WorkspaceConversation.clone(groupID:"g",cloneID:"c").path(hostID:host.hostId) == "/api/v1/groups/g/clones/c/chet")
+        let socket = try client.url("/api/v1/events/ws",socket:true)
+        #expect(socket.scheme == "wss" && socket.host == "host.test" && socket.port == 8443)
+        let query = try client.url("/api/v1/chet/history",query:[URLQueryItem(name:"before",value:"x+y")])
+        #expect(query.absoluteString.hasSuffix("before=x%2By"))
     }
 }

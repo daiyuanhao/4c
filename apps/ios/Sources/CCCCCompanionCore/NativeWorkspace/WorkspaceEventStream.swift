@@ -10,7 +10,10 @@ struct WorkspaceSSEParser {
     private var first = true
 
     mutating func append(_ byte: UInt8) throws -> WorkspaceEvent? {
-        if byte == 10 && sawCR { sawCR = false; return nil }
+        if byte == 10 && sawCR {
+            sawCR = false
+            return nil
+        }
         sawCR = byte == 13
         if byte != 10 && byte != 13 {
             guard line.count + payload.count < 4 * 1024 * 1024 else {
@@ -21,14 +24,19 @@ struct WorkspaceSSEParser {
         }
         if first {
             first = false
-            if line.starts(with: [0xef,0xbb,0xbf]) { line.removeFirst(3) }
+            if line.starts(with: [0xef, 0xbb, 0xbf]) { line.removeFirst(3) }
         }
         defer { line.removeAll(keepingCapacity: true) }
         if line.isEmpty {
-            defer { name = ""; id = nil; payload.removeAll(keepingCapacity: true) }
+            defer {
+                name = ""
+                id = nil
+                payload.removeAll(keepingCapacity: true)
+            }
             guard !payload.isEmpty else { return nil }
             payload.removeLast()
-            let value = (try? JSONDecoder().decode(JSONValue.self, from: payload))
+            let value =
+                (try? JSONDecoder().decode(JSONValue.self, from: payload))
                 ?? .string(String(decoding: payload, as: UTF8.self))
             return WorkspaceEvent(id: id, event: name.isEmpty ? "message" : name, data: value)
         }
@@ -50,9 +58,23 @@ struct WorkspaceSSEParser {
 }
 
 extension NativeWorkspaceClient {
+    static func streamFailure(_ event: WorkspaceEvent) -> WorkspaceError? {
+        guard event.event == "error" else { return nil }
+        let fault = event.data["error"] ?? event.data
+        let code = fault["code"]?.stringValue ?? "stream_error"
+        let status = code == "auth_required" ? 401 : code == "permission_denied" ? 403 : 0
+        // An error frame may carry internal replay diagnostics, even though
+        // the original HTTP response was a successful connection.
+        return WorkspaceError(
+            status: status, code: code,
+            message: status == 401 ? WorkspaceError.denied.message : "Workspace stream interrupted.")
+    }
+
     /// One connection per subscription. A caller can refresh its snapshot on
     /// EOF/overflow and resume a group's ledger from its last processed event.
-    public func events(groupID: String? = nil, lastEventID: String? = nil) -> AsyncThrowingStream<WorkspaceEvent, any Error> {
+    public func events(groupID: String? = nil, lastEventID: String? = nil) -> AsyncThrowingStream<
+        WorkspaceEvent, any Error
+    > {
         let route = groupID.map { Self.groupPath($0) + "/ledger/stream" } ?? "/api/v1/events/stream"
         return stream(route, cursor: groupID == nil ? nil : lastEventID)
     }
@@ -64,8 +86,8 @@ extension NativeWorkspaceClient {
     private func stream(_ path: String, cursor: String?) -> AsyncThrowingStream<WorkspaceEvent, any Error> {
         AsyncThrowingStream(bufferingPolicy: .bufferingOldest(512)) { sink in
             let reader = Task.detached(priority: .utility) { [self] in
+                let generation = await auth.revision(hostID)
                 do {
-                    let generation = await auth.revision(hostID)
                     var req = try await authorized(path)
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     req.timeoutInterval = 90
@@ -94,14 +116,26 @@ extension NativeWorkspaceClient {
                     for try await byte in bytes {
                         guard let event = try parser.append(byte) else { continue }
                         try Task.checkCancellation()
+                        if let failure = Self.streamFailure(event) { throw failure }
                         switch sink.yield(event) {
                         case .terminated: return
-                        case .dropped: throw WorkspaceError(code: "resync_required", message: "Reload the current workspace.")
+                        case .dropped:
+                            throw WorkspaceError(code: "resync_required", message: "Reload the current workspace.")
                         default: break
                         }
                     }
                     sink.finish()
-                } catch { sink.finish(throwing: Self.transportError(error)) }
+                } catch {
+                    sink.finish(throwing: Self.transportError(error))
+                    if let failure = error as? WorkspaceError, failure.status == 401 {
+                        // A scoped stream can lose access even if the credential
+                        // remains valid. Only an explicit session check can decide.
+                        Task {
+                            guard await auth.revision(hostID) == generation else { return }
+                            _ = try? await session()
+                        }
+                    }
+                }
             }
             sink.onTermination = { @Sendable _ in reader.cancel() }
         }

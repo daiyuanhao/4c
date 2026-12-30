@@ -7,7 +7,14 @@ public struct WorkspaceError: LocalizedError, Sendable, Equatable {
     public let code: String
     public let message: String
     public let details: JSONValue?
-    public var errorDescription: String? { message }
+    /// Default display never includes text provided by a remote host.
+    public var errorDescription: String? {
+        switch status {
+        case 401, 403: L10n.t("chet.error.login")
+        case 400...599: HTTPURLResponse.localizedString(forStatusCode: status)
+        default: L10n.t("chet.error.connection")
+        }
+    }
 
     public init(status: Int = 0, code: String, message: String, details: JSONValue? = nil) {
         self.status = status
@@ -34,7 +41,8 @@ public struct WorkspaceSession: Sendable, Equatable {
         let value = json["web_access_session"] ?? json
         authenticated = value["current_browser_signed_in"]?.boolValue == true
         principalKind = value["principal_kind"]?.stringValue ?? "anonymous"
-        isAdmin = authenticated && value["is_admin"]?.boolValue == true
+        isAdmin =
+            authenticated && value["is_admin"]?.boolValue == true
             && (principalKind == "local" || principalKind == "token")
         authRequired = !isAdmin
         bootstrapRequired = value["bootstrap_required"]?.boolValue == true
@@ -66,7 +74,8 @@ public struct WorkspaceUpload: Sendable {
 
 private func identifier(_ value: JSONValue, _ key: String) -> String? {
     guard let id = value[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-          !id.isEmpty else { return nil }
+        !id.isEmpty
+    else { return nil }
     return id
 }
 
@@ -76,7 +85,7 @@ public struct WorkspaceGroup: Sendable, Identifiable, Hashable {
     public var title: String { identifier(raw, "title") ?? id }
     public var topic: String { raw["topic"]?.stringValue ?? "" }
     public init?(json: JSONValue) {
-        guard let id = identifier(json,"group_id") ?? identifier(json,"id") else { return nil }
+        guard let id = identifier(json, "group_id") ?? identifier(json, "id") else { return nil }
         self.id = id
         raw = json
     }
@@ -91,7 +100,7 @@ public struct WorkspaceMessage: Sendable, Identifiable, Hashable {
     public var attachments: [JSONValue] { raw["data"]?["attachments"]?.arrayValue ?? [] }
     public var replyTo: String? { raw["data"]?["reply_to"]?.stringValue }
     public init?(json: JSONValue) {
-        guard let id = identifier(json,"id") ?? identifier(json,"event_id") else { return nil }
+        guard let id = identifier(json, "id") ?? identifier(json, "event_id") else { return nil }
         self.id = id
         raw = json
     }
@@ -115,11 +124,11 @@ public struct WorkspaceMessagePage: Sendable, Equatable {
 public struct WorkspaceActor: Sendable, Identifiable, Hashable {
     public let id: String
     public let raw: JSONValue
-    public var title: String { identifier(raw,"title") ?? id }
+    public var title: String { identifier(raw, "title") ?? id }
     public var runtime: String { raw["runtime"]?.stringValue ?? "" }
     public var running: Bool { raw["running"]?.boolValue == true }
     public init?(json: JSONValue) {
-        guard let id = identifier(json,"id") ?? identifier(json,"actor_id") else { return nil }
+        guard let id = identifier(json, "id") ?? identifier(json, "actor_id") else { return nil }
         self.id = id
         raw = json
     }
@@ -128,14 +137,14 @@ public struct WorkspaceActor: Sendable, Identifiable, Hashable {
 public struct WorkspaceTask: Sendable, Identifiable, Hashable {
     public let id: String
     public let raw: JSONValue
-    public var title: String { identifier(raw,"title") ?? id }
+    public var title: String { identifier(raw, "title") ?? id }
     public var status: String { raw["status"]?.stringValue ?? "" }
     public var rev: Int {
-        if case let .integer(n) = raw["rev"] { return Int(exactly: n) ?? 0 }
+        if case .integer(let n) = raw["rev"] { return Int(exactly: n) ?? 0 }
         return Int(raw["rev"]?.stringValue ?? "") ?? 0
     }
     public init?(json: JSONValue) {
-        guard let id = identifier(json,"id") ?? identifier(json,"task_id") else { return nil }
+        guard let id = identifier(json, "id") ?? identifier(json, "task_id") else { return nil }
         self.id = id
         raw = json
     }
@@ -144,11 +153,11 @@ public struct WorkspaceTask: Sendable, Identifiable, Hashable {
 public struct WorkspaceClone: Sendable, Identifiable, Hashable {
     public let id: String
     public let raw: JSONValue
-    public var title: String { identifier(raw,"title") ?? id }
+    public var title: String { identifier(raw, "title") ?? id }
     public var runtime: String { raw["runtime"]?.stringValue ?? "" }
     public var sourceEventID: String { raw["source"]?["event_id"]?.stringValue ?? "" }
     public init?(json: JSONValue) {
-        guard let id = identifier(json,"id") else { return nil }
+        guard let id = identifier(json, "id") else { return nil }
         self.id = id
         raw = json
     }
@@ -165,13 +174,15 @@ public protocol WorkspaceClient: Sendable {
     func logout() async throws
     func perform(_ path: String, method: String, body: JSONValue?, query: [URLQueryItem]) async throws -> JSONValue
     func socket(_ path: String, query: [URLQueryItem]) async throws -> URLSessionWebSocketTask
-    func upload(_ path: String, fields: [String:String], files: [WorkspaceUpload]) async throws -> JSONValue
+    func upload(_ path: String, fields: [String: String], files: [WorkspaceUpload]) async throws -> JSONValue
     func download(_ path: String) async throws -> URL
     func groups() async throws -> [WorkspaceGroup]
     func group(groupID: String) async throws -> JSONValue
     func history(groupID: String, before: String?, limit: Int) async throws -> WorkspaceMessagePage
-    func send(groupID: String, text: String, to: [String], clientID: String, replyTo: String?,
-              files: [WorkspaceUpload], messageMode: String) async throws -> JSONValue
+    func send(
+        groupID: String, text: String, to: [String], clientID: String, replyTo: String?,
+        files: [WorkspaceUpload], messageMode: String
+    ) async throws -> JSONValue
     func events(groupID: String?, lastEventID: String?) -> AsyncThrowingStream<WorkspaceEvent, any Error>
     func headlessEvents(groupID: String) -> AsyncThrowingStream<WorkspaceEvent, any Error>
 }
