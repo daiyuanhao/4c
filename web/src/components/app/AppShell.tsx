@@ -39,7 +39,9 @@ import { ChetWorkspaceHost } from "../../features/chet/ChetWorkspaceHost";
 import { CodexVoiceOverlays } from "../../features/codexVoice/CodexVoiceShellSurfaces";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { useVoiceViewedMessages } from "../../features/codexVoice/useVoiceViewedMessages";
-import { useUIStore } from "../../stores";
+import { useGroupStore, useUIStore } from "../../stores";
+import * as api from "../../services/api";
+import { formatDaemonError } from "../../utils/daemonErrorText";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ActorTab } from "../../pages/ActorTab";
@@ -401,6 +403,22 @@ export function AppShell({
     !webReadOnly && canUseVoice && messagesVisible && !workspaceReplaced,
   );
 
+  const handleRenameActor = useCallback(
+    async (actor: Actor, nextTitle: string): Promise<boolean> => {
+      if (!selectedGroupId || webReadOnly) return false;
+      const trimmed = nextTitle.trim();
+      if (!trimmed) return false;
+      const resp = await api.updateActor(selectedGroupId, actor.id, undefined, undefined, trimmed);
+      if (!resp.ok) {
+        useUIStore.getState().showError(formatDaemonError(resp.error));
+        return false;
+      }
+      await useGroupStore.getState().refreshActors(selectedGroupId);
+      return true;
+    },
+    [selectedGroupId, webReadOnly],
+  );
+
   const actorTabActions = useMemo(
     () =>
       webReadOnly
@@ -408,11 +426,20 @@ export function AppShell({
         : {
             busy,
             onEdit: onEditActor,
+            onRename: handleRenameActor,
             onToggleEnabled: onToggleActorEnabled,
             onRelaunch: onRelaunchActor,
             onRemove: onRemoveActor,
           },
-    [busy, onEditActor, onRelaunchActor, onRemoveActor, onToggleActorEnabled, webReadOnly],
+    [
+      busy,
+      handleRenameActor,
+      onEditActor,
+      onRelaunchActor,
+      onRemoveActor,
+      onToggleActorEnabled,
+      webReadOnly,
+    ],
   );
 
   // 桌面端主机读数移入 24px 细状态栏；移动端保持在侧栏抽屉底部且仅打开时轮询。

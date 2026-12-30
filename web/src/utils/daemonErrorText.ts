@@ -30,6 +30,7 @@ const DAEMON_ERROR_KEY_BY_CODE: Record<string, string> = {
   vibe_credentials_required: "common:daemonErrors.vibe_credentials_required",
   droid_login_required: "common:daemonErrors.droid_login_required",
   runtime_retired: "common:daemonErrors.runtime_retired",
+  chet_name_reserved: "common:daemonErrors.chet_name_reserved",
 };
 
 const LIMIT_REQUIRED_CODES = new Set([

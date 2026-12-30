@@ -374,4 +374,99 @@ describe("GroupTopTabsBar", () => {
     expect(nnTab.querySelector('[data-chet-state="sleep"]')).not.toBeNull();
     expect(nnTab.querySelector("[data-avatar-badge]")).toBeNull();
   });
+
+  it("supports inline rename via double-click and context menu, with Enter/Escape and readOnly guard", async () => {
+    const onRename = vi.fn().mockResolvedValue(true);
+    const actors: Actor[] = [
+      {
+        id: "chet-1",
+        title: "我的 Chet",
+        runtime: "claude",
+        running: true,
+        effective_working_state: "idle",
+        chet: { id: "", name: "Chet", waiting: false },
+      } as Actor,
+      {
+        id: "dev",
+        title: "waterbang",
+        runtime: "codex",
+        running: true,
+        effective_working_state: "idle",
+      } as Actor,
+    ];
+    await renderBar({
+      actors,
+      messagesActive: false,
+      activeMemberId: "chet-1",
+      actorActions: { onRename },
+    });
+
+    // 1. 双击成员 Tab 原地进入内联输入框（保留头像，Enter 提交新名字）。
+    const myChetTab = host.querySelector<HTMLButtonElement>('[data-group-tab-member="chet-1"]')!;
+    await act(async () => {
+      myChetTab.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const input = host.querySelector<HTMLInputElement>(
+      '[data-group-tab-member-rename-input="chet-1"]',
+    )!;
+    expect(input).not.toBeNull();
+    expect(input.value).toBe("我的 Chet");
+    expect(host.querySelector('[data-group-tab-renaming="true"] [data-chet-head]')).not.toBeNull();
+
+    // 中文输入法组合态按 Enter 不提前提交。
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onRename).not.toHaveBeenCalled();
+
+    // 结束组合输入并修改值后按 Enter 提交。
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "  调度助手  ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith(actors[0], "调度助手");
+    expect(host.querySelector('[data-group-tab-member-rename-input="chet-1"]')).toBeNull();
+
+    // 2. 通过 ⋮ 菜单点击「重命名」弹出内联输入框，按 Escape 取消不触发保存。
+    const menuBtn = host.querySelector<HTMLButtonElement>('[data-group-tab-member-menu="chet-1"]')!;
+    await act(async () => menuBtn.click());
+    const renameItem = document.body.querySelector<HTMLButtonElement>(
+      '[role="menuitem"][data-menu-action="rename-actor"]',
+    )!;
+    expect(renameItem).not.toBeNull();
+    await act(async () => {
+      renameItem.click();
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    const input2 = host.querySelector<HTMLInputElement>(
+      '[data-group-tab-member-rename-input="chet-1"]',
+    )!;
+    expect(input2).not.toBeNull();
+    await act(async () => {
+      input2.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-group-tab-member-rename-input="chet-1"]')).toBeNull();
+
+    // 3. 只读模式双击不进入编辑态。
+    await renderBar({
+      actors,
+      readOnly: true,
+      messagesActive: false,
+      activeMemberId: "chet-1",
+      actorActions: { onRename },
+    });
+    const readonlyTab = host.querySelector<HTMLButtonElement>('[data-group-tab-member="chet-1"]')!;
+    await act(async () => {
+      readonlyTab.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(host.querySelector('[data-group-tab-member-rename-input="chet-1"]')).toBeNull();
+  });
 });

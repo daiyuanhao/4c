@@ -8,6 +8,7 @@
   "create": "Create",
   "add": "Add",
   "edit": "Edit",
+  "rename": "Rename",
   "remove": "Remove",
   "reset": "Reset",
   "apply": "Apply",
@@ -74,7 +75,8 @@
     "droid_login_required": "Set a valid FACTORY_API_KEY in Droid’s environment on the machine running CCCC, then try again.",
     "grok_login_required": "Sign in to Grok on the machine running CCCC with grok login, then try again.",
     "auggie_login_required": "Sign in to Auggie on the machine running CCCC with auggie auth login, then try again.",
-    "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings."
+    "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings.",
+    "chet_name_reserved": "\"Chet\" means your own Chet. Choose another name for this member."
   },
   "resumeRefused": {
     "title": "Not resumed: settings changed",
