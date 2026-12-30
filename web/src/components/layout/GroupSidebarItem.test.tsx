@@ -31,6 +31,48 @@ describe("GroupSidebarItem mobile actions", () => {
   });
 
   it.each([GroupSidebarItem, SortableGroupItem])(
+    "warms only deliberate hover on %s",
+    async (Row) => {
+      vi.useFakeTimers();
+      try {
+        const warm = vi.fn();
+        await act(async () =>
+          root.render(
+            <Row
+              group={{ group_id: "g_test", title: "Demo" } as GroupMeta}
+              isActive={false}
+              isDark
+              isCollapsed
+              onWarm={warm}
+              onSelect={vi.fn()}
+            />,
+          ),
+        );
+        const button = host.querySelector<HTMLButtonElement>(
+          '[data-sidebar-group-row="collapsed"]',
+        )!;
+        const point = (type: string) =>
+          button.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+        point("mouseover");
+        vi.advanceTimersByTime(100);
+        point("mouseout");
+        vi.advanceTimersByTime(200);
+        expect(warm).not.toHaveBeenCalled();
+        point("mouseover");
+        vi.advanceTimersByTime(150);
+        expect(warm).toHaveBeenCalledTimes(1);
+        point("mouseout");
+        point("mouseover");
+        await act(async () => root.render(null));
+        vi.advanceTimersByTime(200);
+        expect(warm).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([GroupSidebarItem, SortableGroupItem])(
     "distinguishes read-only history from a same-named active Group in %s",
     async (Row) => {
       const render = (isCollapsed: boolean) =>

@@ -161,6 +161,13 @@ order when all are archived. Switching Groups updates the current tab's URL and
 clears the previous message link, so refreshing stays in the Group you selected.
 Reordering or archiving Groups does not move an existing selection.
 
+Pausing the pointer over a Group briefly prepares its conversation. Moving
+across the list skips those reads. Clicking or using the keyboard works immediately.
+Within a Group, returning to a recently viewed agent shows the last page while
+the browser checks for newer messages and receipts. The page cache stays in
+memory and is cleared when you switch Groups. Opening older messages or a
+specific link still restores the reading position before revealing the list.
+
 ### Group message and terminal views
 
 Use a Group's **Add Agent → Native session** to admit user-owned CLI sessions: Codex, Claude Code, Pi and OpenCode V2 on this computer, and the same applications on a paired computer; **Settings → Session access** manages which sessions and computers may join. Their native applications retain runtime ownership; the Web shows Group access, receive availability and recovery guidance instead of a mirrored terminal. See [native session setup and lifecycle](./local-sessions).

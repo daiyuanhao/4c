@@ -15,7 +15,19 @@ type Page = {
   unsupported: boolean;
 };
 type Direction = "older" | "forward" | "receipts";
+type MemberPage = {
+  events: LedgerEvent[];
+  page: Page;
+  cursor: string;
+  tailId?: string;
+  checkedAt: number;
+};
+const MEMBER_PAGE_SIZE = 50;
+const MAX_MEMBER_PAGES = 4;
+const RECHECK_MS = 3000;
+
 type Visit = {
+  checkedAt: number;
   groupId: string;
   senders: string[];
   member: SenderHistoryMember | null;
@@ -55,15 +67,27 @@ export function useChatSenderHistory(
   );
   const active = senderIds.length > 0 || Boolean(memberId);
   const key = memberId
-    ? JSON.stringify([groupId, senderIds, memberId, memberCreatedAt ?? ""])
+    ? JSON.stringify([groupId, senderIds, memberId, memberCreatedAt ?? "", memberRole ?? ""])
     : JSON.stringify([groupId, senderIds]);
   const history = useGroupStore((state) => state.chatByGroup[groupId]?.senderHistory);
   const [state, setState] = useState<{ key: string; page: Page }>({ key, page: EMPTY });
   const current = useRef<Visit | null>(null);
+  // Local to this mounted chat. Never retain a second Group's history.
+  const [recent, setRecent] = useState(() => new Map<string, MemberPage>());
+  useEffect(() => {
+    setRecent((prev) => (prev.size ? new Map() : prev));
+  }, [groupId]);
+  const cached = useMemo(() => {
+    const prior = recent.get(key);
+    return prior && Date.now() - prior.checkedAt < 60_000 ? prior : undefined;
+  }, [recent, key]);
   const currentKey = useRef(key);
   currentKey.current = key;
 
-  const read = useCallback(async (visit: Visit, direction: Direction = "older") => {
+  const read = useCallback(async function read(
+    visit: Visit,
+    direction: Direction = "older",
+  ): Promise<false | void> {
     const hasScope = visit.senders.length > 0 || Boolean(visit.member?.id);
     if (!visit.groupId || !hasScope || visit.pending || visit.page.unsupported) return false;
     if (direction === "older" && !visit.page.hasMore) return false;
@@ -103,15 +127,32 @@ export function useChatSenderHistory(
                 ? { after, limit: 200 }
                 : {
                     before: (direction === "older" ? visit.page.before : "") || undefined,
-                    limit: 50,
+                    limit: MEMBER_PAGE_SIZE,
                   }),
             },
             { signal: visit.controller.signal },
           );
           if (!projection()) return;
-          if (!response.ok) throw new Error(response.error?.message || "Request failed");
+          if (!response.ok) {
+            if (forward && response.error?.code === "event_not_found") {
+              // An expired cursor is not a safe base for the next visit.
+              const live = projection();
+              if (live)
+                useGroupStore.getState().setSenderHistory({ ...live, events: [] }, visit.groupId);
+              visit.forwardCursor = "";
+              visit.receiptIds = [];
+              visit.page = EMPTY;
+              visit.pending = false;
+              await read(visit, "older");
+              return;
+            }
+            throw new Error(response.error?.message || "Request failed");
+          }
           // 旧版 daemon 未实现 `member` 服务端过滤时不会回显 `member`，优雅回退到本地过滤。
           if (targetMember && response.result.member !== targetMember) {
+            const live = projection();
+            if (live?.events.length)
+              useGroupStore.getState().setSenderHistory({ ...live, events: [] }, visit.groupId);
             visit.page = {
               ...visit.page,
               loaded: true,
@@ -179,10 +220,16 @@ export function useChatSenderHistory(
         if (direction === "forward" || newest) {
           visit.forwardCursor = received.at(-1)?.id || visit.forwardCursor;
           visit.handledRevision = revision;
+          visit.checkedAt = Date.now();
         }
         visit.page = { ...visit.page, loaded: true };
         if (latest.receiptRevision !== receiptRevision) {
-          visit.receiptIds = incoming.map((event) => String(event.id || "")).filter(Boolean);
+          visit.receiptIds = [
+            ...new Set([
+              ...visit.receiptIds,
+              ...incoming.map((event) => String(event.id || "")).filter(Boolean),
+            ]),
+          ];
         }
       }
 
@@ -229,21 +276,23 @@ export function useChatSenderHistory(
   }, []);
 
   useEffect(() => {
+    const bucket = useGroupStore.getState().chatByGroup[groupId];
     const visit: Visit = {
+      checkedAt: cached?.checkedAt ?? 0,
       groupId,
       senders: senderIds,
       member: activeMember,
       key,
-      page: EMPTY,
+      page: cached?.page ?? EMPTY,
       pending: false,
-      forwardCursor: "",
+      forwardCursor: cached?.cursor ?? "",
       handledRevision: 0,
-      receiptIds: [],
+      receiptIds: cached?.events.map((event) => event.id ?? "").filter(Boolean) ?? [],
       retry: null,
       controller: new AbortController(),
     };
     current.current = visit;
-    setState({ key, page: EMPTY });
+    setState({ key, page: visit.page });
     if (groupId && active)
       useGroupStore
         .getState()
@@ -252,21 +301,76 @@ export function useChatSenderHistory(
             key,
             senders: senderIds,
             ...(activeMember ? { member: activeMember } : {}),
-            events: [],
+            events: cached?.events ?? [],
             messageRevision: 0,
             receiptRevision: 0,
           },
           groupId,
         );
-    void read(visit);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (!cached) void read(visit);
+    else {
+      // Let a brief visit finish without starting a request that would
+      // immediately be aborted. Live updates still trigger a forward read.
+      const remaining = cached.checkedAt + RECHECK_MS - Date.now();
+      if (cached.tailId === bucket?.events.at(-1)?.id) {
+        timer = setTimeout(
+          () => {
+            if (visit.checkedAt === cached.checkedAt) void read(visit, "forward");
+          },
+          Math.max(250, remaining),
+        );
+      } else void read(visit, "forward");
+    }
     return () => {
+      clearTimeout(timer);
       visit.controller.abort();
-      if (useGroupStore.getState().chatByGroup[groupId]?.senderHistory?.key === key)
-        useGroupStore.getState().setSenderHistory(null, groupId);
+      const store = useGroupStore.getState();
+      const latest = store.chatByGroup[groupId];
+      const saved = latest?.senderHistory;
+      if (saved?.key !== key) return;
+      if (
+        activeMember?.createdAt &&
+        !senderIds.length &&
+        visit.page.loaded &&
+        !visit.page.error &&
+        !visit.page.unsupported &&
+        visit.forwardCursor &&
+        saved.events.length &&
+        saved.messageRevision === visit.handledRevision
+      ) {
+        const events = saved.events.slice(-MEMBER_PAGE_SIZE);
+        const trimmed = saved.events.length > events.length;
+        const snapshot: MemberPage = {
+          events,
+          page: {
+            ...visit.page,
+            loading: false,
+            ...(trimmed ? { before: events[0].id, hasMore: true } : {}),
+          },
+          cursor: visit.forwardCursor,
+          tailId: latest.events.at(-1)?.id,
+          checkedAt: visit.checkedAt,
+        };
+        setRecent((previous) => {
+          const pages = new Map(previous);
+          pages.delete(key);
+          pages.set(key, snapshot);
+          if (pages.size > MAX_MEMBER_PAGES) pages.delete(pages.keys().next().value!);
+          return pages;
+        });
+      } else if (cached) {
+        setRecent((previous) => {
+          const pages = new Map(previous);
+          pages.delete(key);
+          return pages;
+        });
+      }
+      store.setSenderHistory(null, groupId);
     };
-  }, [active, activeMember, groupId, senderIds, key, read]);
+  }, [active, activeMember, groupId, senderIds, key, read, cached]);
 
-  const page = state.key === key ? state.page : EMPTY;
+  const page = state.key === key ? state.page : (cached?.page ?? EMPTY);
   const messageRevision = history?.key === key ? history.messageRevision : 0;
   useEffect(() => {
     const visit = current.current;
@@ -287,7 +391,7 @@ export function useChatSenderHistory(
   }, [key, read]);
 
   return {
-    events: history?.key === key ? history.events : EMPTY_EVENTS,
+    events: history?.key === key ? history.events : (cached?.events ?? EMPTY_EVENTS),
     hasMore: active && !page.error && !page.unsupported && page.hasMore,
     loaded: !active || page.loaded,
     loading: active && !page.unsupported && (page.loading || (!page.loaded && !page.error)),

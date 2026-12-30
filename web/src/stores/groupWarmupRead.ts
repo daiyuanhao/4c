@@ -26,6 +26,11 @@ export function getGroupWarmupRead(groupId: string): Promise<GroupWarmupRead> | 
 
 export function startGroupWarmupRead(groupId: string): Promise<GroupWarmupRead> {
   const gid = String(groupId || "").trim();
+  // Drop expired results even if their Group is never hovered again.
+  const now = Date.now();
+  for (const [id, entry] of warmupReads) {
+    if (entry.expiresAt < now) warmupReads.delete(id);
+  }
   const existing = activeWarmupRead(gid);
   if (existing) return existing.promise;
 
@@ -54,4 +59,37 @@ export function startGroupWarmupRead(groupId: string): Promise<GroupWarmupRead> 
 
 export function resetGroupWarmupReadsForTests(): void {
   warmupReads.clear();
+  opening = null;
+}
+
+// A selection hands its initial page to the first stream connection only.
+// Never wait for a delayed cached-view refresh or share across selections.
+type Tail = GroupWarmupRead["ledgerTail"];
+let opening: { groupId: string; signal: AbortSignal; page: Promise<Tail>; expires: number } | null =
+  null;
+
+export function offerOpeningTail(groupId: string, page: Promise<Tail> | null, signal: AbortSignal) {
+  opening = page
+    ? { groupId, signal, page, expires: Date.now() + COMPLETED_WARMUP_REUSE_MS }
+    : null;
+}
+
+export async function takeOpeningTail(groupId: string, boundaryId: string) {
+  if (opening?.groupId !== groupId) return;
+  const request = opening;
+  opening = null;
+  if (!boundaryId || request.signal.aborted || request.expires < Date.now()) return;
+  // A stalled bootstrap must not block independent stream recovery.
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const result = await Promise.race([
+    request.page.catch(() => null),
+    new Promise<null>((resolve) => {
+      timeout = setTimeout(() => resolve(null), 150);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+  if (!result?.ok || request.signal.aborted) return;
+  const events = result.result.events;
+  if (events.at(-1)?.id !== boundaryId || !events.every((event) => event.group_id === groupId))
+    return;
+  return result;
 }

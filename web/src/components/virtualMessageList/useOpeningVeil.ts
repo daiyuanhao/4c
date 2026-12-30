@@ -12,9 +12,13 @@ export type OpeningSample = { scrollTop: number; scrollHeight: number; rows: num
  * Whether a newly opened message view has come to rest: the last frames all measured the
  * same place and size. A view that is still waiting for its messages has not.
  */
-export function openingAtRest(samples: readonly OpeningSample[], waiting: boolean): boolean {
-  if (waiting || samples.length < OPENING_STILL_FRAMES) return false;
-  const recent = samples.slice(-OPENING_STILL_FRAMES);
+export function openingAtRest(
+  samples: readonly OpeningSample[],
+  waiting: boolean,
+  frames = OPENING_STILL_FRAMES,
+): boolean {
+  if (waiting || samples.length < frames) return false;
+  const recent = samples.slice(-frames);
   const last = recent[recent.length - 1]!;
   return recent.every(
     (sample) =>
@@ -37,6 +41,7 @@ export function useOpeningVeil(
   scrollerRef: RefObject<HTMLElement | null>,
   waiting: boolean,
   skip = false,
+  measuredTail = false,
 ): boolean {
   // A view mounted by a view transition or an instant same-group tab switch skips the veil.
   const [opening, setOpening] = useState(() => !skip && !isChatViewTransitionUpdating());
@@ -54,7 +59,18 @@ export function useOpeningVeil(
           rows: scroller.querySelectorAll("[data-lcd-row]").length,
         });
       }
-      if (openingAtRest(samples, waiting) || performance.now() - started >= OPENING_LIMIT_MS) {
+      // A returning view with known heights can settle sooner, but only
+      // after two identical frames at the live end of the actual scroller.
+      const atMeasuredEnd =
+        measuredTail &&
+        scroller &&
+        scroller.clientHeight > 0 &&
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 2 &&
+        samples.at(-1)?.rows;
+      if (
+        openingAtRest(samples, waiting, atMeasuredEnd ? 2 : OPENING_STILL_FRAMES) ||
+        performance.now() - started >= OPENING_LIMIT_MS
+      ) {
         setOpening(false);
         return;
       }
@@ -62,6 +78,6 @@ export function useOpeningVeil(
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [opening, waiting, scrollerRef]);
+  }, [opening, waiting, scrollerRef, measuredTail]);
   return opening;
 }

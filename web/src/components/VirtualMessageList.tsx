@@ -55,7 +55,10 @@ import { useOpeningVeil } from "./virtualMessageList/useOpeningVeil";
 import { useMessageTailAutoFollow } from "./virtualMessageList/useMessageTailAutoFollow";
 import { pendingReplyView } from "../features/pendingReplies/model";
 import { usePendingReplyFollow } from "./virtualMessageList/usePendingReplyFollow";
-import { cacheMessageRowHeight } from "./virtualMessageList/rowHeightCache";
+import {
+  cacheMessageRowHeight,
+  getCachedMessageRowHeight,
+} from "./virtualMessageList/rowHeightCache";
 import {
   getFreshVirtualOffsetForIndex,
   getLayoutOffsetForScrollTop,
@@ -264,6 +267,21 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       : undefined,
   );
 
+  // A populated member tab can be shown on its first frame. Its filter
+  // must not paint the top of the cached page before following the tail.
+  const [openMemberAtEnd] = useState(() =>
+    Boolean(
+      skipOpeningVeil &&
+      directMemberId &&
+      displayMessages.length &&
+      !chatUnreadCount &&
+      !initialScrollAnchorId &&
+      !initialScrollTargetId &&
+      initialScrollOffsetPx == null &&
+      !contextWindow &&
+      !liveJumpActive,
+    ),
+  );
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: displayMessages.length,
@@ -318,13 +336,19 @@ const VirtualMessageListInner = function VirtualMessageListInner({
           initialScrollAnchorOffsetPx ?? 0,
         );
       }
-      if (hasActiveFilters || chatUnreadCount > 0 || showScrollButton) return 0;
+      if (!openMemberAtEnd && (hasActiveFilters || chatUnreadCount > 0 || showScrollButton))
+        return 0;
       return virtualizer.getTotalSize();
     },
     overscan: VIRTUAL_OVERSCAN_ROWS,
     paddingStart: 72 + topInset,
     paddingEnd: liveTurnFooter ? 0 : bottomInset,
   });
+
+  useLayoutEffect(() => {
+    const scroller = parentRef.current;
+    if (openMemberAtEnd && scroller) scroller.scrollTop = scroller.scrollHeight;
+  }, [openMemberAtEnd]);
 
   // The default rule misjudges rows measured in one batch after a scroll jump
   // (see shouldAdjustScrollForResizedRow).
@@ -1733,10 +1757,27 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     showScrollButton,
   ]);
 
+  const [measuredTail] = useState(() => {
+    const last = displayMessages.length - 1;
+    return (
+      last >= 0 &&
+      !isLoadingHistory &&
+      !initialScrollTargetId &&
+      !initialScrollAnchorId &&
+      initialScrollOffsetPx == null &&
+      !contextWindow &&
+      !hasActiveFilters &&
+      !chatUnreadCount &&
+      !showScrollButton &&
+      getCachedMessageRowHeight(resetKey, getStableMessageKey(displayMessages[last], last)) !==
+        undefined
+    );
+  });
   const opening = useOpeningVeil(
     parentRef,
     displayMessages.length === 0 && isLoadingHistory,
     skipOpeningVeil,
+    measuredTail,
   );
   // Let an append reach the auto-follow and pending-reply handlers before
   // dropping older rows. A saved snapshot or a requested scroll is not proof

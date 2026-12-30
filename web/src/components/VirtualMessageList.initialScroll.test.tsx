@@ -672,3 +672,26 @@ it("coalesces continuous auto-follow without waiting for the stream to stop", as
     vi.useRealTimers();
   }
 });
+
+it("places a ready member at the tail before paint and respects a saved anchor", async () => {
+  await act(async () => root.render(<VirtualMessageList {...props()} />));
+  const member = {
+    ...props(),
+    viewKey: "g1:member:agent",
+    directMemberId: "agent",
+    hasActiveFilters: true,
+  };
+  await act(async () =>
+    root.render(<VirtualMessageList {...member} initialScrollAnchorId={undefined} />),
+  );
+  const log = host.querySelector<HTMLElement>('[role="log"]')!;
+  expect(log.scrollTop).toBeGreaterThan(0);
+  await act(async () =>
+    root.render(
+      <VirtualMessageList {...member} viewKey="g1:member:other" directMemberId="other" />,
+    ),
+  );
+  expect(host.querySelector<HTMLElement>('[role="log"]')!.scrollTop).toBe(0);
+  await act(async () => flushFrames());
+  expect(anchorMarked()).toBe(true);
+});

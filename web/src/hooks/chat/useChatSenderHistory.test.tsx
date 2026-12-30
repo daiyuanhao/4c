@@ -384,3 +384,87 @@ it("does not mix a stale snapshot waiting_reason onto a newer live receipt", asy
     waiting_reason: undefined,
   });
 });
+
+it("restores a recent member page, advances its own cursor and isolates a replacement", async () => {
+  vi.useFakeTimers();
+  try {
+    let view!: ReturnType<typeof useChatSenderHistory>;
+    function Tab({ created }: { created: string | null }) {
+      view = useChatSenderHistory(
+        "a",
+        [],
+        created ? { id: "ios", createdAt: created, role: "peer" } : null,
+      );
+      return null;
+    }
+    const show = (created: string | null) =>
+      act(async () => root.render(<Tab created={created} />));
+    const row = (id: string) => ({ ...message(id, "ios"), data: { to: ["user"], text: id } });
+    const response = (id: string) => ({
+      ok: true as const,
+      result: { events: [row(id)], member: "ios", count: 1, has_more: false },
+    });
+    const born = "2026-10-14T00:00:00Z";
+    vi.mocked(searchChatMessages)
+      .mockResolvedValueOnce(response("10"))
+      .mockResolvedValueOnce(response("11"))
+      .mockResolvedValueOnce(response("12"));
+    await show(born);
+    await show(null);
+    await show(born);
+    expect(view.events.map((e) => e.id)).toEqual(["10"]);
+    expect(searchChatMessages).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(searchChatMessages).toHaveBeenLastCalledWith(
+      "a",
+      "",
+      expect.objectContaining({ after: "10", member: "ios" }),
+      expect.anything(),
+    );
+    expect(view.events.map((e) => e.id)).toEqual(["10", "11"]);
+    await show(null);
+    await show("2026-10-15T00:00:11Z");
+    expect(view.events.map((e) => e.id)).toEqual(["12"]);
+    expect(searchChatMessages).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("refreshes while returning to a changed tail and discards rows behind an expired cursor", async () => {
+  let view!: ReturnType<typeof useChatSenderHistory>;
+  function Member({ active }: { active: boolean }) {
+    view = useChatSenderHistory(
+      "a",
+      [],
+      active ? { id: "leader", createdAt: "2026-10-14T00:00:00Z" } : null,
+    );
+    return null;
+  }
+  const select = (active: boolean) => act(async () => root.render(<Member active={active} />));
+  const result = (id: string) => ({
+    ok: true as const,
+    result: {
+      events: [{ ...message(id), data: { text: id, to: ["user"] } }],
+      member: "leader",
+      count: 1,
+      has_more: false,
+    },
+  });
+  vi.mocked(searchChatMessages)
+    .mockResolvedValueOnce(result("01"))
+    .mockResolvedValueOnce({ ok: false, error: { code: "event_not_found", message: "expired" } })
+    .mockResolvedValueOnce(result("02"));
+  await select(true);
+  expect(view.events.map((e) => e.id)).toEqual(["01"]);
+  await select(false);
+  await act(async () => {
+    useGroupStore.getState().appendEvent(message("03", "other"), "a");
+  });
+  await select(true);
+  expect(vi.mocked(searchChatMessages).mock.calls[1]?.[2]?.after).toBe("01");
+  expect(vi.mocked(searchChatMessages).mock.calls[2]?.[2]?.after).toBeUndefined();
+  expect(view.events.map((e) => e.id)).toEqual(["02"]);
+});

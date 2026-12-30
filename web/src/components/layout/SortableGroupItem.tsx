@@ -1,3 +1,4 @@
+import { useGroupWarmIntent } from "./useGroupWarmIntent";
 import { defaultAvatarBadgeColor } from "../../utils/actorAvatarBadge";
 import { GroupActorStatusBars } from "./GroupActorStatusBars";
 import { useTranslation } from "react-i18next";
@@ -71,6 +72,7 @@ export const SortableGroupItem = memo(function SortableGroupItem({
   onWarm,
 }: SortableGroupItemProps) {
   const gid = String(group.group_id || "");
+  const warmIntent = useGroupWarmIntent(gid, onWarm);
   const collapsedLabel = usePendingGroupLabel(gid, group.title || gid);
   const connectionItems = useGroupConnectionMenuItem(
     connectionsLabel,
@@ -172,8 +174,7 @@ export const SortableGroupItem = memo(function SortableGroupItem({
           onContextMenu={menu.onContextMenu}
           onKeyDown={handleItemKeyDown}
           aria-keyshortcuts={keyboardReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-          onMouseEnter={onWarm}
-          onFocus={onWarm}
+          {...warmIntent}
           title={rowTitle}
           aria-label={[collapsedLabel, sharedLabel, inVoiceCallLabel].filter(Boolean).join(" · ")}
         >
@@ -251,8 +252,7 @@ export const SortableGroupItem = memo(function SortableGroupItem({
           )}
           onClick={onSelect}
           onKeyDown={handleItemKeyDown}
-          onMouseEnter={onWarm}
-          onFocus={onWarm}
+          {...warmIntent}
         >
           <div
             data-sidebar-group-main=""

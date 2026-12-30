@@ -10,10 +10,14 @@ let frames: FrameRequestCallback[];
 let now: number;
 let place: { scrollTop: number; scrollHeight: number };
 
-function Probe({ waiting }: { waiting: boolean }) {
+function Probe({ waiting, measured = false }: { waiting: boolean; measured?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const opening = useOpeningVeil(scroller, waiting);
-  return <div ref={scroller} data-opening={opening ? "yes" : "no"} />;
+  const opening = useOpeningVeil(scroller, waiting, false, measured);
+  return (
+    <div ref={scroller} data-opening={opening ? "yes" : "no"}>
+      {measured && <div data-lcd-row />}
+    </div>
+  );
 }
 
 beforeEach(() => {
@@ -52,5 +56,19 @@ it("waits for a view that is still reading its messages, but never past the limi
   for (let i = 0; i < OPENING_STILL_FRAMES * 3; i += 1) await frame();
   expect(opening()).toBe("yes");
   await frame(OPENING_LIMIT_MS);
+  expect(opening()).toBe("no");
+});
+
+it("settles a measured view in two stable frames only at the live end", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  place = { scrollTop: 42, scrollHeight: 200 };
+  await act(async () => root.render(<Probe waiting={false} measured />));
+  await frame();
+  await frame();
+  expect(opening()).toBe("yes");
+  place.scrollTop = 100;
+  await frame();
+  expect(opening()).toBe("yes");
+  await frame();
   expect(opening()).toBe("no");
 });

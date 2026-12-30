@@ -443,7 +443,9 @@ export function scheduleDeferredUnreadRefresh(groupId: string, task: () => void)
   const timer = globalThis.setTimeout(() => {
     deferredUnreadRefreshTimers.delete(gid);
     task();
-  }, 0);
+    // On first connect the stream refreshes unread counts after catch-up.
+    // Keep a fallback for slow or unavailable streams.
+  }, 450);
   deferredUnreadRefreshTimers.set(gid, timer);
 }
 

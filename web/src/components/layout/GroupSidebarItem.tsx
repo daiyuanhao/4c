@@ -1,3 +1,4 @@
+import { useGroupWarmIntent } from "./useGroupWarmIntent";
 import { memo } from "react";
 import { HoverTooltip } from "../HoverTooltip";
 import { defaultAvatarBadgeColor } from "../../utils/actorAvatarBadge";
@@ -61,6 +62,7 @@ export const GroupSidebarItem = memo(function GroupSidebarItem({
   onWarm,
 }: GroupSidebarItemProps) {
   const gid = String(group.group_id || "");
+  const warmIntent = useGroupWarmIntent(gid, onWarm);
   const collapsedLabel = usePendingGroupLabel(gid, group.title || gid);
   const connectionItems = useGroupConnectionMenuItem(
     connectionsLabel,
@@ -108,7 +110,7 @@ export const GroupSidebarItem = memo(function GroupSidebarItem({
           <button
             type="button"
             ref={setReference}
-            {...getReferenceProps({ onClick: onSelect, onMouseEnter: onWarm, onFocus: onWarm })}
+            {...getReferenceProps({ onClick: onSelect, ...warmIntent })}
             data-sidebar-group-row="collapsed"
             data-sidebar-group-status={status.key}
             data-avatar-badge-color={defaultAvatarBadgeColor(gid)}
@@ -155,8 +157,7 @@ export const GroupSidebarItem = memo(function GroupSidebarItem({
           className={groupSidebarButtonClass}
           onClick={onSelect}
           onKeyDown={menu.onKeyDown}
-          onMouseEnter={onWarm}
-          onFocus={onWarm}
+          {...warmIntent}
         >
           <div
             data-sidebar-group-main=""

@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as api from "../../services/api";
 import type { LedgerEvent } from "../../types";
 import type { GroupChatBucket } from "../../stores/groupStoreCore";
+import { offerOpeningTail } from "../../stores/groupWarmupRead";
 import { reconcileLedgerTail } from "./reconcileLedgerTail";
 
 const testState = vi.hoisted(() => ({
   chatByGroup: {} as Record<
     string,
-    Pick<GroupChatBucket, "events"> & Partial<Pick<GroupChatBucket, "senderHistory" | "chatWindow">>
+    Pick<GroupChatBucket, "events"> &
+      Partial<Pick<GroupChatBucket, "senderHistory" | "chatWindow" | "hasLoadedTail">>
   >,
   setEvents: vi.fn(),
   setHasMoreHistory: vi.fn(),
@@ -56,6 +58,68 @@ describe("reconcileLedgerTail", () => {
       testState.chatByGroup[groupId] = { ...testState.chatByGroup[groupId], events };
     });
     fetchStatuses.mockResolvedValue({ ok: true, result: { statuses: {} } });
+  });
+
+  it("shares only a current initial page ending exactly at the stream boundary", async () => {
+    const page = {
+      ok: true as const,
+      result: { events: [event("first"), event("second")], has_more: false, count: 2 },
+    };
+    const offer = () =>
+      offerOpeningTail("g-test", Promise.resolve(page), new AbortController().signal);
+    fetchBoundary.mockResolvedValue({
+      ok: true,
+      result: { events: [event("second")], has_more: true, count: 1 },
+    });
+    fetchTail.mockResolvedValue(page);
+    offer();
+    expect(await reconcileLedgerTail("g-test", () => true)).toBe("second");
+    expect(fetchTail).not.toHaveBeenCalled();
+    expect(testState.chatByGroup["g-test"].events.some((e) => e.id === "first")).toBe(true);
+    await reconcileLedgerTail("g-test", () => true);
+    expect(fetchTail).toHaveBeenCalledTimes(1);
+    for (const boundary of [event("new"), event("second", "actor.activity")]) {
+      offer();
+      fetchBoundary.mockResolvedValueOnce({
+        ok: true,
+        result: { events: [boundary], has_more: true, count: 1 },
+      });
+      await reconcileLedgerTail("g-test", () => true);
+    }
+    expect(fetchTail).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not publish the opening rows twice and still refreshes receipts", async () => {
+    const events = [event("first"), event("last")];
+    const page = { ok: true as const, result: { events, count: 2, has_more: false } };
+    testState.chatByGroup["g-test"] = { events, hasLoadedTail: true };
+    offerOpeningTail("g-test", Promise.resolve(page), new AbortController().signal);
+    fetchBoundary.mockResolvedValueOnce(page);
+    const reconciled = vi.fn();
+    expect(await reconcileLedgerTail("g-test", () => true, "", reconciled)).toBe("last");
+    expect(testState.setEvents).not.toHaveBeenCalled();
+    expect(testState.setHasMoreHistory).not.toHaveBeenCalled();
+    expect(reconciled).toHaveBeenCalledWith(events, []);
+    expect(fetchStatuses).toHaveBeenCalledWith("g-test", ["first", "last"]);
+  });
+
+  it("keeps catch-up independent when the initial page stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      const tail = {
+        ok: true as const,
+        result: { events: [event("last")], has_more: false, count: 1 },
+      };
+      fetchBoundary.mockResolvedValueOnce(tail);
+      fetchTail.mockResolvedValueOnce(tail);
+      offerOpeningTail("g-test", new Promise(() => {}), new AbortController().signal);
+      const result = reconcileLedgerTail("g-test", () => true);
+      await vi.advanceTimersByTimeAsync(160);
+      expect(await result).toBe("last");
+      expect(fetchTail).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("falls back to a fresh bounded snapshot when the saved cursor no longer exists", async () => {

@@ -1,3 +1,4 @@
+import { takeOpeningTail } from "../../stores/groupWarmupRead";
 import * as api from "../../services/api";
 import { MAX_UI_EVENTS } from "../../stores/groupStoreCore";
 import { firstChatId, tailHistoryBoundary } from "../../stores/groupHistoryMerge";
@@ -17,7 +18,12 @@ const RECONNECT_LEDGER_TAIL_LIMIT = 60;
 // Older daemons cap this at 200. Always follow has_more and their actual last ID.
 const RECONNECT_FORWARD_PAGE_LIMIT = 1000;
 
-type LedgerCatchup = { cursor: string; events: LedgerEvent[]; hasMoreHistory: boolean | null };
+type LedgerCatchup = {
+  cursor: string;
+  events: LedgerEvent[];
+  hasMoreHistory: boolean | null;
+  openingPage?: boolean;
+};
 
 function lastEventId(events: readonly { id?: unknown }[]): string {
   for (let index = events.length - 1; index >= 0; index -= 1) {
@@ -88,7 +94,20 @@ async function loadCatchup(
   const boundary = await api.fetchLedgerBoundary(groupId, signal);
   if (!current()) return null;
   const end = boundary.ok ? boundary.result.events?.at(-1) : undefined;
-  if (!afterEventId) return loadTailSnapshot(groupId, end, signal);
+  if (!afterEventId) {
+    // Only reuse a full chat page that demonstrably reaches the independently
+    // observed stream boundary. A non-chat boundary cannot prove this.
+    const page = await takeOpeningTail(groupId, end?.kind === "chat.message" ? (end.id ?? "") : "");
+    if (!current()) return null;
+    if (page)
+      return {
+        cursor: lastEventId(page.result.events),
+        events: page.result.events,
+        hasMoreHistory: page.result.has_more,
+        openingPage: true,
+      };
+    return loadTailSnapshot(groupId, end, signal);
+  }
   if (!boundary.ok) return null;
   const boundaryId = lastEventId(boundary.result.events || []);
   if (!boundaryId || boundaryId === afterEventId) {
@@ -182,8 +201,17 @@ export async function reconcileLedgerTail(
     }
     onReconciled(reconciledEvents, newForwardEvents);
   }
-  const merged =
-    anchor && catchup.hasMoreHistory === null
+  // loadGroup may have already rendered this exact page. Still reconcile
+  // outbox, unread and receipt state, but don't replace the list a second time.
+  const rendered =
+    catchup.openingPage &&
+    bucket?.hasLoadedTail &&
+    !bucket.senderHistory &&
+    currentEvents.length === reconciledEvents.length &&
+    currentEvents.every((event, index) => event.id && event.id === reconciledEvents[index].id);
+  const merged = rendered
+    ? currentEvents
+    : anchor && catchup.hasMoreHistory === null
       ? mergeForwardLedgerEvents(currentEvents, reconciledEvents, anchor)
       : mergeLedgerEvents(currentEvents, reconciledEvents, Number.MAX_SAFE_INTEGER);
 
@@ -198,10 +226,10 @@ export async function reconcileLedgerTail(
     currentEvents.length < MAX_UI_EVENTS;
   const clipped = cold && merged.length > MAX_UI_EVENTS;
   const nextEvents = clipped ? merged.slice(-MAX_UI_EVENTS) : merged;
-  store.setEvents(nextEvents, groupId, reconciledEvents);
+  if (!rendered) store.setEvents(nextEvents, groupId, reconciledEvents);
   if (clipped) {
     store.setHasMoreHistory(true, groupId, "");
-  } else if (catchup.hasMoreHistory !== null) {
+  } else if (!rendered && catchup.hasMoreHistory !== null) {
     // An expired cursor invalidates the old "no more" verdict. In-flight
     // live deliveries must not manufacture overlap with a manual reading window.
     const joinsOldEnd =
@@ -222,7 +250,7 @@ export async function reconcileLedgerTail(
     completeCanonicalOutboxReconciliation(groupId, reconciliation);
   }
 
-  const received = clipped ? nextEvents : reconciledEvents;
+  const received = rendered ? [] : clipped ? nextEvents : reconciledEvents;
   await refreshReceipts(groupId, [...recent, ...received], current, signal);
   return catchup.cursor;
 }

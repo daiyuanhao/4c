@@ -37,6 +37,7 @@ import {
   saveGroupView,
   saveSelectedGroupId,
   scheduleDeferredUnreadRefresh,
+  clearDeferredUnreadRefresh,
   setRefreshGroupsInFlight,
   setRefreshGroupsQueued,
   shouldDeferInitialTailRefresh,
@@ -62,7 +63,7 @@ import {
   mergeOlderLedgerEvents,
   tailHistoryBoundary,
 } from "./groupHistoryMerge";
-import { getGroupWarmupRead, startGroupWarmupRead } from "./groupWarmupRead";
+import { getGroupWarmupRead, startGroupWarmupRead, offerOpeningTail } from "./groupWarmupRead";
 import { recordMessageJumpFailure } from "../features/pushNotifications/messageJumpTrace";
 import {
   revealMessageConversation,
@@ -323,6 +324,7 @@ export function createGroupStoreAsyncActions(
           includeInternal: true,
         });
         if (resp.ok) {
+          if (includeUnread) clearDeferredUnreadRefresh(gid);
           const split = splitFetchedActors(resp.result.actors || []);
           const nextActors = mergeShownActors(listRead, split.actors);
           const nextInternalRuntimeActors = mergeInternalActors(
@@ -544,6 +546,11 @@ export function createGroupStoreAsyncActions(
         : shouldDeferInitialTailRefresh(chatBucket)
           ? delayCachedTailRefresh(fetchTail, loadSignal)
           : fetchTail();
+      offerOpeningTail(
+        gid,
+        shouldDeferInitialTailRefresh(chatBucket) ? null : tailPromise,
+        loadSignal,
+      );
       const listRead = beginActorListRead(gid, { keepUnread: true, warm: Boolean(warmupRead) });
       const actorsPromise = warmupRead
         ? warmupRead.then((result) => result.actors)
@@ -746,7 +753,8 @@ export function createGroupStoreAsyncActions(
       const gid = String(groupId || "").trim();
       if (!gid) return;
       if (gid === String(get().selectedGroupId || "").trim()) return;
-      if (warmGroupInFlight.has(gid)) return;
+      // Speculative reads never queue behind a pointer that has already left.
+      if (warmGroupInFlight.has(gid) || warmGroupInFlight.size >= 2) return;
       if (getCachedGroupView(gid)) return;
 
       warmGroupInFlight.add(gid);
