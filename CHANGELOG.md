@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.5]
+
+Changes since [4C v0.5.4](https://github.com/dweb-channel/4c/releases/tag/v0.5.4).
+
+### Added
+
+- Allow Chets to join local and shared Groups as regular actors with local-only persona bindings, per-member non-human delivery caps, and automatic sharing rollback if resetting Chet sessions fails.
+- Support per-session model selection for added Chet sessions, expose the runtime model picker in the Chet settings editor, and isolate saved launch commands per runtime with in-editor Claude Code workspace-trust confirmation.
+- Add a unified `AppSettingsMenu` entry at the right edge of the Chet top bar and a read-only `/api/v1/chet/personal/briefings` endpoint (with companion iOS briefing cards and named-Chet voice call routing for upcoming iOS builds).
+- Surface actionable actor attention reasons in chat banners and the members panel, and allow drag-reordering Mac host-switcher thumbnails with subtle pointer tilt.
+- Add Bloub plush avatars across Web, Mac sidebar/chat, and iOS Chet surfaces.
+
+### Changed
+
+- Compact shared workspace history and bound merge-cache memory, cutting steady-state daemon memory on large shared workspaces by ~79% in local verification.
+- Unify folded chatter across local, shared, bridge, dispatch, and Connect sources; render single foldable updates as flat single-layer rows with full-header hover/click toggle; fold other humans' direct AI commands across Messages and Actor views while keeping the active actor's outgoing messages expanded; and distinguish 24px primary avatars from 18px folded updates.
+- Fold the Chet linked-groups strip into the header picker button, remove automatic linked-group chips from user bubbles, embed group-reply receipts inside bubbles, group Look around and Report briefing items by group and status, and remove the standalone structured output pane.
+- Tighten plain-text paragraph spacing to match Markdown, remove cross-group left borders, right-align user image attachments without letterbox grids, and drop the redundant `foreman` suffix in top tabs.
+
+### Fixed
+
+- Eliminate chat list jitter when sending messages by keeping the list anchored in the arrival frame, preparing Markdown when the composer opens, and speeding up shared-group device delivery receipts.
+- Fix mobile touch-stretched Chet chips, briefing links, receipt actions, and chat composer toolbar wrapping under `pointer: coarse`, and normalize `/ui` suffixes out of host pairing URLs across Web, server, and clients.
+- Insert `@mention` text directly in shared-group Messages instead of altering recipients, distinguish same-named foremen in shared groups, explain refused API connections clearly, keep the host switcher visible in narrow Mac sidebars without Connect, and prevent `CreateGroupModal` underline tabs from overlapping.
+- Scope Chet unattended mode per linked group, reuse runtime model listings for the same identity with a server snapshot fallback, confirm agent saves in-app, and isolate live turn timers to reduce composer re-renders.
+
 ## [0.5.4]
 
 Changes since [4C v0.5.3](https://github.com/dweb-channel/4c/releases/tag/v0.5.3).

@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-client-core"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "base64 0.22.1",
  "cccc-pair-contracts",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-mac-tauri"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "base64 0.23.1",
  "cccc-client-core",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "cccc-pair-contracts"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
