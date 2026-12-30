@@ -21,6 +21,7 @@ type Listing = {
   error?: "missing" | "unavailable";
 };
 const empty: Listing = { identity: null, models: [], refreshAt: 0 };
+const claudePresets: Listing = { ...empty, models: CLAUDE_PRESET_MODELS };
 const fallbackModels = (runtime: ListedModelRuntime): RuntimeModel[] =>
   runtime === "claude" ? CLAUDE_PRESET_MODELS : [];
 const listings = new Map<ListedModelRuntime, Listing>();
@@ -135,7 +136,7 @@ export function useRuntimeModelListing(runtime: ModelRuntime | null) {
   const listing = useSyncExternalStore(
     subscribe,
     () => (listed ? getListing(listed, identity) : empty),
-    () => empty,
+    () => (listed === "claude" ? claudePresets : empty),
   );
   return { listed, listing, load: (refresh: boolean) => listed && load(listed, identity, refresh) };
 }

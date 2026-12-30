@@ -2,6 +2,8 @@
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import * as systemApi from "../../services/api/system";
+import { resetComposerModelListingCache } from "../../components/modals/useRuntimeModelListing";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { useGroupStore, useModalStore } from "../../stores";
 import { useUIStore } from "../../stores/useUIStore";
@@ -14,8 +16,18 @@ vi.mock("./LazyVoiceSecretaryComposerControl", () => ({
   LazyVoiceSecretaryComposerControl: () => <button onClick={voice}>voice</button>,
 }));
 
-beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
-afterEach(() => vi.useRealTimers());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  resetComposerModelListingCache();
+  vi.spyOn(systemApi, "fetchRuntimeModels").mockResolvedValue({
+    ok: true,
+    result: { models: [], complete: true, fetched_at: "2026-12-30T00:00:00Z" },
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const tapSettled = () =>
   act(async () => {
