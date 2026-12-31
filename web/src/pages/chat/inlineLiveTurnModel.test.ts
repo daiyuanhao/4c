@@ -1096,4 +1096,65 @@ describe("inlineLiveTurnModel", () => {
     expect(devTurn?.startedAtMs).toBeLessThanOrEqual(Date.parse("2026-12-26T17:20:23Z"));
     expect(devTurn?.startedAtMs).not.toBe(Date.parse("2026-12-26T17:20:25Z"));
   });
+
+  it("enhances generic 'Tool call' summaries with concrete command, file path, or query context", () => {
+    const actor = makeActor({ id: "acp-worker" });
+    const card: LiveWorkCard = {
+      actorId: "acp-worker",
+      actorLabel: "acp-worker",
+      runtime: "antigravity",
+      phase: "streaming",
+      streamPhase: "commentary",
+      text: "",
+      transcriptBlocks: [],
+      activities: [
+        {
+          id: "g1",
+          kind: "tool",
+          status: "completed",
+          summary: "Tool call",
+          file_paths: ["web/src/pages/chat/InlineLiveTurn.tsx"],
+          ts: "2026-12-30T08:10:01Z",
+        },
+        {
+          id: "g2",
+          kind: "tool",
+          status: "failed",
+          summary: "Failed: Tool call",
+          command: "cargo test -p cccc-daemon",
+          ts: "2026-12-30T08:10:05Z",
+        },
+        {
+          id: "g3",
+          kind: "tool",
+          status: "running",
+          summary: "Tool call",
+          query: "liveToolContext",
+          ts: "2026-12-30T08:10:09Z",
+        },
+      ],
+      updatedAt: "2026-12-30T08:10:09Z",
+      streamId: "s-gen",
+      pendingEventId: "u-gen",
+    };
+
+    const model = buildInlineLiveTurnModel({
+      actors: [actor],
+      liveWorkCards: [card],
+      messages: [
+        {
+          id: "u-gen",
+          kind: "chat.message",
+          by: "user",
+          ts: "2026-12-30T08:10:00Z",
+          data: { text: "检查一下代码" },
+        },
+      ],
+    });
+
+    const turn = model.turns[0];
+    expect(turn?.completedTools[0]?.summary).toBe("chat/InlineLiveTurn.tsx");
+    expect(turn?.completedTools[1]?.summary).toBe("Failed: cargo test -p cccc-daemon");
+    expect(turn?.activeTool?.summary).toBe("liveToolContext");
+  });
 });

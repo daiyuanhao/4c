@@ -156,17 +156,45 @@ export function isInternalMcpHousekeepingText(text: string): boolean {
 
 const OPTIMISTIC_THINKING_WINDOW_MS = 12_000;
 
+const GENERIC_LIVE_TOOL_SUMMARY_RE =
+  /^(?:tool\s*call|working|running|executing|call(?:ing)?\s+tool|工具调用|正在处理|处理中)$/i;
+
+// Only promote structured fields already shown in the tool timeline. Free-form
+// detail and output can contain entire logs and do not belong in the header.
+function liveToolContext(
+  activity: StreamingActivity,
+  translate?: (key: string, fallback: string) => string,
+): string {
+  const tool = cleanWorkToolSummary(activity.tool_name, translate).label;
+  if (tool && !GENERIC_LIVE_TOOL_SUMMARY_RE.test(tool)) return tool;
+  const command = oneLine(activity.command);
+  if (command) return command;
+  const files = activity.file_paths;
+  if (files?.length) {
+    const tail = oneLine(files[0])
+      .replace(/\\/g, "/")
+      .split("/")
+      .filter(Boolean)
+      .slice(-2)
+      .join("/");
+    if (tail) return files.length > 1 ? `${tail} (+${files.length - 1})` : tail;
+  }
+  const query = oneLine(activity.query);
+  return GENERIC_LIVE_TOOL_SUMMARY_RE.test(query) ? "" : query;
+}
+
 function humanizeLiveToolSummary(
-  raw: string | undefined,
+  activity: StreamingActivity,
   translateToolLabel?: (toolKey: string, fallback: string) => string,
   formatFailedTool?: (label: string) => string,
 ): string {
-  const parsed = cleanWorkToolSummary(raw, translateToolLabel);
-  if (!parsed.label) return "Working";
-  if (parsed.failed) {
-    return formatFailedTool ? formatFailedTool(parsed.label) : `Failed: ${parsed.label}`;
+  const parsed = cleanWorkToolSummary(activity.summary || activity.tool_name, translateToolLabel);
+  let label = parsed.label || "Working";
+  if (GENERIC_LIVE_TOOL_SUMMARY_RE.test(label)) {
+    label = truncateText(liveToolContext(activity, translateToolLabel) || label, 64);
   }
-  return parsed.label;
+  if (!parsed.failed) return label;
+  return formatFailedTool ? formatFailedTool(label) : `Failed: ${label}`;
 }
 
 function formatActivityDetail(activity: StreamingActivity): string {
@@ -758,11 +786,7 @@ export function buildInlineLiveTurnModel(args: {
               id: entry.id,
               kind: String(act.kind || "tool"),
               summary: truncateText(
-                humanizeLiveToolSummary(
-                  act.summary || act.tool_name || "Working",
-                  args.translateToolLabel,
-                  args.formatFailedTool,
-                ),
+                humanizeLiveToolSummary(act, args.translateToolLabel, args.formatFailedTool),
                 92,
               ),
               detail: formatActivityDetail(act),

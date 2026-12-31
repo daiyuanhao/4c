@@ -475,6 +475,19 @@ describe("WorkRhythmBar disclosure continuity & accessibility", () => {
   });
 });
 
+it("does not repeat a promoted query as both tool label and target", () => {
+  const step = buildWorkTimelineStepFromActivity({
+    id: "lookup",
+    status: "running",
+    kind: "tool",
+    summary: "ReviewWorkspace",
+    query: "ReviewWorkspace",
+  });
+  expect(step.verb).toBe("ReviewWorkspace");
+  expect(step.inputDetail).toBe("");
+  expect(step.target).toBe("");
+});
+
 describe("collapseRepeatedReadSteps edge cases", () => {
   it("merges consecutive/same-phase reads and starts a fresh read after patch on the same path", () => {
     const raw = [

@@ -413,7 +413,7 @@ export function buildWorkTimelineStepFromActivity(
     kind,
     status,
     verb: displayVerb,
-    target,
+    target: target === verb ? "" : target,
     summaryLabel,
     diffAdded: activity.diff_added,
     diffRemoved: activity.diff_removed,
