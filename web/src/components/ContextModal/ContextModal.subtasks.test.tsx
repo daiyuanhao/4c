@@ -775,3 +775,38 @@ it("shows a task as gone when its deletion finds it already gone", async () => {
 
   expect(editor().taskGone).toBe(true);
 });
+
+it("opens in focused single-task mode when given initialTaskId and expands to the full board on request", async () => {
+  mocks.board = null;
+  mocks.taskMap = new Map([[parent.id, parent]]);
+  mocks.loadTaskDetail.mockResolvedValue(parent);
+  root = createRoot(host);
+  await act(async () => {
+    root.render(
+      <ContextModal
+        isOpen
+        onClose={mocks.close}
+        groupId="g_subtasks"
+        groupTitle="g_subtasks"
+        context={null}
+        initialTaskId={parent.id}
+        onOpenContext={async () => {}}
+        onSyncContext={() => mocks.syncContext()}
+        isDark={false}
+      />,
+    );
+    await Promise.resolve();
+  });
+
+  // 聚焦单任务模式：不展示看板和项目级标签页，提供「在看板中打开」入口
+  expect(document.querySelector("[data-task-focused-modal]")).not.toBeNull();
+  expect(mocks.board).toBeNull();
+  expect(editor().selectedTask?.id).toBe(parent.id);
+  expect(editor().onOpenBoard).toBeTypeOf("function");
+
+  // 点击「在看板中打开」后展开为完整的项目上下文看板
+  await act(async () => editor().onOpenBoard?.());
+  expect(document.querySelector("[data-task-focused-modal]")).toBeNull();
+  expect(mocks.board).not.toBeNull();
+  expect(editor().onOpenBoard).toBeUndefined();
+});
