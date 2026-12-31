@@ -1,5 +1,5 @@
 import { useUIStore } from "../../stores/useUIStore";
-import { PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { groupConnectionCount } from "../../features/connect/protocol";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { instanceName } from "../../features/connect/instanceName";
@@ -14,7 +14,6 @@ import {
   EditIcon,
   FolderIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
   ClockIcon,
   GroupDeleteIcon,
   InboxIcon,
@@ -338,7 +337,7 @@ export function GroupSidebar({
         );
       }
       return (
-        <div className={groupSidebarListClass(isCollapsed, true)}>
+        <div className={groupSidebarListClass(isCollapsed)}>
           {groups.map((g) => {
             const gid = String(g.group_id || "");
             return (
@@ -406,7 +405,7 @@ export function GroupSidebar({
           "md:translate-x-0",
         )}
       >
-        {/* Header */}
+        {/* Header: pure chrome bar in expanded mode; brand/host identity lives in the bottom-left footer. */}
         <div
           data-sidebar-header=""
           data-tauri-drag-region="deep"
@@ -414,44 +413,22 @@ export function GroupSidebar({
         >
           <div
             className={classNames(
-              "@container/brand flex w-full items-center gap-1.5",
-              isCollapsed ? "justify-center" : "justify-between",
+              "flex w-full items-center gap-1.5",
+              isCollapsed ? "justify-center" : "justify-end",
             )}
           >
-            <div
-              className={classNames(
-                "flex min-w-0 flex-1 items-center",
-                isCollapsed ? "justify-center" : "gap-3 @max-[13rem]/brand:gap-2",
-              )}
-            >
+            {isCollapsed ? (
               <div
                 data-sidebar-brand-logo=""
-                className={classNames(
-                  "flex items-center justify-center overflow-hidden rounded-xl bg-transparent",
-                  "w-8 h-8 shrink-0",
-                  "text-[rgb(35,36,37)] dark:text-white",
-                )}
+                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-transparent text-[rgb(35,36,37)] dark:text-white"
               >
                 <img
                   src={logoSrc}
                   alt={`${branding.product_name} logo`}
-                  className={classNames("object-contain", isCollapsed ? "w-6 h-6" : "h-7 w-7")}
+                  className="h-6 w-6 object-contain"
                 />
               </div>
-              {!isCollapsed && (
-                <SidebarBrandName
-                  productName={branding.product_name}
-                  instanceLabel={
-                    connect?.ownInstance
-                      ? instanceName(connect.ownInstance, connect.instances)
-                      : undefined
-                  }
-                  instanceOrigin={connect?.ownInstance?.public_origin}
-                />
-              )}
-            </div>
-
-            {!isCollapsed && (
+            ) : (
               <div className="flex shrink-0 items-center gap-2">
                 {/* Collapse button - desktop only */}
                 <IconButton
@@ -462,7 +439,7 @@ export function GroupSidebar({
                   onClick={onToggleCollapse}
                   label={t("collapseSidebar")}
                 >
-                  <ChevronLeftIcon size={16} />
+                  <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
                 </IconButton>
                 {/* Close button - mobile only, the same framed key as the Chet row's keys */}
                 <IconButton
@@ -543,7 +520,7 @@ export function GroupSidebar({
         )}
 
         {!isCollapsed && inboxEntry ? (
-          <div className="px-2 pt-2">
+          <div className="px-2 pt-1.5">
             <div
               data-sidebar-pending-inbox=""
               className={classNames(
@@ -554,13 +531,16 @@ export function GroupSidebar({
               <button
                 type="button"
                 aria-current={inboxEntry.active ? "page" : undefined}
-                className={classNames(groupSidebarButtonClass, "gap-2")}
-                onClick={inboxEntry.onOpen}
+                className={classNames(groupSidebarButtonClass, "gap-2.5")}
+                onClick={() => {
+                  inboxEntry.onOpen();
+                  if (window.matchMedia("(max-width: 767px)").matches) onClose();
+                }}
               >
                 <InboxIcon size={16} className="shrink-0 text-[var(--color-text-secondary)]" />
                 <span
                   className={classNames(
-                    "min-w-0 truncate text-[0.9375rem] leading-[1.3333]",
+                    "min-w-0 truncate text-[0.875rem] leading-[1.4286]",
                     inboxEntry.active
                       ? "font-semibold text-[rgb(35,36,37)] dark:text-white"
                       : "font-normal text-[var(--color-text-primary)]",
@@ -578,7 +558,7 @@ export function GroupSidebar({
           </div>
         ) : null}
 
-        {/* Scrollable rail: Chet sits above Working Groups so it stays visible with many groups. */}
+        {/* Scrollable rail: Assistants sit above Working Groups so they stay visible with many groups. */}
         {!isCollapsed && !showWorkingGroupsHeader && <GroupSidebarSectionHeader />}
         <div className={groupSidebarScrollClass(isCollapsed)}>
           {!readOnly && codexVoice ? (
@@ -711,6 +691,36 @@ export function GroupSidebar({
 
         {!readOnly && codexVoice ? (
           <SidebarToolRow voice={codexVoice} collapsed={isCollapsed} isDark={isDark} />
+        ) : null}
+
+        {/* Quiet bottom-left brand/instance anchor (also hosts Mac multi-host switcher & Connect info). */}
+        {!isCollapsed ? (
+          <div
+            data-sidebar-instance-footer=""
+            className="flex shrink-0 items-center border-t border-[var(--glass-border-subtle)] px-3 py-2"
+          >
+            <div className="@container/brand flex min-w-0 flex-1 items-center gap-2">
+              <div
+                data-sidebar-brand-logo=""
+                className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-transparent text-[rgb(35,36,37)] dark:text-white"
+              >
+                <img
+                  src={logoSrc}
+                  alt={`${branding.product_name} logo`}
+                  className="h-4 w-4 object-contain"
+                />
+              </div>
+              <SidebarBrandName
+                productName={branding.product_name}
+                instanceLabel={
+                  connect?.ownInstance
+                    ? instanceName(connect.ownInstance, connect.instances)
+                    : undefined
+                }
+                instanceOrigin={connect?.ownInstance?.public_origin}
+              />
+            </div>
+          </div>
         ) : null}
 
         {/* System readings sit on the bottom edge, below the controls. */}

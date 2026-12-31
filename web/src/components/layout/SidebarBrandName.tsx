@@ -8,7 +8,7 @@ import { copyTextToClipboard } from "../../utils/copy";
 // Older Mac shells offset the menu 6px to the left for its hit area, but
 // still cap it at 100%. Reclaim those pixels for the label and arrow.
 const NAME_CLASS =
-  "truncate text-[15px] font-semibold tracking-[-0.035em] text-[var(--color-text-primary)] [&[data-host-menu]]:!max-w-[calc(100%+6px)]";
+  "truncate text-[12.5px] font-medium tracking-[-0.015em] text-[var(--color-text-secondary)] [&[data-host-menu]]:!max-w-[calc(100%+6px)]";
 // The Mac shell hides the logo to make room for window controls and turns
 // even a plain name into the host menu. Keep that trigger at any width.
 const PLAIN_WRAP_CLASS = "min-w-0 flex-1 @max-[10.5rem]/brand:hidden has-[[data-host-menu]]:block";

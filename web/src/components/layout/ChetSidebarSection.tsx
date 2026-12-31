@@ -127,11 +127,7 @@ export function ChetSidebarSection({
     <section
       data-sidebar-chet-section=""
       aria-label={t("layout:chetSection")}
-      className={classNames(
-        isCollapsed
-          ? "sidebar-rail-chets"
-          : "mb-2.5 border-b border-[var(--glass-border-subtle)] pb-2.5",
-      )}
+      className={classNames(isCollapsed ? "sidebar-rail-chets" : "mb-3 mt-1")}
     >
       {!isCollapsed ? (
         <div className="mb-1 flex items-center justify-between gap-2 px-2">
