@@ -285,10 +285,10 @@ export function GroupTasksSidePanel({
                             }
                           }}
                           className={classNames(
-                            "group/task flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-border-focus)]",
+                            "group/task flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-border-focus)]",
                             selected
                               ? "font-medium text-[var(--color-text-primary)]"
-                              : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]",
+                              : "text-[var(--color-text-primary)]/90 hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]",
                           )}
                         >
                           <span
@@ -296,14 +296,16 @@ export function GroupTasksSidePanel({
                               "mt-0.5 min-w-[5ch] shrink-0 font-mono text-[11px] tabular-nums",
                               selected
                                 ? "text-[var(--color-text-primary)]"
-                                : "text-[var(--color-text-tertiary)] group-hover/task:text-[var(--color-text-secondary)]",
+                                : "text-[var(--color-text-secondary)] group-hover/task:text-[var(--color-text-primary)]",
                             )}
                           >
                             {task.id}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="line-clamp-2 leading-4">{task.title || task.id}</span>
-                            <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-normal leading-4 text-[var(--color-text-tertiary)]">
+                            <span className="line-clamp-2 leading-[1.45]">
+                              {task.title || task.id}
+                            </span>
+                            <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-normal leading-4 text-[var(--color-text-tertiary)]">
                               <span
                                 data-task-status={task.status}
                                 className={classNames(
@@ -370,7 +372,7 @@ export function GroupTasksSidePanel({
                     aria-controls={historyListId}
                     onClick={() => setShowHistory((current) => !current)}
                     data-tasks-panel-history-toggle
-                    className="flex w-full items-center gap-1 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-border-focus)]"
+                    className="flex w-full items-center gap-1 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-border-focus)]"
                   >
                     {t("tasksPanel.historyCount", { count: filteredHistoryTasks.length })}
                     <ChevronRight
@@ -430,25 +432,28 @@ export function GroupTasksSidePanel({
                                   }
                                 }}
                                 className={classNames(
-                                  "flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-border-focus)]",
+                                  "flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-border-focus)]",
                                   selected
                                     ? "font-medium text-[var(--color-text-primary)]"
-                                    : "text-[var(--color-text-tertiary)] hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]",
+                                    : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]",
                                 )}
                               >
-                                <span className="mt-0.5 inline-flex min-w-[5ch] shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums">
-                                  <Check
-                                    size={11}
-                                    aria-hidden="true"
-                                    className="shrink-0 opacity-70"
-                                  />
+                                <span
+                                  className={classNames(
+                                    "mt-0.5 inline-flex min-w-[5ch] shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums",
+                                    selected
+                                      ? "text-[var(--color-text-primary)]"
+                                      : "text-[var(--color-text-tertiary)] group-hover/history:text-[var(--color-text-secondary)]",
+                                  )}
+                                >
+                                  <Check size={11} aria-hidden="true" className="shrink-0" />
                                   {task.id}
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                  <span className="line-clamp-2 leading-4">
+                                  <span className="line-clamp-2 leading-[1.45]">
                                     {task.title || task.id}
                                   </span>
-                                  <span className="mt-0.5 flex min-w-0 gap-2 font-normal leading-4 opacity-80">
+                                  <span className="mt-0.5 flex min-w-0 gap-2 text-xs font-normal leading-4 text-[var(--color-text-tertiary)]">
                                     {assignee ? <span className="truncate">{assignee}</span> : null}
                                     <span className="shrink-0">{statusLabel}</span>
                                   </span>
