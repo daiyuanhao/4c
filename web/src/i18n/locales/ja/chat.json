@@ -1542,7 +1542,7 @@
   "workRhythm": {
     "elapsed": "{{duration}}",
     "turnElapsed": "所要 {{duration}}",
-    "failedPrefix": "失敗: {{label}}",
+    "failedPrefix": "{{label}}に失敗",
     "thoughtSummary": "思考済み",
     "stageReads": "読取 {{count}}",
     "stageEdits": "編集 {{count}}",
