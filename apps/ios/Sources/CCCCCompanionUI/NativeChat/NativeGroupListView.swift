@@ -311,7 +311,7 @@ private struct GroupDirectory: View {
             .background(ChatPalette.canvas)
             .overlay { placeholder }
             .refreshable { await state.refresh() }
-            .searchable(text: $query, prompt: chatText("groups.search"))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: chatText("groups.search"))
             .navigationTitle(chatText(archivedOnly ? "groups.archived" : "groups.title"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar { tools }

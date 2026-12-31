@@ -272,6 +272,14 @@ public struct NativeTasksBoardView: View {
         )
     }
 
+    private var searchPlacement: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
+        #endif
+    }
+
     public var body: some View {
         let _ = locale
         NavigationStack {
@@ -291,6 +299,7 @@ public struct NativeTasksBoardView: View {
             #endif
             .searchable(
                 text: $viewModel.searchQuery,
+                placement: searchPlacement,
                 prompt: WorkspaceToolsStrings.t("tasks.searchPlaceholder", language: language)
             )
             .toolbar {
