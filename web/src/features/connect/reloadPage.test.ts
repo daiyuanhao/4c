@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { useComposerStore } from "../../stores/useComposerStore";
+import { useModalStore } from "../../stores/useModalStore";
 import { usePendingPageWork } from "../../stores/usePendingPageWork";
 import { useWorkspaceNavigation } from "../../stores/workspaceNavigation";
-import { reloadForNewBuild } from "./reloadPage";
+import { reloadForDetectedBuild, reloadForNewBuild } from "./reloadPage";
 
 afterEach(() => {
   vi.restoreAllMocks();
   useComposerStore.setState(useComposerStore.getInitialState(), true);
+  useModalStore.setState(useModalStore.getInitialState(), true);
   usePendingPageWork.setState({ owners: new Set(), hasUnsentReply: undefined });
   useWorkspaceNavigation.setState({ owners: new Set(), pending: null });
   window.history.replaceState(null, "", "/");
@@ -64,4 +66,51 @@ it("does not replace the conversation when the session storage getter itself thr
     throw new Error("storage is not available");
   });
   expect(reloadForNewBuild()).toBe(false);
+  expect(reloadForDetectedBuild("/ui/assets/new.js|assets-b")).toBe(false);
+});
+
+it("auto-reloads an idle page at most once per detected build without looping or interrupting active work", () => {
+  const parent = { postMessage: vi.fn() } as unknown as Window;
+  vi.spyOn(window, "parent", "get").mockReturnValue(parent);
+  const proof = btoa(
+    JSON.stringify({
+      frame_id: "frame",
+      target_instance_id: "target",
+      target_device_id: "device",
+      parent_origin: "https://entry.test",
+      expires_at: "2099-01-01T00:00:00Z",
+      signature: "fixture",
+    }),
+  );
+  window.history.replaceState(null, "", `/ui/connect?proof=${encodeURIComponent(proof)}`);
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  } as Storage;
+  const reloads = () =>
+    vi.mocked(parent.postMessage).mock.calls.filter(([message]) => message.type === "reload")
+      .length;
+
+  // Unsent composer text or an open modal holds back automatic reload without consuming the key.
+  useComposerStore.setState({ composerText: "draft" });
+  expect(reloadForDetectedBuild("/ui/assets/v2.js|assets-2", storage, 1_000)).toBe(false);
+  useComposerStore.setState({ composerText: "" });
+  useModalStore.getState().openModal("settings");
+  expect(reloadForDetectedBuild("/ui/assets/v2.js|assets-2", storage, 2_000)).toBe(false);
+  useModalStore.getState().closeModal("settings");
+  expect(reloads()).toBe(0);
+  expect(values.size).toBe(0);
+
+  // Idle page reloads once for the detected build.
+  expect(reloadForDetectedBuild("/ui/assets/v2.js|assets-2", storage, 3_000)).toBe(true);
+  expect(reloads()).toBe(1);
+
+  // Even long after the cooldown expires, the exact same build key never triggers a second reload.
+  expect(reloadForDetectedBuild("/ui/assets/v2.js|assets-2", storage, 60_000)).toBe(false);
+  expect(reloads()).toBe(1);
+
+  // A subsequent newer build can still trigger one automatic reload after the cooldown.
+  expect(reloadForDetectedBuild("/ui/assets/v3.js|assets-3", storage, 60_000)).toBe(true);
+  expect(reloads()).toBe(2);
 });

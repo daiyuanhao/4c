@@ -48,10 +48,13 @@ async fn ping(
     State(state): State<AppState>,
     Query(query): Query<PingQuery>,
     principal: Option<Extension<Principal>>,
-) -> ApiResult {
+) -> Result<impl IntoResponse, ApiError> {
     let response = call(&state, "ping", Default::default()).await?;
     if principal.is_none() {
-        return Ok(success(json!({"status":"ok"})));
+        return Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            success(json!({"status":"ok"})),
+        ));
     }
     let include_local_paths = query.include_home && principal.is_some_and(|value| value.is_admin);
     let mut daemon = response.0["result"].clone();
@@ -74,7 +77,7 @@ async fn ping(
         result["home"] = json!(state.home.root().to_string_lossy());
         result["executable"] = json!(std::env::current_exe().ok());
     }
-    Ok(success(result))
+    Ok(([(header::CACHE_CONTROL, "no-store")], success(result)))
 }
 async fn health(
     State(state): State<AppState>,

@@ -8,6 +8,7 @@ import type { DirSuggestion } from "../types";
 import { daemonVersionDifference, type DaemonVersionDifference } from "../utils/daemonVersion";
 import { MOBILE_VIEWPORT_MEDIA_QUERY } from "../utils/responsiveLayout";
 import { loadedWebEntry, webEntryDifference } from "../utils/runtimeBuildInfo";
+import { reloadForDetectedBuild } from "../features/connect/reloadPage";
 
 const DISMISSED_VERSION_KEY = "cccc.daemonVersionMismatch.dismissed";
 
@@ -65,6 +66,8 @@ export function useAppChrome({
     useState(readDismissedVersion);
   const [webUpdate, setWebUpdate] = useState<WebUpdate | null>(null);
   const [dismissedWebUpdate, setDismissedWebUpdate] = useState<WebUpdate | null>(null);
+  const dismissedWebUpdateRef = useRef<WebUpdate | null>(null);
+  dismissedWebUpdateRef.current = dismissedWebUpdate;
   const initialAssetsId = useRef<string | null>(null);
   const recheckWebMode = useRef<() => void>(() => {});
   const checkAfterFirstConnection = useRef<() => void>(() => {});
@@ -143,15 +146,26 @@ export function useAppChrome({
       const assetsId = response?.ok ? response.result?.web?.assets_id : null;
       if (typeof servedEntry === "string" && typeof assetsId === "string" && assetsId.trim()) {
         const changed = webEntryDifference(servedEntry, loadedWebEntry());
+        let nextUpdate: WebUpdate | null | undefined;
         if (changed === true) {
-          setWebUpdate({ entry: servedEntry, assetsId });
+          nextUpdate = { entry: servedEntry, assetsId };
         } else if (changed === false) {
           // A matching entry lets us establish a baseline for later asset-only
           // updates, but cannot prove what was loaded before this first ping.
           if (!initialAssetsId.current) initialAssetsId.current = assetsId;
-          setWebUpdate(
-            assetsId === initialAssetsId.current ? null : { entry: servedEntry, assetsId },
-          );
+          nextUpdate =
+            assetsId === initialAssetsId.current ? null : { entry: servedEntry, assetsId };
+        }
+        if (nextUpdate !== undefined) {
+          if (nextUpdate) {
+            const dismissed = dismissedWebUpdateRef.current;
+            const isDismissed =
+              dismissed?.entry === nextUpdate.entry && dismissed.assetsId === nextUpdate.assetsId;
+            if (!isDismissed) {
+              reloadForDetectedBuild(`${nextUpdate.entry}|${nextUpdate.assetsId}`);
+            }
+          }
+          setWebUpdate(nextUpdate);
         }
       }
       const difference = response?.ok ? daemonVersionDifference(response.result) : null;
@@ -193,8 +207,12 @@ export function useAppChrome({
       if (document.visibilityState === "hidden") return;
       recheck();
     };
+    const refreshOnPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) recheck();
+    };
     void readWebMode();
     window.addEventListener("focus", refreshOnFocus);
+    window.addEventListener("pageshow", refreshOnPageShow);
     document.addEventListener("visibilitychange", refreshOnFocus);
     return () => {
       stopped = true;
@@ -202,6 +220,7 @@ export function useAppChrome({
       checkAfterFirstConnection.current = () => {};
       if (retry !== undefined) clearTimeout(retry);
       window.removeEventListener("focus", refreshOnFocus);
+      window.removeEventListener("pageshow", refreshOnPageShow);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

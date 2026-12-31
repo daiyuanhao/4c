@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createDirectory, fetchDirContents, fetchRuntimes } from "./system";
+import { clearPingReadRequest } from "./base";
+import { createDirectory, fetchDirContents, fetchPing, fetchRuntimes } from "./system";
 
 describe("Runtime detection API", () => {
   afterEach(() => {
@@ -108,5 +109,39 @@ describe("filesystem API", () => {
 
     expect(response.ok).toBe(false);
     expect(response.ok ? "" : response.error.code).toBe("invalid_response");
+  });
+});
+
+describe("ping API", () => {
+  afterEach(() => {
+    clearPingReadRequest(false);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("bypasses browser HTTP cache when probing server web assets", async () => {
+    vi.stubGlobal("window", { location: { search: "" } });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            result: {
+              version: "0.5.7",
+              daemon: {},
+              web: { assets_id: "assets-1", entry_script: "/ui/assets/index-1.js" },
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const response = await fetchPing();
+
+    expect(response.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] || [];
+    expect(url).toBe("/api/v1/ping");
+    expect(init?.cache).toBe("no-store");
   });
 });
