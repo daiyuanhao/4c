@@ -151,10 +151,9 @@ public struct ActionDetailSheet: View {
                     }
                 }
             }
-            .confirmationDialog(
+            .alert(
                 L10n.t("detail.dismiss_confirm_title"),
-                isPresented: $showDismissConfirm,
-                titleVisibility: .visible
+                isPresented: $showDismissConfirm
             ) {
                 Button(L10n.t("action.dismiss_request"), role: .destructive) {
                     performDismissRequest()

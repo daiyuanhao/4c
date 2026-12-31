@@ -140,10 +140,9 @@ struct HostDetailView: View {
                     isConfirmingDisconnect = true
                 }
                 .foregroundStyle(CompanionTheme.errorCrimson)
-                .confirmationDialog(
+                .alert(
                     L10n.f("hosts.disconnect_confirm_title", host.displayName),
-                    isPresented: $isConfirmingDisconnect,
-                    titleVisibility: .visible
+                    isPresented: $isConfirmingDisconnect
                 ) {
                     Button(L10n.t("hosts.disconnect_confirm_action"), role: .destructive) {
                         dismiss()

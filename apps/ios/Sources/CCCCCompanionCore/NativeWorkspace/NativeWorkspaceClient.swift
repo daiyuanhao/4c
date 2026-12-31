@@ -281,8 +281,9 @@ public final class NativeWorkspaceClient: WorkspaceClient, Sendable {
         let revision = await auth.revision(hostID)
         let req = try? await authorized("/api/v1/web_access/logout", method: "POST")
         try await auth.invalidate(hostID: hostID, revision: revision)
-        // The endpoint clears a browser cookie only. Local logout works offline.
-        if let req { _ = try? await response(req) }
+        // Local access is already revoked. Let the host close its LAN routes
+        // without keeping the old account on screen while waiting for a reply.
+        if let req { network.dataTask(with: req).resume() }
     }
 }
 

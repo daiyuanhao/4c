@@ -125,10 +125,9 @@ public struct NativeHostLoginSheet: View {
                 }
                 #endif
             }
-            .confirmationDialog(
+            .alert(
                 NativeAuthCopy.t(.signOutConfirmTitle),
-                isPresented: $confirmSignOut,
-                titleVisibility: .visible
+                isPresented: $confirmSignOut
             ) {
                 Button(NativeAuthCopy.t(.signOutAction), role: .destructive) {
                     Task { await performSignOut() }

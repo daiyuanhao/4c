@@ -153,7 +153,9 @@ xcodebuild -project apps/ios/CCCCCompanion.xcodeproj \
 Use two test hosts with matching Group IDs. Follow a notification to a specific
 message and a Chet briefing to its Group. Check the host, Group and original
 message. Switch hosts, sign out and verify only the selected host loses access.
-After a new login, reopen the same Group. Switch tabs and background the app
+Delay the host’s logout response. Verify that the signed-out state appears
+immediately and survives a cold start. After signing in again, reopen the same
+Group. Switch tabs and background the app
 while watching the test host for leftover event streams. Repeat on iPad with
 the inbox alongside the conversation. Verify the inbox still works offline.
 
