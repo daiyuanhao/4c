@@ -260,6 +260,109 @@ export function projectCrossGroupReceipts(events: LedgerEvent[]): LedgerEvent[] 
     });
 }
 
+function getEventReplyTargetId(event: LedgerEvent): string {
+  const data = event?.data;
+  if (!data || typeof data !== "object") return "";
+  return String((data as { reply_to?: unknown }).reply_to || "").trim();
+}
+
+/**
+ * 按时间戳排序事件，同时保住 `reply_to` 的因果顺序：
+ * 共享群组中跨机器发送的消息使用各自本机时钟，若回复方时钟慢于提问方，
+ * 单纯按 `ts` 排序会把回复排到原消息之前；这里将回复的有效排序时间钳位到
+ * 不早于父消息，并通过因果深度保证父消息始终在回复之前（含链式回复与防环）。
+ */
+export function sortLedgerEventsCausally(events: LedgerEvent[]): LedgerEvent[] {
+  const entries = events.map((event, index) => {
+    const rawTsStr = String(event?.ts || "").trim();
+    return {
+      event,
+      index,
+      id: String(event?.id || "").trim(),
+      replyTo: getEventReplyTargetId(event),
+      rawTs: Date.parse(rawTsStr),
+      rawTsStr,
+    };
+  });
+
+  const byId = new Map<string, (typeof entries)[number]>();
+  for (const entry of entries) {
+    if (entry.id && !byId.has(entry.id)) byId.set(entry.id, entry);
+  }
+
+  type CausalOrder = { effectiveTs: number; effectiveTsStr: string; depth: number };
+  const resolved = new Map<number, CausalOrder>();
+  const visiting = new Set<number>();
+
+  const resolve = (entry: (typeof entries)[number]): CausalOrder => {
+    const cached = resolved.get(entry.index);
+    if (cached) return cached;
+
+    const parent =
+      entry.replyTo && entry.replyTo !== entry.id ? byId.get(entry.replyTo) : undefined;
+    if (!parent || visiting.has(entry.index)) {
+      const base: CausalOrder = {
+        effectiveTs: entry.rawTs,
+        effectiveTsStr: entry.rawTsStr,
+        depth: 0,
+      };
+      resolved.set(entry.index, base);
+      return base;
+    }
+
+    visiting.add(entry.index);
+    const parentOrder = resolve(parent);
+    visiting.delete(entry.index);
+
+    let effectiveTs = entry.rawTs;
+    let effectiveTsStr = entry.rawTsStr;
+    let depth = 0;
+    if (Number.isFinite(parentOrder.effectiveTs)) {
+      if (!Number.isFinite(effectiveTs) || effectiveTs <= parentOrder.effectiveTs) {
+        effectiveTs = parentOrder.effectiveTs;
+        effectiveTsStr = parentOrder.effectiveTsStr;
+        depth = parentOrder.depth + 1;
+      }
+    } else if (parentOrder.effectiveTsStr) {
+      if (!effectiveTsStr || effectiveTsStr.localeCompare(parentOrder.effectiveTsStr) <= 0) {
+        effectiveTsStr = parentOrder.effectiveTsStr;
+        depth = parentOrder.depth + 1;
+      }
+    } else {
+      depth = parentOrder.depth + 1;
+    }
+
+    const result: CausalOrder = { effectiveTs, effectiveTsStr, depth };
+    resolved.set(entry.index, result);
+    return result;
+  };
+
+  return entries
+    .map((entry) => ({ entry, order: resolve(entry) }))
+    .sort((left, right) => {
+      const leftValid = Number.isFinite(left.order.effectiveTs);
+      const rightValid = Number.isFinite(right.order.effectiveTs);
+      if (leftValid && rightValid && left.order.effectiveTs !== right.order.effectiveTs) {
+        return left.order.effectiveTs - right.order.effectiveTs;
+      }
+      if (leftValid !== rightValid) return leftValid ? -1 : 1;
+      if (!leftValid && !rightValid && left.order.effectiveTsStr !== right.order.effectiveTsStr) {
+        return left.order.effectiveTsStr.localeCompare(right.order.effectiveTsStr);
+      }
+      if (left.order.depth !== right.order.depth) return left.order.depth - right.order.depth;
+      const leftRawValid = Number.isFinite(left.entry.rawTs);
+      const rightRawValid = Number.isFinite(right.entry.rawTs);
+      if (leftRawValid && rightRawValid && left.entry.rawTs !== right.entry.rawTs) {
+        return left.entry.rawTs - right.entry.rawTs;
+      }
+      if (!leftRawValid && !rightRawValid && left.entry.rawTsStr !== right.entry.rawTsStr) {
+        return left.entry.rawTsStr.localeCompare(right.entry.rawTsStr);
+      }
+      return left.entry.index - right.entry.index;
+    })
+    .map(({ entry }) => entry.event);
+}
+
 export function mergeLedgerEvents(
   existing: LedgerEvent[],
   incoming: LedgerEvent[],
@@ -297,16 +400,7 @@ export function mergeLedgerEvents(
   });
 
   const merged = projectCrossGroupReceipts(
-    [...hydratedIncoming, ...localOnlyExisting]
-      .map((event, index) => ({ event, index, ts: Date.parse(String(event.ts || "")) }))
-      .sort((left, right) => {
-        const leftValid = Number.isFinite(left.ts);
-        const rightValid = Number.isFinite(right.ts);
-        if (leftValid && rightValid && left.ts !== right.ts) return left.ts - right.ts;
-        if (leftValid !== rightValid) return leftValid ? -1 : 1;
-        return left.index - right.index;
-      })
-      .map((entry) => entry.event),
+    sortLedgerEventsCausally([...hydratedIncoming, ...localOnlyExisting]),
   );
 
   return merged.length > maxEvents ? merged.slice(merged.length - maxEvents) : merged;

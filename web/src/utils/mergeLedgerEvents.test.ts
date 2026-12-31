@@ -95,3 +95,56 @@ it("keeps retired Bridge reply suppression across receipt projection and raw rep
   const replayed = mergeLedgerEvents(projected, [source], 100);
   expect(getReplyEventId(replayed[0])).toBe("");
 });
+
+it("keeps replies after their parent message even when cross-machine clocks skew backwards", () => {
+  const question: LedgerEvent = {
+    id: "evt_q",
+    ts: "2026-12-31T09:29:28.509989Z",
+    kind: "chat.message",
+    by: "user",
+    data: { text: "Why can orca access project files?" },
+  };
+  const reply: LedgerEvent = {
+    id: "evt_r",
+    ts: "2026-12-31T09:29:24.733405Z",
+    kind: "chat.message",
+    by: "remote-chet",
+    data: { text: "Working directory and permissions are separate.", reply_to: "evt_q" },
+  };
+  const followUpReply: LedgerEvent = {
+    id: "evt_r2",
+    ts: "2026-12-31T09:29:26.100000Z",
+    kind: "chat.message",
+    by: "user",
+    data: { text: "Follow-up on that reply", reply_to: "evt_r" },
+  };
+  const laterMessage: LedgerEvent = {
+    id: "evt_next",
+    ts: "2026-12-31T09:30:30.029556Z",
+    kind: "chat.message",
+    by: "user",
+    data: { text: "Next unrelated question" },
+  };
+
+  const merged = mergeLedgerEvents([], [reply, followUpReply, laterMessage, question], 100);
+  expect(merged.map((e) => e.id)).toEqual(["evt_q", "evt_r", "evt_r2", "evt_next"]);
+});
+
+it("handles cyclic reply_to references safely without throwing", () => {
+  const a: LedgerEvent = {
+    id: "evt_a",
+    ts: "2026-12-31T09:00:02.000Z",
+    kind: "chat.message",
+    data: { text: "A", reply_to: "evt_b" },
+  };
+  const b: LedgerEvent = {
+    id: "evt_b",
+    ts: "2026-12-31T09:00:01.000Z",
+    kind: "chat.message",
+    data: { text: "B", reply_to: "evt_a" },
+  };
+
+  const merged = mergeLedgerEvents([], [a, b], 100);
+  expect(merged).toHaveLength(2);
+  expect(new Set(merged.map((e) => e.id))).toEqual(new Set(["evt_a", "evt_b"]));
+});
