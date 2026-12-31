@@ -918,6 +918,21 @@ export function formatInternalChatterParticipants(
   return formatNameList(allLabels, 3, separator);
 }
 
+/** The preview describes the latest message. The tooltip retains the entire group. */
+export function latestChatterDirection(
+  events: readonly LedgerEvent[],
+  names: ReadonlyMap<string, string>,
+  separator = "、",
+  groupLabelById?: Readonly<Record<string, string>>,
+): string {
+  const latest = events[events.length - 1];
+  if (!latest) return "";
+  const effectiveNames = buildEventTitleFallbackMap(events, names, groupLabelById);
+  const from = resolveActorLabel(formatEventSenderToken(latest, groupLabelById), effectiveNames);
+  const to = uniqueLabels(formatEventRecipientTokens(latest, groupLabelById), effectiveNames);
+  return [from, formatNameList(to, 2, separator)].filter(Boolean).join(" → ");
+}
+
 /** 构造悬停提示，按顺序列出每条折叠消息的「发件人 → 收件人」明细。 */
 export function formatInternalChatterTooltip(
   group: Pick<InternalChatterGroupMeta, "events">,

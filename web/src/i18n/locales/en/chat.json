@@ -1589,6 +1589,7 @@
   "stopActiveTurn": "Stop current turn",
   "stopActiveTurnFailed": "Failed to stop turn",
   "turnActivity": {
+    "stuck": "May be stuck",
     "running": "Working",
     "justNow": "Active now",
     "seconds": "Active {{count}}s ago",

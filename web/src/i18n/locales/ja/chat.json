@@ -1589,6 +1589,7 @@
   "stopActiveTurn": "実行を停止",
   "stopActiveTurnFailed": "実行の停止に失敗しました",
   "turnActivity": {
+    "stuck": "停止の可能性",
     "running": "実行中",
     "justNow": "ただいま活動中",
     "seconds": "{{count}} 秒前に活動",

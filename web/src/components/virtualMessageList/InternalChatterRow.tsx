@@ -19,6 +19,7 @@ import {
   cleanSnippetText,
   formatInternalChatterParticipants,
   formatInternalChatterTooltip,
+  latestChatterDirection,
   summarizeInternalChatter,
   type ChatDisplayEvent,
 } from "../../hooks/chat/chatInternalChatter";
@@ -137,7 +138,12 @@ export function InternalChatterRow({
   const live = useHandoff(events, groupId);
   const activity =
     live && (group || message._chatterMember?.solo) ? (
-      <ActiveRelay turn={live} events={events} names={displayNameMap} />
+      <ActiveRelay
+        turn={live}
+        events={events}
+        names={displayNameMap}
+        stuck={actorById.get(live.actorId)?.effective_working_state === "stuck"}
+      />
     ) : undefined;
   if (group) {
     const latest = group.events[group.events.length - 1];
@@ -147,7 +153,10 @@ export function InternalChatterRow({
       separator,
       groupLabelById,
     );
-    const primaryHead = participants || sender(latest);
+    const primaryHead =
+      latestChatterDirection(group.events, displayNameMap, separator, groupLabelById) ||
+      participants ||
+      sender(latest);
     const rawTopic = group.topicLabel?.trim() || "";
     const topicPrefix =
       rawTopic && !primaryHead.toLowerCase().includes(rawTopic.toLowerCase()) ? rawTopic : "";

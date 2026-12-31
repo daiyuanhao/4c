@@ -272,6 +272,9 @@ describe("InternalChatterRow", () => {
       ),
     );
 
+    const preview = host.querySelector("[data-update-preview]")?.textContent;
+    expect(preview).toContain("助手-2 → developer");
+    expect(preview).not.toContain("↔");
     // 外部派单 f2 单层独立显示，本群 developer ↔ 助手-2 聚成 1 个 2 条折叠头
     expect(host.querySelectorAll("[data-update-fold]")).toHaveLength(1);
     expect(host.querySelectorAll("[data-update-member]")).toHaveLength(3);
@@ -629,6 +632,7 @@ describe("InternalChatterRow", () => {
     const taskHeader = host.querySelector('[data-update-fold="chatter:t1"]')!;
     const taskPreview = taskHeader.querySelector("[data-update-preview]")?.textContent || "";
     expect(taskPreview.startsWith("T1443 · ")).toBe(true);
+    expect(taskPreview).toContain("testagy → dev");
     expect(taskPreview).toContain("复测通过");
 
     // 多人话题展开后二级子行显示 → 收件人

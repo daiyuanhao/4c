@@ -12,10 +12,12 @@ export function ActiveRelay({
   turn,
   events,
   names,
+  stuck,
 }: {
   turn: InlineLiveActorTurn;
   events: readonly LedgerEvent[];
   names: ReadonlyMap<string, string>;
+  stuck: boolean;
 }) {
   const { t } = useTranslation("chat");
   const path = relayPath(events, turn);
@@ -63,8 +65,15 @@ export function ActiveRelay({
         <strong className="min-w-0 truncate font-semibold text-[var(--color-text-primary)]">
           {actor}
         </strong>
-        <span data-relay-working className="shrink-0 text-emerald-700 dark:text-emerald-400">
-          {t("turnActivity.running")}
+        <span
+          data-relay-working
+          className={
+            stuck
+              ? "shrink-0 text-amber-700 dark:text-amber-400"
+              : "shrink-0 text-emerald-700 dark:text-emerald-400"
+          }
+        >
+          {stuck ? t("turnActivity.stuck") : t("turnActivity.running")}
         </span>
       </span>
       <TurnClock

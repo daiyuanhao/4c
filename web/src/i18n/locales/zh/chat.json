@@ -1589,6 +1589,7 @@
   "stopActiveTurn": "停止当前执行",
   "stopActiveTurnFailed": "停止执行失败",
   "turnActivity": {
+    "stuck": "疑似卡住",
     "running": "执行中",
     "justNow": "刚刚活跃",
     "seconds": "{{count}} 秒前活跃",

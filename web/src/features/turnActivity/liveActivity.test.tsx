@@ -10,6 +10,8 @@ import {
   type InlineLiveActorTurn,
 } from "../../pages/chat/inlineLiveTurnModel";
 import { activeHandoff, latestProgress, relayPath, lastReportMarker } from "./liveActivity";
+import { InternalChatterRow } from "../../components/virtualMessageList/InternalChatterRow";
+import { collapseInternalAgentChatter } from "../../hooks/chat/chatInternalChatter";
 import { LiveTurnScope, TurnClock } from "./TurnClock";
 import { UnpublishedReport } from "./UnpublishedReport";
 import { InterruptNext } from "./InterruptNext";
@@ -153,6 +155,40 @@ it("attaches the current executor only to the source it read and traces actual d
       "g",
     ),
   ).toBeUndefined();
+});
+it("shows a stuck relay only while a live turn belongs to the folded message", async () => {
+  const [message] = collapseInternalAgentChatter(
+    events.map((e, i) => ({
+      ...e,
+      ts: new Date(1000 + i).toISOString(),
+      data: { ...e.data, text: "handoff", reply_to: i ? "m1" : undefined },
+    })),
+    { enabled: true },
+  );
+  const render = (sourceEventId: string, state: string) =>
+    act(async () =>
+      root.render(
+        <LiveTurnScope groupId="g" turns={[{ ...turn, sourceEventId }]}>
+          <InternalChatterRow
+            message={message}
+            actorById={new Map([[actor.id, { ...actor, effective_working_state: state }]])}
+            displayNameMap={new Map()}
+            groupId="g"
+            groupLabelById={{}}
+            isDark={false}
+            taskById={new Map()}
+            onToggle={vi.fn()}
+          />
+        </LiveTurnScope>,
+      ),
+    );
+  await render("m2", "working");
+  expect(host.textContent).toContain("turnActivity.running");
+  await render("m2", "stuck");
+  expect(host.textContent).toContain("turnActivity.stuck");
+  await render("unrelated", "stuck");
+  expect(host.querySelector("[data-live-relay]")).toBeNull();
+  expect(host.textContent).toContain("review → worker");
 });
 it("lets the user request a fresh report once, without copying peer content", async () => {
   append({ ...marker, data: { ...marker.data, text: "private details" } });
