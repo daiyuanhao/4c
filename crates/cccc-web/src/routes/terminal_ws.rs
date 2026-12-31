@@ -50,12 +50,7 @@ async fn upgrade(
 ) -> Response {
     if terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
         return ws.on_upgrade(|socket| async move {
-            crate::readonly::reject_socket(
-                socket,
-                "read_only_terminal",
-                "Terminal is disabled in read-only (exhibit) mode.",
-            )
-            .await;
+            crate::readonly::reject_socket(socket, DISABLED_CODE, DISABLED_MESSAGE).await;
         });
     }
     ws.on_upgrade(move |socket| serve(socket, state, group_id, actor_id, query, principal))
@@ -297,7 +292,10 @@ async fn serve(
     }
 }
 
-fn terminal_disabled(web_mode: crate::WebMode, exhibit_allow_terminal: bool) -> bool {
+pub(super) const DISABLED_CODE: &str = "read_only_terminal";
+pub(super) const DISABLED_MESSAGE: &str = "Terminal is disabled in read-only (exhibit) mode.";
+
+pub(super) fn terminal_disabled(web_mode: crate::WebMode, exhibit_allow_terminal: bool) -> bool {
     web_mode.is_read_only() && !exhibit_allow_terminal
 }
 

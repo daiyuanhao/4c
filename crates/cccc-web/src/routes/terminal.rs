@@ -49,6 +49,12 @@ async fn tail(
     Path(group_id): Path<String>,
     Query(query): Query<TerminalQuery>,
 ) -> ApiResult {
+    if super::terminal_ws::terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
+        return Err(ApiError::forbidden_code(
+            super::terminal_ws::DISABLED_CODE,
+            super::terminal_ws::DISABLED_MESSAGE,
+        ));
+    }
     call(
         &state,
         "terminal_tail",
@@ -69,6 +75,12 @@ async fn history(
     Path(group_id): Path<String>,
     Query(query): Query<TerminalQuery>,
 ) -> ApiResult {
+    if super::terminal_ws::terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
+        return Err(ApiError::forbidden_code(
+            super::terminal_ws::DISABLED_CODE,
+            super::terminal_ws::DISABLED_MESSAGE,
+        ));
+    }
     call(
         &state,
         "terminal_history",
