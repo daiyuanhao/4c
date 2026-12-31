@@ -88,7 +88,9 @@ private final class GroupDirectoryState {
     var counts: [String: JSONValue] = [:]
     var loading = true
     var online = false
-    var needsLogin = false
+    enum AccessGate { case signedOut, adminRequired }
+    private(set) var accessGate: AccessGate?
+    var needsLogin: Bool { accessGate != nil }
     var loginRequest = 0
     var saving = false
     var error: String?
@@ -110,7 +112,10 @@ private final class GroupDirectoryState {
         do {
             let session = try await client.session()
             guard generation == refreshGeneration, !Task.isCancelled else { return }
-            guard session.isAdmin else { clearForLogin(prompt: !session.authenticated); return }
+            guard session.isAdmin else {
+                clearForLogin(session.authenticated ? .adminRequired : .signedOut)
+                return
+            }
             let key = "4c.native.pins.\(client.hostID).\(session.userID)"
             if key != accountKey {
                 accountKey = key
@@ -132,7 +137,7 @@ private final class GroupDirectoryState {
             pinned = Array(ordered.prefix(while: { stored.contains($0.id) }).map(\.id))
             error = nil
             online = true
-            needsLogin = false
+            accessGate = nil
             loading = false
             if let summary = try? await client.perform("/api/v1/needs-you"),
                generation == refreshGeneration, !Task.isCancelled {
@@ -146,9 +151,9 @@ private final class GroupDirectoryState {
         }
     }
 
-    private func clearForLogin(prompt: Bool = true) {
-        if prompt && !needsLogin { loginRequest += 1 }
-        needsLogin = true
+    private func clearForLogin(_ gate: AccessGate = .signedOut) {
+        if gate == .signedOut && accessGate != .signedOut { loginRequest += 1 }
+        accessGate = gate
         online = false
         groups = []
         counts = [:]
@@ -366,12 +371,16 @@ private struct GroupDirectory: View {
     }
 
     @ViewBuilder private var placeholder: some View {
-        if state.needsLogin {
-            ContentUnavailableView {
-                Label(chatText("auth.signIn"), systemImage: "lock")
-            } actions: {
-                Button(chatText("auth.signIn")) { onLogin(host) }.buttonStyle(.borderedProminent)
+        if let gate = state.accessGate {
+            VStack(spacing: 0) {
+                NativeEmptyState(
+                    systemImage: "lock",
+                    title: chatText(gate == .adminRequired ? "auth.groupsAdminOnly" : "auth.groupsSignIn"),
+                    actionTitle: chatText(gate == .adminRequired ? "auth.switchAccount" : "auth.title"),
+                    onAction: { onLogin(host) }
+                )
                 Button(chatText("common.retry")) { Task { await state.refresh() } }
+                    .frame(minHeight: 44)
             }
         } else if state.loading && state.groups.isEmpty {
             ProgressView()
@@ -445,7 +454,7 @@ private struct GroupDirectory: View {
             if unread > 0 {
                 Text(unread > 99 ? "99+" : String(unread)).font(.caption.bold()).monospacedDigit()
                     .padding(.horizontal, 7).frame(minHeight: 22)
-                    .foregroundStyle(.white).background(ChatPalette.accentPrimary, in: Capsule())
+                    .foregroundStyle(ChatPalette.inkInverse).background(ChatPalette.accentPrimary, in: Capsule())
             }
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
         }

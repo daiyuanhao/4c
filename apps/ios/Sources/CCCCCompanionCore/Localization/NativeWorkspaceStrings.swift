@@ -26,6 +26,9 @@ public enum NativeWorkspaceStrings {
 
         "auth.saved": ("已保存登录", "Login saved", "ログイン情報を保存済み"),
         "auth.unverified": ("连接主机后可确认权限。", "Connect to the host to check access.", "ホストに接続すると権限を確認できます。"),
+        "auth.groupsSignIn": ("登录后查看工作组", "Sign in to view groups", "ログインしてグループを表示"),
+        "auth.groupsAdminOnly": ("查看工作组需要管理员权限", "Administrator access is required to view groups", "グループの表示には管理者権限が必要です"),
+        "auth.switchAccount": ("切换账号", "Switch accounts", "アカウントを切り替える"),
         "auth.title": ("登录主机", "Sign in to host", "ホストにログイン"),
         "auth.host": ("主机", "Host", "ホスト"),
         "auth.switchHost": ("切换主机", "Switch host", "ホストを切り替える"),
