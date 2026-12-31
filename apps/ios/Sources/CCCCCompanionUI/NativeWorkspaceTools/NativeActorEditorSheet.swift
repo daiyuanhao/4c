@@ -192,14 +192,13 @@ public struct NativeActorEditorSheet: View {
             .task(id: runtime) {
                 await fetchModelsForSelectedRuntime(refresh: false)
             }
-            .confirmationDialog(
+            .alert(
                 WorkspaceToolsStrings.t(
                     "members.removeConfirmTitle",
                     language: language,
                     args: ["name": editingActor?.displayName ?? actorID]
                 ),
-                isPresented: $showRemoveConfirm,
-                titleVisibility: .visible
+                isPresented: $showRemoveConfirm
             ) {
                 Button(WorkspaceToolsStrings.t("members.actionRemove", language: language), role: .destructive) {
                     guard let onRemoveAgent else { return }

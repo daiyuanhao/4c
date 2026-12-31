@@ -176,10 +176,9 @@ public struct NativeGroupSettingsSheet: View {
             .task {
                 await viewModel.load()
             }
-            .confirmationDialog(
+            .alert(
                 WorkspaceToolsStrings.t("settings.archiveConfirmTitle", language: language),
-                isPresented: $showArchiveConfirm,
-                titleVisibility: .visible
+                isPresented: $showArchiveConfirm
             ) {
                 Button(WorkspaceToolsStrings.t("settings.archiveGroup", language: language), role: .destructive) {
                     Task {

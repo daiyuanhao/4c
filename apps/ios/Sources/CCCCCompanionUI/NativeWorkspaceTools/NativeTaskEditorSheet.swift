@@ -211,10 +211,9 @@ public struct NativeTaskEditorSheet: View {
                     .disabled(isSaving)
                 }
             }
-            .confirmationDialog(
+            .alert(
                 WorkspaceToolsStrings.t("tasks.deleteConfirmTitle", language: language),
-                isPresented: $showDeleteConfirm,
-                titleVisibility: .visible
+                isPresented: $showDeleteConfirm
             ) {
                 Button(WorkspaceToolsStrings.t("common.delete", language: language), role: .destructive) {
                     guard let onDelete else { return }
