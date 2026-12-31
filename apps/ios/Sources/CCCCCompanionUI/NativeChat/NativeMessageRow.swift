@@ -143,31 +143,93 @@ struct NativeMessageRow: View {
 
 private enum ChatBlock: Sendable {
     case text(AttributedString)
+    case heading(Int, AttributedString)
+    case item(String, AttributedString)
+    case quote(AttributedString)
     case code(String, String)
+
+    private static func inline(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
 
     static func parse(_ source: String) async -> [Self] {
         var parts: [Self] = []
         var lines: [String] = []
-        var language: String?
+        var fence: (marker: String, language: String)?
+        var quoting = false
+        var bullet: String?
         func flush() {
             let text = lines.joined(separator: "\n")
             lines.removeAll(keepingCapacity: true)
-            if let language { parts.append(.code(language, text)); return }
-            guard !text.isEmpty else { return }
-            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            let formatted = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-            parts.append(.text(formatted))
+            if let fence { parts.append(.code(fence.language, text)) }
+            else if let bullet { parts.append(.item(bullet, inline(text))) }
+            else if !text.isEmpty {
+                parts.append(quoting ? .quote(inline(text)) : .text(inline(text)))
+            }
+            quoting = false
+            bullet = nil
         }
-        for row in source.components(separatedBy: "\n") {
+
+        for raw in source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if Task.isCancelled { return [] }
-            let trimmed = row.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("~~~") || trimmed.hasPrefix("\u{60}\u{60}\u{60}") {
+            let line = raw.drop(while: { $0 == " " || $0 == "\t" })
+            if let open = fence {
+                // Only the same fence (at least as long) can end a literal block.
+                let end = line.prefix(while: { $0 == open.marker.first })
+                if end.count >= open.marker.count && line[end.endIndex...].allSatisfy(\.isWhitespace) {
+                    flush()
+                    fence = nil
+                } else { lines.append(String(raw)) }
+                continue
+            }
+            if let first = line.first, first == "\u{60}" || first == "~" {
+                let marker = line.prefix(while: { $0 == first })
+                if marker.count >= 3 {
+                    flush()
+                    let info = line[marker.endIndex...].drop(while: \.isWhitespace)
+                    fence = (String(marker), String(info.prefix(40)))
+                    continue
+                }
+            }
+            if line.isEmpty { flush(); continue }
+            if line.first == ">" {
+                if !quoting { flush(); quoting = true }
+                lines.append(String(line.dropFirst().drop(while: \.isWhitespace)))
+                continue
+            }
+            if quoting { flush() }
+
+            let hashes = line.prefix(while: { $0 == "#" })
+            let afterHashes = line[hashes.endIndex...]
+            if (1...4).contains(hashes.count), afterHashes.first?.isWhitespace == true {
                 flush()
-                language = language == nil ? String(trimmed.dropFirst(3).prefix(40)) : nil
-            } else { lines.append(row) }
+                parts.append(.heading(hashes.count, inline(String(afterHashes.drop(while: \.isWhitespace)))))
+                continue
+            }
+            if let marker = listMarker(line) {
+                flush()
+                bullet = marker.count == 1 ? "•" : String(marker)
+                lines.append(String(line[marker.endIndex...].drop(while: \.isWhitespace)))
+            } else if bullet != nil && raw.startIndex != line.startIndex {
+                lines.append(String(line))
+            } else {
+                if bullet != nil { flush() }
+                lines.append(String(raw))
+            }
         }
-        if !lines.isEmpty { flush() }
+        flush()
         return parts
+    }
+
+    private static func listMarker(_ line: Substring) -> Substring? {
+        if line.first == "-" || line.first == "*" {
+            return line.dropFirst().first?.isWhitespace == true ? line.prefix(1) : nil
+        }
+        let digits = line.prefix(while: { $0.isASCII && $0.isNumber })
+        guard (1...9).contains(digits.count), line[digits.endIndex...].first == ".",
+              line[digits.endIndex...].dropFirst().first?.isWhitespace == true else { return nil }
+        return line.prefix(digits.count + 1)
     }
 }
 
@@ -208,17 +270,41 @@ final class ChatRenderCache {
 private struct NativeMessageText: View {
     let text: String
     let cache: ChatRenderCache
+    @Environment(\.displayScale) private var displayScale
     @State private var rendered: [ChatBlock] = []
     @State private var original: String?
 
+    private func headingFont(_ level: Int) -> Font {
+        switch level {
+        case 1: .title2.bold()
+        case 2: .title3.bold()
+        case 3: .headline
+        default: .subheadline.bold()
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if original != text || rendered.isEmpty { Text(verbatim: text).textSelection(.enabled) }
             else {
                 ForEach(Array(rendered.enumerated()), id: \.offset) { _, part in
                     switch part {
                     case .text(let value):
                         Text(value).textSelection(.enabled)
+                    case .heading(let level, let value):
+                        Text(value).font(headingFont(level)).textSelection(.enabled)
+                            .accessibilityAddTraits(.isHeader)
+                    case .item(let marker, let value):
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            Text(verbatim: marker).monospacedDigit().fixedSize()
+                            Text(value).textSelection(.enabled)
+                        }
+                    case .quote(let value):
+                        Text(value).foregroundStyle(ChatPalette.inkSecondary)
+                            .textSelection(.enabled).padding(.leading, 11)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(ChatPalette.focusHairline).frame(width: 2.5)
+                            }
                     case .code(let language, let source):
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -233,7 +319,14 @@ private struct NativeMessageText: View {
                                     .foregroundStyle(ChatPalette.codeInk).textSelection(.enabled)
                                     .fixedSize(horizontal: true, vertical: true)
                             }
-                        }.padding(10).background(ChatPalette.codeBlockFill, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .padding(10)
+                        .background(ChatPalette.codeBlockFill, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(ChatPalette.codeBlockBorder, lineWidth: 1 / max(1, displayScale))
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }

@@ -68,6 +68,9 @@ struct NativeMessageTimeline: UIViewRepresentable {
         private var opened = Set<String>()
         private var lastScroll: UUID?
         private var following = true
+        // Keep the event, not its estimated offset, while hosted rows self-size.
+        private var focusedID: String?
+        private var tracksLayout: Bool { following || focusedID != nil }
         private var paginating = false
         private var didScroll = false
         private var resizing = false
@@ -80,15 +83,16 @@ struct NativeMessageTimeline: UIViewRepresentable {
         func install(on list: UICollectionView) {
             collection = list
             (list as? ChatCollection)?.didResize = { [weak self, weak list] in
-                guard let self, let list, self.following, !self.restoring, !self.resizing,
+                guard let self, let list, self.tracksLayout, !self.restoring, !self.resizing,
                       !list.isDragging, !list.isDecelerating, !list.isTracking else { return }
                 self.resizing = true
                 Task { @MainActor [weak self, weak list] in
                     guard let self else { return }
                     defer { self.resizing = false }
-                    guard let list, self.following, !self.restoring, !list.isDragging,
+                    guard let list, self.tracksLayout, !self.restoring, !list.isDragging,
                           !list.isDecelerating, !list.isTracking else { return }
-                    self.position(nil, follow: true, anchor: nil, in: list)
+                    self.position(nil, follow: self.following, anchor: nil, in: list)
+                    self.syncFocusedTail(in: list)
                 }
             }
             let registration = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, id in
@@ -183,7 +187,14 @@ struct NativeMessageTimeline: UIViewRepresentable {
             lastScroll = next.scroll?.id
             revision += 1
             let ticket = revision
-            if case .message = command?.destination { following = false }
+            if case .message(let id) = command?.destination {
+                focusedID = id
+                following = false
+            } else if let id = focusedID,
+                      command?.destination == .bottom || next.loadingEarlier || newItems[id] == nil ||
+                      (following && id != ids.last) {
+                focusedID = nil
+            }
             restoring = true
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
@@ -204,32 +215,47 @@ struct NativeMessageTimeline: UIViewRepresentable {
                 guard let list, !list.isDragging, !list.isDecelerating, !list.isTracking else { return }
                 list.layoutIfNeeded()
                 self.position(command, follow: follow, anchor: anchor, in: list)
+                self.syncFocusedTail(in: list)
             }
+        }
+
+        // A deep link can land on the final message. Hide the floating return
+        // button only once the end really is visible, after self-sizing.
+        private func syncFocusedTail(in list: UICollectionView) {
+            guard let focusedID, focusedID == parent.rows.last?.id, !parent.store.hasLater,
+                  list.bounds.height > 0 else { return }
+            let gap = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.maxY
+            following = gap < 1
+            if parent.store.atBottom != following { parent.store.atBottom = following }
+            if following && parent.store.unseen > 0 { parent.store.unseen = 0 }
         }
 
         private func position(_ command: ChatScroll?, follow: Bool, anchor: (String, CGFloat)?, in list: UICollectionView) {
             guard let source, list.bounds.height > 0 else { return }
-            if case .message(let id) = command?.destination, let index = source.indexPath(for: id) {
-                list.scrollToItem(at: index, at: .centeredVertically, animated: false)
-                following = false
+            let height = list.bounds.height
+            let end = max(0, list.contentSize.height - height + list.adjustedContentInset.bottom)
+            let requested: CGFloat
+            if let focusedID, let index = source.indexPath(for: focusedID),
+               let frame = list.layoutAttributesForItem(at: index)?.frame {
+                // Center a short reply. Start a long one at its heading.
+                requested = frame.minY - max(8, (height - frame.height) / 2)
             } else if command?.destination == .bottom || follow {
-                let end = max(0, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)
-                if abs(end - list.contentOffset.y) > 0.5 {
-                    list.setContentOffset(CGPoint(x: 0, y: end), animated: false)
-                }
+                requested = end
                 following = true
             } else if let (id, offset) = anchor, let index = source.indexPath(for: id),
                       let attr = list.layoutAttributesForItem(at: index) {
-                let y = attr.frame.minY - offset
-                if abs(y - list.contentOffset.y) > 0.5 {
-                    list.setContentOffset(CGPoint(x: 0, y: max(0, y)), animated: false)
-                }
+                requested = attr.frame.minY - offset
+            } else { return }
+            let y = min(end, max(0, requested))
+            if abs(y - list.contentOffset.y) > 0.5 {
+                list.setContentOffset(CGPoint(x: 0, y: y), animated: false)
             }
         }
 
         private func stopFollowing() {
             revision += 1
             restoring = false
+            focusedID = nil
             following = false
             if parent.store.atBottom { parent.store.atBottom = false }
         }
