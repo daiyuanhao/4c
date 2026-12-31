@@ -322,7 +322,8 @@ public struct NativeMembersDrawerView: View {
                                 await viewModel.addChetMember(input)
                             },
                             onUpdateAgent: nil,
-                            onRemoveAgent: nil
+                            onRemoveAgent: nil,
+                            errorProvider: { viewModel.errorMessage }
                         )
                     case .addChet:
                         NativeActorEditorSheet(
@@ -340,7 +341,8 @@ public struct NativeMembersDrawerView: View {
                                 await viewModel.addChetMember(input)
                             },
                             onUpdateAgent: nil,
-                            onRemoveAgent: nil
+                            onRemoveAgent: nil,
+                            errorProvider: { viewModel.errorMessage }
                         )
                     case .edit(let actor):
                         NativeActorEditorSheet(
@@ -358,7 +360,8 @@ public struct NativeMembersDrawerView: View {
                             },
                             onRemoveAgent: {
                                 await viewModel.removeActor(actor.id)
-                            }
+                            },
+                            errorProvider: { viewModel.errorMessage }
                         )
                     }
                 }

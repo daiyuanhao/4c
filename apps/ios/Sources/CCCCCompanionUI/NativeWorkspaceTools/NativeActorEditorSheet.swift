@@ -27,6 +27,7 @@ public struct NativeActorEditorSheet: View {
     private let onInviteChet: (@Sendable (NativeChetMemberInput) async -> Bool)?
     private let onUpdateAgent: (@Sendable (NativeActorUpdateInput) async -> Bool)?
     private let onRemoveAgent: (@Sendable () async -> Bool)?
+    private let errorProvider: (@MainActor () -> String?)?
 
     @State private var createTab: CreateTab
     @State private var actorID: String
@@ -58,7 +59,8 @@ public struct NativeActorEditorSheet: View {
         onCreateAgent: (@Sendable (NativeActorCreateInput) async -> Bool)? = nil,
         onInviteChet: (@Sendable (NativeChetMemberInput) async -> Bool)? = nil,
         onUpdateAgent: (@Sendable (NativeActorUpdateInput) async -> Bool)? = nil,
-        onRemoveAgent: (@Sendable () async -> Bool)? = nil
+        onRemoveAgent: (@Sendable () async -> Bool)? = nil,
+        errorProvider: (@MainActor () -> String?)? = nil
     ) {
         self.mode = mode
         self.runtimes = runtimes.isEmpty ? InMemoryWorkspaceToolsService.sampleRuntimes : runtimes
@@ -69,6 +71,7 @@ public struct NativeActorEditorSheet: View {
         self.onInviteChet = onInviteChet
         self.onUpdateAgent = onUpdateAgent
         self.onRemoveAgent = onRemoveAgent
+        self.errorProvider = errorProvider
 
         switch mode {
         case .create(let initialTab):
@@ -206,7 +209,11 @@ public struct NativeActorEditorSheet: View {
                     Task {
                         let ok = await onRemoveAgent()
                         isSaving = false
-                        if ok { dismiss() }
+                        if ok {
+                            dismiss()
+                        } else {
+                            validationError = errorProvider?() ?? WorkspaceToolsStrings.t("common.errorGeneric", language: language)
+                        }
                     }
                 }
                 Button(WorkspaceToolsStrings.t("common.cancel", language: language), role: .cancel) {}
@@ -460,25 +467,47 @@ public struct NativeActorEditorSheet: View {
             Task {
                 let ok = await onInviteChet(input)
                 isSaving = false
-                if ok { dismiss() }
+                if ok {
+                    dismiss()
+                } else {
+                    validationError = errorProvider?() ?? WorkspaceToolsStrings.t("common.errorGeneric", language: language)
+                }
             }
             return
         }
 
         if let editingActor {
             guard let onUpdateAgent else { return }
+            let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let originalTitle = editingActor.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedCommand = customCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            let originalCommand = editingActor.command.trimmingCharacters(in: .whitespacesAndNewlines)
+            let titleChanged = trimmedTitle != originalTitle
+            let runtimeChanged = runtime != editingActor.runtime
+            let modeChanged = runtimeMode != editingActor.runtimeMode
+            let commandChanged = trimmedCommand != originalCommand
+            guard titleChanged || runtimeChanged || modeChanged || commandChanged else {
+                dismiss()
+                return
+            }
+            // 后端热切模型契约要求 patch 仅包含 command；同时修改显示名或运行时走常规更新。
+            let canApplyLive = applyLive && editingActor.running && commandChanged && !titleChanged && !runtimeChanged && !modeChanged
             isSaving = true
             let input = NativeActorUpdateInput(
-                title: title,
-                runtime: runtime,
-                runtimeMode: runtimeMode,
-                command: customCommand,
-                applyLive: applyLive && editingActor.running
+                title: titleChanged ? trimmedTitle : nil,
+                runtime: runtimeChanged ? runtime : nil,
+                runtimeMode: modeChanged ? runtimeMode : nil,
+                command: commandChanged ? trimmedCommand : nil,
+                applyLive: canApplyLive
             )
             Task {
                 let ok = await onUpdateAgent(input)
                 isSaving = false
-                if ok { dismiss() }
+                if ok {
+                    dismiss()
+                } else {
+                    validationError = errorProvider?() ?? WorkspaceToolsStrings.t("common.errorGeneric", language: language)
+                }
             }
         } else {
             guard let cleanID = actorID.nonEmpty else {
@@ -498,7 +527,11 @@ public struct NativeActorEditorSheet: View {
             Task {
                 let ok = await onCreateAgent(input)
                 isSaving = false
-                if ok { dismiss() }
+                if ok {
+                    dismiss()
+                } else {
+                    validationError = errorProvider?() ?? WorkspaceToolsStrings.t("common.errorGeneric", language: language)
+                }
             }
         }
     }

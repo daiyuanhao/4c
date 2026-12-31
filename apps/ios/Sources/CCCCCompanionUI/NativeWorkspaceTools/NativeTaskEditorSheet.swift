@@ -12,6 +12,7 @@ public struct NativeTaskEditorSheet: View {
     private let onSave: @Sendable (NativeTaskDraft) async -> Bool
     private let onDelete: (@Sendable () async -> Bool)?
     private let onJumpToMessage: (() -> Void)?
+    private let errorProvider: (@MainActor () -> String?)?
 
     @State private var draft: NativeTaskDraft
     @State private var newStepText: String = ""
@@ -25,7 +26,8 @@ public struct NativeTaskEditorSheet: View {
         language: CompanionLanguage = CompanionLanguagePreference.current(),
         onSave: @escaping @Sendable (NativeTaskDraft) async -> Bool,
         onDelete: (@Sendable () async -> Bool)? = nil,
-        onJumpToMessage: (() -> Void)? = nil
+        onJumpToMessage: (() -> Void)? = nil,
+        errorProvider: (@MainActor () -> String?)? = nil
     ) {
         self.existingTask = task
         self.assigneeOptions = assigneeOptions
@@ -33,6 +35,7 @@ public struct NativeTaskEditorSheet: View {
         self.onSave = onSave
         self.onDelete = onDelete
         self.onJumpToMessage = onJumpToMessage
+        self.errorProvider = errorProvider
         self._draft = State(initialValue: task.map(NativeTaskDraft.init(from:)) ?? NativeTaskDraft())
     }
 
@@ -223,6 +226,8 @@ public struct NativeTaskEditorSheet: View {
                         isSaving = false
                         if deleted {
                             dismiss()
+                        } else {
+                            validationError = errorProvider?() ?? WorkspaceToolsStrings.t("common.errorGeneric", language: language)
                         }
                     }
                 }
@@ -275,6 +280,8 @@ public struct NativeTaskEditorSheet: View {
             isSaving = false
             if success {
                 dismiss()
+            } else {
+                validationError = errorProvider?() ?? WorkspaceToolsStrings.t("common.errorGeneric", language: language)
             }
         }
     }

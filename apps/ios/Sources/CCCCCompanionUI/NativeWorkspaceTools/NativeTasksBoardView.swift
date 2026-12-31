@@ -336,7 +336,8 @@ public struct NativeTasksBoardView: View {
                             await viewModel.createTask(draft)
                         },
                         onDelete: nil,
-                        onJumpToMessage: nil
+                        onJumpToMessage: nil,
+                        errorProvider: { viewModel.errorMessage }
                     )
                 case .edit(let task):
                     NativeTaskEditorSheet(
@@ -356,7 +357,8 @@ public struct NativeTasksBoardView: View {
                                     callback(eventID)
                                 }
                             }
-                        }
+                        },
+                        errorProvider: { viewModel.errorMessage }
                     )
                 }
             }
