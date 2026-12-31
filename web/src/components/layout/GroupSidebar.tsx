@@ -36,6 +36,7 @@ import {
   groupSidebarScrollClass,
 } from "./groupSidebarModel";
 import { CodexVoiceCallSurface } from "../../features/codexVoice/CodexVoiceShellSurfaces";
+import { voiceCallState } from "../../features/codexVoice/voiceCallView";
 import { ChetSidebarSection } from "./ChetSidebarSection";
 import { VoiceDockZone } from "./VoiceDockZone";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
@@ -744,7 +745,10 @@ export function GroupSidebar({
 }
 
 /**
- * The sidebar's bottom tool row hosting the realtime voice entry on desktop.
+ * The sidebar's bottom tool row hosting the realtime voice call card on desktop.
+ * When idle in expanded mode, the compact voice entry lives on Chet's row so the sidebar
+ * stays uncluttered; a zero-height anchor keeps the call popover mounted cleanly, and the
+ * full dock card surfaces automatically while a call is active or needs attention.
  * On phones the voice entry lives beside the header menu key, so the drawer omits this row.
  */
 function SidebarToolRow({
@@ -760,6 +764,7 @@ function SidebarToolRow({
   const controller = voice.controller;
   const togglePanel = () => (voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel());
   if (isSmallScreen) return null;
+  const showActiveDock = controller.isEngaged || voiceCallState(controller) === "failed";
   return (
     <CodexVoiceCallSurface voice={voice} isDark={isDark} presentation="anchored">
       {collapsed ? (
@@ -774,10 +779,10 @@ function SidebarToolRow({
             onOpenPanel={togglePanel}
           />
         </div>
-      ) : (
+      ) : showActiveDock ? (
         <div
           // Right inset clears the 8px sidebar resize handle while the voice entry spans the full row.
-          className="flex h-14 shrink-0 items-center border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
+          className="flex min-h-12 shrink-0 items-center border-t border-[var(--glass-border-subtle)] py-1.5 pl-2 pr-2.5"
           data-sidebar-tool-row="row"
         >
           <VoiceDockZone
@@ -787,6 +792,8 @@ function SidebarToolRow({
             onOpenPanel={togglePanel}
           />
         </div>
+      ) : (
+        <div className="h-0 shrink-0" data-sidebar-tool-row="idle-anchor" aria-hidden="true" />
       )}
     </CodexVoiceCallSurface>
   );

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertIcon,
@@ -13,6 +13,9 @@ import { IconButton } from "../ui/icon-button";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { ChetHead } from "../../features/chet/ChetHead";
+import { VoiceCallMark } from "../../features/codexVoice/voiceCallMark";
+import { useVoiceCallLabels } from "../../features/codexVoice/useVoiceCallLabels";
+import { useUIStore } from "../../stores/useUIStore";
 
 const ChetCreateDialog = lazy(() =>
   import("../../features/chet/ChetCreateDialog").then((module) => ({
@@ -69,8 +72,14 @@ export function ChetSidebarSection({
     voice.canManageChets && voice.furtherChets.find((entry) => entry.id === deleteId);
   const summaries = useChetsStore((state) => state.summaries);
   const controlsMap = useChetsStore((state) => state.controls);
+  const isSmallScreen = useUIStore((state) => state.isSmallScreen);
   const unattended = useUnattendedStore((state) => state.unattended?.enabled === true);
   const refreshUnattended = useUnattendedStore((state) => state.refresh);
+  const { state: voiceState, openLabel: voiceOpenLabel } = useVoiceCallLabels(voice.controller);
+  const showIdleVoiceEntry =
+    !isCollapsed && !isSmallScreen && !voice.controller.isEngaged && voiceState !== "failed";
+  const toggleVoicePanel = () =>
+    voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel();
 
   useEffect(() => {
     void refreshUnattended();
@@ -162,6 +171,26 @@ export function ChetSidebarSection({
             controls={row.controls}
             isActive={row.active}
             isCollapsed={isCollapsed}
+            voiceEntry={
+              row.id === null && showIdleVoiceEntry ? (
+                <button
+                  type="button"
+                  data-sidebar-chet-voice=""
+                  data-voice-entry=""
+                  aria-label={voiceOpenLabel}
+                  aria-expanded={voice.callPanelOpen}
+                  title={voiceOpenLabel}
+                  onClick={toggleVoicePanel}
+                  className={classNames(
+                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
+                    voice.callPanelOpen &&
+                      "bg-[var(--glass-tab-bg)] text-[var(--color-text-primary)]",
+                  )}
+                >
+                  <VoiceCallMark state="idle" size={16} />
+                </button>
+              ) : undefined
+            }
             onSelect={() => onSelectChet(row.id)}
             onRequestNewSession={(run) => setNewSessionTarget({ name: row.name, run })}
             onDelete={row.onDelete}
@@ -225,6 +254,7 @@ function ChetSidebarItem({
   controls,
   isActive,
   isCollapsed,
+  voiceEntry,
   onSelect,
   onRequestNewSession,
   onDelete,
@@ -237,6 +267,7 @@ function ChetSidebarItem({
   controls?: ChetRowControls;
   isActive: boolean;
   isCollapsed: boolean;
+  voiceEntry?: ReactNode;
   onSelect: () => void;
   onRequestNewSession: (run: () => void) => void;
   /** Only a Chet the user added can be deleted. */
@@ -504,16 +535,19 @@ function ChetSidebarItem({
             </span>
           ) : null}
         </button>
-        <div className="flex w-8 shrink-0 justify-end pointer-coarse:w-[44px]">
-          {menu.available ? (
-            <GroupItemMenuTrigger
-              touchTarget
-              isActive={isActive}
-              label={menuAriaLabel}
-              open={menu.open}
-              onToggle={menu.toggle}
-            />
-          ) : null}
+        <div className="flex shrink-0 items-center justify-end gap-0.5">
+          {voiceEntry}
+          <div className="flex w-8 shrink-0 justify-end pointer-coarse:w-[44px]">
+            {menu.available ? (
+              <GroupItemMenuTrigger
+                touchTarget
+                isActive={isActive}
+                label={menuAriaLabel}
+                open={menu.open}
+                onToggle={menu.toggle}
+              />
+            ) : null}
+          </div>
         </div>
       </div>
       {menu.menu}
