@@ -96,14 +96,14 @@ public enum NativeDesign {
 
         // MARK: Conversation & Rich Text
 
-        /// AI / 成员消息表面：浅色模式在纯白画布上完全无盒通透，暗色模式极轻提亮。
+        /// AI / 成员消息表面：明暗双色均在画布上保持无盒通透，与 Chet 对话风格统一并避免代码块框套框。
         public static var assistantSurface: Color {
-            adaptive(light: 0xFFFFFF, lightAlpha: 0.0, dark: 0x1A1A1D, darkAlpha: 1.0)
+            .clear
         }
 
-        /// AI / 成员消息边线：浅色无框，暗色极细丝线。
+        /// AI / 成员消息边线：明暗双色均无外框描边。
         public static var assistantBorder: Color {
-            adaptive(light: 0x000000, lightAlpha: 0.0, dark: 0xFFFFFF, darkAlpha: 0.055)
+            .clear
         }
 
         /// 用户消息气泡底色：浅色轻盈中性微灰 `#F2F3F5`，暗色柔和炭灰 `#2F313A`。
@@ -859,17 +859,10 @@ public extension View {
         .foregroundStyle(NativeDesign.Palette.userBubbleInk)
     }
 
-    /// AI / 成员消息表面：浅色模式在纯白画布上保持无盒通透，暗色模式轻盈分离。
+    /// AI / 成员消息表面：明暗双色均保持无盒通透排版。
     func nativeAssistantMessageSurface(cornerRadius: CGFloat = NativeDesign.Radius.card) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(NativeDesign.Palette.assistantSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(NativeDesign.Palette.assistantBorder, lineWidth: 1)
-        )
-        .foregroundStyle(NativeDesign.Palette.inkPrimary)
+        let _ = cornerRadius
+        return foregroundStyle(NativeDesign.Palette.inkPrimary)
     }
 
     /// iPad 与宽屏可读列宽限制，保持居中呼吸感。
