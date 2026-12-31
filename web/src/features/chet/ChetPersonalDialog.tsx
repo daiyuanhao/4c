@@ -25,6 +25,14 @@ import { GoalsEmptyStarter, MemoryEmptyStarter, SoulEmptyStarter } from "./ChetP
 import { useChetName, useChetScope } from "./chetScope";
 import type { ChetPersonalState, ChetSaveError } from "./useChetPersonal";
 
+import {
+  isDefaultTemplateFile,
+  isPersonalDraftDirty,
+  type Draft,
+  type ChetDrafts,
+} from "./chetPersonalDraft";
+export type { ChetDrafts } from "./chetPersonalDraft";
+
 export type ChetPersonalTab = ChetFileId | "changes";
 
 const TABS: readonly ChetPersonalTab[] = ["goals", "soul", "memory", "changes"];
@@ -34,19 +42,6 @@ const KNOWN_ERRORS = new Set([
   "chet_file_linked",
   "chet_change_not_found",
 ]);
-
-/** An unsaved text and the revision it started from. */
-type Draft = { text: string; base: string };
-export type ChetDrafts = Partial<Record<ChetFileId, Draft>>;
-
-/** Legacy fallback when connected to an older daemon that omits `file.is_default`. */
-const LEGACY_UNTOUCHED_SOUL =
-  /^# .+\n\nDescribe .+ here: what it is for, how it talks, and what it must never do\.\s*$/;
-
-function isDefaultTemplateFile(file: ChetFile): boolean {
-  if (typeof file.is_default === "boolean") return file.is_default;
-  return file.file === "soul" && LEGACY_UNTOUCHED_SOUL.test(file.text);
-}
 
 function useErrorText() {
   const { t } = useTranslation("modals");
@@ -111,11 +106,7 @@ export function ChetPersonalSidePanel({
   }, [chetId, needsInitSuggestions]);
 
   const unsaved = (id: ChetPersonalTab) =>
-    files.some((item) => {
-      if (item.file !== id) return false;
-      const shown = isDefaultTemplateFile(item) ? "" : item.text;
-      return drafts[item.file] !== undefined && drafts[item.file]!.text !== shown;
-    });
+    files.some((item) => item.file === id && isPersonalDraftDirty(item, drafts[item.file]));
   const file = files.find((item) => item.file === tab);
   const setDraft = (fileId: ChetFileId, draft: Draft | undefined) =>
     onDrafts((current) => ({ ...current, [fileId]: draft }));

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { useChetConversation } from "./useChetConversation";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
 import { fetchChetUnattended } from "../../services/api/chet";
+import { hasWorkAtRiskOnReload, reloadForDetectedBuild } from "../connect/reloadPage";
 import { useModalStore } from "../../stores";
 import { ChetWorkspace } from "./ChetWorkspace";
 import {
@@ -594,7 +595,7 @@ it("opens GOALS/SOUL/MEMORY in the right side panel and keeps it mutually exclus
           isActive
           isDark={false}
           isSmallScreen={false}
-          controller={controller()}
+          controller={{ ...controller(), isEngaged: false }}
           chet={chet}
           onOpenSidebar={vi.fn()}
           onLeave={vi.fn()}
@@ -617,18 +618,24 @@ it("opens GOALS/SOUL/MEMORY in the right side panel and keeps it mutually exclus
       act(async () => host.querySelectorAll<HTMLElement>('[role="tab"]')[2].click());
     const memory = () => host.querySelector<HTMLTextAreaElement>('[data-chet-file="memory"]')!;
     await openMemory();
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
-        memory(),
-        "Typed, not saved",
-      );
-      memory().dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const editMemory = (text: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+          memory(),
+          text,
+        );
+        memory().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    expect(hasWorkAtRiskOnReload()).toBe(false);
+    await editMemory("Typed, not saved");
+    expect(hasWorkAtRiskOnReload()).toBe(true);
+    expect(reloadForDetectedBuild("new-build")).toBe(false);
 
     await act(async () => timersBtn.click());
     expect(host.querySelector("[data-chet-personal-panel]")).toBeNull();
     expect(host.querySelector("[data-chet-timers]")).not.toBeNull();
 
+    expect(reloadForDetectedBuild("new-build")).toBe(false);
     // Follow-up settings open in place, also while following up is off.
     const settings = () =>
       host.querySelector("[data-chet-follow-up]")?.closest("[data-smooth-disclosure]");
@@ -642,6 +649,9 @@ it("opens GOALS/SOUL/MEMORY in the right side panel and keeps it mutually exclus
     await act(async () => personalBtn.click());
     await openMemory();
     expect(memory().value).toBe("Typed, not saved");
+    expect(hasWorkAtRiskOnReload()).toBe(true);
+    await editMemory("Prefers right panel.\n");
+    expect(hasWorkAtRiskOnReload()).toBe(false);
   } finally {
     await act(async () => root.unmount());
     host.remove();

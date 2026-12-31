@@ -24,7 +24,7 @@ export async function fetchPing(options?: { includeHome?: boolean }) {
         assets_id?: string | null;
         entry_script?: string | null;
       };
-    }>(`/api/v1/ping${suffix}`),
+    }>(`/api/v1/ping${suffix}`, { cache: "no-store" }),
   );
 }
 

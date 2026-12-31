@@ -11,8 +11,10 @@ const mocks = vi.hoisted(() => ({
   setAdmin: vi.fn(),
   setIdentity: vi.fn(),
   entry: vi.fn(() => "/ui/assets/loaded.js"),
+  autoReload: vi.fn(() => false),
 }));
 vi.mock("../services/api", () => ({ fetchPing: mocks.ping, fetchWebAccessSession: mocks.session }));
+vi.mock("../features/connect/reloadPage", () => ({ reloadForDetectedBuild: mocks.autoReload }));
 vi.mock("../utils/runtimeBuildInfo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../utils/runtimeBuildInfo")>()),
   loadedWebEntry: mocks.entry,
@@ -34,6 +36,8 @@ afterEach(() => {
   window.localStorage.clear();
   vi.restoreAllMocks();
   mocks.entry.mockReturnValue("/ui/assets/loaded.js");
+  mocks.autoReload.mockReset();
+  mocks.autoReload.mockReturnValue(false);
 });
 
 describe("useAppChrome webUpdate", () => {
@@ -154,6 +158,57 @@ describe("useAppChrome webUpdate", () => {
       mocks.entry.mockReturnValue("/ui/src/main.tsx");
       await recheck("/ui/assets/new.js", "new-assets-c");
       expect(current?.webUpdateAvailable).toBe(true);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it("attempts safe auto-reload on detected build change and re-checks on bfcache pageshow", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    mocks.ping.mockReset();
+    mocks.session.mockResolvedValue({ ok: true, result: { web_access_session: null } });
+    const ping = (entry: string, assetsId: string) => ({
+      ok: true,
+      result: { web: { read_only: false, entry_script: entry, assets_id: assetsId } },
+    });
+    mocks.ping.mockResolvedValue(ping("/ui/assets/loaded.js", "assets-a"));
+    let current: ReturnType<typeof useAppChrome> | undefined;
+    const noop = () => {};
+    function Harness() {
+      current = useAppChrome({
+        parseUrlDeepLink: noop,
+        refreshGroups: noop,
+        setWebReadOnly: noop,
+        setSmallScreen: noop,
+        showError: noop,
+        setDirSuggestions: noop,
+        groupEditOpen: false,
+        addActorOpen: false,
+        editingActor: null,
+      });
+      return null;
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<Harness />));
+      expect(mocks.autoReload).not.toHaveBeenCalled();
+
+      // Restoring from bfcache triggers a fresh ping and attempts auto-reload on build drift.
+      mocks.ping.mockResolvedValue(ping("/ui/assets/v2.js", "assets-b"));
+      const pageshow = new Event("pageshow") as PageTransitionEvent;
+      Object.defineProperty(pageshow, "persisted", { value: true });
+      await act(async () => window.dispatchEvent(pageshow));
+      expect(mocks.autoReload).toHaveBeenCalledWith("/ui/assets/v2.js|assets-b");
+      expect(current?.webUpdateAvailable).toBe(true);
+
+      // Once explicitly dismissed, focusing again does not re-trigger auto-reload for the same build.
+      await act(async () => current?.dismissWebUpdate());
+      mocks.autoReload.mockClear();
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      expect(mocks.autoReload).not.toHaveBeenCalled();
     } finally {
       await act(async () => root.unmount());
       host.remove();

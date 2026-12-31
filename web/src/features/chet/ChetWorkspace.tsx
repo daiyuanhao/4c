@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
@@ -45,7 +45,9 @@ import {
 } from "./chetDraftAttachments";
 import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetEditDialog } from "./ChetEditDialog";
+import { beginPendingPageWork } from "../../stores/usePendingPageWork";
 import { ChetPersonalSidePanel, type ChetDrafts, type ChetPersonalTab } from "./ChetPersonalDialog";
+import { isPersonalDraftDirty } from "./chetPersonalDraft";
 import { ChetCoatPicker } from "./ChetCoatPicker";
 import { resolveChetAvatarBehavior } from "./chetAvatarBehavior";
 import { ChetBranchOriginBanner, ChetHeaderStatePill } from "./ChetSessionBanners";
@@ -128,6 +130,22 @@ export function ChetWorkspace({
   const [editing, setEditing] = useState(false);
   const [personalTab, setPersonalTab] = useState<ChetPersonalTab>("goals");
   const [personalDrafts, setPersonalDrafts] = useState<ChetDrafts>({});
+  // The workspace keeps drafts even when the personal panel is closed.
+  const holdReload = Boolean(
+    controller.isEngaged ||
+    chet.uploading ||
+    chet.files.length ||
+    (!chet.storageAvailable && (chet.draft || chet.reply)) ||
+    Object.entries(personalDrafts).some(([id, draft]) =>
+      isPersonalDraftDirty(
+        chet.personal.data?.files.find((file) => file.file === id),
+        draft,
+      ),
+    ),
+  );
+  useLayoutEffect(() => {
+    if (holdReload) return beginPendingPageWork();
+  }, [holdReload]);
   const [linkedPickerOpen, setLinkedPickerOpen] = useState(false);
   const [sessionActionError, setSessionActionError] = useState("");
   const [runtimeDialogSessionId, setRuntimeDialogSessionId] = useState<string | null>(null);

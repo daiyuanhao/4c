@@ -59,6 +59,10 @@ async fn exhibit_ping_matches_python_contract() {
             .await
             .expect("response");
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[axum::http::header::CACHE_CONTROL],
+        "no-store"
+    );
     let body = response
         .into_body()
         .collect()
