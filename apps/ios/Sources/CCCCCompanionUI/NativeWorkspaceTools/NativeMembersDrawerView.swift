@@ -11,6 +11,7 @@ public final class NativeMembersViewModel {
     private let service: any WorkspaceToolsService
 
     public private(set) var actors: [NativeGroupActor] = []
+    private var stableOrder: [String: Int] = [:]
     public private(set) var runtimes: [NativeRuntimeOption] = []
     public private(set) var chets: [NativeChetOption] = []
     public private(set) var isLoading: Bool = false
@@ -49,6 +50,11 @@ public final class NativeMembersViewModel {
             async let runtimesCall: [NativeRuntimeOption] = (try? await service.fetchRuntimes()) ?? []
             async let chetsCall: [NativeChetOption] = (try? await service.fetchChets()) ?? []
             let (loadedActors, loadedRuntimes, loadedChets) = try await (actorsCall, runtimesCall, chetsCall)
+            if stableOrder.isEmpty {
+                for (index, actor) in loadedActors.sorted(by: initialActorSort).enumerated() {
+                    stableOrder[actor.id] = index
+                }
+            }
             actors = loadedActors
             if !loadedRuntimes.isEmpty { runtimes = loadedRuntimes }
             chets = loadedChets
@@ -170,6 +176,16 @@ public final class NativeMembersViewModel {
     }
 
     private func actorSort(_ lhs: NativeGroupActor, _ rhs: NativeGroupActor) -> Bool {
+        if let leftRank = stableOrder[lhs.id], let rightRank = stableOrder[rhs.id], leftRank != rightRank {
+            return leftRank < rightRank
+        }
+        if (stableOrder[lhs.id] != nil) != (stableOrder[rhs.id] != nil) {
+            return stableOrder[lhs.id] != nil
+        }
+        return initialActorSort(lhs, rhs)
+    }
+
+    private func initialActorSort(_ lhs: NativeGroupActor, _ rhs: NativeGroupActor) -> Bool {
         if lhs.role != rhs.role {
             return lhs.role == .foreman
         }
