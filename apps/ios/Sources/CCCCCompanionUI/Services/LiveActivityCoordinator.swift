@@ -68,6 +68,11 @@ public struct NeedsYouActivityAttributes: ActivityAttributes {
 /// 同步桌面小组件时间线与 ActivityKit 锁屏/灵动岛实时活动。
 @MainActor
 public final class LiveActivityCoordinator {
+    #if os(iOS) && canImport(ActivityKit)
+    private var syncTask: Task<Void, Never>?
+    private var latestSnapshot: CompanionWidgetSnapshot?
+    #endif
+
     public init() {}
 
     public func sync(with snapshot: CompanionWidgetSnapshot) {
@@ -76,7 +81,21 @@ public final class LiveActivityCoordinator {
         #endif
 
         #if os(iOS) && canImport(ActivityKit)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        latestSnapshot = snapshot
+        guard syncTask == nil else { return }
+        syncTask = Task { @MainActor [weak self] in
+            defer { self?.syncTask = nil }
+            while let self, let pending = self.latestSnapshot {
+                self.latestSnapshot = nil
+                await self.apply(snapshot: pending)
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS) && canImport(ActivityKit)
+    private func apply(snapshot: CompanionWidgetSnapshot) async {
+        let activities = Activity<NeedsYouActivityAttributes>.activities
         let lead = snapshot.topItems.first
         let state = NeedsYouActivityAttributes.ContentState(
             totalNeedsYouCount: snapshot.totalNeedsYouCount,
@@ -90,30 +109,35 @@ public final class LiveActivityCoordinator {
             leadGroupId: lead?.groupId
         )
 
-        Task {
-            let existing = Activity<NeedsYouActivityAttributes>.activities.first
-            if snapshot.totalNeedsYouCount == 0 {
-                if let existing {
-                    let finalContent = ActivityContent(state: state, staleDate: nil)
-                    await existing.end(finalContent, dismissalPolicy: .default)
-                }
-                return
+        // 归零或系统关闭实时活动权限时，立刻撤下全部已存在实例，避免在锁屏/Mac 菜单栏滞留 `0`。
+        if snapshot.totalNeedsYouCount == 0 || !ActivityAuthorizationInfo().areActivitiesEnabled {
+            let finalContent = ActivityContent(state: state, staleDate: nil)
+            for activity in activities {
+                await activity.end(finalContent, dismissalPolicy: .immediate)
             }
-
-            let content = ActivityContent(
-                state: state,
-                staleDate: Date().addingTimeInterval(900)
-            )
-            if let existing {
-                await existing.update(content)
-            } else {
-                _ = try? Activity<NeedsYouActivityAttributes>.request(
-                    attributes: NeedsYouActivityAttributes(),
-                    content: content,
-                    pushType: nil
-                )
-            }
+            return
         }
-        #endif
+
+        let content = ActivityContent(
+            state: state,
+            staleDate: Date().addingTimeInterval(900)
+        )
+        if let primary = activities.first {
+            await primary.update(content)
+            // 若历史并发曾产生多余实例，立刻清理，保证全局仅保留 1 个。
+            if activities.count > 1 {
+                let finalContent = ActivityContent(state: state, staleDate: nil)
+                for duplicate in activities.dropFirst() {
+                    await duplicate.end(finalContent, dismissalPolicy: .immediate)
+                }
+            }
+        } else {
+            _ = try? Activity<NeedsYouActivityAttributes>.request(
+                attributes: NeedsYouActivityAttributes(),
+                content: content,
+                pushType: nil
+            )
+        }
     }
+    #endif
 }
