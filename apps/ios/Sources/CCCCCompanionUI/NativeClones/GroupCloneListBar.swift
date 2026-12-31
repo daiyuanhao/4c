@@ -167,9 +167,9 @@ private struct CloneStrip: View {
                 replace(result)
             }
         }
-        .confirmationDialog(chetString("cloneDeleteConfirm"), isPresented: Binding(
+        .alert(chetString("cloneDeleteConfirm"), isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }
-        ), titleVisibility: .visible, presenting: confirming) { row in
+        ), presenting: confirming) { row in
             Button(chetString("cloneDelete"), role: .destructive) { remove(row) }
             Button(L10n.t("common.cancel"), role: .cancel) {}
         }

@@ -164,21 +164,25 @@ struct ChetRuntimePickerSheet: View {
                 models = latest
             } catch { if !Task.isCancelled { problem = ChetProblem.describe(error) } }
         }
-        .confirmationDialog(chetString("changeConfirm"), isPresented: Binding(
+        .alert(chetString("changeConfirm"), isPresented: Binding(
             get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-        ), titleVisibility: .visible, presenting: confirmation) { fields in
+        ), presenting: confirmation) { fields in
             Button(chetString("discardAndSwitch"), role: .destructive) {
                 var confirmed = fields
                 confirmed["discard_current_work"] = .bool(true)
                 submit(confirmed)
             }
-            Button(L10n.t("common.cancel"), role: .cancel) {}
+            Button(L10n.t("common.cancel"), role: .cancel) {
+                launch = row.raw["runtime"] ?? .null
+                model = Self.saved(row, "model")
+                effort = Self.saved(row, "effort")
+            }
         }
     }
 
     private var launchSection: some View {
         Section {
-            Picker(chetString("runtime"), selection: $launch) {
+            Picker(chetString(newLaunch ? "pendingRuntime" : "runtime"), selection: $launch) {
                 Text(chetString("follow")).tag(JSONValue.null)
                 if launch != .null && !choices.contains(where: { $0.id == launch }) {
                     Text(row.runtime.isEmpty ? chetString("contentUnavailable") : row.runtime).tag(launch)
@@ -193,7 +197,10 @@ struct ChetRuntimePickerSheet: View {
             .accessibilityIdentifier("thread.runtime")
         } footer: {
             if loading { ProgressView().controlSize(.small) }
-            else if !row.runtime.isEmpty { Text(row.runtime) }
+            else if !row.runtime.isEmpty {
+                let current = choices.first { $0.id.threadString("runtime") == row.runtime }?.title ?? row.runtime
+                Text(NativeWorkspaceStrings.t("runtime.current") + " · " + current)
+            }
         }
     }
 
@@ -217,7 +224,9 @@ struct ChetRuntimePickerSheet: View {
                 }
             }
         } footer: {
-            if !row.status.model.isEmpty { Text(row.status.model) }
+            if !row.status.model.isEmpty {
+                Text(chetString("currentModel") + " · " + row.status.model)
+            }
             if loading && !canSwitch { ProgressView().controlSize(.small) }
         }
     }

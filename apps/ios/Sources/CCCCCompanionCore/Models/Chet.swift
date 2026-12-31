@@ -118,7 +118,10 @@ public struct ChetLine: Identifiable, Sendable, Hashable {
                 value = item["input"]?["text"]?.stringValue
             default: return nil
             }
-            guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let hasFiles = item["kind"]?.stringValue == "input" &&
+                item["request"]?["attachments"]?.arrayValue?.isEmpty == false
+            guard !text.isEmpty || hasFiles else { return nil }
             return Self(id: id, outgoing: isMine, text: text,
                         date: item["created_at"]?.stringValue.flatMap(ISO8601DateParser.parse), voice: voice)
         }
@@ -173,9 +176,9 @@ public struct ChetOutbox: Sendable {
 
     public init() {}
 
-    public mutating func begin(_ text: String) -> Item? {
+    public mutating func begin(_ text: String, hasAttachments: Bool = false) -> Item? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, sending == nil else { return nil }
+        guard !text.isEmpty || hasAttachments, sending == nil else { return nil }
         let id = UUID()
         let item = Item(id: id, line: ChetLine(id: id.uuidString.lowercased(), outgoing: true,
                                                text: text, date: Date()))

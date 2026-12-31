@@ -159,9 +159,9 @@ struct ThreadChatView: View {
         }
         .background(NativeDesign.Palette.canvas)
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(L10n.t("chet.briefing.leaveDraft"), isPresented: Binding(
+        .alert(L10n.t("chet.briefing.leaveDraft"), isPresented: Binding(
             get: { requestedGroup != nil }, set: { if !$0 { requestedGroup = nil } }
-        ), titleVisibility: .visible, presenting: requestedGroup) { group in
+        ), presenting: requestedGroup) { group in
             Button(L10n.t("chet.briefing.discard"), role: .destructive) { openGroup?(group) }
             Button(L10n.t("common.cancel"), role: .cancel) {}
         }
@@ -310,21 +310,23 @@ struct ThreadChatView: View {
                     else { Label(file.title, systemImage: "doc").font(.callout) }
                 }
             }
-            Group {
-                if let formatted = model.prepared[line.id] {
-                    Text(formatted).tint(CompanionTheme.inkPrimary)
-                } else {
-                    CompanionMarkdownText(line.text)
+            if !line.text.isEmpty {
+                Group {
+                    if let formatted = model.prepared[line.id] {
+                        Text(formatted).tint(CompanionTheme.inkPrimary)
+                    } else {
+                        CompanionMarkdownText(line.text)
+                    }
                 }
-            }
-            .textSelection(.enabled)
-            .padding(.horizontal, line.outgoing ? 14 : 0)
-            .padding(.vertical, line.outgoing ? 10 : 0)
-            .background {
-                if line.outgoing { RoundedRectangle(cornerRadius: 19).fill(NativeDesign.Palette.userBubbleFill) }
-            }
-            .contextMenu {
-                Button(L10n.t("chet.copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
+                .textSelection(.enabled)
+                .padding(.horizontal, line.outgoing ? 14 : 0)
+                .padding(.vertical, line.outgoing ? 10 : 0)
+                .background {
+                    if line.outgoing { RoundedRectangle(cornerRadius: 19).fill(NativeDesign.Palette.userBubbleFill) }
+                }
+                .contextMenu {
+                    Button(L10n.t("chet.copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
+                }
             }
             if let date = line.date { Text(date, style: .time).font(.caption2).foregroundStyle(.tertiary) }
         }

@@ -244,8 +244,7 @@ final class ThreadChatModel {
 
     func send() {
         guard !draft.preparing, issue != .login, issue != .missing, !status.stopped else { return }
-        let text = draft.text.trimmed.isEmpty && !draft.photos.isEmpty ? chetString("imageOnly") : draft.text.value
-        guard let item = draft.outbox.begin(text) else { return }
+        guard let item = draft.outbox.begin(draft.text.value, hasAttachments: !draft.photos.isEmpty) else { return }
         draft.pending[item.id] = draft.photos
         draft.photos.removeAll()
         draft.text.value = ""

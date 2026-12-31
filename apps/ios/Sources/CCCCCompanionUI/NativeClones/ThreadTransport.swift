@@ -26,23 +26,12 @@ struct ThreadHistory: Sendable {
     init(_ result: JSONValue, after: String?) {
         var attachments: [String: [ThreadAttachment]] = [:]
         latestResult = result.threadArray("records").last(where: { $0.threadString("kind") == "result" })?["id"]?.stringValue
-        var response = result.objectValue ?? [:]
-        // A file without a caption still owns a row at its original history position.
-        let records = result.threadArray("records").map { item -> JSONValue in
-            guard item.threadString("kind") == "input", var fields = item.objectValue,
-                  let request = item["request"], var content = request.objectValue else { return item }
-            let files = request.threadArray("attachments").compactMap(ThreadAttachment.init)
-            if files.isEmpty { return item }
-            attachments[item.threadString("id")] = files
-            if request.threadString("text").isEmpty {
-                content["text"] = .string(files.map(\.title).joined(separator: " · "))
-                fields["request"] = .object(content)
-            }
-            return .object(fields)
+        for item in result.threadArray("records") where item.threadString("kind") == "input" {
+            let files = item["request"]?.threadArray("attachments").compactMap(ThreadAttachment.init) ?? []
+            if !files.isEmpty { attachments[item.threadString("id")] = files }
         }
-        response["records"] = .array(records)
         self.attachments = attachments
-        page = ChetHistoryPage(.object(response), following: after)
+        page = ChetHistoryPage(result, following: after)
     }
 }
 

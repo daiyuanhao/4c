@@ -103,7 +103,7 @@ struct GroupCloneChatView: View {
                 refresh = UUID()
             }
         }
-        .confirmationDialog(chetString("cloneDeleteConfirm"), isPresented: $confirming, titleVisibility: .visible) {
+        .alert(chetString("cloneDeleteConfirm"), isPresented: $confirming) {
             Button(chetString("cloneDelete"), role: .destructive) { remove(confirmed: true) }
             Button(L10n.t("common.cancel"), role: .cancel) {}
         }

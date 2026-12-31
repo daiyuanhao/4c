@@ -43,6 +43,8 @@ struct ThreadApproval: View {
                                 if kind == "plan" { outcome("accepted") } else { submit(.bool(true)) }
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(NativeDesign.Palette.accentPrimary)
+                            .foregroundStyle(NativeDesign.Palette.inkInverse)
                             .accessibilityIdentifier("thread.approve")
                         }
                     }
@@ -80,7 +82,9 @@ struct ThreadApproval: View {
             Button(L10n.t("common.cancel")) { submit(.object(["cancelled": .bool(true)])) }
             Spacer()
             Button(chetString("submit")) { submit(.object(["value": .string(input)])) }
-                .buttonStyle(.borderedProminent).disabled(kind == "pi_select" && input.isEmpty)
+                .buttonStyle(.borderedProminent)
+                .tint(NativeDesign.Palette.accentPrimary)
+                .foregroundStyle(NativeDesign.Palette.inkInverse).disabled(kind == "pi_select" && input.isEmpty)
         }
     }
 
@@ -117,6 +121,8 @@ struct ThreadApproval: View {
                 submit(.object(["outcome": .object(["outcome": .string("answered"), "answers": .array(answers)])]))
             }
             .buttonStyle(.borderedProminent)
+            .tint(NativeDesign.Palette.accentPrimary)
+            .foregroundStyle(NativeDesign.Palette.inkInverse)
             .disabled(questions.isEmpty || questions.contains { selections[$0.threadString("id")]?.isEmpty != false })
         }
     }

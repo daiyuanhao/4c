@@ -294,7 +294,10 @@ private struct ChetContact: View {
             let recent = try? await client.history(profile.id, limit: 12)
             guard !Task.isCancelled else { return }
             let line = recent?.lines.last
-            preview = line.map { String($0.text.prefix(180)).replacingOccurrences(of: "\n", with: " ") }
+            preview = line.map {
+                $0.text.isEmpty ? chetString("attachmentOnly")
+                    : String($0.text.prefix(180)).replacingOccurrences(of: "\n", with: " ")
+            }
             date = line?.date
         }
     }
@@ -325,7 +328,7 @@ private struct ChetCreation: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.t("chet.cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("chet.create")) {
+                    Button(NativeWorkspaceStrings.t("common.create")) {
                         submitting = true
                         Task {
                             defer { submitting = false }

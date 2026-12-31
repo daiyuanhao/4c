@@ -249,6 +249,32 @@ struct ChetTests {
         #expect(lines.map(\.outgoing) == [true, false, true])
     }
 
+    @Test("A photo with no caption sends no invented text and reconciles its history echo")
+    func uncaptionedPhoto() throws {
+        var outbox = ChetOutbox()
+        #expect(outbox.begin("  ") == nil)
+        let started = outbox.begin("  ", hasAttachments: true)
+        let item = try #require(started)
+        #expect(item.line.text.isEmpty)
+        let rejected = outbox.finish(item.id, accepted: false)
+        #expect(rejected)
+        let retried = outbox.retry(item.id)
+        let retry = try #require(retried)
+        #expect(retry.id == item.id && retry.line.text.isEmpty)
+        let page = ChetHistoryPage(.object(["records": .array([
+            .object(["kind": .string("input"), "id": .string(item.line.id),
+                     "request": .object(["text": .string(""), "attachments": .array([
+                         .object(["title": .string("example.png"), "mime_type": .string("image/png")])
+                     ])])]),
+            .object(["kind": .string("input"), "id": .string("blank"),
+                     "request": .object(["text": .string(""), "attachments": .array([])])])
+        ])]))
+        #expect(page.lines.map(\.id) == [item.line.id])
+        #expect(page.lines.first?.text == "")
+        outbox.reconcile(page.lines)
+        #expect(outbox.items.isEmpty && outbox.sending == nil)
+    }
+
     @Test("The bridge receives whole, ordered 20 ms frames and never reuses a partial frame")
     func framing() {
         var framer = ChetPCMFrames()

@@ -133,9 +133,9 @@ struct ChetSessionTabsSheet: View {
         .sheet(item: $preferences) { row in
             ChetRuntimePickerSheet(client: client, summary: row, onChange: replace)
         }
-        .confirmationDialog(chetString("archiveConfirm"), isPresented: Binding(
+        .alert(chetString("archiveConfirm"), isPresented: Binding(
             get: { archiving != nil }, set: { if !$0 { archiving = nil } }
-        ), titleVisibility: .visible, presenting: archiving) { row in
+        ), presenting: archiving) { row in
             Button(chetString("archive"), role: .destructive) { archive(row, value: true) }
             Button(L10n.t("common.cancel"), role: .cancel) {}
         }
