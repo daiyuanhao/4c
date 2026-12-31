@@ -39,16 +39,16 @@ the administrator. Stopping the daemon can interrupt work still in progress.
 The Web UI has these main areas:
 
 - **Header**: Group title and controls, work view switch, and settings menu
-- **Sidebar**: Group list, navigation, and a bottom row with Chet and the realtime voice
+- **Sidebar**: Assistants, Working Groups, realtime voice, and local instance details
 - **Main Area**: Group message history or a paginated terminal view
 - **Input**: Message composer with @mention support
 
 On desktop, focus the divider beside the Group list and press the left or right
 arrow to adjust its width. CCCC remembers the width just as it does after a drag.
 
-The local Group list scrolls independently from the collapsible **CCCC Connect**
-section and the Chet and voice row below it. CCCC Connect starts collapsed; click its heading
-to expand or collapse the instance list. The product name in the sidebar header shows
+Assistants and Working Groups scroll together. **CCCC Connect** stays below the list.
+Click its heading to expand or collapse the instance list. The product name at the
+bottom of the sidebar shows
 the local instance card with its full name and copyable public address (hover on
 desktop, or tap / press Enter or Space to toggle). Running, idle, paused and unknown
 Groups show a small status line under the name, such as "3 running"; stopped and offline
@@ -56,7 +56,7 @@ Groups stay on one line with a faded name. Each row ends with its pending-reply 
 only when present, and its **⋮** menu; menus are visible on touchscreens.
 A Group's connection count is in its **⋮** menu, on the **Group connections** entry.
 
-At the bottom of the sidebar, below the Chet and voice row, a private Web administrator sees the
+In the status area, a private Web administrator sees the
 CCCC host's readings, one per row: available memory, CPU use, and available space on the
 file system that holds the CCCC data directory (not every disk on the computer). Click them
 for the details the platform reports, such as total memory, a cgroup memory limit with the
@@ -935,7 +935,7 @@ When you quote a long message, the conversation shows a short preview.
 Chet receives up to 16 KiB of the original text as reference material.
 It can see details beyond the preview, including the end of most messages.
 
-**Chet**, on the left of the row at the bottom of the sidebar, opens the global assistant, which is
+**Chet** under **Assistants** opens the global assistant, which is
 not a Group roster item. It shows Chet's pixel head, or an alert mark when Chet itself needs a look,
 such as an approval or a failed Chet action; a call's own problems show on the call. The head blinks
 now and then and moves while Chet has work being sent, queued or carried out; with **Motion** off
@@ -1275,9 +1275,11 @@ limits remain provider-owned; CCCC does not promise free or unlimited voice usag
 
 #### Choosing who the voice talks to
 
-The realtime voice has one entry on desktop: **Voice**, on the right of the row at the
-bottom of the sidebar, beside Chet. It opens the call panel, which rises from the row over the main
-area. Before a call, the panel lists who the voice can talk to: Chet first, then the running local
+On desktop, click **Voice** beside Chet to open the call panel. When you scroll past Chet,
+the button moves to the bottom of the sidebar next to the instance name. It returns to
+Chet when you scroll back. Active calls and call errors stay at the bottom of the sidebar.
+
+Before a call, the panel lists Chet first, then the running local
 members the voice can reach, in sections by Group in the sidebar's order, with a note under the list
 saying that only members of started Groups appear; search finds a Group or a member. Members with
 the same name are told apart by their Group, and long names wrap. Below the list are the voice
@@ -1347,8 +1349,8 @@ stays in this page, and the transcript says so in one note. One voice call runs 
 call held by another tab from here is the same recovery as stopping any call held elsewhere. Only
 CCCC writes the **Via voice relay** mark.
 
-With the sidebar collapsed, the row becomes Chet's key above the voice key, and during a call an
-end key below them. On a phone, the voice key sits beside the menu key on every page, including
+With the sidebar collapsed, the voice button stays at the bottom. During a call,
+the end button appears below it. On a phone, the voice key sits beside the menu key on every page, including
 **Waiting for you** and a remote workspace, and opens the same panel as a sheet from the bottom.
 During a call, a bar under the header names who the call talks to and the Group, with an end key,
 and the voice key opens the panel. In both layouts, the page that holds the call also shows a

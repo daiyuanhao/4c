@@ -497,4 +497,127 @@ describe("ChetSidebarSection", () => {
     expect(createSessionTab).toHaveBeenCalledTimes(1);
     expect(document.body.querySelector("[data-chet-new-session-confirm]")).toBeNull();
   });
+
+  it("moves the single idle voice button to the footer until its slot is visible again", async () => {
+    let notify!: (ratio: number) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: { intersectionRatio: number }[]) => void) {
+          notify = (ratio) => callback([{ intersectionRatio: ratio }]);
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    const openCallPanel = vi.fn();
+    const footer = document.createElement("div");
+    host.after(footer);
+    const render = (isCollapsed: boolean) =>
+      act(async () =>
+        root.render(
+          <ChetSidebarSection
+            voice={makeVoice({ openCallPanel })}
+            voiceFooter={{ current: footer }}
+            isCollapsed={isCollapsed}
+            isDark={false}
+            onSelectChet={vi.fn()}
+          />,
+        ),
+      );
+    const button = "[data-sidebar-chet-voice]";
+    try {
+      await render(false);
+      host.querySelector<HTMLButtonElement>(button)!.focus();
+      await act(async () => notify(0.4));
+      expect(document.activeElement).toBe(footer.querySelector(button));
+      expect(host.querySelector(button)).toBeNull();
+      expect(footer.querySelectorAll(button)).toHaveLength(1);
+      await act(async () => footer.querySelector<HTMLButtonElement>(button)!.click());
+      expect(openCallPanel).toHaveBeenCalledOnce();
+      await act(async () => notify(1));
+      expect(footer.querySelector(button)).toBeNull();
+      expect(host.querySelectorAll(button)).toHaveLength(1);
+      expect(document.activeElement).toBe(host.querySelector(button));
+      const other = host.querySelector<HTMLButtonElement>("[data-sidebar-chet-create]")!;
+      other.focus();
+      await act(async () => notify(0));
+      expect(document.activeElement).toBe(other);
+      await render(true);
+      expect(footer.querySelector(button)).toBeNull();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      footer.remove();
+    }
+  });
+
+  it("shows the idle voice entry on the default Chet row and hides it while a call is active or failed", async () => {
+    const openCallPanel = vi.fn();
+    const closeCallPanel = vi.fn();
+    await act(async () =>
+      root.render(
+        <ChetSidebarSection
+          voice={makeVoice({ openCallPanel, closeCallPanel })}
+          isCollapsed={false}
+          isDark
+          onSelectChet={vi.fn()}
+        />,
+      ),
+    );
+    const defaultRow = host.querySelector('[data-sidebar-chet-id="default"]')!;
+    const opsRow = host.querySelector('[data-sidebar-chet-id="ops"]')!;
+    const voiceBtn = defaultRow.querySelector<HTMLButtonElement>("[data-sidebar-chet-voice]")!;
+    expect(voiceBtn).not.toBeNull();
+    expect(opsRow.querySelector("[data-sidebar-chet-voice]")).toBeNull();
+
+    await act(async () => voiceBtn.click());
+    expect(openCallPanel).toHaveBeenCalledOnce();
+
+    // When the panel is already open, clicking toggles it closed.
+    await act(async () =>
+      root.render(
+        <ChetSidebarSection
+          voice={makeVoice({ callPanelOpen: true, openCallPanel, closeCallPanel })}
+          isCollapsed={false}
+          isDark
+          onSelectChet={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("[data-sidebar-chet-voice]")!.click(),
+    );
+    expect(closeCallPanel).toHaveBeenCalledOnce();
+
+    // Active or failed calls surface the bottom VoiceDockZone card instead of duplicating the idle button.
+    await act(async () =>
+      root.render(
+        <ChetSidebarSection
+          voice={makeVoice({
+            controller: voiceController({ isEngaged: true, phase: "listening" }),
+          })}
+          isCollapsed={false}
+          isDark
+          onSelectChet={vi.fn()}
+        />,
+      ),
+    );
+    expect(host.querySelector("[data-sidebar-chet-voice]")).toBeNull();
+
+    await act(async () =>
+      root.render(
+        <ChetSidebarSection
+          voice={makeVoice({
+            controller: voiceController({ phase: "failed", error: "Microphone blocked" }),
+          })}
+          isCollapsed={false}
+          isDark
+          onSelectChet={vi.fn()}
+        />,
+      ),
+    );
+    expect(host.querySelector("[data-sidebar-chet-voice]")).toBeNull();
+  });
 });

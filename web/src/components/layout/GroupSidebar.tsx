@@ -1,5 +1,5 @@
 import { useUIStore } from "../../stores/useUIStore";
-import { PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { groupConnectionCount } from "../../features/connect/protocol";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { instanceName } from "../../features/connect/instanceName";
@@ -14,7 +14,6 @@ import {
   EditIcon,
   FolderIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
   ClockIcon,
   GroupDeleteIcon,
   InboxIcon,
@@ -37,6 +36,7 @@ import {
   groupSidebarScrollClass,
 } from "./groupSidebarModel";
 import { CodexVoiceCallSurface } from "../../features/codexVoice/CodexVoiceShellSurfaces";
+import { voiceCallState } from "../../features/codexVoice/voiceCallView";
 import { ChetSidebarSection } from "./ChetSidebarSection";
 import { VoiceDockZone } from "./VoiceDockZone";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
@@ -128,6 +128,7 @@ export function GroupSidebar({
   const logoSrc = resolveThemeAwareLogoUrl(branding.logo_icon_url, isDark);
   const isSmallScreen = useUIStore((state) => state.isSmallScreen);
   const drawerOpen = isSmallScreen && isOpen;
+  const voiceFooter = useRef<HTMLDivElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
   const sidebarId = useId();
   const { modalRef: sidebarRef } = useModalA11y<HTMLElement>(drawerOpen, onClose, {
@@ -338,7 +339,7 @@ export function GroupSidebar({
         );
       }
       return (
-        <div className={groupSidebarListClass(isCollapsed, true)}>
+        <div className={groupSidebarListClass(isCollapsed)}>
           {groups.map((g) => {
             const gid = String(g.group_id || "");
             return (
@@ -406,7 +407,7 @@ export function GroupSidebar({
           "md:translate-x-0",
         )}
       >
-        {/* Header */}
+        {/* Header: pure chrome bar in expanded mode; brand/host identity lives in the bottom-left footer. */}
         <div
           data-sidebar-header=""
           data-tauri-drag-region="deep"
@@ -414,44 +415,22 @@ export function GroupSidebar({
         >
           <div
             className={classNames(
-              "@container/brand flex w-full items-center gap-1.5",
-              isCollapsed ? "justify-center" : "justify-between",
+              "flex w-full items-center gap-1.5",
+              isCollapsed ? "justify-center" : "justify-end",
             )}
           >
-            <div
-              className={classNames(
-                "flex min-w-0 flex-1 items-center",
-                isCollapsed ? "justify-center" : "gap-3 @max-[13rem]/brand:gap-2",
-              )}
-            >
+            {isCollapsed ? (
               <div
                 data-sidebar-brand-logo=""
-                className={classNames(
-                  "flex items-center justify-center overflow-hidden rounded-xl bg-transparent",
-                  "w-8 h-8 shrink-0",
-                  "text-[rgb(35,36,37)] dark:text-white",
-                )}
+                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-transparent text-[rgb(35,36,37)] dark:text-white"
               >
                 <img
                   src={logoSrc}
                   alt={`${branding.product_name} logo`}
-                  className={classNames("object-contain", isCollapsed ? "w-6 h-6" : "h-7 w-7")}
+                  className="h-6 w-6 object-contain"
                 />
               </div>
-              {!isCollapsed && (
-                <SidebarBrandName
-                  productName={branding.product_name}
-                  instanceLabel={
-                    connect?.ownInstance
-                      ? instanceName(connect.ownInstance, connect.instances)
-                      : undefined
-                  }
-                  instanceOrigin={connect?.ownInstance?.public_origin}
-                />
-              )}
-            </div>
-
-            {!isCollapsed && (
+            ) : (
               <div className="flex shrink-0 items-center gap-2">
                 {/* Collapse button - desktop only */}
                 <IconButton
@@ -462,7 +441,7 @@ export function GroupSidebar({
                   onClick={onToggleCollapse}
                   label={t("collapseSidebar")}
                 >
-                  <ChevronLeftIcon size={16} />
+                  <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
                 </IconButton>
                 {/* Close button - mobile only, the same framed key as the Chet row's keys */}
                 <IconButton
@@ -543,7 +522,7 @@ export function GroupSidebar({
         )}
 
         {!isCollapsed && inboxEntry ? (
-          <div className="px-2 pt-2">
+          <div className="px-2 pt-1.5">
             <div
               data-sidebar-pending-inbox=""
               className={classNames(
@@ -554,13 +533,13 @@ export function GroupSidebar({
               <button
                 type="button"
                 aria-current={inboxEntry.active ? "page" : undefined}
-                className={classNames(groupSidebarButtonClass, "gap-2")}
+                className={classNames(groupSidebarButtonClass, "gap-2.5")}
                 onClick={inboxEntry.onOpen}
               >
                 <InboxIcon size={16} className="shrink-0 text-[var(--color-text-secondary)]" />
                 <span
                   className={classNames(
-                    "min-w-0 truncate text-[0.9375rem] leading-[1.3333]",
+                    "min-w-0 truncate text-[0.875rem] leading-[1.4286]",
                     inboxEntry.active
                       ? "font-semibold text-[rgb(35,36,37)] dark:text-white"
                       : "font-normal text-[var(--color-text-primary)]",
@@ -578,12 +557,13 @@ export function GroupSidebar({
           </div>
         ) : null}
 
-        {/* Scrollable rail: Chet sits above Working Groups so it stays visible with many groups. */}
+        {/* Scrollable rail: Assistants sit above Working Groups so they stay visible with many groups. */}
         {!isCollapsed && !showWorkingGroupsHeader && <GroupSidebarSectionHeader />}
         <div className={groupSidebarScrollClass(isCollapsed)}>
           {!readOnly && codexVoice ? (
             <ChetSidebarSection
               voice={codexVoice}
+              voiceFooter={voiceFooter}
               isCollapsed={isCollapsed}
               isDark={isDark}
               onSelectChet={(chetId) => {
@@ -713,6 +693,37 @@ export function GroupSidebar({
           <SidebarToolRow voice={codexVoice} collapsed={isCollapsed} isDark={isDark} />
         ) : null}
 
+        {/* Quiet bottom-left brand/instance anchor (also hosts Mac multi-host switcher & Connect info). */}
+        {!isCollapsed ? (
+          <div
+            ref={voiceFooter}
+            data-sidebar-instance-footer=""
+            className="flex shrink-0 items-center gap-1 border-t border-[var(--glass-border-subtle)] px-3 py-2"
+          >
+            <div className="@container/brand flex min-w-0 flex-1 items-center gap-2 md:min-h-7">
+              <div
+                data-sidebar-brand-logo=""
+                className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-transparent text-[rgb(35,36,37)] dark:text-white"
+              >
+                <img
+                  src={logoSrc}
+                  alt={`${branding.product_name} logo`}
+                  className="h-4 w-4 object-contain"
+                />
+              </div>
+              <SidebarBrandName
+                productName={branding.product_name}
+                instanceLabel={
+                  connect?.ownInstance
+                    ? instanceName(connect.ownInstance, connect.instances)
+                    : undefined
+                }
+                instanceOrigin={connect?.ownInstance?.public_origin}
+              />
+            </div>
+          </div>
+        ) : null}
+
         {/* System readings sit on the bottom edge, below the controls. */}
         {!isCollapsed ? footer : null}
 
@@ -734,7 +745,10 @@ export function GroupSidebar({
 }
 
 /**
- * The sidebar's bottom tool row hosting the realtime voice entry on desktop.
+ * The sidebar's bottom tool row hosting the realtime voice call card on desktop.
+ * When idle in expanded mode, the compact voice entry lives on Chet's row or the footer so the sidebar
+ * stays uncluttered; a zero-height anchor keeps the call popover mounted cleanly, and the
+ * full dock card surfaces automatically while a call is active or needs attention.
  * On phones the voice entry lives beside the header menu key, so the drawer omits this row.
  */
 function SidebarToolRow({
@@ -750,6 +764,7 @@ function SidebarToolRow({
   const controller = voice.controller;
   const togglePanel = () => (voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel());
   if (isSmallScreen) return null;
+  const showActiveDock = controller.isEngaged || voiceCallState(controller) === "failed";
   return (
     <CodexVoiceCallSurface voice={voice} isDark={isDark} presentation="anchored">
       {collapsed ? (
@@ -764,10 +779,10 @@ function SidebarToolRow({
             onOpenPanel={togglePanel}
           />
         </div>
-      ) : (
+      ) : showActiveDock ? (
         <div
           // Right inset clears the 8px sidebar resize handle while the voice entry spans the full row.
-          className="flex h-14 shrink-0 items-center border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
+          className="flex min-h-12 shrink-0 items-center border-t border-[var(--glass-border-subtle)] py-1.5 pl-2 pr-2.5"
           data-sidebar-tool-row="row"
         >
           <VoiceDockZone
@@ -777,6 +792,8 @@ function SidebarToolRow({
             onOpenPanel={togglePanel}
           />
         </div>
+      ) : (
+        <div className="h-0 shrink-0" data-sidebar-tool-row="idle-anchor" aria-hidden="true" />
       )}
     </CodexVoiceCallSurface>
   );

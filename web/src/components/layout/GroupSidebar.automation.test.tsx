@@ -317,7 +317,7 @@ it("shows create and join group chat actions in the empty sidebar and respects r
   }
 });
 
-it("places the create-group button on the Working Groups section header instead of the brand header", async () => {
+it("keeps the top header free of brand text, anchors brand identity in the footer, and keeps create-group on Working Groups", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement("div");
   document.body.append(host);
@@ -325,8 +325,15 @@ it("places the create-group button on the Working Groups section header instead 
   const onCreateGroup = vi.fn();
   try {
     await act(async () => root.render(<GroupSidebar {...sidebar} onCreateGroup={onCreateGroup} />));
+    const header = host.querySelector<HTMLElement>("[data-sidebar-header]");
     const groupsHeader = host.querySelector<HTMLElement>("[data-sidebar-groups-header]");
+    const instanceFooter = host.querySelector<HTMLElement>("[data-sidebar-instance-footer]");
     const newGroupBtn = host.querySelector<HTMLButtonElement>("[data-sidebar-new-group]");
+
+    // Top-left header stays clean: brand/host label moves to the bottom-left footer.
+    expect(header?.querySelector("[data-brand-name]")).toBeNull();
+    expect(instanceFooter?.querySelector("[data-brand-name]")).not.toBeNull();
+
     expect(groupsHeader).not.toBeNull();
     expect(newGroupBtn).not.toBeNull();
     expect(groupsHeader!.contains(newGroupBtn)).toBe(true);

@@ -508,13 +508,16 @@
   }
 
   :root[data-desktop-shell="macos"]:not([data-desktop-fullscreen="true"])
+    [data-sidebar-header]
     [data-sidebar-brand-logo] {
     display: none;
   }
 
-  :root[data-desktop-shell="macos"] [data-sidebar-header] [data-brand-name] {
-    font-size: 13px;
-    letter-spacing: -0.02em;
+  :root[data-desktop-shell="macos"]
+    :is([data-sidebar-header], [data-sidebar-instance-footer])
+    [data-brand-name] {
+    font-size: 12.5px;
+    letter-spacing: -0.015em;
   }
 
   /* Reserve the same space in the grid as the native window controls. */

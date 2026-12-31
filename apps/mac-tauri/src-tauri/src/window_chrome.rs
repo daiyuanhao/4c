@@ -61,8 +61,8 @@ pub(crate) const MACOS_CHROME_INIT_SCRIPT: &str = r#"
         letter-spacing: -0.02em;
       }
 
-      /* 兼容旧版页面：未设置 Connect 时，窄侧栏会隐藏名称的父容器。 */
-      :root[data-desktop-shell="macos"] aside.glass-sidebar [data-sidebar-header] :has(> [data-host-menu]) {
+      /* 兼容旧版与底部实例栏：未设置 Connect 时，窄侧栏会隐藏名称的父容器。 */
+      :root[data-desktop-shell="macos"] aside.glass-sidebar :is([data-sidebar-header], [data-sidebar-instance-footer]) :has(> [data-host-menu]) {
         display: block;
       }
 

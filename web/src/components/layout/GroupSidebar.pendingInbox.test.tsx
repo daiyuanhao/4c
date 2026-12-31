@@ -5,6 +5,12 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { PendingSummaryContext } from "../../features/pendingReplies/context";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { useUIStore } from "../../stores/useUIStore";
+import {
+  finishWorkspaceNavigation,
+  requestWorkspaceNavigation,
+  setWorkspaceDirty,
+  useWorkspaceNavigation,
+} from "../../stores/workspaceNavigation";
 import type { GroupMeta } from "../../types";
 import { GroupSidebar, type GroupSidebarProps } from "./GroupSidebar";
 
@@ -172,6 +178,50 @@ it("keeps the initial phone drawer open when isSmallScreen hydrates from false t
   } finally {
     useUIStore.setState({ isSmallScreen: false });
     await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps the phone drawer open on cancelled navigation and closes once on confirmation", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  useUIStore.setState({ isSmallScreen: true });
+  const media = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  const owner = Symbol("unsaved file");
+  setWorkspaceDirty(owner, true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const close = vi.fn();
+  const onOpen = () => requestWorkspaceNavigation(close);
+  try {
+    await act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider value={context}>
+          <GroupSidebar
+            {...sidebar}
+            readOnly={false}
+            onClose={close}
+            pendingInbox={{ active: false, onOpen }}
+          />
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+    const entry = host.querySelector<HTMLButtonElement>("[data-sidebar-pending-inbox] button")!;
+    entry.focus();
+    await act(async () => entry.click());
+    expect(useWorkspaceNavigation.getState().pending?.focus).toBe(entry);
+    expect(close).not.toHaveBeenCalled();
+    finishWorkspaceNavigation(false);
+    expect(close).not.toHaveBeenCalled();
+
+    await act(async () => entry.click());
+    finishWorkspaceNavigation(true);
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    media.mockRestore();
+    setWorkspaceDirty(owner, false);
+    await act(async () => root.unmount());
+    useUIStore.setState({ isSmallScreen: false });
     host.remove();
   }
 });

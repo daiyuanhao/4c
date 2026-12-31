@@ -155,14 +155,19 @@ export function VoiceCallPanel({
           onPointerDownOutside={(event) => {
             // The voice entry toggles the panel itself; its hang-up ends the call in place.
             const target = event.target instanceof Element ? event.target : null;
-            if (target?.closest("[data-voice-dock-zone]")) event.preventDefault();
-            else clickedOutside.current = true;
+            if (target?.closest("[data-voice-dock-zone], [data-sidebar-chet-voice]")) {
+              event.preventDefault();
+            } else {
+              clickedOutside.current = true;
+            }
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!clickedOutside.current && !reviewing)
               document
-                .querySelector<HTMLElement>("[data-sidebar-tool-row] [data-voice-entry]")
+                .querySelector<HTMLElement>(
+                  "[data-sidebar-tool-row] [data-voice-entry], [data-sidebar-chet-voice]",
+                )
                 ?.focus();
           }}
         >

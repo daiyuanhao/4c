@@ -1,4 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   AlertIcon,
@@ -13,6 +23,9 @@ import { IconButton } from "../ui/icon-button";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { ChetHead } from "../../features/chet/ChetHead";
+import { VoiceCallMark } from "../../features/codexVoice/voiceCallMark";
+import { useVoiceCallLabels } from "../../features/codexVoice/useVoiceCallLabels";
+import { useUIStore } from "../../stores/useUIStore";
 
 const ChetCreateDialog = lazy(() =>
   import("../../features/chet/ChetCreateDialog").then((module) => ({
@@ -49,11 +62,13 @@ const NOTHING: ChetSummary = { working: false, attention: false, unread: false, 
  */
 export function ChetSidebarSection({
   voice,
+  voiceFooter,
   isCollapsed,
   isDark,
   onSelectChet,
 }: {
   voice: CodexVoiceShellState;
+  voiceFooter?: RefObject<HTMLDivElement | null>;
   isCollapsed: boolean;
   isDark: boolean;
   onSelectChet: (chetId: string | null) => void;
@@ -69,8 +84,14 @@ export function ChetSidebarSection({
     voice.canManageChets && voice.furtherChets.find((entry) => entry.id === deleteId);
   const summaries = useChetsStore((state) => state.summaries);
   const controlsMap = useChetsStore((state) => state.controls);
+  const isSmallScreen = useUIStore((state) => state.isSmallScreen);
   const unattended = useUnattendedStore((state) => state.unattended?.enabled === true);
   const refreshUnattended = useUnattendedStore((state) => state.refresh);
+  const { state: voiceState, openLabel: voiceOpenLabel } = useVoiceCallLabels(voice.controller);
+  const showIdleVoiceEntry =
+    !isCollapsed && !isSmallScreen && !voice.controller.isEngaged && voiceState !== "failed";
+  const toggleVoicePanel = () =>
+    voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel();
 
   useEffect(() => {
     void refreshUnattended();
@@ -127,11 +148,7 @@ export function ChetSidebarSection({
     <section
       data-sidebar-chet-section=""
       aria-label={t("layout:chetSection")}
-      className={classNames(
-        isCollapsed
-          ? "sidebar-rail-chets"
-          : "mb-2.5 border-b border-[var(--glass-border-subtle)] pb-2.5",
-      )}
+      className={classNames(isCollapsed ? "sidebar-rail-chets" : "mb-3 mt-1")}
     >
       {!isCollapsed ? (
         <div className="mb-1 flex items-center justify-between gap-2 px-2">
@@ -166,6 +183,16 @@ export function ChetSidebarSection({
             controls={row.controls}
             isActive={row.active}
             isCollapsed={isCollapsed}
+            voiceEntry={
+              row.id === null && showIdleVoiceEntry ? (
+                <IdleVoiceEntry
+                  footer={voiceFooter}
+                  label={voiceOpenLabel}
+                  open={voice.callPanelOpen}
+                  onToggle={toggleVoicePanel}
+                />
+              ) : undefined
+            }
             onSelect={() => onSelectChet(row.id)}
             onRequestNewSession={(run) => setNewSessionTarget({ name: row.name, run })}
             onDelete={row.onDelete}
@@ -229,6 +256,7 @@ function ChetSidebarItem({
   controls,
   isActive,
   isCollapsed,
+  voiceEntry,
   onSelect,
   onRequestNewSession,
   onDelete,
@@ -241,6 +269,7 @@ function ChetSidebarItem({
   controls?: ChetRowControls;
   isActive: boolean;
   isCollapsed: boolean;
+  voiceEntry?: ReactNode;
   onSelect: () => void;
   onRequestNewSession: (run: () => void) => void;
   /** Only a Chet the user added can be deleted. */
@@ -508,19 +537,84 @@ function ChetSidebarItem({
             </span>
           ) : null}
         </button>
-        <div className="flex w-8 shrink-0 justify-end pointer-coarse:w-[44px]">
-          {menu.available ? (
-            <GroupItemMenuTrigger
-              touchTarget
-              isActive={isActive}
-              label={menuAriaLabel}
-              open={menu.open}
-              onToggle={menu.toggle}
-            />
-          ) : null}
+        <div className="flex shrink-0 items-center justify-end gap-0.5">
+          {voiceEntry}
+          <div className="flex w-8 shrink-0 justify-end pointer-coarse:w-[44px]">
+            {menu.available ? (
+              <GroupItemMenuTrigger
+                touchTarget
+                isActive={isActive}
+                label={menuAriaLabel}
+                open={menu.open}
+                onToggle={menu.toggle}
+              />
+            ) : null}
+          </div>
         </div>
       </div>
       {menu.menu}
     </div>
+  );
+}
+
+function IdleVoiceEntry({
+  footer,
+  label,
+  open,
+  onToggle,
+}: {
+  footer?: RefObject<HTMLDivElement | null>;
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const target = footer?.current;
+    const anchor = slot.current;
+    if (!anchor || !target || typeof IntersectionObserver !== "function") return;
+    // Observe a fixed-size slot, not the moving button. Keep one focusable
+    // entry and avoid resizing the list when it crosses the scroll edge.
+    const visibleThreshold = 0.95;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        restoreFocus.current = document.activeElement === trigger.current;
+        setDock(entry.intersectionRatio < visibleThreshold ? target : null);
+      },
+      { threshold: visibleThreshold },
+    );
+    observer.observe(anchor);
+    return () => observer.disconnect();
+  }, [footer]);
+  useLayoutEffect(() => {
+    if (restoreFocus.current) trigger.current?.focus({ preventScroll: true });
+  }, [dock]);
+  const button = (
+    <button
+      ref={trigger}
+      type="button"
+      data-sidebar-chet-voice=""
+      data-voice-entry=""
+      aria-label={label}
+      aria-expanded={open}
+      title={label}
+      onClick={onToggle}
+      className={classNames(
+        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
+        open && "bg-[var(--glass-tab-bg)] text-[var(--color-text-primary)]",
+      )}
+    >
+      <VoiceCallMark state="idle" size={16} />
+    </button>
+  );
+  return (
+    <span ref={slot} className="flex h-7 w-7 shrink-0">
+      {dock ? createPortal(button, dock) : button}
+    </span>
   );
 }
