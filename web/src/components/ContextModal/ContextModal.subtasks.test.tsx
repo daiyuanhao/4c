@@ -776,10 +776,9 @@ it("shows a task as gone when its deletion finds it already gone", async () => {
   expect(editor().taskGone).toBe(true);
 });
 
-it("opens in focused single-task mode when given initialTaskId and expands to the full board on request", async () => {
+async function openFocused(handled = vi.fn(), available = true) {
   mocks.board = null;
-  mocks.taskMap = new Map([[parent.id, parent]]);
-  mocks.loadTaskDetail.mockResolvedValue(parent);
+  mocks.taskMap = available ? new Map([[parent.id, parent]]) : new Map();
   root = createRoot(host);
   await act(async () => {
     root.render(
@@ -790,6 +789,7 @@ it("opens in focused single-task mode when given initialTaskId and expands to th
         groupTitle="g_subtasks"
         context={null}
         initialTaskId={parent.id}
+        onInitialTaskHandled={handled}
         onOpenContext={async () => {}}
         onSyncContext={() => mocks.syncContext()}
         isDark={false}
@@ -797,6 +797,33 @@ it("opens in focused single-task mode when given initialTaskId and expands to th
     );
     await Promise.resolve();
   });
+}
+
+it("exits the focused modal on Escape instead of leaving an empty editor", async () => {
+  mocks.loadTaskDetail.mockResolvedValue(parent);
+  await openFocused();
+  expect(editor().selectedTask?.id).toBe(parent.id);
+  await escape();
+  expect(mocks.close).toHaveBeenCalledOnce();
+});
+
+it.each(["missing", "network"])(
+  "returns to the board after a %s detail failure",
+  async (reason) => {
+    if (reason === "network") mocks.loadTaskDetail.mockRejectedValue(new Error("offline"));
+    else mocks.loadTaskDetail.mockResolvedValue(null);
+    const handled = vi.fn();
+    await openFocused(handled, false);
+    expect(handled).toHaveBeenCalledOnce();
+    expect(document.querySelector("[data-task-focused-modal]")).toBeNull();
+    expect(mocks.board).not.toBeNull();
+    expect(document.body.textContent).toContain(parent.id + " could not be loaded");
+  },
+);
+
+it("opens in focused single-task mode when given initialTaskId and expands to the full board on request", async () => {
+  mocks.loadTaskDetail.mockResolvedValue(parent);
+  await openFocused();
 
   // 聚焦单任务模式：不展示看板和项目级标签页，提供「在看板中打开」入口
   expect(document.querySelector("[data-task-focused-modal]")).not.toBeNull();

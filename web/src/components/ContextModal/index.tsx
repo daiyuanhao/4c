@@ -153,7 +153,10 @@ export function ContextModal({
   const [editingBrief, setEditingBrief] = useState(false);
   const [briefDraft, setBriefDraft] = useState<BriefDraft>(briefToDraft(null));
   const [taskEditorMode, setTaskEditorMode] = useState<"none" | "create" | "edit">("none");
-  const [focusedTaskOnly, setFocusedTaskOnly] = useState(() => Boolean(isOpen && initialTaskId));
+  const failedInitialTask = useRef<string | null>(null);
+  const [focusedTaskOnly, setFocusedTaskOnly] = useState(() =>
+    Boolean(isOpen && initialTaskId?.trim()),
+  );
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const selectedTaskIdRef = useRef(selectedTaskId);
   selectedTaskIdRef.current = selectedTaskId;
@@ -768,13 +771,16 @@ export function ContextModal({
   );
 
   useEffect(() => {
-    if (!isOpen) {
-      setFocusedTaskOnly(false);
+    if (!isOpen || !initialTaskId?.trim()) {
+      failedInitialTask.current = null;
+      if (!isOpen) setFocusedTaskOnly(false);
       return;
     }
     if (savingTaskSession.current === editorSessionRef.current) return;
-    const targetTaskId = String(initialTaskId || "").trim();
-    if (!targetTaskId) return;
+    const targetTaskId = initialTaskId.trim();
+    const targetKey = JSON.stringify([groupId, targetTaskId]);
+    if (failedInitialTask.current === targetKey) return;
+    failedInitialTask.current = null;
     if (selectedTaskId === targetTaskId && taskEditorMode === "edit") return;
     setFocusedTaskOnly(true);
     setTaskFilter("all");
@@ -782,8 +788,20 @@ export function ContextModal({
     setTaskQuery("");
     let cancelled = false;
     void (async () => {
-      const task = taskMap.get(targetTaskId) || (await loadTaskDetail(targetTaskId));
-      if (cancelled || !task || savingTaskSession.current === editorSessionRef.current) return;
+      const task =
+        taskMap.get(targetTaskId) ?? (await loadTaskDetail(targetTaskId).catch(() => null));
+      if (cancelled || savingTaskSession.current === editorSessionRef.current) return;
+      if (!task) {
+        failedInitialTask.current = targetKey;
+        setFocusedTaskOnly(false);
+        setBoardError(
+          tr("context.taskNotLoaded", "{{id}} could not be loaded. Try again.", {
+            id: targetTaskId,
+          }),
+        );
+        onInitialTaskHandled?.();
+        return;
+      }
       if (taskStatus(task) === "archived") setArchivedExpanded(true);
       selectTask(task);
       onInitialTaskHandled?.();
@@ -792,6 +810,7 @@ export function ContextModal({
       cancelled = true;
     };
   }, [
+    groupId,
     initialTaskId,
     isOpen,
     loadTaskDetail,
@@ -801,6 +820,7 @@ export function ContextModal({
     syncBusy,
     taskEditorMode,
     taskMap,
+    tr,
   ]);
 
   const closeTaskEditor = useCallback(() => {
@@ -1058,9 +1078,16 @@ export function ContextModal({
   // handling hears it after this modal does, whatever the modal does with it.
   const handleModalEscape = useCallback(() => {
     if (dragTaskId) return;
-    if (taskEditorVisible && activeView === "tasks") closeTaskEditor();
+    if (!focusedTaskOnly && taskEditorVisible && activeView === "tasks") closeTaskEditor();
     else handleModalClose();
-  }, [activeView, closeTaskEditor, dragTaskId, handleModalClose, taskEditorVisible]);
+  }, [
+    activeView,
+    closeTaskEditor,
+    dragTaskId,
+    focusedTaskOnly,
+    handleModalClose,
+    taskEditorVisible,
+  ]);
   const { modalRef } = useModalA11y(isOpen, handleModalEscape);
   useChatObscuringView(isOpen);
 
@@ -1383,6 +1410,7 @@ export function ContextModal({
         await applyContextWriteback(resp);
         if (!isCurrent()) return;
         if (inEditor()) {
+          setFocusedTaskOnly(false);
           editorSessionRef.current += 1;
           setTaskEditorMode("none");
           setSelectedTaskId("");
