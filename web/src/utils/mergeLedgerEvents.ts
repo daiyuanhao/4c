@@ -275,13 +275,19 @@ function getEventReplyTargetId(event: LedgerEvent): string {
 export function sortLedgerEventsCausally(events: LedgerEvent[]): LedgerEvent[] {
   const entries = events.map((event, index) => {
     const rawTsStr = String(event?.ts || "").trim();
+    const parsed = Date.parse(rawTsStr);
+    const rawTime = Number.isFinite(parsed) ? parsed : Infinity;
     return {
       event,
       index,
       id: String(event?.id || "").trim(),
       replyTo: getEventReplyTargetId(event),
-      rawTs: Date.parse(rawTsStr),
-      rawTsStr,
+      rawTime,
+      time: rawTime,
+      sortText: Number.isFinite(parsed) ? "" : rawTsStr,
+      depth: 0,
+      visiting: false,
+      resolved: false,
     };
   });
 
@@ -290,77 +296,42 @@ export function sortLedgerEventsCausally(events: LedgerEvent[]): LedgerEvent[] {
     if (entry.id && !byId.has(entry.id)) byId.set(entry.id, entry);
   }
 
-  type CausalOrder = { effectiveTs: number; effectiveTsStr: string; depth: number };
-  const resolved = new Map<number, CausalOrder>();
-  const visiting = new Set<number>();
-
-  const resolve = (entry: (typeof entries)[number]): CausalOrder => {
-    const cached = resolved.get(entry.index);
-    if (cached) return cached;
-
-    const parent =
-      entry.replyTo && entry.replyTo !== entry.id ? byId.get(entry.replyTo) : undefined;
-    if (!parent || visiting.has(entry.index)) {
-      const base: CausalOrder = {
-        effectiveTs: entry.rawTs,
-        effectiveTsStr: entry.rawTsStr,
-        depth: 0,
-      };
-      resolved.set(entry.index, base);
-      return base;
+  // Walk each chain once. A page can arrive in reverse order and be much
+  // deeper than the call stack. A back edge ends the walk for cyclic input.
+  type Entry = (typeof entries)[number];
+  const chain: Entry[] = [];
+  for (const entry of entries) {
+    if (entry.resolved) continue;
+    let parent: Entry | undefined = entry;
+    while (parent && !parent.resolved && !parent.visiting) {
+      parent.visiting = true;
+      chain.push(parent);
+      parent = byId.get(parent.replyTo);
     }
-
-    visiting.add(entry.index);
-    const parentOrder = resolve(parent);
-    visiting.delete(entry.index);
-
-    let effectiveTs = entry.rawTs;
-    let effectiveTsStr = entry.rawTsStr;
-    let depth = 0;
-    if (Number.isFinite(parentOrder.effectiveTs)) {
-      if (!Number.isFinite(effectiveTs) || effectiveTs <= parentOrder.effectiveTs) {
-        effectiveTs = parentOrder.effectiveTs;
-        effectiveTsStr = parentOrder.effectiveTsStr;
-        depth = parentOrder.depth + 1;
+    if (parent?.visiting) parent = undefined;
+    while (chain.length) {
+      const child = chain.pop()!;
+      if (parent && (!Number.isFinite(child.time) || child.time <= parent.time)) {
+        child.time = parent.time;
+        child.sortText = parent.sortText;
+        child.depth = parent.depth + 1;
       }
-    } else if (parentOrder.effectiveTsStr) {
-      if (!effectiveTsStr || effectiveTsStr.localeCompare(parentOrder.effectiveTsStr) <= 0) {
-        effectiveTsStr = parentOrder.effectiveTsStr;
-        depth = parentOrder.depth + 1;
-      }
-    } else {
-      depth = parentOrder.depth + 1;
+      child.visiting = false;
+      child.resolved = true;
+      parent = child;
     }
-
-    const result: CausalOrder = { effectiveTs, effectiveTsStr, depth };
-    resolved.set(entry.index, result);
-    return result;
-  };
+  }
 
   return entries
-    .map((entry) => ({ entry, order: resolve(entry) }))
-    .sort((left, right) => {
-      const leftValid = Number.isFinite(left.order.effectiveTs);
-      const rightValid = Number.isFinite(right.order.effectiveTs);
-      if (leftValid && rightValid && left.order.effectiveTs !== right.order.effectiveTs) {
-        return left.order.effectiveTs - right.order.effectiveTs;
-      }
-      if (leftValid !== rightValid) return leftValid ? -1 : 1;
-      if (!leftValid && !rightValid && left.order.effectiveTsStr !== right.order.effectiveTsStr) {
-        return left.order.effectiveTsStr.localeCompare(right.order.effectiveTsStr);
-      }
-      if (left.order.depth !== right.order.depth) return left.order.depth - right.order.depth;
-      const leftRawValid = Number.isFinite(left.entry.rawTs);
-      const rightRawValid = Number.isFinite(right.entry.rawTs);
-      if (leftRawValid && rightRawValid && left.entry.rawTs !== right.entry.rawTs) {
-        return left.entry.rawTs - right.entry.rawTs;
-      }
-      if (!leftRawValid && !rightRawValid && left.entry.rawTsStr !== right.entry.rawTsStr) {
-        return left.entry.rawTsStr.localeCompare(right.entry.rawTsStr);
-      }
-      return left.entry.index - right.entry.index;
-    })
-    .map(({ entry }) => entry.event);
+    .sort(
+      (a, b) =>
+        a.time - b.time ||
+        a.sortText.localeCompare(b.sortText) ||
+        a.depth - b.depth ||
+        a.rawTime - b.rawTime ||
+        a.index - b.index,
+    )
+    .map(({ event }) => event);
 }
 
 export function mergeLedgerEvents(

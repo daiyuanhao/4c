@@ -148,3 +148,26 @@ it("handles cyclic reply_to references safely without throwing", () => {
   expect(merged).toHaveLength(2);
   expect(new Set(merged.map((e) => e.id))).toEqual(new Set(["evt_a", "evt_b"]));
 });
+
+it("orders a reverse chain deeper than the JavaScript call stack", () => {
+  const chain: LedgerEvent[] = Array.from({ length: 20_000 }, (_, i) => ({
+    id: String(i),
+    ts: "2026-12-31T09:00:00Z",
+    kind: "chat.message",
+    data: i ? { reply_to: String(i - 1) } : {},
+  }));
+  const sorted = mergeLedgerEvents([], chain.reverse(), chain.length);
+  expect(sorted.length).toBe(chain.length);
+  expect(sorted.every((event, i) => event.id === String(i))).toBe(true);
+});
+
+it("keeps an undated parent ahead of its dated reply", () => {
+  const question: LedgerEvent = { id: "q", ts: "", kind: "chat.message", data: {} };
+  const reply: LedgerEvent = {
+    id: "r",
+    ts: "2026-12-31T09:00:00Z",
+    kind: "chat.message",
+    data: { reply_to: "q" },
+  };
+  expect(mergeLedgerEvents([], [reply, question], 10).map((e) => e.id)).toEqual(["q", "r"]);
+});
